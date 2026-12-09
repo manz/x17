@@ -163,8 +163,24 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
   (§82) is filled from the host side and the engine waits on it: an I/O wait, not parallel work.
 - The four program "lanes" are interleaved banks that let one fetch cover a whole bundle, not
   parallel execution units.
-- The clock rate (~27 MHz) is *inferred*: the clock registers were not read, and the clock gate is
+- The clock rate (~27 MHz at levels 0 and 1) is *inferred* from the bundle rate; the clock gate is
   undefined (§12).
+- **The bundle rate follows the CPU perf level.** sm1's clock divides by d0 (domain 0) times d8
+  (0x38501000 holds d8 - 1). Measured with the §379 loop on silicon (§965, `probes/bundle-rate`):
+
+  | level | d0 | d8 | d0·d8 | ns per bundle |
+  |---|---|---|---|---|
+  | 0 | 1 | 4 | 4 | 37.0 |
+  | 1 | 2 | 2 | 4 | 37.0 |
+  | 2 | 6 | 2 | 12 | 109 (2.94x) |
+  | 3 | 12 | 2 | 24 | 223-233 (6.0-6.3x) |
+
+  Levels 0 and 1 run at the same rate, so the real-time decode budget holds only at those two.
+  At level 2 it shrinks to a third, and at level 3 to a sixth: an AAC decoder that keeps up at
+  level 0 stutters at levels 2 and 3. At levels 2 and 3 the host polls for completion with a
+  1-tick sleep, and that wake is late and erratic, so those rows read high by an unknown margin:
+  level 2's slope rests on one good 1600-pass run, and level 3's on two pairs whose completion is
+  known only from +0xA98 bit 2.
 - Memory stalls are not characterised.
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
