@@ -2338,12 +2338,11 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // p<{[29], [28:26]}> (fact 218).
     const pred_idx: u32 = (head >> 26) & 0xF;
     const p_val: u32 = state.p[pred_idx];
-    // 972: mode 15 falls through on p clear; 974: mode 12 on p set.  Taken, they land at
-    // neither W + imm nor base + imm (974; where is OPEN): refused.
-    if (mode == 15 or mode == 12) {
-        if ((p_val != 0) == (mode == 15)) return RunError.UnknownForm;
-        return;
-    }
+    // 972: mode 15 falls through on p clear; 974: mode 12 on p set.  Taken (15 on p set, 12 on
+    // p clear) they stall a lone probe in every frame tried (974, 975), but in live decode a
+    // taken mode 15 passes on, and a nop in its place decodes the same (977):
+    // either way the bundle falls through.
+    if (mode == 15 or mode == 12) return;
     const taken: bool = switch (mode) {
         1 => true,
         2 => p_val == 0,
@@ -8206,16 +8205,16 @@ test "stY S[16:15] = 10 writes e1 only; x0e mux 0 sel 7 is 0; jmp mode 15 on p c
     state.p[14] = 0;
     try executeBundle(testing.allocator, &state, &.{0x79e0008b});
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    state.p[14] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x79e0008b}));
 }
 
-test "jmp mode 12 falls through on p set (fact 974)" {
+test "jmp modes 12 and 15 fall through on either p (facts 972, 974, 977)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    state.p[9] = 1;
-    try executeBundle(testing.allocator, &state, &.{0x658000cb});
-    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    state.p[9] = 0;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x658000cb}));
+    for ([_]u8{ 0, 1 }) |pv| {
+        state.p[9] = pv;
+        state.p[14] = pv;
+        try executeBundle(testing.allocator, &state, &.{0x658000cb});
+        try executeBundle(testing.allocator, &state, &.{0x79e0008b});
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    }
 }
