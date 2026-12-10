@@ -6296,6 +6296,14 @@ pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
         return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
     }
     if (m == 0 and op == .xori) return (b24 ^ s_mod) & M24;
+    // 970: code 0x19 m5 # 0 is the leading-zero count of the 24-bit b (0x223 14, 0x100 15,
+    // 0x4000 9, 8 20, -1 0); b = 0 is unmeasured.
+    if (code == 0x19 and m == 5 and s_mod == 0) return if (b24 == 0) RunError.UnknownForm else @as(u32, @clz(b24)) - 8;
+    // 970: code 6 m2 # 8 shifts b left by a (a = 4, 8 and 0x223 measured); a < 0 is unmeasured.
+    if (code == 6 and m == 2 and s_mod == 8) {
+        if (a_s < 0) return RunError.UnknownForm;
+        return if (a_s >= 24) 0 else (b24 << @intCast(a_s)) & M24;
+    }
     // 966: xori m3 is b & # (s3 0x323, # 7 gave 3), 502's table; the other m are unmeasured here.
     if (m == 3 and op == .xori) return b24 & s_mod;
     if (m == 0 and op == .shli) return (b24 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
@@ -6842,6 +6850,14 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (rel != 0) {
         // 12 tests b's bit 0 (824), measured on row 010 only.
         if (rel == 12 and cond >> 2 != 2) return RunError.UnknownForm;
+        // 970: row 001 under rel 7 read true for (a, b) = (0x100, 0x200), (0x200, 0x200),
+        // (0x300, 0x200), (-0x100, 0x100): every b positive, so (b, 0) as row 010 fits; a
+        // negative b there is unmeasured.
+        if (cond >> 2 == 1 and rel == 7) {
+            if (b < 0) return RunError.UnknownForm;
+            if (p_dest != 0) state.p[p_dest] = 1;
+            return;
+        }
         const xy: [2]i32 = switch (cond >> 2) {
             2 => .{ b, 0 },
             5 => .{ signed, b },
@@ -8110,4 +8126,27 @@ test "x16ld head 3 keeps the S1 op (fact 404)" {
     // the word with its X load into s0 (head dest cleared) and no A write (head[31] cleared)
     try executeBundle(testing.allocator, &state, &.{ 0x1c032436, 0x00045335, 0x0a0000b8 });
     try testing.expectEqual(@as(u32, 0x8808), state.s[3]);
+}
+
+test "class-05 code 0x19 m5 counts leading zeros; code 6 m2 #8 shifts left (fact 970)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for ([_][2]u32{ .{ 0x223, 14 }, .{ 0x100, 15 }, .{ 0x4000, 9 }, .{ 0xFFFFFF, 0 }, .{ 8, 20 } }) |c| {
+        state.s[2] = c[0];
+        try executeBundle(testing.allocator, &state, &.{0x4a810325});
+        try testing.expectEqual(c[1], state.s[2]);
+    }
+    const h: u32 = 0xc54090d9; // x19mac head: s1 <- s1 << s2
+    try testing.expectEqual(@as(?u32, 0x012340), try aluWord(h, 4, 0x1234));
+    try testing.expectEqual(@as(?u32, 0xFFF000), try aluWord(h, 4, -0x100));
+    try testing.expectEqual(@as(?u32, 0), try aluWord(h, 0x223, 0x123));
+}
+
+test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 0x300;
+    state.s[12] = 0x200;
+    try executeBundle(testing.allocator, &state, &.{0x68f3a96d});
+    try testing.expectEqual(@as(u8, 1), state.p[10]);
 }
