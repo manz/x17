@@ -4466,11 +4466,16 @@ fn execX19Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // feeds the A write below, not the read. A0 and A31 are not plain address registers (649): refused.
     const src_a: u32 = ((w1 & 7) << 2) | (head >> 30);
     if (src_a == 0 or src_a == 31) return RunError.UnknownForm;
-    // The bundle also writes A<head[29:25]> <- AGU3[w3[24:20]](x = A<w3[19:15]>, i) (fact
-    // 654), unmodelled here: only the no-write form, head[29:25] = 0, runs.
-    if ((head >> 25) & 0x1F != 0) return RunError.UnknownForm;
+    // The bundle also writes A<head[29:25]> <- AGU3[w3[24:20]](x = A<w3[19:15]>, i = 2 *
+    // w3[14:0] | w2[31]) after the read (fact 654: fns 0, 5 and 21 measured, the rest refused).
+    const dest_a: u32 = (head >> 25) & 0x1F;
+    const w3 = bundle[3];
+    const fn3: u32 = (w3 >> 20) & 0x1F;
+    if (dest_a != 0 and !(fn3 == 0 or fn3 == 5 or fn3 == 21)) return RunError.UnknownForm;
+    if (dest_a == 31) return RunError.UnknownForm;
     const v: u32 = state.readX(state.a[src_a]) orelse 0;
     if (dest_s != 0) state.s[dest_s] = v;
+    if (dest_a != 0) state.a[dest_a] = agu3Eval(fn3, state.a[(w3 >> 15) & 0x1F], 0, (2 * (w3 & 0x7FFF)) | (bundle[2] >> 31));
 }
 
 /// (w << 7)[15:0], the load muxes' scaled source (fact 116, 221, 532, 533).
@@ -8024,4 +8029,18 @@ test "x16ld head 7 op 5 writes #S2[27:25] (fact 431)" {
     state.s[9] = 0x9909;
     try executeBundle(testing.allocator, &state, &.{ 0xb8631cf6, 0x0075d905, 0x0c0000b8 });
     try testing.expectEqual(@as(u32, 6), state.s[9]);
+}
+
+test "x19 xrd writes A<h[29:25]> <- AGU3 after its read (fact 654)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[4] = 0x45;
+    state.a[8] = 0x48;
+    state.a[6] = 0x60;
+    try state.putX(testing.allocator, 0x48, 0x77);
+    try state.putX(testing.allocator, 0x60, 0x222);
+    // 08e00019 08028002 80003000 60530554: s7 <- X:[A8], A4 <- A6 (fn 5).
+    try executeBundle(testing.allocator, &state, &.{ 0x08e00019, 0x08028002, 0x80003000, 0x60530554 });
+    try testing.expectEqual(@as(u32, 0x77), state.s[7]);
+    try testing.expectEqual(@as(u32, 0x60), state.a[4]);
 }

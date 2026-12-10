@@ -6246,12 +6246,12 @@ test "x19.xrd reads A<{w1[2:0], head[31:30]}> (651)" {
     }
     try testing.expectError(error.AssemblyFailed, asm_mod.assembleOne("x19.xrd s7, #0"));
     try testing.expectError(error.AssemblyFailed, asm_mod.assembleOne("x19.xrd s7, #31"));
-    // the assembled word writes no A (654); one that does is refused
+    // the assembled word writes no A (654); one that does with an unmeasured AGU3 fn (4) is refused
     const w = try asm_mod.assembleOne("x19.xrd s7, #11");
     try testing.expectEqual(@as(u32, 0), (w.slice()[0] >> 25) & 0x1F);
     var st2 = emu.State{};
     defer st2.deinit(testing.allocator);
-    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st2, &.{ 0xc8e00019, 0x08028002, 0x80003000, 0x61510554, 0x00000017, 0x31308000, 0xA0000000 }, 0, 8));
+    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st2, &.{ 0xc8e00019, 0x08028002, 0x80003000, 0x60410554, 0x00000017, 0x31308000, 0xA0000000 }, 0, 8));
 }
 
 test "an x02.v X read into s0 reaches no other slot (652)" {
