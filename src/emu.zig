@@ -1783,6 +1783,8 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         if ((w5 >> 21) & 1 == 1) {
             const y: u32 = state.r[(h >> 27) & 0xF];
             break :blk switch ((w1 >> 7) & 0xF) {
+                // 969: fn 0 is x = e<w4[8:5]> on 0x00 too, as 509 has it on 0x01.
+                0 => state.e[(w4 >> 5) & 0xF] & 0xFFFF,
                 8 => imm,
                 10 => (y +% imm) & 0xFFFF,
                 11 => (y -% imm) & 0xFFFF,
@@ -8086,4 +8088,13 @@ test "x17sty k = 1 under p1 stores and runs on; fn 11 is y - i (fact 968)" {
     try testing.expectEqual(@as(?u32, 0x323), state.getY(0x1020));
     try testing.expectEqual(@as(u32, 0x2FFE), state.e[2]);
     try testing.expect(!state.stop_now);
+}
+
+test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    try executeBundle(testing.allocator, &state, &.{ 0x00a55000, 0x7dbc0000, 0x00000000, 0xc1000004, 0x00200020, 0x07200008, 0x00006002 });
+    try testing.expectEqual(@as(u32, 0x1010), state.r[6]);
+    try testing.expectEqual(@as(u32, 0x1010), state.s[6] & 0xFFFF);
 }
