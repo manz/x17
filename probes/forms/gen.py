@@ -440,6 +440,12 @@ PROBES = {
     "p16l": sled_low([0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000], 14, 0),
     # q 444's x00 ctl 0x0F after the stream enable + kick: does stream data (-s FILE -a) release it?
     "p16s": flow(STREAM_ON + [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]),
+    # 0x3D4's ptst is row 010 (b = s12) rel 2: x17 reads p14 <- (s12 < 0).  p14 cleared first,
+    # s12 = seed 0x0C23 / -5 / 0
+    "pt3d4c": straight([0x7975016D], ("ptst p14, s5, #1, #0x0B",)),
+    "pt3d4n": straight([0x7975016D], ("ldi s12, #-5", "ptst p14, s5, #1, #0x0B")),
+    "pt3d4z": straight([0x7975016D], ("ldi s12, #0", "ptst p14, s5, #1, #0x0B")),
+    "pt3d4ns": straight([0x7975016D], ("ldi s12, #-5", "ptst p14, s5, #1, #0x0F")),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
