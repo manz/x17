@@ -383,6 +383,16 @@ PROBES = {
     "c36d": straight([0x00000062, 0x00000000, 0x00000000, 0x00200000, 0x64000828, 0xC00000A2]),
     # the pair as the image runs it: 0x3C9's bundle, then the rli
     "c3c9df": straight([0x000009C2, 0x00000018, 0x0001C000, 0x00200000, 0x00000868, 0xC0020024, NOP, 0x2200000C]),
+    # q 0x1CF 40000228: a test of X:[A13] into p9?  A13 = 0x300, X:0x300 preset, p9 cleared
+    **{"w%s" % name: straight([0x40000228], ("ldi s2, #%#x" % v, "lda A1, #0x300", "stx A1, s2",
+                                             "lda A13, #0x300", "ptst p9, s5, #1, #0x0B"))
+       for name, v in (("0", 0), ("1", 1), ("m", -1), ("8k", 0x4000))},
+    # the same with p9 set first: does it clear?
+    "w0s": straight([0x40000228], ("ldi s2, #0", "lda A1, #0x300", "stx A1, s2",
+                                   "lda A13, #0x300", "ptst p9, s5, #1, #0x0F")),
+    # A13 = 0x14A6 after the stream enable + kick (run with -s FILE -a)
+    "wst": straight(STREAM_ON + [NOP] * 200 + asm("lda A13, #0x14A6") + [0x40000228],
+                    ("ptst p9, s5, #1, #0x0B",)),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
