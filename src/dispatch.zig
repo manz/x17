@@ -337,6 +337,7 @@ const play_params = clap.parseParamsComptime(
     \\-o, --out <str>          PCM out: s16 LE as the host drained it (required)
     \\-r, --rate <usize>       sampling rate for the parameter block, default 44100
     \\-y, --y <str>...         ADDR=VALUE Y write after loading, before the first packet (hex ok)
+    \\-x, --x <str>...         ADDR=VALUE X write (24-bit), as -y
     \\    --max-bundles <usize> bundle budget per packet, default 2^26
     \\    --trap-list          skip refused bundles as nops; rank them by hits (hints only)
     \\    --trace <usize>      print the first N bundles run: changes, X / Y reads and writes
@@ -369,7 +370,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--profile N [--debug FILE]] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--profile N [--debug FILE]] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -388,6 +389,13 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     defer writes.deinit(gpa);
     for (parsed.args.y) |s| try writes.append(gpa, parseYWrite(s) orelse {
         try out.print("play: bad -y '{s}', want ADDR=VALUE\n", .{s});
+        return error.InvalidArgument;
+    });
+
+    var xwrites: std.ArrayList(host_mod.Param) = .empty;
+    defer xwrites.deinit(gpa);
+    for (parsed.args.x) |s| try xwrites.append(gpa, parseYWrite(s) orelse {
+        try out.print("play: bad -x '{s}', want ADDR=VALUE\n", .{s});
         return error.InvalidArgument;
     });
 
@@ -434,6 +442,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var res = try play_mod.play(gpa, &img, pkts, .{
         .rate_hz = @intCast(parsed.args.rate orelse 44100),
         .y_writes = writes.items,
+        .x_writes = xwrites.items,
         .max_bundles_packet = parsed.args.@"max-bundles" orelse 1 << 26,
         .trap_list = if (parsed.args.@"trap-list" != 0) &tl else null,
         .tracer = if (parsed.args.trace != null) &tracer else null,

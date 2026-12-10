@@ -21,6 +21,8 @@ pub const Options = struct {
     /// Y words written once after the image is loaded, before the first packet (the per-track
     /// configure words a host writes).
     y_writes: []const host_mod.Param = &.{},
+    /// X words written with the Y words (24-bit).
+    x_writes: []const host_mod.Param = &.{},
     max_bundles_init: usize = 1 << 20,
     max_bundles_packet: usize = 1 << 26,
     /// Skip refused bundles as nops and count them here instead of trapping.
@@ -423,6 +425,7 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
     h.state.break_at = opts.stop_at;
     h.state.break_skip = opts.stop_skip;
     for (opts.y_writes) |w| try h.state.y_mem.put(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.x_writes) |w| try h.state.x_mem.put(gpa, w.addr, w.value & 0xFFFFFF);
 
     if (opts.configure_arm) {
         const r = h.feed(prog, &.{}) catch |e| {
@@ -1058,4 +1061,21 @@ test "play --p-entry sets p1..p15 before the init passes" {
     var r = try play(gpa, &img, &.{"a"}, .{ .p_entry = 0xFFFC, .stop_at = decode_entry, .dump = &out.writer });
     defer r.deinit(gpa);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"p\":[1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1]") != null);
+}
+
+test "play -x writes X words before the first packet" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        ldi s1, #1
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var r = try play(gpa, &img, &.{"a"}, .{ .x_writes = &.{.{ .addr = 0x14A4, .value = 0xFFFFFFFF }}, .stop_at = decode_entry, .dump = &out.writer });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"5284\":16777215") != null);
 }
