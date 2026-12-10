@@ -167,6 +167,29 @@ def sled(word, pred=14, val=1, W=0x400, top=0x500):
     return p
 
 
+def stream_unit(block=0x300, enable=True, delay=1000):
+    """The input stream unit: fill X:block-8..block+0x17 and X:0x14A0..0x14AF with 0x5A5A,
+    run ld0e.sen #block, #3 (s12 = 1, s14 = 4; with `enable` False s12 = 0), wait `delay`
+    nops, then copy each watched X word to Y: low 16 bits at Y:0x750 + i, bits 23:8 at
+    Y:0x780 + i (i = 0..0x1F for block-8.., 0x20..0x2F for 0x14A0..).  Read Y:0x700..0x7AF."""
+    watch = list(range(block - 8, block + 0x18)) + list(range(0x14A0, 0x14B0))
+    p = Prog()
+    w = asm("ldi s2, #0x5A5A")
+    for a in watch:
+        w += asm("lda A1, #%#x" % a, "stx A1, s2")
+    w += asm("ldi s12, #%d" % (1 if enable else 0), "ldi s14, #4", "ld0e.sen #%#x, #3" % block)
+    w += [NOP] * delay
+    w += asm("ldi s11, #8")
+    for i, a in enumerate(watch):
+        w += asm("lda A1, #%#x" % a, "xld10 s0, #1, #0, s1, #0")
+        w += store(1, 0x750 + i)
+        w += asm("alu s10, s11, s1, #6")
+        w += store(10, 0x780 + i)
+    w += asm("x17.halt")
+    p.put(0, w)
+    return p
+
+
 def call4(word=None, T=0x1000):
     """a call at q 0x800 (jmp mode 4 to absolute 0x1000 unless `word` is given, with target
     T at base 0); the stub marks s14 = 0x0A40, then an x00 control 5.  Back after the call's
@@ -255,6 +278,9 @@ PROBES = {
     # q 0x1C8: st1 43400628 vs its bit-22-clear twin 43000628, into Y:0x730 (free in the dump)
     "p23a": straight([0x43000628], ("lde e1, #0x730",)),
     "p23b": straight([0x43400628], ("lde e1, #0x730",)),
+    # the stream unit: run with and without sm1run -s
+    "su1": stream_unit(),
+    "su0": stream_unit(enable=False),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
