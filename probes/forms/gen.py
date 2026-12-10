@@ -218,6 +218,23 @@ def stream_unit(block=0x300, enable=True, delay=1000, kick=False):
     return p
 
 
+def y_sweep(enable=True, kick=True, delay=1000):
+    """The high Y window after the stream enable (+ the decoder's kick): read Y:0xFF80..0xFFFF,
+    Y:0xFD80..0xFDBF, then Y:0xFFC1 and Y:0xFFC3 16 times each (a FIFO pops), storing read i
+    at Y:0x800 + i (224 words).  Read Y:0x800..0x8DF: -r 0x22039000 448."""
+    reads = list(range(0xFF80, 0x10000)) + list(range(0xFD80, 0xFDC0)) + [0xFFC1] * 16 + [0xFFC3] * 16
+    p = Prog()
+    w = asm("ldi s12, #%d" % (1 if enable else 0), "ldi s14, #4", "ld0e.sen #0x300, #3")
+    if kick:
+        w += asm("ldi s3, #4", "ldi s4, #1") + store(3, 0xFD95) + store(4, 0xFFC2) + store(4, 0xFFC0)
+    w += [NOP] * delay
+    for i, a in enumerate(reads):
+        w += asm("lde e2, #%#x" % a, "yld10 s1, e2") + store(1, 0x800 + i)
+    w += asm("x17.halt")
+    p.put(0, w)
+    return p
+
+
 def call4(word=None, T=0x1000):
     """a call at q 0x800 (jmp mode 4 to absolute 0x1000 unless `word` is given, with target
     T at base 0); the stub marks s14 = 0x0A40, then an x00 control 5.  Back after the call's
@@ -315,6 +332,8 @@ PROBES = {
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
     "su2": stream_unit(kick=True),
+    "ys1": y_sweep(),
+    "ys0": y_sweep(enable=False, kick=False),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
