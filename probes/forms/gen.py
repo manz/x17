@@ -121,6 +121,24 @@ def branch(w1, landing_off):
     return p
 
 
+def flow(words, pre=(), marks=()):
+    """seeds, `pre`, a jump to the bundle at W = 0x2000, two nops; fall-through marks
+    s14 = 0xFA11.  Each address in `marks` marks s14 = 0x1A4D + its index; all go to the dump."""
+    p = Prog()
+    end = p.put(0, seeds() + (asm(*pre) if pre else []))
+    W = 0x2000
+    p.put(end, jmp(end, W))
+    d = end + 3
+    p.put(d, dump())
+    at = p.put(W, list(words) + [NOP, NOP])
+    at = p.put(at, asm("ldi s14, #0xFA11"))
+    p.put(at, jmp(at, d))
+    for i, m in enumerate(marks):
+        at = p.put(m, asm("ldi s14, #%#x" % (0x1A4D + i)))
+        p.put(at, jmp(at, d))
+    return p
+
+
 def call4(word=None, T=0x1000):
     """a call at q 0x800 (jmp mode 4 to absolute 0x1000 unless `word` is given, with target
     T at base 0); the stub marks s14 = 0x0A40, then an x00 control 5.  Back after the call's
@@ -182,6 +200,21 @@ PROBES = {
     "p12g": straight([0x68F3A96D], ("ldi s5, #0x300", "ldi s12, #0x200", "ptst p10, s5, #1, #0x0B")),
     "p12h": straight([0x68F3A96D], ("ldi s5, #-0x100", "ldi s12, #0x100", "ptst p10, s5, #1, #0x0B")),
     "p12z": straight([], ("ldi s5, #0x300", "ptst p10, s5, #1, #0x0B")),
+    # q 999: jmp mode 15, p14, offset 4 moved to 0x1000; marks at base + 0x1000 and W + 0x1000
+    "p15a": flow([0x79E2000B], ("ptst p14, s5, #1, #0x0B",), (0x1000, 0x3000)),
+    "p15b": flow([0x79E2000B], ("ptst p14, s5, #1, #0x0F",), (0x1000, 0x3000)),
+    # q 444: x00 ctl 0x0F
+    "p16": flow([0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]),
+    # q 461: stY class 001, S[16:15] = 10
+    "p17": straight([0x201FF84F, 0x20030000]),
+    # q 997: x0e mux 0, S[23:21] = 7 on p10
+    "p18a": straight([0x4000000E, 0x0AF48000], ("ptst p10, s5, #1, #0x0B",)),
+    "p18b": straight([0x4000000E, 0x0AF48000], ("ptst p10, s5, #1, #0x0F",)),
+    # the same with head dest s1 (h[24:21] = 1) so the value shows
+    "p18c": straight([0x4020000E, 0x0AF48000], ("ptst p10, s5, #1, #0x0B",)),
+    "p18d": straight([0x4020000E, 0x0AF48000], ("ptst p10, s5, #1, #0x0F",)),
+    # q 5085: ystm with S[18] = 0
+    "p19": straight([0x0014C210, 0x40180008]),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
