@@ -142,14 +142,15 @@ def flow(words, pre=(), marks=()):
 INC14 = 0x40000005 | 14 << 15 | 13 << 11 | 14 << 26   # alu s14 <- s13 + s14 (op 0), s13 = 1
 
 
-def sled(word):
+def sled(word, pred=14, val=1):
     """Find a jump's landing: every free q from just past the dump to 0x3FFF is an s14
     increment, in two segments around W = 0x2000, each ending in `ldi s12, #seg` and a jump
-    to the dump.  The word under test at W runs with p14 = 1, s14 = 0, s12 = 0; its delay
+    to the dump.  The word under test at W runs with p<pred> = val, s14 = 0, s12 = 0; its delay
     slots are two nops and the second segment starts at W + 3.  A landing at q in segment
     `seg` reads s14 = end(seg) - q, so q = end(seg) - s14."""
     p = Prog()
-    end = p.put(0, seeds() + asm("ldi s13, #1", "ldi s14, #0", "ldi s12, #0", "ptst p14, s5, #1, #0x0F"))
+    end = p.put(0, seeds() + asm("ldi s13, #1", "ldi s14, #0", "ldi s12, #0",
+                                   "ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B")))
     W = 0x2000
     p.put(end, jmp(end, W))
     d = end + 3
@@ -246,6 +247,12 @@ PROBES = {
     # q 999's mode 15 jump taken: the image word (offset 4) and offset 0xC00
     "p20a": sled(0x79E0008B),
     "p20b": sled(0x79E1800B),
+    "p20c": sled(0x79E0008B, 14, 0),
+    # q 1623: jmp mode 12 on p9, offset +6
+    "p21a": sled(0x658000CB, 9, 0),
+    "p21b": sled(0x658000CB, 9, 1),
+    # q 4321: yld10 with an s3 side write, S[6:3] = 3
+    "p22": straight([0x5405DB10, 0xE00C5A9A]),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
