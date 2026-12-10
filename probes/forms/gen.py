@@ -435,6 +435,8 @@ PROBES = {
     "ds_m15c": dslot(0x79E0040B, 14, 0, 0x20),
     # q 0x3D4 ptst p14, s0, #0xb, #0xb with p14 set first: does it clear p14 (x17: yes)?
     "pt3d4": straight([0x7975016D], ("ptst p14, s5, #1, #0x0F",)),
+    # q 444's x00 ctl 0x0F after the stream enable + kick: does stream data (-s FILE -a) release it?
+    "p16s": flow(STREAM_ON + [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
