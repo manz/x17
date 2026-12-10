@@ -6874,6 +6874,12 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
             if (p_dest != 0) state.p[p_dest] = 1;
             return;
         }
+        // 981: row 010 under rel 10 set p for b = 0x0C23, -5 and 0, whatever p held (7975016d,
+        // a = s0, b = s12): not ptstRel's b != 0.
+        if (cond >> 2 == 2 and rel == 10) {
+            if (p_dest != 0) state.p[p_dest] = 1;
+            return;
+        }
         const xy: [2]i32 = switch (cond >> 2) {
             2 => .{ b, 0 },
             5 => .{ signed, b },
@@ -8218,4 +8224,15 @@ test "jmp mode 12 falls through on p set (fact 974)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     state.p[9] = 0;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x658000cb}));
+}
+
+test "ptst row 010 rel 10 sets p (fact 981)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for ([_]u32{ 0xC23, 0xFFFFFB, 0 }) |v| {
+        state.s[12] = v;
+        state.p[14] = 0;
+        try executeBundle(testing.allocator, &state, &.{0x7975016d});
+        try testing.expectEqual(@as(u8, 1), state.p[14]);
+    }
 }
