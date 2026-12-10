@@ -191,7 +191,7 @@ def sled_low(word, pred=14, val=1, W=0x400, top=0x500, S=0x600):
     return p
 
 
-def stream_unit(block=0x300, enable=True, delay=1000):
+def stream_unit(block=0x300, enable=True, delay=1000, kick=False):
     """The input stream unit: fill X:block-8..block+0x17 and X:0x14A0..0x14AF with 0x5A5A,
     run ld0e.sen #block, #3 (s12 = 1, s14 = 4; with `enable` False s12 = 0), wait `delay`
     nops, then copy each watched X word to Y: low 16 bits at Y:0x750 + i, bits 23:8 at
@@ -202,6 +202,10 @@ def stream_unit(block=0x300, enable=True, delay=1000):
     for a in watch:
         w += asm("lda A1, #%#x" % a, "stx A1, s2")
     w += asm("ldi s12, #%d" % (1 if enable else 0), "ldi s14, #4", "ld0e.sen #%#x, #3" % block)
+    if kick:
+        # the decoder's high-window stores before its q 0x1CF poll: Y:0xFD95 <- 4, then
+        # Y:0xFFC2 <- 1 and Y:0xFFC0 <- 1 (st1 of s13 = 1)
+        w += asm("ldi s3, #4", "ldi s4, #1") + store(3, 0xFD95) + store(4, 0xFFC2) + store(4, 0xFFC0)
     w += [NOP] * delay
     w += asm("ldi s11, #8")
     for i, a in enumerate(watch):
@@ -310,6 +314,7 @@ PROBES = {
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
+    "su2": stream_unit(kick=True),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
