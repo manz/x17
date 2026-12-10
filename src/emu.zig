@@ -2338,6 +2338,12 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // p<{[29], [28:26]}> (fact 218).
     const pred_idx: u32 = (head >> 26) & 0xF;
     const p_val: u32 = state.p[pred_idx];
+    // 972: mode 15 falls through on p clear; with p set it jumps and never came back (where
+    // to is OPEN): refused.
+    if (mode == 15) {
+        if (p_val != 0) return RunError.UnknownForm;
+        return;
+    }
     const taken: bool = switch (mode) {
         1 => true,
         2 => p_val == 0,
@@ -4998,7 +5004,7 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (pair) {
         // 765: with a class-001 store second the one store is Y:[e<w[20:17]>] <- s<w[24:21]>,
         // e as it stood before the bundle; w[25] inert, no lane or position dependence.
-        // 899: class 011 is the same; [16:15] = 00 writes e1 alone, no store; 01 / 10 OPEN.
+        // 899: class 011 is the same; [16:15] = 00 writes e1 alone, no store; 972: 10 too; 01 OPEN.
         const w = bundle[1];
         // 935: with S[3:0] = 4 and S[9] = 0 (0x1F5B), s<head[24:21]> <- e<S[8:5]> as it stood
         // before the bundle.  Other S[3:0] values give other words (OPEN, not modelled).
@@ -5011,7 +5017,7 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
                 const v: u32 = state.s[(w >> 21) & 0xF] & 0xFFFF;
                 state.putY(gpa, try yAddrE(state, (w >> 17) & 0xF), v) catch return RunError.OutOfMemory;
             },
-            0 => {},
+            0, 2 => {},
             else => return RunError.UnknownForm,
         }
     } else {
@@ -7024,6 +7030,8 @@ fn execX0E(state: *State, bundle: []const u32) RunError!void {
             break :blk switch ((sw >> 21) & 7) {
                 0 => if (pv == 0) 1 else 0,
                 1 => pv,
+                // 972: 7 gives 0 with p10 clear or set.
+                7 => 0,
                 else => return RunError.UnknownForm,
             };
         },
@@ -8181,4 +8189,23 @@ test "clz of 0 is 24; a negative count shifts right (fact 971)" {
     try executeBundle(testing.allocator, &state, &.{0x4a810325});
     try testing.expectEqual(@as(u32, 24), state.s[2]);
     try testing.expectEqual(@as(?u32, 0x123), try aluWord(0xc54090d9, -4, 0x1234));
+}
+
+test "stY S[16:15] = 10 writes e1 only; x0e mux 0 sel 7 is 0; jmp mode 15 on p clear falls through (fact 972)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    try executeBundle(testing.allocator, &state, &.{ 0x201ff84f, 0x20030000 });
+    try testing.expectEqual(@as(u32, 0xFFC2), state.e[1]);
+    for ([_]u8{ 0, 1 }) |pv| {
+        state.p[10] = pv;
+        state.s[1] = 0x123;
+        try executeBundle(testing.allocator, &state, &.{ 0x4020000e, 0x0af48000 });
+        try testing.expectEqual(@as(u32, 0), state.s[1]);
+    }
+    state.p[14] = 0;
+    try executeBundle(testing.allocator, &state, &.{0x79e0008b});
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[14] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x79e0008b}));
 }
