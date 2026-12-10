@@ -167,13 +167,17 @@ def sled(word, pred=14, val=1, W=0x400, top=0x500):
     return p
 
 
-def sled_low(word, pred=14, val=1, W=0x400, top=0x500, S=0x600):
+REGS_IN_SLED = tuple("lde e%d, #%#x" % (k, 0x100 + 0x10 * k) for k in range(2, 16)) + \
+    tuple("rimm R%d, #%#x" % (k, 0x300 + 0x10 * k) for k in range(1, 16))
+
+
+def sled_low(word, pred=14, val=1, W=0x400, top=0x500, S=0x600, pre=()):
     """sled() with the low q as sled too, for base + imm targets: q 0 jumps to the seeds at S
     (then the dump), so q 3..0x3FB is segment 0 (s12 = 0), and W + 3..top segment 1.  A
     landing at q in segment `seg` reads s14 = end(seg) - q."""
     p = Prog()
     p.put(0, jmp(0, S))
-    end = p.put(S, seeds() + asm("ldi s13, #1", "ldi s14, #0", "ldi s12, #7",
+    end = p.put(S, seeds() + asm(*pre, "ldi s13, #1", "ldi s14, #0", "ldi s12, #7",
                                  "ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B")))
     p.put(end, jmp(end, W))
     d = end + 3
@@ -362,6 +366,10 @@ PROBES = {
     "p24b": sled_low(0x79E0080B),
     "p24c": sled_low(0x79E0008B, 14, 0),
     "p24d": sled_low(0x658000CB, 9, 0),
+    # register-held targets: e_k = 0x100 + 0x10k, R_k = 0x300 + 0x10k, A_k = 0x200 + 0x10k
+    # (the seeds) all inside segment 0, so s14 = 0x3FC - target names the register
+    "p25a": sled_low(0x79E0008B, pre=REGS_IN_SLED),
+    "p25b": sled_low(0x658000CB, 9, 0, pre=REGS_IN_SLED),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
