@@ -184,9 +184,9 @@ def sled_low(word, pred=14, val=1, W=0x400, top=0x500, S=0x600, pre=(), pre_word
     p.put(end, jmp(end, W))
     d = end + 3
     dend = p.put(d, dump())
-    p.put(W, [word, NOP, NOP])
+    wend = p.put(W, (list(word) if isinstance(word, (list, tuple)) else [word]) + [NOP, NOP])
     ends = {}
-    for seg, (lo, hi) in enumerate([(3, W), (W + 3, top)]):
+    for seg, (lo, hi) in enumerate([(3, W), (wend, top)]):
         tail = asm("ldi s12, #%d" % seg)
         stop = hi - len(tail) - 3
         p.put(lo, [INC14] * (stop - lo))
@@ -435,6 +435,9 @@ PROBES = {
     "ds_m15c": dslot(0x79E0040B, 14, 0, 0x20),
     # q 0x3D4 ptst p14, s0, #0xb, #0xb with p14 set first: does it clear p14 (x17: yes)?
     "pt3d4": straight([0x7975016D], ("ptst p14, s5, #1, #0x0F",)),
+    # q 444's x00 ctl 0x0F as a call to base + w1[31:18] = base + 1: in the low sled a landing
+    # at q 1 runs q 1, q 2 (nops) and segment 0 from q 3: s12 = 0, s14 = 0x3F9
+    "p16l": sled_low([0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000], 14, 0),
     # q 444's x00 ctl 0x0F after the stream enable + kick: does stream data (-s FILE -a) release it?
     "p16s": flow(STREAM_ON + [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
