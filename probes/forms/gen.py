@@ -449,6 +449,12 @@ PROBES = {
     # 0x1A58 43a00012 34080000: x17 sets p10 <- 1; p10 cleared / set first
     "x12p0": straight([0x43A00012, 0x34080000], ("ptst p10, s5, #1, #0x0B",)),
     "x12p1": straight([0x43A00012, 0x34080000], ("ptst p10, s5, #1, #0x0F",)),
+    # 0x1A60 6ac0000b: jmp class 011, mode 22, p10, offset 0.  dslot with offset +0x20
+    # (6AC0040B), p10 = 1 / 0; the low sled with the image offset (0) and +0x40 (6AC0080B)
+    "ds22a": dslot(0x6AC0040B, 10, 1, 0x20),
+    "ds22b": dslot(0x6AC0040B, 10, 0, 0x20),
+    "sl22": sled_low(0x6AC0000B, 10, 1),
+    "sl22x": sled_low(0x6AC0080B, 10, 1),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
