@@ -1929,22 +1929,33 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (dest_a != 0) state.a[dest_a] = e_val;
 }
 
-/// tst (fact 84, 85): p<S[28:25]> <- f(head[29:26], head[25:21]); f is
-/// measured on hk 8 and on sel 0 / 1 only (what it compares is OPEN).
+/// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[29:26]>), the A register
+/// read as 16-bit signed.  The rows over all 32 conditions were measured on 15 A values.
 fn execTst(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const hk: u32 = (h >> 26) & 0xF;
-    const sel: u32 = (h >> 21) & 0x1F;
-    const v: u8 = if (hk == 8)
-        (if (sel == 0 or sel == 6 or sel == 12 or sel == 16 or sel == 18 or sel == 24 or sel == 26 or sel == 29 or sel == 31) 1 else 0)
-    else if (sel == 0)
-        @intFromBool("TTTTnnnTTTTTTTTT"[hk] == 'T')
-    else if (sel == 1)
-        @intFromBool("nnnnnnnTnnTTTTTn"[hk] == 'T')
-    else
-        return RunError.UnknownForm;
+    const sel: u5 = @intCast((h >> 21) & 0x1F);
     if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
-    state.p[(bundle[1] >> 25) & 0xF] = v;
+    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(state.a[hk])));
+}
+
+/// Fact 375's 32 conditions on a 16-bit signed v; the +1 / -1 forms wrap at 16 bits.
+fn tstCond(sel: u5, a: u16) bool {
+    const v: i16 = @bitCast(a);
+    return switch (sel) {
+        2, 3, 5, 8, 9, 11, 14, 15, 17, 21, 28 => v > 0,
+        0, 6, 12 => v +% 1 > 0,
+        1, 7, 13 => v -% 1 > 0,
+        4, 10 => v < 0 and v != std.math.minInt(i16),
+        16 => v & 1 == 0,
+        18 => true,
+        19, 20, 22, 25 => false,
+        23, 30 => v != 0,
+        24, 31 => v == 0,
+        26 => v >= 0,
+        27 => v < 0,
+        29 => v <= 0,
+    };
 }
 
 /// low5 0x14 with a class-000 second and S[25] (fact 891, 0x1F7D 42229314 0a200738):
@@ -7800,4 +7811,29 @@ test "stream underrun (784): the run stops at the read and resumes when bytes ar
     try testing.expectEqual(@as(u32, 0x1FF0), state.a[15]); // 11111111 10000
     try testing.expectEqual(@as(u32, 0), state.a[13]);
     try testing.expectEqual(@as(usize, 16), state.stream_bit);
+}
+
+test "tst reads A<hk> as 16-bit signed through fact 375's conditions" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    // 13600012 2c080000: hk 4, sel 27 (v < 0) into p6.
+    state.a[4] = 0x8002;
+    try executeBundle(testing.allocator, &state, &.{ 0x13600012, 0x2c080000 });
+    try testing.expectEqual(@as(u8, 1), state.p[6]);
+    state.a[4] = 0;
+    try executeBundle(testing.allocator, &state, &.{ 0x13600012, 0x2c080000 });
+    try testing.expectEqual(@as(u8, 0), state.p[6]);
+}
+
+test "tst rows match fact 375's measured rows over all 32 conditions" {
+    const rows = [_][2]u32{
+        .{ 0, 0xA5051041 },      .{ 1, 0x54A6DB6D },      .{ 2, 0x54A7FBEF },      .{ 0x7FFE, 0x54A7FBEF },
+        .{ 3, 0x54A6FBEF },      .{ 0x7FFF, 0x54A6EBAE }, .{ 0x8000, 0x68852082 }, .{ 0x8001, 0x68840410 },
+        .{ 0xFFFF, 0x68840410 }, .{ 0x8002, 0x68850410 }, .{ 0xC000, 0x68850410 }, .{ 0xFFFE, 0x68850410 },
+    };
+    for (rows) |r| {
+        var got: u32 = 0;
+        for (0..32) |sel| got |= @as(u32, @intFromBool(tstCond(@intCast(sel), @intCast(r[0])))) << @intCast(sel);
+        try testing.expectEqual(r[1], got);
+    }
 }

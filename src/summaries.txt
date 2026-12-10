@@ -191,7 +191,7 @@ stx0f.e	Like stx0f (X store of s), and also writes a 16-bit immediate into an e 
 ste.n	Variant of ste that writes a 16-bit immediate into an e register, with a bare second syllable.
 ldi2.st	Loads a 16-bit immediate into s (ldi2 pair) and also stores a source register to Y at an e address.
 stk	Stores a source register to Y memory at the address in e register k.
-tst	Sets a predicate register p from a test function selected by two head fields.
+tst	Sets a predicate register p from one of 32 conditions on an A register read as 16-bit signed.
 par	Single-syllable parallel move: stores an s register to X at an A address while loading from Y at an e address.
 mul13	Two-syllable multiply of two s operands, writing the result to a destination s register.
 st.wr	Stores a register to Y at the address in an e register, using the write second syllable of st.
