@@ -767,6 +767,15 @@ fn execYrm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 /// The w4[13:11] modes' slots; false when no mode claims the bundle.
 fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
+    if (w4_mode == 6) {
+        // 971: mode 110 writes s<w4[6:3]> <- 0xE00000 | head[31:11] (head[31:11] =
+        // 0x1FFFFF, 0x1234, 0x8000 gave 0xFFFFFF, 0xE01234, 0xE08000; where bits 23:21 come
+        // from is OPEN).  Measured with the w2 and third-slot dests at s0 only.
+        if ((bundle[2] >> 9) & 0xF != 0 or (bundle[5] & 3) != 0 or bundle[4] >> 30 != 0) return RunError.UnknownForm;
+        const dest_s: u32 = (bundle[4] >> 3) & 0xF;
+        if (dest_s != 0) state.s[dest_s] = (0xE00000 | (bundle[0] >> 11)) & M24;
+        return true;
+    }
     if (w4_mode == 1) {
         // 930, 931, 936: p<w2[16:13]> <- (R<w5[25:22]> != 0) with A-slot fn w2[26:22] = 26 (0x4D5;
         // R 0 / 1 measured).  Not a function of the A-slot result: fns 16 / 18 give 1, 24 / 27 /
@@ -8150,6 +8159,19 @@ test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
     state.s[12] = 0x200;
     try executeBundle(testing.allocator, &state, &.{0x68f3a96d});
     try testing.expectEqual(@as(u8, 1), state.p[10]);
+}
+
+test "x02 mode 6 writes 0xE00000 | head[31:11]; the X store takes the old s (fact 971)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[9] = 0x923;
+    state.a[11] = 0x2B0;
+    for ([_][2]u32{ .{ 0xfffff802, 0xFFFFFF }, .{ 0x0091A002, 0xE01234 }, .{ 0x04000002, 0xE08000 } }) |c| {
+        state.s[9] = 0x923;
+        try executeBundle(testing.allocator, &state, &.{ c[0], 0x20000007, 0x00000001, 0x00000000, 0x00163048, 0x00000600 });
+        try testing.expectEqual(c[1], state.s[9]);
+        try testing.expectEqual(@as(?u32, 0x923), state.readX(0x2B0));
+    }
 }
 
 test "clz of 0 is 24; a negative count shifts right (fact 971)" {
