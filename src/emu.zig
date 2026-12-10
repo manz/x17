@@ -2315,6 +2315,15 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     else
         @as(i32, @intCast(off_bits));
     const mode: u32 = (head >> 21) & 0x1F;
+    // 310, 967: mode 4 calls the arm's base (928) + imm[20:5] whatever p holds, after two delay
+    // bundles; an x00 control 5 returns past them.  A call inside a call is refused as for 888's.
+    if (mode == 4) {
+        if (state.link != null or state.call_pending) return RunError.UnknownForm;
+        const target: usize = state.call_base + off_bits;
+        state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
+        state.call_pending = true;
+        return;
+    }
     // p<{[29], [28:26]}> (fact 218).
     const pred_idx: u32 = (head >> 26) & 0xF;
     const p_val: u32 = state.p[pred_idx];
@@ -7977,4 +7986,27 @@ test "ld0e code 9 m5: s9 <- 8 - s9, s3 <- 0, A15 <- 0 (fact 966)" {
     try testing.expectEqual(@as(u32, 0xFFF6E5), state.s[9]);
     try testing.expectEqual(@as(u32, 0), state.s[3]);
     try testing.expectEqual(@as(u32, 0), state.a[15]);
+}
+
+test "jmp mode 4 calls base + imm; a bare x00 control 5 returns past its delay bundles (fact 967)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    // q0 jmp mode 4 to 12; q1, q2 delay; q3 ldi s13 0xBAC; q4 halt.  q12: ldi s14, ctl 5, nops.
+    var prog: [32]u32 = @splat(0);
+    prog[0] = 0x4080000B | 12 << 5;
+    prog[1] = 0x40000005;
+    prog[2] = 0x40000005;
+    const back = try asm_mod.assembleOne("ldi s13, #0xBAC");
+    prog[3] = back.slice()[0];
+    prog[4] = 0x00000017;
+    prog[5] = 0x31308000;
+    prog[6] = 0xA0000000;
+    const mark = try asm_mod.assembleOne("ldi s14, #0xA40");
+    prog[12] = mark.slice()[0];
+    @memcpy(prog[13..20], &[_]u32{ 0, 0, 0, 5, 0, 0, 0 });
+    prog[20] = 0x40000005;
+    prog[21] = 0x40000005;
+    _ = try runFrom(testing.allocator, &state, &prog, 0, 64);
+    try testing.expectEqual(@as(u32, 0xA40), state.s[14]);
+    try testing.expectEqual(@as(u32, 0xBAC), state.s[13]);
 }
