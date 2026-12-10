@@ -3500,13 +3500,32 @@ fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
 /// Class 011 (fact 168, 179, 200, 206, 683): the slot result goes to
 /// s<w1[11:8]> and R<w3[10:7]> (#head[20:5] when w3[3] = 1, 688), and p<w2[17:14]> <- cond head[28:25] of it.
 /// Conds 0 (true), 11 (v <= 0) and 13 (v == 0) are measured (743); other conds leave p alone.
-/// w3[0] = 0 is the branch form (178), not modelled.
+/// w3[0] = 0 is the branch form (178, 179): the datapath runs alongside, and if p<w2[31:28]>
+/// (p0 always), read before this bundle's own p write, control goes to q + sx15({w2[0],
+/// w1[31:18]}) after two delay slots.  w3[1] = 1 there wedges.
 fn execX18C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const w3 = bundle[3];
+    if (w3 & 1 == 0) {
+        if ((w3 >> 1) & 1 == 1) return RunError.UnknownForm;
+        const c: u32 = w2 >> 28;
+        const taken = c == 0 or state.p[c] != 0;
+        try x18C3Slots(gpa, state, bundle);
+        if (taken) {
+            const f15: u32 = ((w2 & 1) << 14) | (w1 >> 18);
+            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+        }
+        return;
+    }
+    return x18C3Slots(gpa, state, bundle);
+}
+
+fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
-    if (w3 & 1 == 0) return RunError.UnknownForm;
     const a: u32 = state.s[(w2 >> 2) & 0xF];
     const b: u32 = state.s[(w1 >> 4) & 0xF];
     const v = try x18C3Value(h, w1, w2, a, b, state.p[3] != 0);
@@ -7860,4 +7879,17 @@ test "ld0e code 0x1C: s9 <- s9 & 7, A11 <- 0x18B1 (fact 913)" {
     state.s[9] = 0x923;
     try executeBundle(testing.allocator, &state, &.{ 0xb803162e, 0x90758905 ^ (1 << 21) });
     try testing.expectEqual(@as(u32, 1), state.s[9]);
+}
+
+test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact 178, 179)" {
+    const b = [_]u32{ 0x01229558, 0xff901002, 0x60000003, 0x7a000048 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[6] = 1;
+    try executeBundle(testing.allocator, &state, &b);
+    try testing.expectEqual(@as(?i32, -28), state.pending_jmp_offset);
+    var off = State{};
+    defer off.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &off, &b);
+    try testing.expectEqual(@as(?i32, null), off.pending_jmp_offset);
 }
