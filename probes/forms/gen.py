@@ -139,6 +139,34 @@ def flow(words, pre=(), marks=()):
     return p
 
 
+INC14 = 0x40000005 | 14 << 15 | 13 << 11 | 14 << 26   # alu s14 <- s13 + s14 (op 0), s13 = 1
+
+
+def sled(word):
+    """Find a jump's landing: every free q from just past the dump to 0x3FFF is an s14
+    increment, in two segments around W = 0x2000, each ending in `ldi s12, #seg` and a jump
+    to the dump.  The word under test at W runs with p14 = 1, s14 = 0, s12 = 0; its delay
+    slots are two nops and the second segment starts at W + 3.  A landing at q in segment
+    `seg` reads s14 = end(seg) - q, so q = end(seg) - s14."""
+    p = Prog()
+    end = p.put(0, seeds() + asm("ldi s13, #1", "ldi s14, #0", "ldi s12, #0", "ptst p14, s5, #1, #0x0F"))
+    W = 0x2000
+    p.put(end, jmp(end, W))
+    d = end + 3
+    dend = p.put(d, dump())
+    p.put(W, [word, NOP, NOP])
+    ends = {}
+    for seg, (lo, hi) in enumerate([((dend + 7) & ~7, W), (W + 3, 0x4000)], 1):
+        tail = asm("ldi s12, #%d" % seg)
+        stop = hi - len(tail) - 3
+        p.put(lo, [INC14] * (stop - lo))
+        at = p.put(stop, tail)
+        p.put(at, jmp(at, d))
+        ends[seg] = stop
+    print("sled ends", {k: hex(v) for k, v in ends.items()}, file=sys.stderr)
+    return p
+
+
 def call4(word=None, T=0x1000):
     """a call at q 0x800 (jmp mode 4 to absolute 0x1000 unless `word` is given, with target
     T at base 0); the stub marks s14 = 0x0A40, then an x00 control 5.  Back after the call's
@@ -215,6 +243,9 @@ PROBES = {
     "p18d": straight([0x4020000E, 0x0AF48000], ("ptst p10, s5, #1, #0x0F",)),
     # q 5085: ystm with S[18] = 0
     "p19": straight([0x0014C210, 0x40180008]),
+    # q 999's mode 15 jump taken: the image word (offset 4) and offset 0xC00
+    "p20a": sled(0x79E0008B),
+    "p20b": sled(0x79E1800B),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
