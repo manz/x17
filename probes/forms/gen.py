@@ -1,0 +1,158 @@
+"""Single-word probes: seed s/e/A, run one bundle, dump s/e/A/p to Y, halt.
+
+Each probe is written as a host replay list (u32 run count; per run u32 addr,
+u32 len | width << 28, bytes), one run per lane.  The dump is the same for every
+probe; `ctrl` runs it with no word under test, so its readback is the seeds.
+
+Y block (16 bits a word), read Y:0x700..0x73F:
+  0x700 + k  s_k, k = 1..14     0x70F  e1 (copied through s15 before any store)
+  0x710 + k  e_k, k = 2..15     0x720 + k  A_k, k = 1..15     0x730 + k  p_k, k = 1..15
+Seeds: s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k, A_k = 0x200 + 0x10k.
+
+    python3 -I gen.py OUTDIR
+"""
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+X17 = os.environ.get("X17", os.path.join(os.path.dirname(__file__), "../../zig-out/bin/x17"))
+PROG, LANE = 0x22020000, 0x4000
+NOP = 0x40000005
+DUMP_Q = 0x40          # the dump starts here; seeds and the word under test sit below it or far above
+
+
+def asm(*lines):
+    with tempfile.NamedTemporaryFile("w", suffix=".sm", delete=False) as f:
+        f.write("\n".join(lines) + "\n")
+    try:
+        out = subprocess.run([X17, "asm", f.name], check=True, capture_output=True, text=True).stdout
+    finally:
+        os.unlink(f.name)
+    return [int(w, 16) for w in out.split()]
+
+
+def lde_e1(addr):
+    return 0x44000006 | addr << 5
+
+
+def store(k, addr):
+    """Y:[e1 = addr] <- s_k (the measured st.y + wr pair)."""
+    return [lde_e1(addr), NOP, 0x2007C00F, 0x20038000 | k << 21]
+
+
+def jmp(frm, to):
+    off = (to - frm) & 0xFFFF
+    return [0x4020000B | off << 5, NOP, NOP]
+
+
+def seeds():
+    w = []
+    for k in range(1, 16):
+        w += asm(f"ldi s{k}, #{0x100 * k + 0x23:#x}", f"lde e{k}, #{0x1000 + 0x10 * k:#x}",
+                 f"lda A{k}, #{0x200 + 0x10 * k:#x}")
+    return w
+
+
+def dump():
+    w = [0x2DE5D9CF, 0x20000024, NOP]                      # s15 <- e1
+    for k in range(1, 16):
+        w += store(k, 0x700 + k)
+    for k in range(2, 16):                                  # s9 <- e_k
+        w += [0x2D25D9CF, 0x20000004 | k << 5, NOP] + store(9, 0x710 + k)
+    for k in range(1, 16):                                  # R6 <- A_k, s10 <- R6
+        w += [k << 28 | 0x01500017, 0x40000000, 0x400000C0, NOP, 0x2D45D9CF, 0x20000202, NOP]
+        w += store(10, 0x720 + k)
+    for k in range(1, 16):                                  # s12 <- p_k (writes A13 too)
+        w += [0x9D82942E, 0x00240006 | k << 24, NOP] + store(12, 0x730 + k)
+    return w + asm("x17.halt")
+
+
+class Prog:
+    def __init__(self):
+        self.q = {}
+
+    def put(self, at, words):
+        for i, w in enumerate(words):
+            assert at + i not in self.q, f"overlap at q {at + i:#x}"
+            self.q[at + i] = w
+        return at + len(words)
+
+    def bin(self):
+        rows = 2 * (max(self.q) // 8) + 2
+        lanes = [[0] * rows for _ in range(4)]
+        for q, w in self.q.items():
+            lanes[(q % 8) // 2][2 * (q // 8) + q % 2] = w
+        runs = b"".join(struct.pack("<II", PROG + l * LANE, 4 * rows | 4 << 28)
+                        + struct.pack(f"<{rows}I", *lanes[l]) for l in range(4))
+        return struct.pack("<I", 4) + runs
+
+
+def straight(word):
+    """seeds, the word, two nops, jump to the dump (dump placed after the seeds)."""
+    p = Prog()
+    s = seeds()
+    end = p.put(0, s + word + [NOP, NOP])
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
+def branch(w1, landing_off):
+    """seeds, jump to the word at W = 0x2000; fall-through marks s14 = 0xFA11, the
+    landing W + landing_off marks s14 = 0x1A4D; both jump to the dump."""
+    p = Prog()
+    end = p.put(0, seeds())
+    W = 0x2000
+    p.put(end, jmp(end, W))
+    d = end + 3
+    p.put(d, dump())
+    at = p.put(W, [0x08029590, w1, NOP, NOP])
+    at = p.put(at, asm("ldi s14, #0xFA11"))
+    p.put(at, jmp(at, d))
+    L = W + landing_off
+    at = p.put(L, asm("ldi s14, #0x1A4D"))
+    p.put(at, jmp(at, d))
+    return p
+
+
+def call4():
+    """jmp mode 4 at q 0x800 to absolute 0x1000 (base 0); the stub marks s14 = 0x0A40, then an
+    x00 control 5.  Back after the jmp's delay slots: s13 = 0x0BAC (a call); past the
+    control 5: s13 = 0x0F11 (a plain jump)."""
+    p = Prog()
+    end = p.put(0, seeds())
+    J, T = 0x800, 0x1000
+    p.put(end, jmp(end, J))
+    d = end + 3
+    p.put(d, dump())
+    at = p.put(J, [0x4080000B | T << 5, NOP, NOP])
+    at = p.put(at, asm("ldi s13, #0x0BAC"))
+    p.put(at, jmp(at, d))
+    at = p.put(T, asm("ldi s14, #0x0A40", "x00.ctl #0, #5") + [NOP, NOP])
+    at = p.put(at, asm("ldi s13, #0x0F11"))
+    p.put(at, jmp(at, d))
+    return p
+
+
+PROBES = {
+    "ctrl": straight([]),
+    "p1": straight([0x4DB98385]),
+    "p2": straight([0x40000016, 0x00140002, 0xE0100030]),
+    "p3a": branch(0x20007A1C, -0x1790),
+    "p3b": branch(0x20007FFE, -8),
+    "p3c": branch(0x20000004, 16),
+    "p4": straight([0x9260000E, 0x9086E907]),
+    "p4b": straight(asm("ldi s9, #0x100") + [0x9260000E, 0x9086E907]),
+    "p4c": straight(asm("ldi s9, #-5") + [0x9260000E, 0x9086E907]),
+    "p5": call4(),
+}
+
+if __name__ == "__main__":
+    out = sys.argv[1]
+    for name, p in PROBES.items():
+        open(os.path.join(out, name + ".bin"), "wb").write(p.bin())
+        open(os.path.join(out, name + ".hex"), "w").write(
+            "\n".join(f"{q:#06x} {w:08x}" for q, w in sorted(p.q.items())) + "\n")

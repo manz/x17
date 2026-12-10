@@ -2864,6 +2864,18 @@ fn execX16AluX(state: *State, bundle: []const u32) RunError!void {
         state.yd = v; // 571, own-ydx16
         return;
     }
+    // 966: mux 0 with every operand and dest s0 writes e<S1[23:20]> <- 0 (S2[20] = 1) and
+    // A<2 * S1[2:0] + head[31]> <- 0 (S1[3] = 0), 880's e / A slots with v = 0; s and the
+    // other A / e untouched.  Other operands are unmeasured.
+    if (src == 0 and (s2 >> 19) & 1 == 0 and (s2 >> 25) & 0xF == 0 and (s1 >> 4) & 0xF == 0 and
+        (bundle[0] >> 21) & 0xF == 0 and (s1 >> 8) & 0xF == 0)
+    {
+        const dest_e: u32 = (s1 >> 20) & 0xF;
+        if (dest_e != 0 and (s2 >> 20) & 1 == 1) state.e[dest_e] = 0;
+        const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
+        if ((s1 >> 3) & 1 == 0 and dest_a != 0) state.a[dest_a] = 0;
+        return;
+    }
     if (src != 5 or (s2 >> 19) & 1 == 0) return RunError.UnknownForm;
     const xi = state.x16_xi orelse return RunError.UnknownForm;
     if (xi == 0) return RunError.UnknownForm;
@@ -4101,8 +4113,17 @@ fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (head >> 30 != 0) return RunError.UnknownForm;
     const store = sw & 0x1FFFFF == 0x180000;
     if (!store) {
-        if (std.mem.indexOfScalar(u32, &LDI2_IMM10_SECONDS, sw) == null) return RunError.UnknownForm;
-        if ((head >> 25) & 0x1F != 0) return RunError.UnknownForm;
+        // 914, 966: a class-001 second with S[28:15] = 0 and S[14] = 1 branches to q +
+        // 4 * sext14(S[13:0]) after two delay slots; measured backward only (-0x5E4, -2), so a
+        // forward offset is refused.  S[14] = 0 fell through with S[13:0] = 4, the one word
+        // measured.  p<S[18:15]> other than p0 is unmeasured.
+        if (std.mem.indexOfScalar(u32, &LDI2_IMM10_SECONDS, sw) == null) {
+            if (sw & 0x1FFF_8000 != 0) return RunError.UnknownForm;
+            if ((sw >> 14) & 1 == 1) {
+                if ((sw >> 13) & 1 == 0) return RunError.UnknownForm;
+                state.pending_jmp_offset = (@as(i32, @bitCast(sw << 18)) >> 18) * 4;
+            } else if (sw != 0x20000004) return RunError.UnknownForm;
+        } else if ((head >> 25) & 0x1F != 0) return RunError.UnknownForm;
     }
     const imm: u32 = (head >> 5) & 0xFFFF;
     // Y:[e<S[28:25]>] <- s<S[24:21]>, s read before the head's write (fact 89, 634).
@@ -6244,6 +6265,8 @@ pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
         return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
     }
     if (m == 0 and op == .xori) return (b24 ^ s_mod) & M24;
+    // 966: xori m3 is b & # (s3 0x323, # 7 gave 3), 502's table; the other m are unmeasured here.
+    if (m == 3 and op == .xori) return b24 & s_mod;
     if (m == 0 and op == .shli) return (b24 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
     if (m == 0 and code == 0x30) return b24;
     // xor at code 0x16 or 0x1F with the right m/s.
@@ -7056,6 +7079,8 @@ fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         const m: u32 = (s1 >> 15) & 7;
         // 913: code 0x1C is 502's xori table on b and a small i: S[20] and S[21] are i's bits 0
         // and 1, bit 2 read 1 with S[19:18] = 01 (its source is OPEN).  Measured m 1 / 2 / 3 / 7.
+        // 966: code 9 (addi) m 5 with S[21:18] = 0001 gives 8 - b (b = 0x923, 0x100, -5).
+        if (code == 9 and m == 5 and (s1 >> 18) & 0xF == 1) break :blk @as(u32, @bitCast(8 - sx24(state.s[(s1 >> 28) & 0xF]))) & M24;
         if (code == 0x1C) {
             if ((s1 >> 18) & 3 != 1 or !(m == 1 or m == 2 or m == 3 or m == 7)) return RunError.UnknownForm;
             const i: i64 = 4 | ((s1 >> 20) & 3);
@@ -7903,4 +7928,53 @@ test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact
     defer off.deinit(testing.allocator);
     try executeBundle(testing.allocator, &off, &b);
     try testing.expectEqual(@as(?i32, null), off.pending_jmp_offset);
+}
+
+test "class-05 xori m3 is b & # (fact 966)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x323;
+    try executeBundle(testing.allocator, &state, &.{0x4db98385});
+    try testing.expectEqual(@as(u32, 3), state.s[3]);
+}
+
+test "x16 mux 0 on s0 clears e1 and A4, A11 untouched (fact 966)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    state.a[4] = 0x240;
+    state.a[11] = 0x2B0;
+    try executeBundle(testing.allocator, &state, &.{ 0x40000016, 0x00140002, 0xe0100030 });
+    try testing.expectEqual(@as(u32, 0), state.e[1]);
+    try testing.expectEqual(@as(u32, 0), state.a[4]);
+    try testing.expectEqual(@as(u32, 0x2B0), state.a[11]);
+}
+
+test "ldi2 class-001 second branches 4 * sext14(S[13:0]) when S[14] = 1 (fact 966)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x08029590, 0x20007a1c });
+    try testing.expectEqual(@as(?i32, -0x1790), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x14AC), state.a[4]);
+    var b = State{};
+    defer b.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &b, &.{ 0x08029590, 0x20007ffe });
+    try testing.expectEqual(@as(?i32, -8), b.pending_jmp_offset);
+    var c = State{};
+    defer c.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &c, &.{ 0x08029590, 0x20000004 });
+    try testing.expectEqual(@as(?i32, null), c.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x14AC), c.a[4]);
+}
+
+test "ld0e code 9 m5: s9 <- 8 - s9, s3 <- 0, A15 <- 0 (fact 966)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x323;
+    state.s[9] = 0x923;
+    state.a[15] = 0x2F0;
+    try executeBundle(testing.allocator, &state, &.{ 0x9260000e, 0x9086e907 });
+    try testing.expectEqual(@as(u32, 0xFFF6E5), state.s[9]);
+    try testing.expectEqual(@as(u32, 0), state.s[3]);
+    try testing.expectEqual(@as(u32, 0), state.a[15]);
 }
