@@ -446,6 +446,9 @@ PROBES = {
     "pt3d4n": straight([0x7975016D], ("ldi s12, #-5", "ptst p14, s5, #1, #0x0B")),
     "pt3d4z": straight([0x7975016D], ("ldi s12, #0", "ptst p14, s5, #1, #0x0B")),
     "pt3d4ns": straight([0x7975016D], ("ldi s12, #-5", "ptst p14, s5, #1, #0x0F")),
+    # 0x1A58 43a00012 34080000: x17 sets p10 <- 1; p10 cleared / set first
+    "x12p0": straight([0x43A00012, 0x34080000], ("ptst p10, s5, #1, #0x0B",)),
+    "x12p1": straight([0x43A00012, 0x34080000], ("ptst p10, s5, #1, #0x0F",)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
