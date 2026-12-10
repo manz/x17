@@ -7032,6 +7032,13 @@ fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const alu_val: u32 = if (alu_dest == 0) 0 else blk: {
         const code: u32 = (head >> 25) & 0x3F;
         const m: u32 = (s1 >> 15) & 7;
+        // 913: code 0x1C is 502's xori table on b and a small i: S[20] and S[21] are i's bits 0
+        // and 1, bit 2 read 1 with S[19:18] = 01 (its source is OPEN).  Measured m 1 / 2 / 3 / 7.
+        if (code == 0x1C) {
+            if ((s1 >> 18) & 3 != 1 or !(m == 1 or m == 2 or m == 3 or m == 7)) return RunError.UnknownForm;
+            const i: i64 = 4 | ((s1 >> 20) & 3);
+            break :blk try x01Xori(m, sx24(state.s[(s1 >> 28) & 0xF]), i);
+        }
         const ok = (code == 14 and (m == 0 or m == 2)) or ((code == 22 or code == 51 or code == 6) and m == 0);
         if (!ok) return RunError.UnknownForm;
         const word: u32 = (code << 5) | (m << 23);
@@ -7836,4 +7843,21 @@ test "tst rows match fact 375's measured rows over all 32 conditions" {
         for (0..32) |sel| got |= @as(u32, @intFromBool(tstCond(@intCast(sel), @intCast(r[0])))) << @intCast(sel);
         try testing.expectEqual(r[1], got);
     }
+}
+
+test "ld0e code 0x1C: s9 <- s9 & 7, A11 <- 0x18B1 (fact 913)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[9] = 0x923;
+    try executeBundle(testing.allocator, &state, &.{ 0xb803162e, 0x90758905 });
+    try testing.expectEqual(@as(u32, 3), state.s[9]);
+    try testing.expectEqual(@as(u32, 0x18B1), state.a[11]);
+    // m 2 (S[15] flipped): s9 | 7.
+    state.s[9] = 0x923;
+    try executeBundle(testing.allocator, &state, &.{ 0xb803162e, 0x90758905 ^ (1 << 15) });
+    try testing.expectEqual(@as(u32, 0x927), state.s[9]);
+    // S[21] flipped: i = 5.
+    state.s[9] = 0x923;
+    try executeBundle(testing.allocator, &state, &.{ 0xb803162e, 0x90758905 ^ (1 << 21) });
+    try testing.expectEqual(@as(u32, 1), state.s[9]);
 }
