@@ -426,6 +426,9 @@ PROBES = {
     # canary's shape); ds_line_lde runs the same pair with no branch
     "ds_br1_lde": dslot(0x1C004808, 7, 1, 9, (0x44000006 | 0x730 << 5, 0x43000628), 0x750),
     "ds_line_lde": dslot(None, None, 1, 9, (0x44000006 | 0x730 << 5, 0x43000628), 0x750),
+    # 0x3E2's class-011 jmp 7862ce0b (mode 3, p14) with its offset set to +0x20
+    "ds_k1": dslot(0x7860040b, 14, 1, 0x20),
+    "ds_k0": dslot(0x7860040b, 14, 0, 0x20),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
