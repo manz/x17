@@ -455,6 +455,10 @@ PROBES = {
     "ds22b": dslot(0x6AC0040B, 10, 0, 0x20),
     "sl22": sled_low(0x6AC0000B, 10, 1),
     "sl22x": sled_low(0x6AC0080B, 10, 1),
+    # 0x10D8's x18 length: three of its words, then ldi s14 = 0x3333.  4 words: the ldi is its
+    # w3 (s14 stays seed 0x0E23); 3 words: s14 = 0x3333.  len18f: all four, then the ldi
+    "len18": straight([0x1CA00018, 0x0013E306, 0x80000000] + asm("ldi s14, #0x3333")),
+    "len18f": straight([0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B] + asm("ldi s14, #0x3333")),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
