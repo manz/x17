@@ -375,6 +375,14 @@ PROBES = {
     # is a taken 15 / 12 a wait on the stream?  enable + kick first, run with -s FILE -a
     "p26a": sled_low(0x79E0008B, pre_words=STREAM_ON),
     "p26b": sled_low(0x658000CB, 9, 0, pre_words=STREAM_ON),
+    # the R4 chain into q 0x3E3's p14 <- (R4 == 0): each bundle alone on the seeds (R4 = 0x3004)
+    "c3df": straight([0x2200000C]),
+    "c3c9": straight([0x000009C2, 0x00000018, 0x0001C000, 0x00200000, 0x00000868, 0xC0020024]),
+    "c3bc": straight([0x00080410, 0x80804000]),
+    "c386": straight([0x20004017, 0x28002500, 0x00001400]),
+    "c36d": straight([0x00000062, 0x00000000, 0x00000000, 0x00200000, 0x64000828, 0xC00000A2]),
+    # the pair as the image runs it: 0x3C9's bundle, then the rli
+    "c3c9df": straight([0x000009C2, 0x00000018, 0x0001C000, 0x00200000, 0x00000868, 0xC0020024, NOP, 0x2200000C]),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
