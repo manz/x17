@@ -294,6 +294,29 @@ def yread(addr, delay=1000):
     return p
 
 
+def dslot(word, pred=None, val=1, land=9):
+    """Does a taken jump run its delay bundles?  Y:0x730 and Y:0x740 are cleared, e1 = 0x730,
+    e2 = 0x740, s12 = 0x1234; at W = 0x400 the word, then st1 Y:[e1] <- s12 (slot 1) and
+    st1 Y:[e2] <- s12 (slot 2), then s14 = 0xFA11 (fall-through) and the dump; the landing
+    W + `land` marks s14 = 0x1A4D.  Slot 1 ran: Y:0x730 = 0x1234; slot 2: Y:0x740 = 0x1234."""
+    p = Prog()
+    pre = seeds() + asm("ldi s12, #0x1234") + store(0, 0x730) + store(0, 0x740)
+    pre += asm("lde e2, #0x740", "lde e1, #0x730")
+    if pred is not None:
+        pre += asm("ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B"))
+    end = p.put(0, pre)
+    W = 0x400
+    p.put(end, jmp(end, W))
+    d = end + 3
+    p.put(d, dump())
+    at = p.put(W, [word, 0x43000628, 0x43000648])
+    at = p.put(at, asm("ldi s14, #0xFA11"))
+    p.put(at, jmp(at, d))
+    at = p.put(W + land, asm("ldi s14, #0x1A4D"))
+    p.put(at, jmp(at, d))
+    return p
+
+
 PROBES = {
     "ctrl": straight([]),
     "p1": straight([0x4DB98385]),
@@ -393,6 +416,13 @@ PROBES = {
     # A13 = 0x14A6 after the stream enable + kick (run with -s FILE -a)
     "wst": straight(STREAM_ON + [NOP] * 200 + asm("lda A13, #0x14A6") + [0x40000228],
                     ("ptst p9, s5, #1, #0x0B",)),
+    # delay slots of taken branches (fact 980): br 1c004808 (p7, +9), jmp 587d0eab with
+    # offset +0x20 (p6), and the dump's own jmp (mode 1, +0x20)
+    "ds_br1": dslot(0x1C004808, 7, 1, 9),
+    "ds_br0": dslot(0x1C004808, 7, 0, 9),
+    "ds_j1": dslot(0x5860040b, 6, 1, 0x20),
+    "ds_j0": dslot(0x5860040b, 6, 0, 0x20),
+    "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
