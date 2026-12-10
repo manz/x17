@@ -254,6 +254,40 @@ def call4(word=None, T=0x1000):
     return p
 
 
+def cret(word, pred, val, T=0x1000):
+    """Is `word` a conditional return?  p<pred> = val, then a call at q 0x800 to T; the stub
+    runs `word` and two nops, marks s14 = 0xFA11 and returns with an x00 control 5.  Back after
+    the call: s13 = 0x0BAC; s14 = 0xFA11 means `word` fell through, s14 still at its seed
+    (0x0E23) means `word` returned."""
+    p = Prog()
+    end = p.put(0, seeds() + asm("ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B")))
+    J = 0x800
+    p.put(end, jmp(end, J))
+    d = end + 3
+    p.put(d, dump())
+    at = p.put(J, [0x4080000B | T << 5, NOP, NOP])
+    at = p.put(at, asm("ldi s13, #0x0BAC"))
+    p.put(at, jmp(at, d))
+    at = p.put(T, [word, NOP, NOP] + asm("ldi s14, #0xFA11", "x00.ctl #0, #5") + [NOP, NOP])
+    at = p.put(at, asm("ldi s13, #0x0F11"))
+    p.put(at, jmp(at, d))
+    return p
+
+
+def yread(addr, delay=1000):
+    """One read of Y:addr after the stream enable, the decoder's kick and `delay` nops,
+    stored at Y:0x800 (preset 0xB00B first).  Readback -r 0x22039000 2."""
+    p = Prog()
+    w = asm("ldi s5, #0xB00B") + store(5, 0x800)
+    w += asm("ldi s12, #1", "ldi s14, #4", "ld0e.sen #0x300, #3")
+    w += asm("ldi s3, #4", "ldi s4, #1") + store(3, 0xFD95) + store(4, 0xFFC2) + store(4, 0xFFC0)
+    w += [NOP] * delay
+    w += asm("lde e2, #%#x" % addr, "yld10 s1, e2") + store(1, 0x800)
+    w += asm("x17.halt")
+    p.put(0, w)
+    return p
+
+
 PROBES = {
     "ctrl": straight([]),
     "p1": straight([0x4DB98385]),
@@ -333,6 +367,13 @@ PROBES = {
     "su0": stream_unit(enable=False),
     "su2": stream_unit(kick=True),
     "ys1": y_sweep(),
+    "r15a": cret(0x79E0008B, 14, 1),
+    "r15b": cret(0x79E0008B, 14, 0),
+    "r15c": cret(0x79E0080B, 14, 1),
+    "r12a": cret(0x658000CB, 9, 0),
+    "r12b": cret(0x658000CB, 9, 1),
+    **{"yr%x" % (a & 0xF): yread(a) for a in (0xFFC0, 0xFFC1, 0xFFC3, 0xFFC4, 0xFFC5, 0xFFC6, 0xFFC7)},
+    "yr3late": yread(0xFFC3, 8000),
     "ys0": y_sweep(enable=False, kick=False),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
