@@ -2339,7 +2339,7 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const pred_idx: u32 = (head >> 26) & 0xF;
     const p_val: u32 = state.p[pred_idx];
     // 972: mode 15 falls through on p clear; 974: mode 12 on p set.  Taken, they land at
-    // neither W + imm nor base + imm (974; where is OPEN): refused.
+    // neither W + imm nor base + imm (974); 983: a taken 15 runs its two slots, then wedges.
     if (mode == 15 or mode == 12) {
         if ((p_val != 0) == (mode == 15)) return RunError.UnknownForm;
         return;
@@ -2347,7 +2347,8 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const taken: bool = switch (mode) {
         1 => true,
         2 => p_val == 0,
-        3 => p_val != 0,
+        // 982: mode 22 is mode 3's relative jump on p set, two slots.
+        3, 22 => p_val != 0,
         else => return RunError.UnknownForm,
     };
     if (taken) state.pending_jmp_offset = off_signed;
@@ -8235,4 +8236,16 @@ test "ptst row 010 rel 10 sets p (fact 981)" {
         try executeBundle(testing.allocator, &state, &.{0x7975016d});
         try testing.expectEqual(@as(u8, 1), state.p[14]);
     }
+}
+
+test "jmp mode 22 jumps relative on p set (fact 982)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[10] = 1;
+    try executeBundle(testing.allocator, &state, &.{0x6ac0080b});
+    try testing.expectEqual(@as(?i32, 0x40), state.pending_jmp_offset);
+    var off = State{};
+    defer off.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &off, &.{0x6ac0080b});
+    try testing.expectEqual(@as(?i32, null), off.pending_jmp_offset);
 }
