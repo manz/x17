@@ -429,6 +429,12 @@ PROBES = {
     # 0x3E2's class-011 jmp 7862ce0b (mode 3, p14) with its offset set to +0x20
     "ds_k1": dslot(0x7860040b, 14, 1, 0x20),
     "ds_k0": dslot(0x7860040b, 14, 0, 0x20),
+    # q 999's mode 15 with +0x20 (79E0040B): do its slots store before the hang?  Y:0x730 /
+    # Y:0x740 survive a timeout, so read them even if it times out
+    "ds_m15": dslot(0x79E0040B, 14, 1, 0x20),
+    "ds_m15c": dslot(0x79E0040B, 14, 0, 0x20),
+    # q 0x3D4 ptst p14, s0, #0xb, #0xb with p14 set first: does it clear p14 (x17: yes)?
+    "pt3d4": straight([0x7975016D], ("ptst p14, s5, #1, #0x0F",)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
