@@ -2944,7 +2944,10 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     // 431: head[30:27] = 7 with op 5 at S1[15] = 1 writes #S2[27:25], not a + 1; its other ops
     // are OPEN.
     const h7 = (h >> 27) & 0xF == 7 and (s1 >> 15) & 1 == 1 and (s1 >> 16) & 7 == 5;
-    if (s2 & 4 != 0 or ((h >> 27) & 0xF != 0 and !h7)) return RunError.UnknownForm;
+    // 404: head[30:27] = 3 keeps the S1 op; measured on a + b (op 4) and a + 1 (op 5, S1[15]).
+    const op15: u32 = (s1 >> 15) & 0xF;
+    const h3 = (h >> 27) & 0xF == 3 and (op15 == 8 or op15 == 0xB);
+    if (s2 & 4 != 0 or ((h >> 27) & 0xF != 0 and !h7 and !h3)) return RunError.UnknownForm;
     if ((s2 >> 3) & 1 == 1) state.x16_xi = (s2 >> 4) & 0x1F;
     if (h7) {
         if (imm_mux) return RunError.UnknownForm;
@@ -8097,4 +8100,14 @@ test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {
     try executeBundle(testing.allocator, &state, &.{ 0x00a55000, 0x7dbc0000, 0x00000000, 0xc1000004, 0x00200020, 0x07200008, 0x00006002 });
     try testing.expectEqual(@as(u32, 0x1010), state.r[6]);
     try testing.expectEqual(@as(u32, 0x1010), state.s[6] & 0xFFFF);
+}
+
+test "x16ld head 3 keeps the S1 op (fact 404)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 0x5505;
+    state.s[3] = 0x3303;
+    // the word with its X load into s0 (head dest cleared) and no A write (head[31] cleared)
+    try executeBundle(testing.allocator, &state, &.{ 0x1c032436, 0x00045335, 0x0a0000b8 });
+    try testing.expectEqual(@as(u32, 0x8808), state.s[3]);
 }
