@@ -5467,6 +5467,9 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
             2 => a,
             else => a +% 1,
         },
+        // 517: mux 7 codes 6 / 7 at n = 7 give a >> 12 (positive a only; the rest of the row
+        // is OPEN).
+        7 => if ((code == 6 or code == 7) and n == 7 and a & 0x800000 == 0) a >> 12 else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
     };
     return r & M24;
@@ -7879,6 +7882,14 @@ test "ld0e code 0x1C: s9 <- s9 & 7, A11 <- 0x18B1 (fact 913)" {
     state.s[9] = 0x923;
     try executeBundle(testing.allocator, &state, &.{ 0xb803162e, 0x90758905 ^ (1 << 21) });
     try testing.expectEqual(@as(u32, 1), state.s[9]);
+}
+
+test "x16 mux 7 code 6 at n 7: s5 <- s3 >> 12 (fact 517)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x3303;
+    try executeBundle(testing.allocator, &state, &.{ 0xb80211d6, 0xeb000007, 0x86000006 });
+    try testing.expectEqual(@as(u32, 3), state.s[5]);
 }
 
 test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact 178, 179)" {
