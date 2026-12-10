@@ -2338,10 +2338,10 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // p<{[29], [28:26]}> (fact 218).
     const pred_idx: u32 = (head >> 26) & 0xF;
     const p_val: u32 = state.p[pred_idx];
-    // 972: mode 15 falls through on p clear; with p set it jumps and never came back (where
-    // to is OPEN): refused.
-    if (mode == 15) {
-        if (p_val != 0) return RunError.UnknownForm;
+    // 972: mode 15 falls through on p clear; 974: mode 12 on p set.  Taken, they land at
+    // neither W + imm nor base + imm (974; where is OPEN): refused.
+    if (mode == 15 or mode == 12) {
+        if ((p_val != 0) == (mode == 15)) return RunError.UnknownForm;
         return;
     }
     const taken: bool = switch (mode) {
@@ -8208,4 +8208,14 @@ test "stY S[16:15] = 10 writes e1 only; x0e mux 0 sel 7 is 0; jmp mode 15 on p c
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     state.p[14] = 1;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x79e0008b}));
+}
+
+test "jmp mode 12 falls through on p set (fact 974)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[9] = 1;
+    try executeBundle(testing.allocator, &state, &.{0x658000cb});
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[9] = 0;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x658000cb}));
 }
