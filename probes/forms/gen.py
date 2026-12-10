@@ -4,10 +4,11 @@ Each probe is written as a host replay list (u32 run count; per run u32 addr,
 u32 len | width << 28, bytes), one run per lane.  The dump is the same for every
 probe; `ctrl` runs it with no word under test, so its readback is the seeds.
 
-Y block (16 bits a word), read Y:0x700..0x73F:
+Y block (16 bits a word), read Y:0x700..0x74F:
   0x700 + k  s_k, k = 1..14     0x70F  e1 (copied through s15 before any store)
   0x710 + k  e_k, k = 2..15     0x720 + k  A_k, k = 1..15     0x730 + k  p_k, k = 1..15
-Seeds: s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k, A_k = 0x200 + 0x10k.
+  0x740 + k  R_k, k = 1..15
+Seeds: s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k, A_k = 0x200 + 0x10k, R_k = 0x3000 + k.
 
     python3 -I gen.py OUTDIR
 """
@@ -51,7 +52,7 @@ def seeds():
     w = []
     for k in range(1, 16):
         w += asm(f"ldi s{k}, #{0x100 * k + 0x23:#x}", f"lde e{k}, #{0x1000 + 0x10 * k:#x}",
-                 f"lda A{k}, #{0x200 + 0x10 * k:#x}")
+                 f"lda A{k}, #{0x200 + 0x10 * k:#x}", f"rimm R{k}, #{0x3000 + k:#x}")
     return w
 
 
@@ -61,6 +62,8 @@ def dump():
         w += store(k, 0x700 + k)
     for k in range(2, 16):                                  # s9 <- e_k
         w += [0x2D25D9CF, 0x20000004 | k << 5, NOP] + store(9, 0x710 + k)
+    for k in range(1, 16):                                  # s10 <- R_k
+        w += [0x2D45D9CF & ~(0xF << 25) | k << 25, 0x20000202, NOP] + store(10, 0x740 + k)
     for k in range(1, 16):                                  # R6 <- A_k, s10 <- R6
         w += [k << 28 | 0x01500017, 0x40000000, 0x400000C0, NOP, 0x2D45D9CF, 0x20000202, NOP]
         w += store(10, 0x720 + k)
@@ -89,10 +92,10 @@ class Prog:
         return struct.pack("<I", 4) + runs
 
 
-def straight(word):
-    """seeds, the word, two nops, jump to the dump (dump placed after the seeds)."""
+def straight(word, pre=()):
+    """seeds, `pre` (extra asm lines), the word, two nops, jump to the dump."""
     p = Prog()
-    s = seeds()
+    s = seeds() + (asm(*pre) if pre else [])
     end = p.put(0, s + word + [NOP, NOP])
     d = end + 3
     p.put(end, jmp(end, d))
@@ -118,17 +121,17 @@ def branch(w1, landing_off):
     return p
 
 
-def call4():
-    """jmp mode 4 at q 0x800 to absolute 0x1000 (base 0); the stub marks s14 = 0x0A40, then an
-    x00 control 5.  Back after the jmp's delay slots: s13 = 0x0BAC (a call); past the
-    control 5: s13 = 0x0F11 (a plain jump)."""
+def call4(word=None, T=0x1000):
+    """a call at q 0x800 (jmp mode 4 to absolute 0x1000 unless `word` is given, with target
+    T at base 0); the stub marks s14 = 0x0A40, then an x00 control 5.  Back after the call's
+    delay slots: s13 = 0x0BAC (a call); past the control 5: s13 = 0x0F11 (a plain jump)."""
     p = Prog()
     end = p.put(0, seeds())
-    J, T = 0x800, 0x1000
+    J = 0x800
     p.put(end, jmp(end, J))
     d = end + 3
     p.put(d, dump())
-    at = p.put(J, [0x4080000B | T << 5, NOP, NOP])
+    at = p.put(J, (word or [0x4080000B | T << 5]) + [NOP, NOP])
     at = p.put(at, asm("ldi s13, #0x0BAC"))
     p.put(at, jmp(at, d))
     at = p.put(T, asm("ldi s14, #0x0A40", "x00.ctl #0, #5") + [NOP, NOP])
@@ -148,6 +151,38 @@ PROBES = {
     "p4b": straight(asm("ldi s9, #0x100") + [0x9260000E, 0x9086E907]),
     "p4c": straight(asm("ldi s9, #-5") + [0x9260000E, 0x9086E907]),
     "p5": call4(),
+    "p6": straight([0x38029D36, 0x00158700, 0xF2370077]),
+    "p7": straight([0x8602688E, 0x90350307]),
+    "p8": straight([0x4A810325]),
+    "p9": straight([0xC54090D9, 0x40000003, 0x20DE0000, 0xC0178000]),
+    "p10": straight([0x20003017, 0x600105D1, 0x61FE7800]),
+    "p11": straight([0xFFFFF802, 0x20000007, 0x00000001, 0x00000000, 0x00163048, 0x00000600]),
+    "p12a": straight([0x68F3A96D], ("ldi s5, #0x100", "ldi s12, #0x200")),
+    "p12b": straight([0x68F3A96D], ("ldi s5, #0x200", "ldi s12, #0x200")),
+    "p12c": straight([0x68F3A96D], ("ldi s5, #0x300", "ldi s12, #0x200")),
+    "p12d": straight([0x68F3A96D], ("ldi s5, #-0x100", "ldi s12, #0x100")),
+    "p13": straight([0x00000019, 0x5AD00000, 0x04040000, 0xA2000037]),
+    "p8b": straight([0x4A810325], ("ldi s2, #0x100",)),
+    "p8c": straight([0x4A810325], ("ldi s2, #0x4000",)),
+    "p8d": straight([0x4A810325], ("ldi s2, #-1",)),
+    "p8e": straight([0x4A810325], ("ldi s2, #0x8",)),
+    "p8f": straight([0x4A810325], ("ldi s2, #0",)),
+    "p9e": straight([0xC54090D9, 0x40000003, 0x20DE0000, 0xC0178000], ("ldi s2, #-4", "ldi s1, #0x1234")),
+    "p9b": straight([0xC54090D9, 0x40000003, 0x20DE0000, 0xC0178000], ("ldi s2, #4", "ldi s1, #0x1234")),
+    "p9c": straight([0xC54090D9, 0x40000003, 0x20DE0000, 0xC0178000], ("ldi s2, #8", "ldi s1, #0x7000")),
+    "p9d": straight([0xC54090D9, 0x40000003, 0x20DE0000, 0xC0178000], ("ldi s2, #4", "ldi s1, #-0x100")),
+    "p11b": straight([0xFFFFF802, 0x20000007, 0x00000001, 0x00000000, 0x00163048, 0x00000600, NOP, NOP]
+                     + asm("ldi s11, #8", "alu s10, s11, s9, #6")),
+    "p11c": straight([0x0091A002, 0x20000007, 0x00000001, 0x00000000, 0x00163048, 0x00000600, NOP, NOP]
+                     + asm("ldi s11, #8", "alu s10, s11, s9, #6")),
+    "p11d": straight([0x04000002, 0x20000007, 0x00000001, 0x00000000, 0x00163048, 0x00000600, NOP, NOP]
+                     + asm("ldi s11, #8", "alu s10, s11, s9, #6")),
+    "p12e": straight([0x68F3A96D], ("ldi s5, #0x100", "ldi s12, #0x200", "ptst p10, s5, #1, #0x0B")),
+    "p12f": straight([0x68F3A96D], ("ldi s5, #0x200", "ldi s12, #0x200", "ptst p10, s5, #1, #0x0B")),
+    "p12g": straight([0x68F3A96D], ("ldi s5, #0x300", "ldi s12, #0x200", "ptst p10, s5, #1, #0x0B")),
+    "p12h": straight([0x68F3A96D], ("ldi s5, #-0x100", "ldi s12, #0x100", "ptst p10, s5, #1, #0x0B")),
+    "p12z": straight([], ("ldi s5, #0x300", "ptst p10, s5, #1, #0x0B")),
+    "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
 if __name__ == "__main__":
