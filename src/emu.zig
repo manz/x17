@@ -2873,16 +2873,17 @@ fn execX16AluX(state: *State, bundle: []const u32) RunError!void {
         state.yd = v; // 571, own-ydx16
         return;
     }
-    // 966: mux 0 with every operand and dest s0 writes e<S1[23:20]> <- 0 (S2[20] = 1) and
-    // A<2 * S1[2:0] + head[31]> <- 0 (S1[3] = 0), 880's e / A slots with v = 0; s and the
-    // other A / e untouched.  Other operands are unmeasured.
-    if (src == 0 and (s2 >> 19) & 1 == 0 and (s2 >> 25) & 0xF == 0 and (s1 >> 4) & 0xF == 0 and
-        (bundle[0] >> 21) & 0xF == 0 and (s1 >> 8) & 0xF == 0)
-    {
-        const dest_e: u32 = (s1 >> 20) & 0xF;
-        if (dest_e != 0 and (s2 >> 20) & 1 == 1) state.e[dest_e] = 0;
+    // 966, 968: mux 0 with the head dest s0 writes e<S1[23:20]> <- #head[20:5] (S2[20] = 1;
+    // 0x14E9 and 0 measured) beside the ALU result in s<S1[11:8]>.  A<2 * S1[2:0] + head[31]>
+    // (S1[3] = 0) took 0 with # = 0 and v = 0, so which it takes is OPEN: refused otherwise.
+    if (src == 0 and (s2 >> 19) & 1 == 0 and (bundle[0] >> 21) & 0xF == 0) {
+        const imm: u32 = (bundle[0] >> 5) & 0xFFFF;
         const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
-        if ((s1 >> 3) & 1 == 0 and dest_a != 0) state.a[dest_a] = 0;
+        const a_on = (s1 >> 3) & 1 == 0 and dest_a != 0;
+        if (a_on and (imm != 0 or state.s[(s1 >> 8) & 0xF] & 0xFFFF != 0)) return RunError.UnknownForm;
+        const dest_e: u32 = (s1 >> 20) & 0xF;
+        if (dest_e != 0 and (s2 >> 20) & 1 == 1) state.e[dest_e] = imm;
+        if (a_on) state.a[dest_a] = 0;
         return;
     }
     if (src != 5 or (s2 >> 19) & 1 == 0) return RunError.UnknownForm;
@@ -5173,8 +5174,10 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (stop_shape and stop_sel != 0 and stop_sel != 0x1F) return RunError.UnknownForm;
     const stop_form = stop_shape and stop_sel == 0;
     if (stop_form and s1 & 7 == 3) return RunError.UnknownForm;
-    // 801's k = 1 under p1 "stores again" was measured as a stop, retracted by 916: refused.
-    if (stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0) return RunError.UnknownForm;
+    // 801's k = 1 under p1 "stores again" was measured as a stop, retracted by 916: refused
+    // under R mux 2.  968 ran one with R mux 0 (20003017 600105d1 61fe7800) under p1 = 1: it
+    // stores and runs on.
+    if (stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0 and r_mode != 0) return RunError.UnknownForm;
     const stops = stop_form and (s1 & 7 != 1 or state.p[1] != 0);
     // e<2*S1[2:0] + h[31]> <- AGU10[S1[10:7]](x = e<k>), written after the store (fact 658,
     // 429), measured with R mux 0 (fns x and x+1).  Under mux 2 it takes the R slot's AGU
@@ -5182,7 +5185,9 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const ec_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
     if (ec_dest != 0 and r_mode != 0 and !stops and !(r_mode == 2 and stop_shape)) return RunError.UnknownForm;
     const k: u32 = (s1 >> 15) & 0xF;
-    const e_post: u32 = if (ec_dest == 0) 0 else try agu10ImmEval((s1 >> 7) & 0xF, state.e[k], state.r[(h >> 27) & 0xF], (h >> 11) & 0xFFFF);
+    // 968: fn 11 is y - i here (R4 - 6 = 0x2FFE).
+    const e_fn: u32 = (s1 >> 7) & 0xF;
+    const e_post: u32 = if (ec_dest == 0) 0 else if (e_fn == 11) (state.r[(h >> 27) & 0xF] -% ((h >> 11) & 0xFFFF)) & 0xFFFF else try agu10ImmEval(e_fn, state.e[k], state.r[(h >> 27) & 0xF], (h >> 11) & 0xFFFF);
     const v: u32 = state.s[((s2 & 1) << 3) | (s1 >> 29)] & 0xFFFF;
     state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
     if (r_val) |r| {
@@ -7100,6 +7105,12 @@ fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         const m: u32 = (s1 >> 15) & 7;
         // 913: code 0x1C is 502's xori table on b and a small i: S[20] and S[21] are i's bits 0
         // and 1, bit 2 read 1 with S[19:18] = 01 (its source is OPEN).  Measured m 1 / 2 / 3 / 7.
+        // 968: code 3 m 2 with S[21:18] = 1101 gives b >> 3 (0x923 -> 0x124; b < 0 unmeasured).
+        if (code == 3 and m == 2 and (s1 >> 18) & 0xF == 0xD) {
+            const b: u32 = state.s[(s1 >> 28) & 0xF] & M24;
+            if (b & 0x800000 != 0) return RunError.UnknownForm;
+            break :blk b >> 3;
+        }
         // 966: code 9 (addi) m 5 with S[21:18] = 0001 gives 8 - b (b = 0x923, 0x100, -5).
         if (code == 9 and m == 5 and (s1 >> 18) & 0xF == 1) break :blk @as(u32, @bitCast(8 - sx24(state.s[(s1 >> 28) & 0xF]))) & M24;
         if (code == 0x1C) {
@@ -8043,4 +8054,36 @@ test "x19 xrd writes A<h[29:25]> <- AGU3 after its read (fact 654)" {
     try executeBundle(testing.allocator, &state, &.{ 0x08e00019, 0x08028002, 0x80003000, 0x60530554 });
     try testing.expectEqual(@as(u32, 0x77), state.s[7]);
     try testing.expectEqual(@as(u32, 0x60), state.a[4]);
+}
+
+test "x16 mux 0 writes e<S1[23:20]> <- #head[20:5] beside the ALU (fact 968)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.e[1] = 0x1010;
+    try executeBundle(testing.allocator, &state, &.{ 0x38029d36, 0x00158700, 0xf2370077 });
+    try testing.expectEqual(@as(u32, 0x14E9), state.e[1]);
+    try testing.expectEqual(@as(u32, 3), state.s[7] & 0xFFFF);
+}
+
+test "ld0e code 3 m2: s3 <- s9 >> 3 (fact 968)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[9] = 0x923;
+    try executeBundle(testing.allocator, &state, &.{ 0x8602688e, 0x90350307 });
+    try testing.expectEqual(@as(u32, 0x124), state.s[3]);
+    try testing.expectEqual(@as(u32, 0x1344), state.a[15]);
+}
+
+test "x17sty k = 1 under p1 stores and runs on; fn 11 is y - i (fact 968)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[1] = 1;
+    state.e[2] = 0x1020;
+    state.r[4] = 0x3004;
+    state.s[3] = 0x323;
+    try executeBundle(testing.allocator, &state, &.{ 0x20003017, 0x600105d1, 0x61fe7800 });
+    try testing.expectEqual(@as(?u32, 0x323), state.getY(0x1020));
+    try testing.expectEqual(@as(u32, 0x2FFE), state.e[2]);
+    try testing.expect(!state.stop_now);
 }
