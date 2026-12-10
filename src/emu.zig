@@ -6297,11 +6297,12 @@ pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
     }
     if (m == 0 and op == .xori) return (b24 ^ s_mod) & M24;
     // 970: code 0x19 m5 # 0 is the leading-zero count of the 24-bit b (0x223 14, 0x100 15,
-    // 0x4000 9, 8 20, -1 0); b = 0 is unmeasured.
-    if (code == 0x19 and m == 5 and s_mod == 0) return if (b24 == 0) RunError.UnknownForm else @as(u32, @clz(b24)) - 8;
-    // 970: code 6 m2 # 8 shifts b left by a (a = 4, 8 and 0x223 measured); a < 0 is unmeasured.
+    // 0x4000 9, 8 20, -1 0); 971: b = 0 gives 24.
+    if (code == 0x19 and m == 5 and s_mod == 0) return if (b24 == 0) 24 else @as(u32, @clz(b24)) - 8;
+    // 970: code 6 m2 # 8 shifts b left by a (a = 4, 8 and 0x223 measured); 971: a < 0 shifts
+    // b right by -a (a = -4: 0x1234 gives 0x123).
     if (code == 6 and m == 2 and s_mod == 8) {
-        if (a_s < 0) return RunError.UnknownForm;
+        if (a_s < 0) return if (a_s <= -24) 0 else b24 >> @intCast(-a_s);
         return if (a_s >= 24) 0 else (b24 << @intCast(a_s)) & M24;
     }
     // 966: xori m3 is b & # (s3 0x323, # 7 gave 3), 502's table; the other m are unmeasured here.
@@ -8149,4 +8150,13 @@ test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
     state.s[12] = 0x200;
     try executeBundle(testing.allocator, &state, &.{0x68f3a96d});
     try testing.expectEqual(@as(u8, 1), state.p[10]);
+}
+
+test "clz of 0 is 24; a negative count shifts right (fact 971)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[2] = 0;
+    try executeBundle(testing.allocator, &state, &.{0x4a810325});
+    try testing.expectEqual(@as(u32, 24), state.s[2]);
+    try testing.expectEqual(@as(?u32, 0x123), try aluWord(0xc54090d9, -4, 0x1234));
 }
