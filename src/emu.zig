@@ -2938,9 +2938,16 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
     const imm_mux: bool = (s1 >> 25) & 3 == 3;
-    if (s2 & 4 != 0 or (h >> 27) & 0xF != 0) return RunError.UnknownForm;
+    // 431: head[30:27] = 7 with op 5 at S1[15] = 1 writes #S2[27:25], not a + 1; its other ops
+    // are OPEN.
+    const h7 = (h >> 27) & 0xF == 7 and (s1 >> 15) & 1 == 1 and (s1 >> 16) & 7 == 5;
+    if (s2 & 4 != 0 or ((h >> 27) & 0xF != 0 and !h7)) return RunError.UnknownForm;
     if ((s2 >> 3) & 1 == 1) state.x16_xi = (s2 >> 4) & 0x1F;
-    if (!imm_mux) try x16Alu(state, s1, s2);
+    if (h7) {
+        if (imm_mux) return RunError.UnknownForm;
+        const d: u32 = (s1 >> 8) & 0xF;
+        if (d != 0) state.s[d] = (s2 >> 25) & 7;
+    } else if (!imm_mux) try x16Alu(state, s1, s2);
     const dest: u32 = (h >> 21) & 0xF;
     if (h >> 31 == 1 and (s1 >> 3) & 1 == 0) state.a[2 * (s1 & 7) + 1] = (h >> 5) & 0xFFFF;
     if (dest == 0) return;
@@ -8009,4 +8016,12 @@ test "jmp mode 4 calls base + imm; a bare x00 control 5 returns past its delay b
     _ = try runFrom(testing.allocator, &state, &prog, 0, 64);
     try testing.expectEqual(@as(u32, 0xA40), state.s[14]);
     try testing.expectEqual(@as(u32, 0xBAC), state.s[13]);
+}
+
+test "x16ld head 7 op 5 writes #S2[27:25] (fact 431)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[9] = 0x9909;
+    try executeBundle(testing.allocator, &state, &.{ 0xb8631cf6, 0x0075d905, 0x0c0000b8 });
+    try testing.expectEqual(@as(u32, 6), state.s[9]);
 }
