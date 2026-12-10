@@ -167,6 +167,30 @@ def sled(word, pred=14, val=1, W=0x400, top=0x500):
     return p
 
 
+def sled_low(word, pred=14, val=1, W=0x400, top=0x500, S=0x600):
+    """sled() with the low q as sled too, for base + imm targets: q 0 jumps to the seeds at S
+    (then the dump), so q 3..0x3FB is segment 0 (s12 = 0), and W + 3..top segment 1.  A
+    landing at q in segment `seg` reads s14 = end(seg) - q."""
+    p = Prog()
+    p.put(0, jmp(0, S))
+    end = p.put(S, seeds() + asm("ldi s13, #1", "ldi s14, #0", "ldi s12, #7",
+                                 "ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B")))
+    p.put(end, jmp(end, W))
+    d = end + 3
+    dend = p.put(d, dump())
+    p.put(W, [word, NOP, NOP])
+    ends = {}
+    for seg, (lo, hi) in enumerate([(3, W), (W + 3, top)]):
+        tail = asm("ldi s12, #%d" % seg)
+        stop = hi - len(tail) - 3
+        p.put(lo, [INC14] * (stop - lo))
+        at = p.put(stop, tail)
+        p.put(at, jmp(at, d))
+        ends[seg] = stop
+    print("sled_low dump end", hex(dend), "ends", {k: hex(v) for k, v in ends.items()}, file=sys.stderr)
+    return p
+
+
 def stream_unit(block=0x300, enable=True, delay=1000):
     """The input stream unit: fill X:block-8..block+0x17 and X:0x14A0..0x14AF with 0x5A5A,
     run ld0e.sen #block, #3 (s12 = 1, s14 = 4; with `enable` False s12 = 0), wait `delay`
@@ -278,6 +302,11 @@ PROBES = {
     # q 0x1C8: st1 43400628 vs its bit-22-clear twin 43000628, into Y:0x730 (free in the dump)
     "p23a": straight([0x43000628], ("lde e1, #0x730",)),
     "p23b": straight([0x43400628], ("lde e1, #0x730",)),
+    # base + imm landings: low q is sled
+    "p24a": sled_low(0x79E0008B),
+    "p24b": sled_low(0x79E0080B),
+    "p24c": sled_low(0x79E0008B, 14, 0),
+    "p24d": sled_low(0x658000CB, 9, 0),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
     "su0": stream_unit(enable=False),
@@ -290,3 +319,5 @@ if __name__ == "__main__":
         open(os.path.join(out, name + ".bin"), "wb").write(p.bin())
         open(os.path.join(out, name + ".hex"), "w").write(
             "\n".join(f"{q:#06x} {w:08x}" for q, w in sorted(p.q.items())) + "\n")
+    # the stream file for su1 / su0 (sm1run -s)
+    open(os.path.join(out, "stream64.bin"), "wb").write(bytes(range(0x11, 0x99, 0x11)) * 8)
