@@ -129,8 +129,6 @@ pub const State = struct {
     bundles_total: u64 = 0,
     /// Whether e0, the address entry, is known (fact 466, 468): see updateE0.
     e0_known: bool = false,
-    /// The 0x16 X store address latch, one bundle behind (fact 90).
-    xa: ?u32 = null,
     /// The 0x18 class-000 phase T, flipped by w2[17] = 0 (fact 180).
     x18_t: bool = false,
 
@@ -5573,7 +5571,7 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
 /// S2 & 0xE0050000 = 0xE0040000.  Y load s<head[24:21]> <- Y:[e<S2[24:21]>] placed by
 /// S1[13:12] (00: 0, 01: sign-extended, 10: zero-extended (800), 11: << 8); s<S1[11:8]> <- s<S2[28:25]> (a move,
 /// 778); X store X:[xa] <- sx24 s<S1[31:28]> with S1[18], S2[14:13] = 11, S2[11] = 0, using
-/// xa as it was before the bundle; then xa <- head[20:5] when head[31] and S1[3], and
+/// xa = A17 (992, inferred) as it was before the bundle; then A17 <- head[20:5] when head[31] and S1[3], and
 /// A<2*S1[3:0] + head[31]> and e<S1[23:20]> <- head[20:5] (840, 855).  The move and the store
 /// read before the bundle's writes.
 fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -5590,10 +5588,10 @@ fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     };
     const mv_dest: u32 = (s1 >> 8) & 0xF;
     const mv_val: u32 = state.s[(s2 >> 25) & 0xF] & M24;
+    // 992 (inferred): the store address xa is A17 (0x172 lda A17 aims 0x173's store); read before the
+    // bundle's writes, as 90 measured the latch.
     if ((s1 >> 18) & 1 == 1 and (s2 >> 13) & 3 == 3 and (s2 >> 11) & 1 == 0) {
-        if (state.xa) |addr| {
-            state.putX(gpa, addr, state.s[(s1 >> 28) & 0xF] & M24) catch return RunError.OutOfMemory;
-        }
+        state.putX(gpa, state.a[17], state.s[(s1 >> 28) & 0xF] & M24) catch return RunError.OutOfMemory;
     }
     const imm: u32 = (h >> 5) & 0xFFFF;
     // 855: A<2*S1[3:0] + head[31]> <- head[20:5] (840's A17 is S1[3] with head[31]); A31 is
@@ -5605,7 +5603,7 @@ fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_e: u32 = (s1 >> 20) & 0xF;
     const e_ops: u32 = ((s2 >> 19) & 2) | ((s2 >> 17) & 1);
     if (dest_e != 0 and e_ops == 0) return RunError.UnknownForm;
-    if (h >> 31 == 1 and (s1 >> 3) & 1 == 1) state.xa = imm; // whether xa is A17 is unmeasured
+    if (h >> 31 == 1 and (s1 >> 3) & 1 == 1) state.a[17] = imm;
     if (dest_a != 0) state.a[dest_a] = imm;
     if (dest_e != 0) state.e[dest_e] = if (e_ops == 3) imm else 0;
     if (mv_dest != 0) state.s[mv_dest] = mv_val;
