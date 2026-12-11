@@ -501,6 +501,10 @@ PROBES = {
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     "x1bc1": straight(X1BC, ("ptst p13, s5, #1, #0x0F",)),
     "f2e": straight([0xF2E0000B]),
+    # 0x13BC st1 (Y:[e1] <- s6 = 1) then 0x13BE ldy.r R6 <- Y:[e1]: is the load k bundles
+    # after the store served the old word (0) or the new (1)?  R6 at Y:0x746
+    **{"sl%d" % k: straight([0x41400628, NOP, NOP, NOP, 0x41800628] + [NOP] * k + [0x4180022A],
+                            ("ldi s5, #0", "ldi s6, #1", "lde e1, #0x751")) for k in (0, 1, 2, 3)},
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
