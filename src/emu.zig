@@ -5136,7 +5136,16 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (s2_class == 0b001) return execX17Rsub(gpa, state, bundle);
     if (s1_class == 0b100 and s2_class == 0b110) return execX17Xpm(gpa, state, bundle);
     if ((s1_class == 0b001 or s1_class == 0b010) and s2_class == 0b110 and ((bundle[0] >> 27) & 1) == 0) return execX17Xld(state, bundle);
+    if (bundle[0] & 0x3FFFFFFF == 0x20200017 and s1 & 0xFFFFFFF0 == 0x60300000 and bundle[2] & 0xFFFFFFF0 == 0x80202000) return x17Skip(state, bundle);
     return RunError.UnknownForm;
+}
+
+/// 1016: 0x46D's x17 (a0200017 60300002 80202004) lands q + 4 * S1[3:0] + head[31:30] whatever
+/// p, R1 or R2 hold; S2[3:0] is inert.  Taken as a jump after two delay bundles, the sled's two
+/// nops (its delay slots are not measured).  Only that word shape is admitted.
+fn x17Skip(state: *State, bundle: []const u32) RunError!void {
+    const off: u32 = ((bundle[1] & 0xF) << 2) | (bundle[0] >> 30);
+    state.pending_jmp_offset = @intCast(off);
 }
 
 /// S2 class 101.  S1[22:20] = 011 is the stop, with its S2[1] store.  Otherwise four slots, reads before writes (fact
@@ -8482,4 +8491,18 @@ test "0x45F's x19 reads w1[23:20] + 1 stream bits into s<w1[27:24]> (facts 1014,
     try executeBundle(testing.allocator, &state, &.{ 0x00000419, 0x55504000, 0x81008701, 0x81E78000 });
     try testing.expectEqual(@as(u32, 0x22), state.s[5]);
     try testing.expectEqual(@as(usize, 9), state.stream_bit);
+}
+
+test "0x46D's x17 jumps q + 4 * S1[3:0] + head[31:30] (fact 1016)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for ([_]struct { h: u32, s1: u32, off: i32 }{
+        .{ .h = 0xA0200017, .s1 = 0x60300002, .off = 0xA },
+        .{ .h = 0x60200017, .s1 = 0x60300002, .off = 9 },
+        .{ .h = 0xA0200017, .s1 = 0x60300004, .off = 0x12 },
+    }) |c| {
+        state.pending_jmp_offset = null;
+        try executeBundle(testing.allocator, &state, &.{ c.h, c.s1, 0x80202004 });
+        try testing.expectEqual(@as(?i32, c.off), state.pending_jmp_offset);
+    }
 }
