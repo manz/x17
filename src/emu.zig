@@ -567,6 +567,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             state.s[4] = y << 8;
             return;
         }
+        // 1059: 0x1E3C (0e000018 6804e800 00040001 81044118), any p: s2 <- s6, s8 <- 0.  Only that
+        // word.
+        if (head == 0x0E000018 and bundle[1] == 0x6804E800 and bundle[2] == 0x00040001 and bundle[3] == 0x81044118) {
+            const s6: u32 = state.s[6];
+            state.s[2] = s6;
+            state.s[8] = 0;
+            return;
+        }
         // 1054: 0x1E1A (8e000018 42250831 28110635 ec0781d2), any p: s2 <- s4, s8 <- 0,
         // e2 <- e6 + 1, e6 <- e3 - 1, A3 <- A15 + 1, operands read first.  Only that word.
         if (head == 0x8E000018 and bundle[1] == 0x42250831 and bundle[2] == 0x28110635 and bundle[3] == 0xEC0781D2) {
@@ -677,6 +685,18 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.e[6] = (state.e[6] -% 1) & 0xFFFF;
         state.a[15] = a15;
         state.p[1] = 1;
+        return;
+    }
+    // 1058: 0x1E2D (c0000003 00002003 01400a42 0000300c 00042a38 00040102), any p:
+    // s4 <- (s1 * s2 * 2) & 0xFFFF, s7 <- X:[A15] (A15 kept), s5 <- 0, A12 += 2, operands
+    // read first.  Only that word.
+    if (bundle.len >= 6 and head == 0xC0000003 and bundle[1] == 0x00002003 and bundle[2] == 0x01400A42 and bundle[3] == 0x0000300C and bundle[4] == 0x00042A38 and bundle[5] == 0x00040102) {
+        const prod: u64 = @as(u64, state.s[1] & M24) * @as(u64, state.s[2] & M24) * 2;
+        const x: u32 = (state.readX(state.a[15]) orelse 0) & M24;
+        state.s[4] = @intCast(prod & 0xFFFF);
+        state.s[7] = x;
+        state.s[5] = 0;
+        state.a[12] = (state.a[12] +% 2) & 0xFFFF;
         return;
     }
     // 1053: 0x1E14 (00000003 2000f300 01580270 10001401 00020818 20900d00), any p: s1 <- -s1,
@@ -9102,4 +9122,32 @@ test "0x1E2A's x17 loads s2 from X:[A2] and steps A3 (fact 1057)" {
     try testing.expectEqual(@as(u32, 0x5A3C), state.s[2]);
     try testing.expectEqual(@as(u32, 0x220), state.a[2]);
     try testing.expectEqual(@as(u32, 0x231), state.a[3]);
+}
+
+test "0x1E2D takes the low word of the doubled product and steps A12 (fact 1058)" {
+    for ([_][3]u32{ .{ 0x123, 0x223, 0xDB92 }, .{ 0x777, 0x223, 0xE68A }, .{ 0x123, 0x777, 0xF88A }, .{ 0x47, 0x87, 0x4AE2 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[1] = c[0];
+        state.s[2] = c[1];
+        state.s[5] = 0x523;
+        state.a[15] = 0x2F0;
+        state.a[12] = 0x2C0;
+        try state.putX(testing.allocator, 0x2F0, 0x5A3C);
+        try executeBundle(testing.allocator, &state, &.{ 0xC0000003, 0x00002003, 0x01400A42, 0x0000300C, 0x00042A38, 0x00040102 });
+        try testing.expectEqual(c[2], state.s[4]);
+        try testing.expectEqual(@as(u32, 0x5A3C), state.s[7]);
+        try testing.expectEqual(@as(u32, 0), state.s[5]);
+        try testing.expectEqual(@as(u32, 0x2C2), state.a[12]);
+    }
+}
+
+test "0x1E3C's x18 copies s6 into s2 and clears s8 (fact 1059)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[6] = 0x623;
+    state.s[8] = 0x823;
+    try executeBundle(testing.allocator, &state, &.{ 0x0E000018, 0x6804E800, 0x00040001, 0x81044118 });
+    try testing.expectEqual(@as(u32, 0x623), state.s[2]);
+    try testing.expectEqual(@as(u32, 0), state.s[8]);
 }
