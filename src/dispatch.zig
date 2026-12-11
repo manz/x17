@@ -349,7 +349,7 @@ const play_params = clap.parseParamsComptime(
     \\    --stop-after <usize> stop once this many bundles have run (init passes included)
     \\    --dump <str>         on a stop or trap, write the state (registers, X, Y) as JSON
     \\    --p-entry <usize>    p1..p15 at the start, bit k = p<k> (default 0; 0xFFFC = 803's state)
-    \\    --packet-end-at <usize>  the q whose ctl 0x0F park ends a packet; other parks resume
+    \\    --packet-end-at <usize>  the q whose ctl 0x0F park (or 0x1F1C host request) ends a packet
     \\    --poison <usize>     start dirty: registers, p and unstored X / Y words read as junk from this seed
     \\    --chain <usize>      play the image N times on one engine, each track reconfigured over the last one's state
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each

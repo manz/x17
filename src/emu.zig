@@ -155,6 +155,9 @@ pub const State = struct {
     /// Play's packet end (987, 990): a parked x00 ctl 0x0F at this q ends the packet; parks
     /// elsewhere resume after their slots.  Null: every park resumes.
     packet_end_at: ?usize = null,
+    /// The q of a host request (0x1F1C, 1049) that already waited for the next packet: the
+    /// resumed run passes it once.
+    request_waited_at: ?usize = null,
 
     pub fn deinit(self: *State, gpa: std.mem.Allocator) void {
         self.y_mem.deinit(gpa);
@@ -5398,8 +5401,18 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // frame, stream fed or not; live the bit is set and cleared every packet, so it is a request
     // the host answers (#h[20:5] = 0x1800, 6144 bits).  Play's host queues the whole packet
     // before the run, so play runs on as fed; frames refuse it.  Its other writes are unmeasured.
+    // At packet_end_at the request waits for the next packet like a starved stream read (784):
+    // the run returns before it, and the resumed run passes it once.
     if (bundle[0] == 0x60830017 and bundle[1] == 0x40000000 and bundle[2] == 0x41F14406) {
         if (!state.resume_after_wait) return RunError.UnknownForm;
+        if (state.packet_end_at == state.pc) {
+            if (state.request_waited_at == state.pc) {
+                state.request_waited_at = null;
+            } else {
+                state.request_waited_at = state.pc;
+                state.stream_starved = true;
+            }
+        }
         return;
     }
     // 1067: 0x1D81 (8c000017 7802a021 c0054540), any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1,
@@ -9453,4 +9466,20 @@ test "0xC4C loads A8 from Y:[e3] (fact 1088)" {
     try executeBundle(testing.allocator, &state, &.{0x8014206B});
     try testing.expectEqual(@as(u32, 0xE203), state.a[8]);
     try testing.expectEqual(@as(u32, 0x1030), state.e[3]);
+}
+
+test "0x1F1C at packet_end_at waits once for the next packet, then runs on" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const w = [_]u32{ 0x60830017, 0x40000000, 0x41F14406 };
+    state.resume_after_wait = true;
+    state.pc = 0x1F1C;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expect(!state.stream_starved);
+    state.packet_end_at = 0x1F1C;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expect(state.stream_starved);
+    state.stream_starved = false;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expect(!state.stream_starved);
 }
