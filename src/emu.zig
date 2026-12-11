@@ -399,6 +399,19 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // through to the generic classifier.
     const low5: u32 = head & 0x1F;
     if (low5 == 0x10 and bundle.len >= 2) {
+        // 1060: 0x1E04 (00400010 65660013), any p: e2 <- Y:[e2], s2 <- X:[A12].  Only that word.
+        if (head == 0x00400010 and bundle[1] == 0x65660013) {
+            const y: u32 = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
+            const x: u32 = (state.readX(state.a[12]) orelse 0) & M24;
+            state.e[2] = y;
+            state.s[2] = x;
+            return;
+        }
+        // 1061: 0x1E06 (00144610 401401e0), any p: e3 <- 0x4E02 whatever the seeds.  Only that word.
+        if (head == 0x00144610 and bundle[1] == 0x401401E0) {
+            state.e[3] = 0x4E02;
+            return;
+        }
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         if (s_class == 0b101) return execAgu10r(gpa, state, bundle);
         if (s_class == 0b001) return execLdi2(gpa, state, bundle);
@@ -9150,4 +9163,24 @@ test "0x1E3C's x18 copies s6 into s2 and clears s8 (fact 1059)" {
     try executeBundle(testing.allocator, &state, &.{ 0x0E000018, 0x6804E800, 0x00040001, 0x81044118 });
     try testing.expectEqual(@as(u32, 0x623), state.s[2]);
     try testing.expectEqual(@as(u32, 0), state.s[8]);
+}
+
+test "0x1E04 loads e2 through itself from Y and s2 from X:[A12] (fact 1060)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x1020;
+    state.a[12] = 0x777;
+    try state.putY(testing.allocator, 0x1020, 0x6677);
+    try state.putX(testing.allocator, 0x777, 0x31A);
+    try executeBundle(testing.allocator, &state, &.{ 0x00400010, 0x65660013 });
+    try testing.expectEqual(@as(u32, 0x6677), state.e[2]);
+    try testing.expectEqual(@as(u32, 0x31A), state.s[2]);
+}
+
+test "0x1E06 sets e3 to 0x4E02 (fact 1061)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x1030;
+    try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
+    try testing.expectEqual(@as(u32, 0x4E02), state.e[3]);
 }
