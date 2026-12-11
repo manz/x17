@@ -138,7 +138,7 @@ def xseeded2(word, base):
     return p
 
 
-def yseeded(word, post=()):
+def yseeded(word, post=(), pre=()):
     """seeds, then Y:[e_k] = 0xE200 + k for k = 1..15 and X:[A17 = 0x600] = 0x5A5A (s15 as the
     scratch, reseeded), the word, then s3 <- X:0x600 and s4 <- X:[A17] before the dump."""
     p = Prog()
@@ -146,7 +146,7 @@ def yseeded(word, post=()):
     for k in range(1, 16):
         w += asm("ldi s15, #%#x" % (0xE200 + k)) + store(15, 0x1000 + 0x10 * k)
     w += asm("ldi s15, #0x5A5A", "lda A17, #0x600", "stx A17, s15",
-             "ldi s15, #0xF23", "lde e1, #0x1010") + [NOP, NOP]
+             "ldi s15, #0xF23", "lde e1, #0x1010", *pre) + [NOP, NOP]
     w += word + [NOP, NOP] + asm("lda A1, #0x600", "xld10 s0, #1, #0, s3, #0",
                                  "xld10 s0, #1, #0, s4, #4", *post)
     end = p.put(0, w)
@@ -574,6 +574,17 @@ PROBES = {
     # 0x19F (the x00 that should take the body every live packet) on p10 = 0 / 1: landing sled
     **{"x19f%d" % v: sled_low([0x00A55000, 0x01D00080, 0x00540000, 0x00B00003, 0xA8600000,
                                0x0700000A, 0x000E8004], 10, v) for v in (0, 1)},
+    # 0x1331 (plog-like) on p6 / p12 presets
+    **{"x1331_%d%d" % (a, b): straight([0x300BB1CB], ("ptst p6, s5, #1, #%#x" % (0x0F if a else 0x0B),
+                                                      "ptst p12, s5, #1, #%#x" % (0x0F if b else 0x0B)))
+       for a in (0, 1) for b in (0, 1)},
+    # 0x160 (reads Y:0x1081 in play) on p10 = 0 / 1, Y:[e_k] seeded
+    **{"x160_%d" % v: yseeded([0x000003F9, 0x0C0C5000, 0x003A9000, 0x92000000],
+                              pre=("ptst p10, s5, #1, #%#x" % (0x0F if v else 0x0B),)) for v in (0, 1)},
+    # 0x189 with p6 = 1: x17 says p10 <- !p10 (code 14, f 2, gate p6)
+    **{"x189t%d" % v: straight([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001],
+                               ("ptst p6, s5, #1, #0x0F", "ptst p10, s5, #1, #%#x" % (0x0F if v else 0x0B)))
+       for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
