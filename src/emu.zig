@@ -422,12 +422,19 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
-    // 1088, 1090, 1102, 1105, 1107: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C
-    // (8014206b) A8 / e3, 0x1E6B (8017a02b) A15 / e1, 0x1E6D (8012a02b) A5 / e1, 0x1E94
-    // (8011202b) A2 / e1, 0x1E9C (8015a02b) A11 / e1 (base e reads the frame's Y seed).  Only
-    // those five words.
-    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B or head == 0x8012A02B or head == 0x8011202B or head == 0x8015A02B)) {
-        state.a[(head >> 15) & 0x1F] = (state.getY(state.e[(head >> 5) & 0xF]) orelse 0) & 0xFFFF;
+    // 1088, 1090, 1102, 1105, 1107, 1108: head & 0xFFF07E1F == 0x8010200B is
+    // A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e and the other A kept).  Measured for A1..A15
+    // through e1, e2, e3, e6, e7, e9, e12; e13 (0x716) read something else and A16+ were not
+    // read back, so those stay refused.
+    if (bundle.len == 1 and head & 0xFFF07E1F == 0x8010200B) {
+        const dest: u32 = (head >> 15) & 0x1F;
+        const src: u32 = (head >> 5) & 0xF;
+        const src_ok = switch (src) {
+            1, 2, 3, 6, 7, 9, 12 => true,
+            else => false,
+        };
+        if (dest == 0 or dest > 15 or !src_ok) return RunError.UnknownForm;
+        state.a[dest] = (state.getY(state.e[src]) orelse 0) & 0xFFFF;
         return;
     }
     // 1101, 1104: 0x1D7B (00000010 a0064240) decrements e2 and writes p1 <- (new e2 > 0, signed
@@ -9491,6 +9498,35 @@ test "0x1DFE loads s8 from Y:[e3]'s low byte and sets e6 to e3 + 1 (fact 1107)" 
         try testing.expectEqual(@as(u32, 0x1E13), state.e[6]);
         try testing.expectEqual(@as(u32, 0x1E12), state.e[3]);
     }
+}
+
+test "the A <- Y:[e] form loads A<head[19:15]> through e<head[8:5]> (fact 1108)" {
+    for ([_]struct { w: u32, a: u5, e: u4 }{
+        .{ .w = 0x8014A0EB, .a = 9, .e = 7 },
+        .{ .w = 0x8013A18B, .a = 7, .e = 12 },
+        .{ .w = 0x8016212B, .a = 12, .e = 9 },
+        .{ .w = 0x8010A04B, .a = 1, .e = 2 },
+        .{ .w = 0x8010A0CB, .a = 1, .e = 6 },
+        .{ .w = 0x8017202B, .a = 14, .e = 1 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        for (1..16) |k| {
+            state.e[k] = @intCast(0x800 + k);
+            try state.putY(testing.allocator, @intCast(0x800 + k), @intCast(0xA000 + k));
+        }
+        state.a[3] = 0xBEEF;
+        try executeBundle(testing.allocator, &state, &.{c.w});
+        try testing.expectEqual(@as(u32, 0xA000) + c.e, state.a[c.a]);
+        if (c.a != 3) try testing.expectEqual(@as(u32, 0xBEEF), state.a[3]);
+    }
+}
+
+test "the A <- Y:[e] form refuses e13 and A16+ (fact 1108)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8014A1AB}));
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018202B}));
 }
 
 test "0x1E9C loads A11 from Y:[e1], the 1090 form (fact 1107)" {
