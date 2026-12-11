@@ -408,6 +408,8 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
+    // 1074: 0x1D9D (c923016d) changes no register in any frame.  Only that word.
+    if (bundle.len == 1 and head == 0xC923016D) return;
     // 1072: 0x1D84 (078081d5 c40aa800) starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
     // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
     // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
@@ -467,6 +469,9 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             if (bundle[1] >> 30 == 0b11) return execYpair(state, bundle);
         }
     }
+    // 1077: 0x1EDB (9ca00012 a0000003) changes no register in any frame; the x12 AGU rule wrote
+    // A6 <- 0 for it.  Only that word.
+    if (bundle.len == 2 and head == 0x9CA00012 and bundle[1] == 0xA0000003) return;
     if (low5 == 0x12 and bundle.len == 2 and bundle[1] & 0xE1F00000 == 0x20000000 and (bundle[1] >> 19) & 1 == 1) {
         return execTst(state, bundle);
     }
@@ -9357,4 +9362,15 @@ test "0x1D84's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
     var plain = State{};
     defer plain.deinit(testing.allocator);
     _ = try runFrom(testing.allocator, &plain, &prog, 0, 200);
+}
+
+test "0x1D9D and 0x1EDB change no register (facts 1074, 1077)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[6] = 0x260;
+    state.s[3] = 0x323;
+    try executeBundle(testing.allocator, &state, &.{0xC923016D});
+    try executeBundle(testing.allocator, &state, &.{ 0x9CA00012, 0xA0000003 });
+    try testing.expectEqual(@as(u32, 0x260), state.a[6]);
+    try testing.expectEqual(@as(u32, 0x323), state.s[3]);
 }
