@@ -1768,9 +1768,11 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             if (state.p[c] == 0) state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         },
         // 888: a call: two delay bundles, then the target; 911's return comes back after the
-        // delay bundles.  A call inside a call is unmeasured: refused.
+        // delay bundles.  1042: a call with a link still open replaces it (one link register:
+        // live takes 0x2BC's call after 0xCF7's, whose return point never runs); a call in
+        // another's delay bundles stays refused.
         4 => {
-            if (state.link != null or state.call_pending) return RunError.UnknownForm;
+            if (state.call_pending) return RunError.UnknownForm;
             state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
             state.call_pending = true;
         },
@@ -2372,9 +2374,9 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         @as(i32, @intCast(off_bits));
     const mode: u32 = (head >> 21) & 0x1F;
     // 310, 967: mode 4 calls the arm's base (928) + imm[20:5] whatever p holds, after two delay
-    // bundles; an x00 control 5 returns past them.  A call inside a call is refused as for 888's.
+    // bundles; an x00 control 5 returns past them.  An open link is replaced (1042).
     if (mode == 4) {
-        if (state.link != null or state.call_pending) return RunError.UnknownForm;
+        if (state.call_pending) return RunError.UnknownForm;
         const target: usize = state.call_base + off_bits;
         state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
         state.call_pending = true;
@@ -2557,9 +2559,9 @@ fn x16Jump(state: *State, bundle: []const u32) RunError!void {
 
 /// 923, 924: x16 with S1[23:21] = 001, S2[31] = 1 and S2[29] = 0 calls the arm's base (928) +
 /// S2[21:9] after two delay bundles, linking past them (0x4CD calls 0x1F4A).  Its other
-/// slots are unmeasured; a call inside a call is refused as for 888's.
+/// slots are unmeasured; an open link is replaced (1042).
 fn x16Call(state: *State, bundle: []const u32) RunError!void {
-    if (state.link != null or state.call_pending) return RunError.UnknownForm;
+    if (state.call_pending) return RunError.UnknownForm;
     const target: usize = state.call_base + ((bundle[2] >> 9) & 0x1FFF);
     state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
     state.call_pending = true;
@@ -8813,4 +8815,14 @@ test "0x2B5's x16 loads A4 with its immediate (fact 1041)" {
     state.a[4] = 0x240;
     try executeBundle(testing.allocator, &state, &.{ 0x44029536, 0x00040052, 0xE1A70019 });
     try testing.expectEqual(@as(u32, 0x14A9), state.a[4]);
+}
+
+test "a call with a link open replaces it (fact 1042)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.link = 0xCFE;
+    state.pc = 0x2BC;
+    try executeBundle(testing.allocator, &state, &.{0x4083dc2b});
+    try testing.expect(state.call_pending);
+    try testing.expectEqual(@as(?i32, 0x1EE1 - 0x2BC), state.pending_jmp_offset);
 }
