@@ -4322,6 +4322,14 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const w1_class: u32 = (bundle[1] >> 29) & 0x7;
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
+    // 1047: 0x1F0C's x19 (9884b9f9 3f9c0002 80d40001 c0050001) leaves the frame on p3 = 1
+    // (target unmeasured: refused); on p3 = 0 it runs s9 <- s6 - s7 and A10 <- A10 + 1.
+    if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
+        if (state.p[3] != 0) return RunError.UnknownForm;
+        state.s[9] = (state.s[6] -% state.s[7]) & M24;
+        state.a[10] = (state.a[10] +% 1) & 0xFFFF;
+        return;
+    }
     // 1037: 0xCB3's x19 (80000019 28cc020e 000d0000 fa000001) stops when p1 = 1 (no dump,
     // one-hot over p1..p15); with p1 = 0 it runs e13 <- e13 - 1 and R13 <- the new e13.  The
     // stop is refused; only that word is admitted.
@@ -8884,4 +8892,18 @@ test "0x1EF3's x17 counts e5 down into p3 (fact 1046)" {
         try testing.expectEqual(@as(u32, 0xEA8B), state.s[11]);
         try testing.expectEqual(@as(u32, 0x778), state.a[8]);
     }
+}
+
+test "0x1F0C's x19 falls through on p3 clear with s9 <- s6 - s7 (fact 1047)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const w = [_]u32{ 0x9884B9F9, 0x3F9C0002, 0x80D40001, 0xC0050001 };
+    state.s[6] = 0x623;
+    state.s[7] = 0x723;
+    state.a[10] = 0x2A0;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 0xFFFF00), state.s[9]);
+    try testing.expectEqual(@as(u32, 0x2A1), state.a[10]);
+    state.p[3] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
 }
