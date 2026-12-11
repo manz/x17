@@ -3517,15 +3517,15 @@ test "0x0F with a class-001 second sets p<w1[28:25]> when R<head[28:25]> and R<w
     }
 }
 
-test "0x10's class-011 pair loads R6 from Y:[e<S[28:25]>] with S[19:16] = 6" {
-    // fact 828: head[23:22] does not move the R; the e pointer does not step.
+test "0x10's class-011 pair with S[14:11] = 0 loads no R (fact 1021)" {
+    // 1021 retracts 828's R6; the e pointer does not step.
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
     state.e[3] = 0x2C01;
     try state.y_mem.put(gpa, 0x2C01, 0x5678);
     _ = try emu.runFrom(gpa, &state, &.{ 0x01400010, 0x66060000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    try testing.expectEqual(@as(u32, 0x5678), state.r[6]);
+    try testing.expectEqual(@as(u32, 0), state.r[6]);
     try testing.expectEqual(@as(u32, 0x2C01), state.e[3]);
 }
 

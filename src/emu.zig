@@ -4121,9 +4121,9 @@ fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     state.yd = v; // 571
 }
 
-/// 0x10 with a class-011 second, S[7] = 0: e<S[6:3]> <- #head[20:5] (835), and 876's X load.  Fact 828: S[19:16] = 6
-/// also loads R6 <- Y:[e<S[28:25]>] (head[23:22] does not move the R; which field names it is
-/// open); 5 writes R6 another value (0 seen) and is refused.  Other codes keep the e write
+/// 0x10 with a class-011 second, S[7] = 0: e<S[6:3]> <- #head[20:5] (835), and 876's X load.  S[19:16] = 6
+/// also loads R<S[14:11]> <- Y:[e<S[28:25]>] (1021, retracting 828's R6); 5 writes R6 another
+/// value (0 seen) and is refused.  Other codes keep the e write
 /// alone (own-pair's 4 is measured on e only; their R effects are unmapped).
 fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
@@ -4133,10 +4133,10 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     switch ((s1 >> 16) & 0xF) {
         5 => return RunError.UnknownForm,
         // 1021: the R is R<S[14:11]> (1 and 2 measured; 0x208D's 1 feeds the lookups' R1).
-        // S[14:11] = 0 keeps 828's R6, though 1021's S[14:11] = 0 split wrote no R1..R15.
+        // S[14:11] = 0 writes no R1..R15; 828's R6 was retracted on a rerun of its word.
         6 => {
             const rd: u32 = (s1 >> 11) & 0xF;
-            state.r[if (rd == 0) 6 else rd] = (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
+            if (rd != 0) state.r[rd] = (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
         },
         else => {},
     }
