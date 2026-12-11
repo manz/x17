@@ -686,6 +686,13 @@ PROBES = {
     # R8 <- Y:[e3] (891) = 0xE203 in this frame
     **{"xc73y%s" % nm: yseeded([0x6A000019, 0x00070816, 0x00022008, 0x27D38000], pre=pre)
        for nm, pre in (("", ()), ("_r5", ("rimm R5, #0x10",)), ("_e3", ("lde e3, #0x1040",)))},
+    # 0x2079 st.wr #4, e1, s4: x17 stores Y:[e1]; live has the value one word up.  e1 = 0x7A0,
+    # Y:0x79F..0x7A1 cleared, s4 = 0x4321; after: s3 <- Y:0x79F, s5 <- Y:0x7A0, s6 <- Y:0x7A1
+    "xstwr": straight(store(0, 0x79F) + store(0, 0x7A0) + store(0, 0x7A1)
+                      + asm("lde e1, #0x7A0", "ldi s4, #0x4321") + [NOP, NOP]
+                      + [0x2000008F, 0x20838000] + [NOP, NOP]
+                      + asm("lde e2, #0x79F", "yld10 s3, e2", "lde e2, #0x7A0", "yld10 s5, e2",
+                            "lde e2, #0x7A1", "yld10 s6, e2")),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
