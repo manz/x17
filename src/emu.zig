@@ -701,6 +701,19 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return execX00(gpa, state, bundle);
     }
     if (low5 == 0x04 and bundle.len >= 6) {
+        // 1044: 0x1EE9 (a0000004 00000582 00060000 00280003 00102828 09404000), any p:
+        // s5 <- X:[A8] (A8 kept), e5 <- R4, A3 <- A3 + 1, R5 <- the new A3, operands read
+        // first.  Only that word is admitted.
+        if (head == 0xA0000004 and bundle[1] == 0x00000582 and bundle[2] == 0x00060000 and bundle[3] == 0x00280003 and bundle[4] == 0x00102828 and bundle[5] == 0x09404000) {
+            const x: u32 = (state.readX(state.a[8]) orelse 0) & M24;
+            const r4: u32 = state.r[4];
+            const a3: u32 = (state.a[3] +% 1) & 0xFFFF;
+            state.s[5] = x;
+            state.e[5] = r4;
+            state.a[3] = a3;
+            state.r[5] = a3;
+            return;
+        }
         return execX04Agu(gpa, state, bundle);
     }
     if (low5 == 0x0E and bundle.len >= 2) {
@@ -8828,4 +8841,19 @@ test "a jmp mode 4 call is absolute and replaces an open link (fact 1042)" {
     try executeBundle(testing.allocator, &state, &.{0x4083dc2b});
     try testing.expect(state.call_pending);
     try testing.expectEqual(@as(?i32, 0x1EE1 - 0x2BC), state.pending_jmp_offset);
+}
+
+test "0x1EE9's x04 loads s5 from X:[A8] and steps A3 into R5 (fact 1044)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[8] = 0x280;
+    state.a[3] = 0x230;
+    state.r[4] = 0x3004;
+    try state.putX(testing.allocator, 0x280, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &.{ 0xA0000004, 0x00000582, 0x00060000, 0x00280003, 0x00102828, 0x09404000 });
+    try testing.expectEqual(@as(u32, 0x5A3C), state.s[5]);
+    try testing.expectEqual(@as(u32, 0x3004), state.e[5]);
+    try testing.expectEqual(@as(u32, 0x231), state.a[3]);
+    try testing.expectEqual(@as(u32, 0x231), state.r[5]);
+    try testing.expectEqual(@as(u32, 0x280), state.a[8]);
 }
