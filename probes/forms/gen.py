@@ -618,6 +618,11 @@ PROBES = {
                      ("1a48", [0x000059C0, 0xC5340008, 0x00030243, 0x00000001, 0x00100000, 0x06000000, 0x0000D002]),
                      ("b95", [0xC08294E6]), ("b98", [0x9C05D7F5, 0x300003E0]),
                      ("13ad", [0x2989D1CB]), ("13ae", [0x687E0E4B]))},
+    # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
+    **{"x42b_%d%d" % (a, b): straight([0x1C029538, 0x00000002, 0x8500C0C0, 0x60000009],
+                                      ("ptst p8, s5, #1, #%#x" % (0x0F if a else 0x0B),
+                                       "ptst p3, s5, #1, #%#x" % (0x0F if b else 0x0B)))
+       for a, b in ((1, 0), (0, 1))},
     **{"x10cbs%d" % v: sled_low([0x005001D7, 0x8002A060, 0xC0005401], 14, v) for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
