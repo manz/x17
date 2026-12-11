@@ -5028,7 +5028,14 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const w = bundle[1];
         // 935: with S[3:0] = 4 and S[9] = 0 (0x1F5B), s<head[24:21]> <- e<S[8:5]> as it stood
         // before the bundle.  Other S[3:0] values give other words (OPEN, not modelled).
-        const s_copy: ?u32 = if (w >> 29 == 1 and w & 0xF == 4 and (w >> 9) & 1 == 0) state.e[(w >> 5) & 0xF] else null;
+        // 989: S[3:0] = 2 with S[9] = 1 and S[8:5] = 0 (0x13BA, head[24:21] = 6) copies R6, as
+        // it stood before the bundle; whether R's index follows the s dest is unmeasured.
+        const s_copy: ?u32 = if (w >> 29 == 1 and w & 0xF == 4 and (w >> 9) & 1 == 0)
+            state.e[(w >> 5) & 0xF]
+        else if (w >> 29 == 1 and w & 0x3EF == 0x202 and (head >> 21) & 0xF == 6)
+            state.r[6]
+        else
+            null;
         defer if (s_copy) |v| {
             if ((head >> 21) & 0xF != 0) state.s[(head >> 21) & 0xF] = v;
         };
@@ -8348,4 +8355,14 @@ test "x00 ctl 0x0F falls through on p clear; in play a park resumes, or ends the
     on.packet_end_at = on.pc;
     try executeBundle(testing.allocator, &on, &b);
     try testing.expect(on.end_pending);
+}
+
+test "st pair 0x13BA copies R6 into s6 (fact 989)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[6] = 0x777;
+    state.e[1] = 0x555;
+    state.s[12] = 0x666;
+    try executeBundle(testing.allocator, &state, &.{ 0x2cc5d9cf, 0x20000202 });
+    try testing.expectEqual(@as(u32, 0x777), state.s[6]);
 }
