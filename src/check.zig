@@ -14,7 +14,9 @@
 //!
 //! Values are JSON integers or "0x" strings.  `known` narrows a bank's compare mask ("lo16":
 //! only the low 16 bits were read back).  `jump`, when present, is the taken offset in
-//! syllables (null: fell through).  A frame whose `result` is not "done" is skipped.
+//! syllables (null: fell through).  `clobbered` lists registers whose pre value the probe
+//! overwrote before the bundle ran; they count as unmeasured.  A frame whose `result` is not
+//! "done" is skipped.
 
 const std = @import("std");
 const emu = @import("emu");
@@ -116,6 +118,29 @@ fn bankMask(frame: Value, b: Bank) u32 {
     return fullMask(b);
 }
 
+/// Whether the frame's `clobbered` list (e.g. ["s9","e1","R6"]) names this register: the probe
+/// overwrote it after reading it, so the bundle ran on something else and its pre value is unknown.
+fn clobbered(frame: Value, b: Bank, i: usize) bool {
+    const list = field(frame, "clobbered") orelse return false;
+    if (list != .array) return false;
+    for (list.array.items) |item| {
+        if (item != .string or item.string.len < 2) continue;
+        const name = item.string;
+        const bank: ?Bank = switch (std.ascii.toLower(name[0])) {
+            's' => .s,
+            'e' => .e,
+            'r' => .r,
+            'a' => .a,
+            'p' => .p,
+            else => null,
+        };
+        if (bank != b) continue;
+        const k = std.fmt.parseInt(usize, name[1..], 10) catch continue;
+        if (k == i) return true;
+    }
+    return false;
+}
+
 /// Poisoned state with the frame's measured pre values and memory on top.
 fn buildState(gpa: std.mem.Allocator, frame: Value, q: usize, seed: u64) !emu.State {
     var st = emu.State{};
@@ -127,6 +152,7 @@ fn buildState(gpa: std.mem.Allocator, frame: Value, q: usize, seed: u64) !emu.St
         if (arr != .array) continue;
         for (arr.array.items, 0..) |item, i| {
             if (i >= bankWidth(b)) break;
+            if (clobbered(frame, b, i)) continue;
             if (num(item)) |v| setReg(&st, b, i, v);
         }
     };
@@ -345,6 +371,17 @@ test "check reads bundle words as hex without a 0x prefix" {
     const r = try runText("{\"words\":[\"ca62468b\"],\"post\":{\"s\":[0,0,0,\"0x1234\"]},\"result\":\"done\"}");
     defer testing.allocator.free(r.log);
     try testing.expectEqual(@as(usize, 1), r.sum.agree);
+}
+
+test "check treats clobbered pre registers as unmeasured" {
+    // alu s4 <- s3 + s3: with s3 clobbered, s4 depends on unmeasured state and is not compared.
+    const w = try asm_mod.assembleOne("alu s4, s3, s3, #0");
+    var buf: [256]u8 = undefined;
+    const line = try std.fmt.bufPrint(&buf, "{{\"words\":[\"{x}\"],\"pre\":{{\"s\":[0,0,0,1]}},\"post\":{{\"s\":[0,0,0,1,99]}},\"clobbered\":[\"s3\"],\"result\":\"done\"}}", .{w.slice()[0]});
+    const r = try runText(line);
+    defer testing.allocator.free(r.log);
+    try testing.expectEqual(@as(usize, 1), r.sum.agree);
+    try testing.expect(std.mem.indexOf(u8, r.log, "s4=?") != null);
 }
 
 test "check compares memory writes and the jump" {
