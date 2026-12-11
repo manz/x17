@@ -398,6 +398,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // returns the first match.  Discriminate by the S class before falling
     // through to the generic classifier.
     const low5: u32 = head & 0x1F;
+    // 1064: 0x1D75 (449a416d) changes no register and leaves p1 = 1, from p1 = 0 too.
+    // 1070: 0x1D8C (c682ad45) changes no register in any frame.  Only those words.
+    if (bundle.len == 1 and head == 0x449A416D) {
+        state.p[1] = 1;
+        return;
+    }
+    if (bundle.len == 1 and head == 0xC682AD45) return;
     if (low5 == 0x10 and bundle.len >= 2) {
         // 1060: 0x1E04 (00400010 65660013), any p: e2 <- Y:[e2], s2 <- X:[A12].  Only that word.
         if (head == 0x00400010 and bundle[1] == 0x65660013) {
@@ -524,6 +531,15 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
+        // 1065: 0x1D76 (00000396 93100008 6609e012) with p1 = 0: s2 <- e5, s3 <- s3 - 1.  p1 = 1
+        // also transfers control (target unmeasured): refused.  Only that word.
+        if (bundle[0] == 0x00000396 and bundle[1] == 0x93100008 and bundle[2] == 0x6609E012) {
+            if (state.p[1] != 0) return RunError.UnknownForm;
+            const e5: u32 = state.e[5];
+            state.s[3] = (state.s[3] -% 1) & M24;
+            state.s[2] = e5;
+            return;
+        }
         // 1039: 0xCE3 (00200016 01005000 01ffe638) with p1 = 0 loads s1 <- X:[A3] (16 bits, A3
         // not stepped), x16ld's mux 101.  p1 = 1 runs away in frames (likely the 917 stub's
         // q - 13 jump, unmeasured): refused.  Only that word is admitted.
@@ -578,6 +594,16 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             state.a[12] = (state.a[13] +% a15) & 0xFFFF;
             state.a[15] = a15;
             state.s[4] = y << 8;
+            return;
+        }
+        // 1066: 0x1D7D (80a00018 01430001 00028000 0c528000), any p: s5 <- 0, e5 <- e6, A3 <- A5.
+        // Only that word.
+        if (head == 0x80A00018 and bundle[1] == 0x01430001 and bundle[2] == 0x00028000 and bundle[3] == 0x0C528000) {
+            const e6: u32 = state.e[6];
+            const a5: u32 = state.a[5];
+            state.s[5] = 0;
+            state.e[5] = e6;
+            state.a[3] = a5;
             return;
         }
         // 1059: 0x1E3C (0e000018 6804e800 00040001 81044118), any p: s2 <- s6, s8 <- 0.  Only that
@@ -9196,4 +9222,39 @@ test "0x1E06 sets e3 to 0x4E02 (fact 1061)" {
     state.e[3] = 0x1030;
     try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
     try testing.expectEqual(@as(u32, 0x4E02), state.e[3]);
+}
+
+test "0x1D75 sets p1 and 0x1D8C changes nothing (facts 1064, 1070)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x323;
+    try executeBundle(testing.allocator, &state, &.{0x449A416D});
+    try testing.expectEqual(@as(u8, 1), state.p[1]);
+    try executeBundle(testing.allocator, &state, &.{0xC682AD45});
+    try testing.expectEqual(@as(u32, 0x323), state.s[3]);
+}
+
+test "0x1D76 copies e5 into s2 and counts s3 down on p1 clear (fact 1065)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const w = [_]u32{ 0x00000396, 0x93100008, 0x6609E012 };
+    state.e[5] = 0x1050;
+    state.s[3] = 0x323;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 0x1050), state.s[2]);
+    try testing.expectEqual(@as(u32, 0x322), state.s[3]);
+    state.p[1] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+}
+
+test "0x1D7D's x18 clears s5 and copies e6 and A5 (fact 1066)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 0x523;
+    state.e[6] = 0x1060;
+    state.a[5] = 0x250;
+    try executeBundle(testing.allocator, &state, &.{ 0x80A00018, 0x01430001, 0x00028000, 0x0C528000 });
+    try testing.expectEqual(@as(u32, 0), state.s[5]);
+    try testing.expectEqual(@as(u32, 0x1060), state.e[5]);
+    try testing.expectEqual(@as(u32, 0x250), state.a[3]);
 }
