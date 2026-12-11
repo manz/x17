@@ -587,6 +587,7 @@ PROBES = {
        for v in (0, 1)},
     # 0x10C6 / 0x10CB: does either jump (live skips 0x10CE..0x10D7)?  Landing sleds, p14 = v
     **{"x10c6s%d" % v: sled_low([0x00007FF6, 0x01180032, 0x80002400], 14, v) for v in (0, 1)},
+    **{"x10c1s%d" % v: sled_low([0x00000017, 0x00028039, 0x61915008], 14, v) for v in (0, 1)},
     **{"x10cbs%d" % v: sled_low([0x005001D7, 0x8002A060, 0xC0005401], 14, v) for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
