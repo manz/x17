@@ -550,6 +550,16 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         }
     }
     if (low5 == 0x18 and bundle.len >= 4) {
+        // 1040: 0xCF2 (80800018 80028024 0000a97b 00048100) loads s4 <- X:[A9 + e14] (old
+        // values), A9 <- A9 + e14 + 1, e14 <- 0xFFFF and p2 <- 0; no p gate.  Only that word.
+        if (head == 0x80800018 and bundle[1] == 0x80028024 and bundle[2] == 0x0000A97B and bundle[3] == 0x00048100) {
+            const addr: u32 = (state.a[9] +% state.e[14]) & 0xFFFF;
+            state.s[4] = (state.readX(addr) orelse 0) & M24;
+            state.a[9] = (addr +% 1) & 0xFFFF;
+            state.e[14] = 0xFFFF;
+            state.p[2] = 0;
+            return;
+        }
         const w3_class: u32 = (bundle[3] >> 29) & 0x7;
         const w1_mode: u32 = (bundle[1] >> 12) & 0x7;
         // Class 110's X store (599) is measured beside the p / multiply slots only.
@@ -8775,4 +8785,18 @@ test "0xCE3's x16 loads s1 from X:[A3] under p1 clear (fact 1039)" {
     try testing.expectEqual(@as(u32, 0x777), state.a[3]);
     state.p[1] = 1;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+}
+
+test "0xCF2's x18 loads s4 from X:[A9 + e14] and steps A9 past it (fact 1040)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[9] = 0x290;
+    state.e[14] = 0x10E0;
+    state.p[2] = 1;
+    try state.putX(testing.allocator, 0x1370, 0x4444);
+    try executeBundle(testing.allocator, &state, &.{ 0x80800018, 0x80028024, 0x0000A97B, 0x00048100 });
+    try testing.expectEqual(@as(u32, 0x4444), state.s[4]);
+    try testing.expectEqual(@as(u32, 0x1371), state.a[9]);
+    try testing.expectEqual(@as(u32, 0xFFFF), state.e[14]);
+    try testing.expectEqual(@as(u8, 0), state.p[2]);
 }
