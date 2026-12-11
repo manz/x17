@@ -490,6 +490,9 @@ PROBES = {
     "dce0": straight(LOOP10D8[4:7], ("lde e4, #0", "ptst p7, s5, #1, #0x0B")),
     "dcp5": straight([0x3282AD57, 0x9802A056, 0xC6044D01], ("ptst p5, s5, #1, #0x0B", "ptst p7, s5, #1, #0x0B")),
     "dch3": straight([0x3262AD57, 0x9802A076, 0xC6044D01], ("ptst p7, s5, #1, #0x0B",)),
+    # 0x115A x17 S1[22:20] = 010 in the straight frame (the dump is the marker past its
+    # shadow); run plain and with a stream queued
+    "w115a": straight([0x00029DD7, 0x38208000, 0xA0355202]),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
