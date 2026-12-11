@@ -490,6 +490,12 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         if (s_class == 0b001) return execX15Pt(gpa, state, bundle);
     }
     if (low5 == 0x16 and bundle.len >= 3) {
+        // 1041: 0x2B5 (44029536 00040052 e1a70019) writes A<2 * S1[2:0] + h[31]> = A4 <-
+        // #h[20:5] = 0x14A9 and nothing else, in any p.  Only that word is admitted.
+        if (head == 0x44029536 and bundle[1] == 0x00040052 and bundle[2] == 0xE1A70019) {
+            state.a[4] = (head >> 5) & 0xFFFF;
+            return;
+        }
         const s2_class: u32 = (bundle[2] >> 29) & 0x7;
         const s2_mode: u32 = (bundle[2] >> 16) & 0x1F;
         const s1_class16: u32 = (bundle[1] >> 29) & 0x7;
@@ -8799,4 +8805,12 @@ test "0xCF2's x18 loads s4 from X:[A9 + e14] and steps A9 past it (fact 1040)" {
     try testing.expectEqual(@as(u32, 0x1371), state.a[9]);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[14]);
     try testing.expectEqual(@as(u8, 0), state.p[2]);
+}
+
+test "0x2B5's x16 loads A4 with its immediate (fact 1041)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[4] = 0x240;
+    try executeBundle(testing.allocator, &state, &.{ 0x44029536, 0x00040052, 0xE1A70019 });
+    try testing.expectEqual(@as(u32, 0x14A9), state.a[4]);
 }
