@@ -411,10 +411,17 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
-    // 1088, 1090: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C (8014206b) A8 / e3,
-    // 0x1E6B (8017a02b) A15 / e1 (base e reads the frame's Y seed).  Only those two words.
-    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B)) {
+    // 1088, 1090, 1102: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C (8014206b)
+    // A8 / e3, 0x1E6B (8017a02b) A15 / e1, 0x1E6D (8012a02b) A5 / e1 (base e reads the frame's Y
+    // seed).  Only those three words.
+    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B or head == 0x8012A02B)) {
         state.a[(head >> 15) & 0x1F] = (state.getY(state.e[(head >> 5) & 0xF]) orelse 0) & 0xFFFF;
+        return;
+    }
+    // 1101: 0x1D7B (00000010 a0064240) decrements e2 (7 -> 6, 0x88 -> 0x87); nothing else seen.
+    // Only that word.
+    if (bundle.len == 2 and head == 0x00000010 and bundle[1] == 0xA0064240) {
+        state.e[2] = (state.e[2] -% 1) & 0xFFFF;
         return;
     }
     // 1074: 0x1D9D (c923016d) changes no register in any frame.  Only that word.
@@ -9492,6 +9499,28 @@ test "0x1F1C at packet_end_at waits once for the next packet, then runs on" {
     state.stream_starved = false;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expect(!state.stream_starved);
+}
+
+test "0x1E6D loads A5 from Y:[e1], the 1090 form (fact 1102)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x801;
+    try state.putY(testing.allocator, 0x800, 0x1234);
+    try state.putY(testing.allocator, 0x801, 0x4321);
+    try executeBundle(testing.allocator, &state, &.{0x8012A02B});
+    try testing.expectEqual(@as(u32, 0x4321), state.a[5]);
+    try testing.expectEqual(@as(u32, 0), state.a[15]);
+}
+
+test "0x1D7B decrements e2 and nothing else (fact 1101)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x88;
+    state.e[3] = 0x55;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000010, 0xA0064240 });
+    try testing.expectEqual(@as(u32, 0x87), state.e[2]);
+    try testing.expectEqual(@as(u32, 0x55), state.e[3]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
 test "0x1E6B loads A15 from Y:[e1], 0xC4C's form (fact 1090)" {
