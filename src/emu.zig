@@ -2357,11 +2357,14 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const p_val: u32 = state.p[pred_idx];
     // 972: mode 15 falls through on p clear; 974: mode 12 on p set.  Taken, they land at
     // neither W + imm nor base + imm (974); 983: a taken 15 runs its two slots, then wedges.
-    if (mode == 15 or mode == 12) {
-        if ((p_val != 0) == (mode == 15)) return RunError.UnknownForm;
+    // 1004: live, 0x1319's taken mode 12 runs its two slots and lands at W + imm.  974's frame
+    // (0x658000CB, imm 6) landed elsewhere when taken; the live reach is taken as the rule.
+    if (mode == 15) {
+        if (p_val != 0) return RunError.UnknownForm;
         return;
     }
     const taken: bool = switch (mode) {
+        12 => p_val == 0,
         1 => true,
         2 => p_val == 0,
         // 982: mode 22 is mode 3's relative jump on p set, two slots.
@@ -8272,8 +8275,6 @@ test "jmp mode 12 falls through on p set (fact 974)" {
     state.p[9] = 1;
     try executeBundle(testing.allocator, &state, &.{0x658000cb});
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    state.p[9] = 0;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x658000cb}));
 }
 
 test "ptst row 010 rel 10 sets p (fact 981)" {
@@ -8379,4 +8380,15 @@ test "x19k beside its X store loads A with the store pointer + 1 (fact 994)" {
     try testing.expectEqual(@as(u32, 0x2A1), state.a[1]);
     try testing.expectEqual(@as(u32, 0x2A0), state.a[10]);
     try testing.expectEqual(@as(u32, 0x109F), state.e[1]);
+}
+
+test "jmp mode 12 with p clear jumps W + imm after two slots (fact 1004)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{0x5980008b});
+    try testing.expectEqual(@as(?i32, 4), state.pending_jmp_offset);
+    state.pending_jmp_offset = null;
+    state.p[6] = 1;
+    try executeBundle(testing.allocator, &state, &.{0x5980008b});
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
