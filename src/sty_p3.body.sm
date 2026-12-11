@@ -1,0 +1,23 @@
+.const PTST = 0x0B
+.const EQ4 = 29
+        ldi s4, #0
+        ptst p3, s0, #EQ4, #PTST  ; p3 = 1, the other p's as at reset
+        ldi s14, #1
+        ldi s3, #0x0AB
+        lde e8, #0x2C00
+        lde e7, #0x2B00
+        lde e5, #0x2B40
+        ldi s4, #128
+        x17.styi e7, #3, #0, e7   ; alone, S1[2:0] = 3
+        ldi s5, #0x1111           ; reached past the bundle
+        lde e6, #0x2E68
+        x17.sty e6, #5, #0
+        x02.esrc s6, e7
+        x02.esrc s7, e8
+        x16.aset #2, #0x600
+        x02.vs s0, A5, A5, A0, A5, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #3, #0, #0, R0  ; X:[A5++] <- s3
+        x02.vs s0, A5, A5, A0, A5, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #4, #0, #0, R0  ; X:[A5++] <- s4
+        x02.vs s0, A5, A5, A0, A5, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #5, #0, #0, R0  ; X:[A5++] <- s5
+        x02.vs s0, A5, A5, A0, A5, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #6, #0, #0, R0  ; X:[A5++] <- s6
+        x02.vs s0, A5, A5, A0, A5, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0  ; X:[A5++] <- s7
+        x17.halt

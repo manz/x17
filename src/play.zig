@@ -41,6 +41,8 @@ pub const Options = struct {
     /// p is unknown; silicon reads p1 = 0, p2..p15 = 1 after an init pass (803), so a caller
     /// matching that passes 0xFFFC.
     p_entry: u16 = 0,
+    /// The q whose x00 ctl 0x0F park ends a packet (990); null resumes every park.
+    packet_end_at: ?usize = null,
     /// The configure mode whose Y map the DSP sees (fact 960); null takes the image's `.mode`,
     /// and with neither Y stays flat.
     mode: ?u8 = null,
@@ -376,6 +378,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     if (opts.trap_list) |tl| h.state.on_unknown = .{ .ctx = tl, .f = TrapList.hook };
     // 986: live runs past the decoder's S1[22:20] = 010 stops.
     h.state.resume_after_wait = true;
+    h.state.packet_end_at = opts.packet_end_at;
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;

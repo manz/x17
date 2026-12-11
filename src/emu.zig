@@ -151,6 +151,9 @@ pub const State = struct {
     /// releases (live runs past 0x115A, fact 986): the run goes on after the two-bundle shadow,
     /// the first shadow bundle's Y stores lost (465).  Off, the run ends there as measured.
     resume_after_wait: bool = false,
+    /// Play's packet end (987, 990): a parked x00 ctl 0x0F at this q ends the packet; parks
+    /// elsewhere resume after their slots.  Null: every park resumes.
+    packet_end_at: ?usize = null,
 
     pub fn deinit(self: *State, gpa: std.mem.Allocator) void {
         self.y_mem.deinit(gpa);
@@ -1773,14 +1776,15 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             state.next_arm_parks = true;
         },
         // 987: 0x00 ctl 0x0F parks on p<w4[31:28]> (0x1BC, p13: set parked with no done
-        // bit, clear fell through).  Play reads the park as the decoder's end of packet: two
-        // slots, then the halt, as ctl 6; elsewhere the parked run is refused.
+        // bit, clear fell through).  990: live resumes a park at its fall-through (0x113C,
+        // p7 set, runs on to 0x1150).  Play resumes every park but the one at packet_end_at,
+        // which ends the packet as ctl 6's END; frames refuse the parked run.
         0xF => {
             if (x01) return RunError.UnknownForm;
             const c: u32 = bundle[4] >> 28;
             if (state.p[c] != 0 or c == 0) {
                 if (!state.resume_after_wait) return RunError.UnknownForm;
-                state.end_pending = true;
+                if (state.packet_end_at == state.pc) state.end_pending = true;
             }
         },
         0, 0xC, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
@@ -8328,7 +8332,7 @@ test "resume_after_wait runs past the 010 stop, its first shadow store lost (fac
     while (it.next()) |v| try testing.expect(v.* != 0x77);
 }
 
-test "x00 ctl 0x0F falls through on p clear, ends the packet in play on p set (fact 987)" {
+test "x00 ctl 0x0F falls through on p clear; in play a park resumes, or ends the packet at packet_end_at (fact 987, 990)" {
     const b = [_]u32{ 0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000 };
     var off = State{};
     defer off.deinit(testing.allocator);
@@ -8339,6 +8343,9 @@ test "x00 ctl 0x0F falls through on p clear, ends the packet in play on p set (f
     on.p[13] = 1;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &on, &b));
     on.resume_after_wait = true;
+    try executeBundle(testing.allocator, &on, &b);
+    try testing.expect(!on.end_pending);
+    on.packet_end_at = on.pc;
     try executeBundle(testing.allocator, &on, &b);
     try testing.expect(on.end_pending);
 }
