@@ -52,6 +52,9 @@ pub const Options = struct {
     /// arms nothing (it queues its bytes and, 947, resumes that run if it parked on the
     /// stream), and feed N >= 2 arms one run.  Off: one run per packet.
     configure_arm: bool = false,
+    /// 1109: every packet's run enters at the arm entry on its own packet; the wait at
+    /// packet_end_at ends a packet instead of parking the run for the next one.
+    restart_each: bool = false,
     /// Play the image this many times on one engine: each later track reconfigures the host
     /// and reruns the init passes on the state the last track left (silicon resets only P,
     /// the image's X / Y sections and the stream enable, fact 958).
@@ -383,6 +386,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     // 986: live runs past the decoder's S1[22:20] = 010 stops.
     h.state.resume_after_wait = true;
     h.state.packet_end_at = opts.packet_end_at;
+    h.restart_each = opts.restart_each;
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;

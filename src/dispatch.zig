@@ -357,6 +357,7 @@ const play_params = clap.parseParamsComptime(
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each
     \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: .mode from the x17i, else 0); outside it stores drop and loads read 0
     \\    --configure-arm      945's arming: one run at configure, packet 1 only queued, then one run per packet
+    \\    --restart-each       every packet's run enters at the arm entry on its own packet; the --packet-end-at wait ends it
     \\    --profile <usize>    print the decoder's hot list, N rows per table: packets, P use, functions, blocks, bundles
     \\    --debug <str>        sidecar for --profile labels and lines (default: the image path with .json)
     \\<str>                    image path (.x17i)
@@ -415,7 +416,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--profile N [--debug FILE]] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--profile N [--debug FILE]] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -504,6 +505,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .unset = if (parsed.args.@"unset-reads" != 0) &unset else null,
         .poison = if (parsed.args.poison) |v| @intCast(v) else null,
         .configure_arm = parsed.args.@"configure-arm" != 0,
+        .restart_each = parsed.args.@"restart-each" != 0,
         .profile = if (parsed.args.profile != null) &prof else null,
     });
     defer res.deinit(gpa);
