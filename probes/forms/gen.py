@@ -625,6 +625,13 @@ PROBES = {
                      ("45f_c", [0x00000419, 0x53302000, 0x81008701, 0x81E78000]),
                      ("45f_d", [0x00000419, 0x53304000, 0x81008301, 0x81E78000]))},
     # 0x45F alone: seeds only, and X:[A_k] tagged 0x100 + k
+    # 0x46D (x17 S1 class 011, S2 class 100: no x17 rule): seeds, X tags, Y tags, jump sleds
+    "x46d": straight([0xA0200017, 0x60300002, 0x80202004]),
+    "x46dx": xseeded([0xA0200017, 0x60300002, 0x80202004], 0x0100),
+    "x46dy": yseeded([0xA0200017, 0x60300002, 0x80202004]),
+    **{"x46ds%d" % v: sled_low([0xA0200017, 0x60300002, 0x80202004], 14, v,
+                               pre=tuple("ptst p%d, s5, #1, #%#x" % (k, 0x0F if v else 0x0B)
+                                         for k in range(1, 16) if k not in (2, 14))) for v in (0, 1)},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
