@@ -643,6 +643,12 @@ PROBES = {
     **{"x46dr%s" % nm: sled_low([0xA0200017, 0x60300002, 0x80202004], 14, 1, pre=pre) for nm, pre in (
         ("1", ("rimm R1, #1",)), ("2", ("rimm R1, #2",)), ("3", ("rimm R1, #3",)),
         ("q", ("rimm R1, #0", "rimm R2, #3")))},
+    # 0x1F68 x17sty, R mux 5 with op h[10:5] = 0xE (unmeasured) beside the Y store
+    # Y:[e1] <- s5: e1 = 0x7A0 (cleared first), s1 = a; after, s3 <- Y:0x7A0.  Read R1 and s3.
+    **{"x1f68_%s" % nm: straight(store(0, 0x7A0) + asm("lde e1, #0x7A0", "ldi s1, #%#x" % a) + [NOP, NOP]
+                                 + [0x800001D7, 0xA8008800, 0x62001A0A] + [NOP, NOP]
+                                 + asm("lde e2, #0x7A0", "yld10 s3, e2"))
+       for nm, a in (("a", 0x0123), ("b", 0xF0F0), ("c", 0x0001))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
