@@ -411,10 +411,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
-    // 1088: 0xC4C (8014206b) A8 <- Y:[e3] (16 bits, e3 kept; base e3 = 0x1030 reads the frame's
-    // Y seed 0xE203).  Only that word.
-    if (bundle.len == 1 and head == 0x8014206B) {
-        state.a[8] = (state.getY(state.e[3]) orelse 0) & 0xFFFF;
+    // 1088, 1090: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C (8014206b) A8 / e3,
+    // 0x1E6B (8017a02b) A15 / e1 (base e reads the frame's Y seed).  Only those two words.
+    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B)) {
+        state.a[(head >> 15) & 0x1F] = (state.getY(state.e[(head >> 5) & 0xF]) orelse 0) & 0xFFFF;
         return;
     }
     // 1074: 0x1D9D (c923016d) changes no register in any frame.  Only that word.
@@ -569,7 +569,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
-        // 1039, 1073, 1076: x16 with S1 = 01005000 and p1 = 0 loads s<head[25:21]> <- X:[A<S2[7:4]>]
+        // 1039, 1073, 1076: x16 with S1 = 01005000 and p1 = 0 loads s<head[25:21]> <- X:[A<S2[8:4]>]
         // (16 bits, A kept): 0xCE3 s1 / A3, 0x1E49 s8 / A13, 0x1E5C s3 / A1.  p1 = 1 jumps away in
         // frames (target unmeasured): refused.  Only those three words.
         if (bundle[1] == 0x01005000 and ((bundle[0] == 0x00200016 and bundle[2] == 0x01FFE638) or
@@ -577,7 +577,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             (bundle[0] == 0x00600016 and bundle[2] == 0x01FFFC18)))
         {
             if (state.p[1] != 0) return RunError.UnknownForm;
-            const v: u32 = (state.readX(state.a[(bundle[2] >> 4) & 0xF]) orelse 0) & 0xFFFF;
+            const v: u32 = (state.readX(state.a[(bundle[2] >> 4) & 0x1F]) orelse 0) & 0xFFFF;
             const d: u32 = (bundle[0] >> 21) & 0x1F;
             if (d != 0 and d < 16) state.s[d] = v;
             return;
@@ -9482,4 +9482,15 @@ test "0x1F1C at packet_end_at waits once for the next packet, then runs on" {
     state.stream_starved = false;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expect(!state.stream_starved);
+}
+
+test "0x1E6B loads A15 from Y:[e1], 0xC4C's form (fact 1090)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x14EF;
+    state.e[3] = 0x1030;
+    try state.putY(testing.allocator, 0x14EF, 0x0008);
+    try executeBundle(testing.allocator, &state, &.{0x8017A02B});
+    try testing.expectEqual(@as(u32, 0x0008), state.a[15]);
+    try testing.expectEqual(@as(u32, 0), state.a[8]);
 }
