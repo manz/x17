@@ -585,6 +585,9 @@ PROBES = {
     **{"x189t%d" % v: straight([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001],
                                ("ptst p6, s5, #1, #0x0F", "ptst p10, s5, #1, #%#x" % (0x0F if v else 0x0B)))
        for v in (0, 1)},
+    # 0x10C6 / 0x10CB: does either jump (live skips 0x10CE..0x10D7)?  Landing sleds, p14 = v
+    **{"x10c6s%d" % v: sled_low([0x00007FF6, 0x01180032, 0x80002400], 14, v) for v in (0, 1)},
+    **{"x10cbs%d" % v: sled_low([0x005001D7, 0x8002A060, 0xC0005401], 14, v) for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
