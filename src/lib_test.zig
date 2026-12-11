@@ -4103,7 +4103,16 @@ test "no A index is masked to 4 bits (A has 32 registers)" {
     const src = @embedFile("emu.zig");
     var i: usize = 0;
     while (std.mem.indexOfPos(u8, src, i, "state.a[")) |at| : (i = at + 1) {
-        const close = std.mem.indexOfScalarPos(u8, src, at, ']') orelse break;
+        // The matching ']', past any nested index such as bundle[2].
+        var depth: usize = 0;
+        var close: usize = at + "state.a".len;
+        while (close < src.len) : (close += 1) {
+            if (src[close] == '[') depth += 1;
+            if (src[close] == ']') {
+                depth -= 1;
+                if (depth == 0) break;
+            }
+        }
         try testing.expect(std.mem.indexOf(u8, src[at..close], "& 0xF)") == null);
         try testing.expect(!std.mem.endsWith(u8, src[at..close], "& 0xF"));
     }
