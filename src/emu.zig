@@ -652,6 +652,21 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         try common.apply(gpa, state);
         if (handled) return;
     }
+    // 1055: 0x1E1E (000000e2 00000110 04402001 13033da3 88d85843 00001e80), any p:
+    // s8 <- Y:[e2][7:0] << 8 and e2 += 1, s2 <- 0, e6 <- e6 - 1, A15 <- A3 + A13, p1 <- 1,
+    // operands read first.  Only that word.
+    if (bundle.len >= 6 and head == 0x000000E2 and bundle[1] == 0x00000110 and bundle[2] == 0x04402001 and bundle[3] == 0x13033DA3 and bundle[4] == 0x88D85843 and bundle[5] == 0x00001E80) {
+        const e2: u32 = state.e[2];
+        const y: u32 = (state.getY(e2) orelse 0) & 0xFF;
+        const a15: u32 = (state.a[3] +% state.a[13]) & 0xFFFF;
+        state.s[8] = y << 8;
+        state.e[2] = (e2 +% 1) & 0xFFFF;
+        state.s[2] = 0;
+        state.e[6] = (state.e[6] -% 1) & 0xFFFF;
+        state.a[15] = a15;
+        state.p[1] = 1;
+        return;
+    }
     // 1053: 0x1E14 (00000003 2000f300 01580270 10001401 00020818 20900d00), any p: s1 <- -s1,
     // s3 <- e2 + R2, A12 <- A1, A5 <- A1 + 1, operands read first.  Only that word.
     if (bundle.len >= 6 and head == 0x00000003 and bundle[1] == 0x2000F300 and bundle[2] == 0x01580270 and bundle[3] == 0x10001401 and bundle[4] == 0x00020818 and bundle[5] == 0x20900D00) {
@@ -9023,4 +9038,22 @@ test "0x1E1A's x18 steps e6 and e3 with old values first (fact 1054)" {
     try testing.expectEqual(@as(u32, 0x1061), state.e[2]);
     try testing.expectEqual(@as(u32, 0x102F), state.e[6]);
     try testing.expectEqual(@as(u32, 0x2F1), state.a[3]);
+}
+
+test "0x1E1E reads a Y byte through e2 and sets p1 (fact 1055)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x1020;
+    state.e[6] = 0x1060;
+    state.s[2] = 0x223;
+    state.a[3] = 0x777;
+    state.a[13] = 0x2D0;
+    try state.putY(testing.allocator, 0x1020, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &.{ 0x000000E2, 0x00000110, 0x04402001, 0x13033DA3, 0x88D85843, 0x00001E80 });
+    try testing.expectEqual(@as(u32, 0x3C00), state.s[8]);
+    try testing.expectEqual(@as(u32, 0x1021), state.e[2]);
+    try testing.expectEqual(@as(u32, 0), state.s[2]);
+    try testing.expectEqual(@as(u32, 0x105F), state.e[6]);
+    try testing.expectEqual(@as(u32, 0xA47), state.a[15]);
+    try testing.expectEqual(@as(u8, 1), state.p[1]);
 }
