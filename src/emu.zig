@@ -2397,8 +2397,10 @@ fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const p_b: u32 = (s >> 11) & 0xF;
     const and_op = lut == 1 and (s >> 7) & 1 == 1;
     const one_op = lut == 5 and (s >> 7) & 1 == 0 and p_idx == 0 and p_b == 0;
-    if (dest_p != 0 and !and_op and !one_op) return RunError.UnknownForm;
-    const p_and: u8 = if (one_op) 1 else state.p[p_idx] & state.p[p_b];
+    // 1029: lut 010 with S[7] = 0 is OR (0xBEF: p3 <- p8 | p7, all four pairs).
+    const or_op = lut == 2 and (s >> 7) & 1 == 0;
+    if (dest_p != 0 and !and_op and !one_op and !or_op) return RunError.UnknownForm;
+    const p_and: u8 = if (one_op) 1 else if (or_op) state.p[p_idx] | state.p[p_b] else state.p[p_idx] & state.p[p_b];
     if (y_on) state.putY(gpa, y_addr, y_val) catch return RunError.OutOfMemory;
     if (dest_e != 0) state.e[dest_e] = (head >> 5) & 0xFFFF;
     if (dest_p != 0) state.p[dest_p] = p_and;
@@ -8662,4 +8664,17 @@ test "0x6A3's x19 loads s1 from Y:[e2] and steps e2 (fact 1027)" {
     try testing.expectEqual(@as(u32, 0x1031), state.e[2]);
     try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403 });
     try testing.expectEqual(@as(u32, 0x1032), state.e[2]);
+}
+
+test "x15pt lut 2 with S[7] = 0 ORs its p (fact 1029)" {
+    for ([_][3]u8{ .{ 0, 0, 0 }, .{ 0, 1, 1 }, .{ 1, 0, 1 }, .{ 1, 1, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[8] = c[0];
+        state.p[7] = c[1];
+        state.p[3] = 1 - c[2];
+        try executeBundle(testing.allocator, &state, &.{ 0x9c0278b5, 0x26e5ba41 });
+        try testing.expectEqual(c[2], state.p[3]);
+        try testing.expectEqual(@as(u32, 0x13C5), state.e[3]);
+    }
 }
