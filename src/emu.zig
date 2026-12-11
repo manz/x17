@@ -5206,6 +5206,14 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 /// Everything else is UnknownForm for now.
 fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 3) return RunError.UnknownForm;
+    // 1051: 0x1DFA (c0960017 100500a0 40000110), any p: A12 <- A12 + R8 and R8 <- the same sum,
+    // 16 bits.  Only that word.
+    if (bundle[0] == 0xC0960017 and bundle[1] == 0x100500A0 and bundle[2] == 0x40000110) {
+        const v: u32 = (state.a[12] +% state.r[8]) & 0xFFFF;
+        state.a[12] = v;
+        state.r[8] = v;
+        return;
+    }
     // 1049, 1050: 0x1F1C (60830017 40000000 41f14406) raises event bit 26 and blocks in every
     // frame, stream fed or not; live the bit is set and cleared every packet, so it is a request
     // the host answers (#h[20:5] = 0x1800, 6144 bits).  Play's host queues the whole packet
@@ -8923,4 +8931,14 @@ test "0x1F1C's host request runs on in play, refused in frames (facts 1049, 1050
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
     state.resume_after_wait = true;
     try executeBundle(testing.allocator, &state, &w);
+}
+
+test "0x1DFA's x17 adds R8 into A12 and R8 (fact 1051)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[12] = 0x2C0;
+    state.r[8] = 0x3008;
+    try executeBundle(testing.allocator, &state, &.{ 0xC0960017, 0x100500A0, 0x40000110 });
+    try testing.expectEqual(@as(u32, 0x32C8), state.a[12]);
+    try testing.expectEqual(@as(u32, 0x32C8), state.r[8]);
 }
