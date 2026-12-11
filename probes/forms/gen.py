@@ -749,6 +749,15 @@ PROBES = {
     "sc_1f1c": straight(STREAM_ON + [NOP] * 200 + [0xC0000016, 0x00040007, 0xE0000020]
                         + [0x60830017, 0x40000000, 0x41F14406] + [NOP, NOP]
                         + [0xC0000016, 0x00040005, 0xE00000B0]),
+    # 0x1F1C faults the engine in every frame: field splits to find the faulting field and,
+    # from any variant that runs, its slots
+    **{"f1f1c_%s" % nm: straight(w) for nm, w in (
+        ("imm0", [0x60800017, 0x40000000, 0x41F14406]),     # h[20:5] 0x1800 -> 0
+        ("hd0", [0x60030017, 0x40000000, 0x41F14406]),      # h[24:21] 4 -> 0
+        ("lo0", [0x60830017, 0x40000000, 0x41F10000]),      # S2[15:0] -> 0
+        ("mid0", [0x60830017, 0x40000000, 0x40004406]),     # S2[24:16] -> 0
+        ("s2z", [0x60830017, 0x40000000, 0x40000000]),      # S2 = class bits only
+        ("h0", [0x00830017, 0x40000000, 0x41F14406]))},     # h[31:29] 011 -> 000
     "lpctl": straight([NOP], tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2)),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
