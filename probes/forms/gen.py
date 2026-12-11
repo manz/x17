@@ -654,6 +654,10 @@ PROBES = {
     **{"x5ed_%s" % nm: straight([0xABA00017, 0x0310A812, 0x26000104],
                                 ("rimm R2, #%#x" % r, "ldi s3, #7", "ptst p1, s5, #1, #%#x" % pp))
        for nm, r, pp in (("p", 5, 0x0B), ("z", 0, 0x0B), ("n", 0xFFFF, 0x0F))},
+    # 0x208D pair: R6 <- Y:[e2] by fact 828's rule, but the lookups after it add R1.
+    # Y:[e2 = 0x1020] = 0xE202: which R takes it; split S[14:11] (1 -> 0) and S[22] (1 -> 0)
+    **{"x208d%s" % nm: yseeded([0x00200030, s1]) for nm, s1 in (
+        ("", 0x64460800), ("_b11", 0x64460000), ("_b22", 0x64060800), ("_r2", 0x64461000))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
