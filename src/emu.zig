@@ -4840,6 +4840,8 @@ fn execX19Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const v: u32 = switch (fn_op) {
         0 => state.e[x_src] & 0xFFFF,
         10 => ((if (y_src == 0) 0 else state.r[y_src]) +% imm) & 0xFFFF,
+        // 1031: fn 11 is y - i (0xC73: R5 - 4; e3 does not enter).
+        11 => ((if (y_src == 0) 0 else state.r[y_src]) -% imm) & 0xFFFF,
         else => return RunError.UnknownForm,
     };
     // 891: R<w1[16:13]> <- Y:[e<w3[28:25]>] with w2[3] = 1, w2[4] = w2[14] = 0 (flips killed
@@ -8677,4 +8679,15 @@ test "x15pt lut 2 with S[7] = 0 ORs its p (fact 1029)" {
         try testing.expectEqual(c[2], state.p[3]);
         try testing.expectEqual(@as(u32, 0x13C5), state.e[3]);
     }
+}
+
+test "x19imm fn 11 is y - i, its R load from the old e (fact 1031)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[5] = 0x10;
+    state.e[3] = 0x1040;
+    try state.putY(testing.allocator, 0x1040, 0xE204);
+    try executeBundle(testing.allocator, &state, &.{ 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 });
+    try testing.expectEqual(@as(u32, 0x000C), state.e[3]);
+    try testing.expectEqual(@as(u32, 0xE204), state.r[8]);
 }
