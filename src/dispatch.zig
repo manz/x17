@@ -12,6 +12,7 @@ const disasm = @import("disasm.zig");
 const fmt_mod = @import("fmt.zig");
 const doc = @import("doc.zig");
 const play_mod = @import("play.zig");
+const check_mod = @import("check.zig");
 const host_mod = @import("host");
 
 const Writer = std.Io.Writer;
@@ -35,6 +36,7 @@ pub const top = [_]Verb{
     .{ .name = "patch", .help = "copy an x17 image with a halt + 2 nops at a decoder q", .run = &cmdPatch },
     .{ .name = "play", .help = "run an x17 image over a packet file through the host model; writes PCM", .run = &cmdPlay },
     .{ .name = "fmt", .help = "format .sm files in place (--check: report only)", .run = &cmdFmt },
+    .{ .name = "check", .help = "replay measured frames (JSON lines) through the emulator; report agreement", .run = &cmdCheck },
     .{ .name = "disasm", .help = "decode syllables (hex arg or .bin file) to .sm", .run = &cmdDisasm },
     .{ .name = "forms", .help = "list known forms", .run = &cmdForms },
     .{ .name = "doc", .help = "print the SM1 instruction reference (--check <file>: diff only)", .run = &cmdDoc },
@@ -930,6 +932,30 @@ fn cmdDisasm(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
 // ---------------------------------------------------------------------------
 // Verb: forms
 // ---------------------------------------------------------------------------
+
+const check_params = clap.parseParamsComptime(
+    \\-h, --help               show this help
+    \\<str>
+    \\
+);
+
+fn cmdCheck(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
+    var iter: SliceIter = .{};
+    var parsed = try parseVerb(&check_params, gpa, args, "check", out, &iter);
+    defer parsed.deinit();
+    if (parsed.args.help != 0 or parsed.positionals[0] == null) {
+        try out.writeAll("usage: x17 check <frames.jsonl>\n");
+        return;
+    }
+    const path = parsed.positionals[0].?;
+    const text = readFileMax(gpa, path, 256 * 1024 * 1024) catch |e| {
+        try out.print("check: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
+        return e;
+    };
+    defer gpa.free(text);
+    const sum = try check_mod.checkAll(gpa, text, out);
+    if (sum.disagree > 0 or sum.bad > 0) return error.Disagree;
+}
 
 fn cmdForms(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
     _ = gpa;
