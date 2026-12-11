@@ -649,6 +649,11 @@ PROBES = {
                                  + [0x800001D7, 0xA8008800, 0x62001A0A] + [NOP, NOP]
                                  + asm("lde e2, #0x7A0", "yld10 s3, e2"))
        for nm, a in (("a", 0x0123), ("b", 0xF0F0), ("c", 0x0001))},
+    # 0x5ED x17rsub op 2 (unmeasured; op 0 is 872/878): R2 = 5 / 0 / -1 with p1 preset
+    # against the expected cond-13 (R2 >= 0) result, s3 = 7
+    **{"x5ed_%s" % nm: straight([0xABA00017, 0x0310A812, 0x26000104],
+                                ("rimm R2, #%#x" % r, "ldi s3, #7", "ptst p1, s5, #1, #%#x" % pp))
+       for nm, r, pp in (("p", 5, 0x0B), ("z", 0, 0x0B), ("n", 0xFFFF, 0x0F))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
