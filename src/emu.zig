@@ -2958,18 +2958,7 @@ fn execStreamRead(state: *State, bundle: []const u32) RunError!void {
         state.a[dest] = 0;
         return;
     }
-    if (state.stream_bit + count > state.stream.items.len * 8) {
-        state.stream_starved = true;
-        return;
-    }
-    var v: u32 = 0;
-    for (0..count) |_| {
-        const b = state.stream_bit;
-        const byte = state.stream.items[b >> 3];
-        v = (v << 1) | ((byte >> @intCast(7 - (b & 7))) & 1);
-        state.stream_bit += 1;
-    }
-    state.a[dest] = v;
+    state.a[dest] = streamBits(state, count) orelse return;
 }
 
 /// S1/S2 class 000 (fact 115, 122, 217): S2[3] latches xi <- S2[8:4];
@@ -4321,7 +4310,39 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (w2_class < 4 and w3_class == 0 and (w1_class == 1 or w1_class == 3 or w1_class == 4 or w1_class == 5 or w1_class == 7)) {
         return execX19K00(gpa, state, bundle);
     }
+    if (bundle[0] == 0x00000419 and bundle[1] & 0xF00FFFFF == 0x50004000 and bundle[2] & 0xFFFFF0FF == 0x81008001 and bundle[3] == 0x81E78000) {
+        return execX19Getb(state, bundle);
+    }
     return RunError.UnknownForm;
+}
+
+/// 1014, 1015: 0x45F's x19 (00000419 5kn04000 81008701 81E78000) reads the next w1[23:20] + 1
+/// stream bits, MSB first, into s<w1[27:24]> (the element tag, 4 bits into s3); w2[11:8] is
+/// inert, w1[15:12] = 2 wedged.  Only that word shape is admitted.  With the stream off it writes
+/// 0 and reads nothing (as getb, 783).
+fn execX19Getb(state: *State, bundle: []const u32) RunError!void {
+    const dest: u32 = (bundle[1] >> 24) & 0xF;
+    const count: usize = ((bundle[1] >> 20) & 0xF) + 1;
+    const v = streamBits(state, count) orelse return;
+    if (dest != 0) state.s[dest] = v;
+}
+
+/// The next `count` stream bits, MSB first, right-aligned (783); 0 with the stream off, and
+/// null with too few bits queued (784: the read waits, stream_starved set).
+fn streamBits(state: *State, count: usize) ?u32 {
+    if (!state.stream_on) return 0;
+    if (state.stream_bit + count > state.stream.items.len * 8) {
+        state.stream_starved = true;
+        return null;
+    }
+    var v: u32 = 0;
+    for (0..count) |_| {
+        const b = state.stream_bit;
+        const byte = state.stream.items[b >> 3];
+        v = (v << 1) | ((byte >> @intCast(7 - (b & 7))) & 1);
+        state.stream_bit += 1;
+    }
+    return v;
 }
 
 /// x19k (fact 235-240, 534): every slot reads before any writes, and all fire together.
@@ -8447,4 +8468,18 @@ test "tst compares A with #S[5:3] (fact 1011)" {
         try executeBundle(testing.allocator, &state, &.{ 0x3fc00012, c.s });
         try testing.expectEqual(@as(u8, @intFromBool(id != c.k)), state.p[c.p]);
     };
+}
+
+test "0x45F's x19 reads w1[23:20] + 1 stream bits into s<w1[27:24]> (facts 1014, 1015)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.stream.appendSlice(testing.allocator, &.{ 0x11, 0x22 });
+    state.stream_on = true;
+    state.stream_bit = 3;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 });
+    try testing.expectEqual(@as(u32, 8), state.s[3]);
+    state.stream_bit = 3;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000419, 0x55504000, 0x81008701, 0x81E78000 });
+    try testing.expectEqual(@as(u32, 0x22), state.s[5]);
+    try testing.expectEqual(@as(usize, 9), state.stream_bit);
 }
