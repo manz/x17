@@ -555,11 +555,17 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
-        // 1073: 0x1E49 (01000016 01005000 01fffcd8) with p1 = 0: s8 <- X:[A13] (16 bits, A13
-        // kept), the shape of 0xCE3 (1039).  p1 = 1 unmeasured (0xCE3's sibling jumps): refused.
-        if (bundle[0] == 0x01000016 and bundle[1] == 0x01005000 and bundle[2] == 0x01FFFCD8) {
+        // 1039, 1073, 1076: x16 with S1 = 01005000 and p1 = 0 loads s<head[25:21]> <- X:[A<S2[7:4]>]
+        // (16 bits, A kept): 0xCE3 s1 / A3, 0x1E49 s8 / A13, 0x1E5C s3 / A1.  p1 = 1 jumps away in
+        // frames (target unmeasured): refused.  Only those three words.
+        if (bundle[1] == 0x01005000 and ((bundle[0] == 0x00200016 and bundle[2] == 0x01FFE638) or
+            (bundle[0] == 0x01000016 and bundle[2] == 0x01FFFCD8) or
+            (bundle[0] == 0x00600016 and bundle[2] == 0x01FFFC18)))
+        {
             if (state.p[1] != 0) return RunError.UnknownForm;
-            state.s[8] = (state.readX(state.a[13]) orelse 0) & 0xFFFF;
+            const v: u32 = (state.readX(state.a[(bundle[2] >> 4) & 0xF]) orelse 0) & 0xFFFF;
+            const d: u32 = (bundle[0] >> 21) & 0x1F;
+            if (d != 0 and d < 16) state.s[d] = v;
             return;
         }
         // 1065: 0x1D76 (00000396 93100008 6609e012): s2 <- e5, s3 <- s3 - 1, and on p1 = 1 a
@@ -571,14 +577,6 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             state.s[3] = (state.s[3] -% 1) & M24;
             state.s[2] = e5;
             if (state.p[1] != 0) state.pending_jmp_offset = 0x27;
-            return;
-        }
-        // 1039: 0xCE3 (00200016 01005000 01ffe638) with p1 = 0 loads s1 <- X:[A3] (16 bits, A3
-        // not stepped), x16ld's mux 101.  p1 = 1 runs away in frames (likely the 917 stub's
-        // q - 13 jump, unmeasured): refused.  Only that word is admitted.
-        if (bundle[0] == 0x00200016 and bundle[1] == 0x01005000 and bundle[2] == 0x01FFE638) {
-            if (state.p[1] != 0) return RunError.UnknownForm;
-            state.s[1] = (state.readX(state.a[3]) orelse 0) & 0xFFFF;
             return;
         }
         if (s1_class16 == 0 and s2_class == 0 and (head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF != 0) return x16Jump(state, bundle);
@@ -637,6 +635,17 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             state.s[5] = 0;
             state.e[5] = e6;
             state.a[3] = a5;
+            return;
+        }
+        // 1075: 0x1F08 (1e200018 80005aa0 00500e2b c0742c39), any p: s7 <- s12, s10 <- s8 + s9,
+        // s1 <- X:[A8] (A8 kept), operands read first.  Only that word.
+        if (head == 0x1E200018 and bundle[1] == 0x80005AA0 and bundle[2] == 0x00500E2B and bundle[3] == 0xC0742C39) {
+            const x: u32 = (state.readX(state.a[8]) orelse 0) & M24;
+            const s12: u32 = state.s[12];
+            const sum: u32 = (state.s[8] +% state.s[9]) & M24;
+            state.s[7] = s12;
+            state.s[10] = sum;
+            state.s[1] = x;
             return;
         }
         // 1059: 0x1E3C (0e000018 6804e800 00040001 81044118), any p: s2 <- s6, s8 <- 0.  Only that
@@ -9373,4 +9382,31 @@ test "0x1D9D and 0x1EDB change no register (facts 1074, 1077)" {
     try executeBundle(testing.allocator, &state, &.{ 0x9CA00012, 0xA0000003 });
     try testing.expectEqual(@as(u32, 0x260), state.a[6]);
     try testing.expectEqual(@as(u32, 0x323), state.s[3]);
+}
+
+test "0x1E5C loads s3 through A1 like 0x1E49's s8 through A13 (facts 1073, 1076)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[1] = 0x777;
+    state.s[8] = 0x823;
+    try state.putX(testing.allocator, 0x777, 0xFDA9);
+    try executeBundle(testing.allocator, &state, &.{ 0x00600016, 0x01005000, 0x01FFFC18 });
+    try testing.expectEqual(@as(u32, 0xFDA9), state.s[3]);
+    try testing.expectEqual(@as(u32, 0x823), state.s[8]);
+    state.p[1] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00600016, 0x01005000, 0x01FFFC18 }));
+}
+
+test "0x1F08's x18 copies s12, adds s8 + s9 and loads s1 through A8 (fact 1075)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[8] = 0x823;
+    state.s[9] = 0x923;
+    state.s[12] = 0xC23;
+    state.a[8] = 0x777;
+    try state.putX(testing.allocator, 0x777, 0xFDA9);
+    try executeBundle(testing.allocator, &state, &.{ 0x1E200018, 0x80005AA0, 0x00500E2B, 0xC0742C39 });
+    try testing.expectEqual(@as(u32, 0xC23), state.s[7]);
+    try testing.expectEqual(@as(u32, 0x1146), state.s[10]);
+    try testing.expectEqual(@as(u32, 0xFDA9), state.s[1]);
 }
