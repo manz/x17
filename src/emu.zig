@@ -638,6 +638,18 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         try common.apply(gpa, state);
         if (handled) return;
     }
+    // 1053: 0x1E14 (00000003 2000f300 01580270 10001401 00020818 20900d00), any p: s1 <- -s1,
+    // s3 <- e2 + R2, A12 <- A1, A5 <- A1 + 1, operands read first.  Only that word.
+    if (bundle.len >= 6 and head == 0x00000003 and bundle[1] == 0x2000F300 and bundle[2] == 0x01580270 and bundle[3] == 0x10001401 and bundle[4] == 0x00020818 and bundle[5] == 0x20900D00) {
+        const s1: u32 = (0 -% state.s[1]) & M24;
+        const s3: u32 = (state.e[2] +% state.r[2]) & M24;
+        const a1: u32 = state.a[1];
+        state.s[1] = s1;
+        state.s[3] = s3;
+        state.a[12] = a1;
+        state.a[5] = (a1 +% 1) & 0xFFFF;
+        return;
+    }
     if (low5 == 0x03 and bundle.len >= 6) {
         try x03CondJump(state, bundle);
         try x03RYRead(state, bundle);
@@ -8967,4 +8979,18 @@ test "0x1E00's x18 steps A15 into A12 and reads a Y byte (fact 1052)" {
     try testing.expectEqual(@as(u32, 0x5C1), state.a[12]);
     try testing.expectEqual(@as(u32, 0x3C00), state.s[4]);
     try testing.expectEqual(@as(u32, 0x1060), state.e[6]);
+}
+
+test "0x1E14 negates s1 and copies A1 into A12 and A5 (fact 1053)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x123;
+    state.e[2] = 0x1020;
+    state.r[2] = 0x3002;
+    state.a[1] = 0x210;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0x2000F300, 0x01580270, 0x10001401, 0x00020818, 0x20900D00 });
+    try testing.expectEqual(@as(u32, 0xFEDD), state.s[1] & 0xFFFF);
+    try testing.expectEqual(@as(u32, 0x4022), state.s[3]);
+    try testing.expectEqual(@as(u32, 0x210), state.a[12]);
+    try testing.expectEqual(@as(u32, 0x211), state.a[5]);
 }
