@@ -667,6 +667,10 @@ PROBES = {
     **{"x68e%s" % nm: straight([0x20000019, 0x49E803A9, 0x00000000, 0xE4000001], pre)
        for nm, pre in (("", ()), ("_r4", ("rimm R4, #0x10",)), ("_r2", ("rimm R2, #0x10",)),
                        ("_e2", ("lde e2, #0x2000", "rimm R4, #1")))},
+    # 0x6A0 x17e, S1[23:20] = 8 (481: rows run, arm or stop); the original hangs.  S1[23:20] = 0
+    # shows the slots (expect e3 <- #0x11D4); 1 / 2 / 4 one-hot for which value stops
+    **{"x6a0_%s" % nm: straight([0x00023A97, s1, 0x80030300]) for nm, s1 in (
+        ("c0", 0x0006CA00), ("c1", 0x0016CA00), ("c2", 0x0026CA00), ("c4", 0x0046CA00))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
