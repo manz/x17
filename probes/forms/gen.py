@@ -506,6 +506,14 @@ PROBES = {
     # 0x1BC's x00 ctl 0x0F (w4[31:28] = 13) in the straight frame, p13 cleared / set first
     # (every earlier frame had p13 = 1); 0x13C9 f2e0000b alone
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
+    # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
+    # (through A1) and s4 <- X:[A17] (wherever A17 is then).  x17: X:0x600 <- s14 = 0xE23.
+    **{"x1bcx%s" % k: straight([NOP, NOP] + X1BC[:4] + [w4] + X1BC[5:] + [NOP, NOP]
+                               + asm("lda A1, #0x600", "xld10 s0, #1, #0, s3, #0",
+                                     "xld10 s0, #1, #0, s4, #4"),
+                               ("ptst p13, s5, #1, #0x0B", "ldi s2, #0x5A5A", "lda A17, #0x600",
+                                "stx A17, s2"))
+       for k, w4 in (("d", 0xD021A020), ("0", 0x0021A020))},
     "x1bc1": straight(X1BC, ("ptst p13, s5, #1, #0x0F",)),
     "f2e": straight([0xF2E0000B]),
     # 0x13BC st1 (Y:[e1] <- s6 = 1) then 0x13BE ldy.r R6 <- Y:[e1]: is the load k bundles
