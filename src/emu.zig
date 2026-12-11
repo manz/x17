@@ -556,6 +556,17 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         }
     }
     if (low5 == 0x18 and bundle.len >= 4) {
+        // 1052: 0x1E00's x18 (80829df8 50243007 0600018d 4cc78000), any p: e2 <- 0x14EF, A15 <- A15 + 1,
+        // A12 <- A13 + the new A15, s4 <- Y:[e6][7:0] << 8 (637's byte read; e6 kept).  Only that word.
+        if (head == 0x80829DF8 and bundle[1] == 0x50243007 and bundle[2] == 0x0600018D and bundle[3] == 0x4CC78000) {
+            const y: u32 = (state.getY(state.e[6]) orelse 0) & 0xFF;
+            const a15: u32 = (state.a[15] +% 1) & 0xFFFF;
+            state.e[2] = 0x14EF;
+            state.a[12] = (state.a[13] +% a15) & 0xFFFF;
+            state.a[15] = a15;
+            state.s[4] = y << 8;
+            return;
+        }
         // 1040: 0xCF2 (80800018 80028024 0000a97b 00048100) loads s4 <- X:[A9 + e14] (old
         // values), A9 <- A9 + e14 + 1, e14 <- 0xFFFF and p2 <- 0; no p gate.  Only that word.
         if (head == 0x80800018 and bundle[1] == 0x80028024 and bundle[2] == 0x0000A97B and bundle[3] == 0x00048100) {
@@ -8941,4 +8952,19 @@ test "0x1DFA's x17 adds R8 into A12 and R8 (fact 1051)" {
     try executeBundle(testing.allocator, &state, &.{ 0xC0960017, 0x100500A0, 0x40000110 });
     try testing.expectEqual(@as(u32, 0x32C8), state.a[12]);
     try testing.expectEqual(@as(u32, 0x32C8), state.r[8]);
+}
+
+test "0x1E00's x18 steps A15 into A12 and reads a Y byte (fact 1052)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[13] = 0x2D0;
+    state.a[15] = 0x2F0;
+    state.e[6] = 0x1060;
+    try state.putY(testing.allocator, 0x1060, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &.{ 0x80829DF8, 0x50243007, 0x0600018D, 0x4CC78000 });
+    try testing.expectEqual(@as(u32, 0x14EF), state.e[2]);
+    try testing.expectEqual(@as(u32, 0x2F1), state.a[15]);
+    try testing.expectEqual(@as(u32, 0x5C1), state.a[12]);
+    try testing.expectEqual(@as(u32, 0x3C00), state.s[4]);
+    try testing.expectEqual(@as(u32, 0x1060), state.e[6]);
 }
