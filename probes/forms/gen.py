@@ -119,6 +119,25 @@ def xseeded(word, base):
     return p
 
 
+def xseeded2(word, base):
+    """seeds, A16..A19 = 0x680 + 0x10 i, X:[A_k] = base + k for k = 1..19, p1..p15 cleared, the
+    word, then the dump."""
+    p = Prog()
+    w = seeds()
+    for k in range(16, 20):
+        w += asm("lda A%d, #%#x" % (k, 0x680 + 0x10 * (k - 16)))
+    for k in range(1, 20):
+        w += asm("ldi s15, #%#x" % (base + k), "stx A%d, s15" % k)
+    for k in range(1, 16):
+        w += asm("ptst p%d, s5, #1, #0x0B" % k)
+    w += asm("ldi s15, #0xF23") + [NOP, NOP] + word + [NOP, NOP]
+    end = p.put(0, w)
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
 def yseeded(word, post=()):
     """seeds, then Y:[e_k] = 0xE200 + k for k = 1..15 and X:[A17 = 0x600] = 0x5A5A (s15 as the
     scratch, reseeded), the word, then s3 <- X:0x600 and s4 <- X:[A17] before the dump."""
@@ -545,6 +564,9 @@ PROBES = {
     "y15dx": yseeded([0x01C21036, 0xE0951C00, 0xF8967100], ("lda A2, #0x640", "stx A2, s14")),
     # 0x189 with X:[A_k] = 0xFFF000 + k (negative) / 0x100 + k (positive): p row and s2
     "x189n": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0xF000),
+    # the same with A16..A19 seeded too and p1..p15 cleared first
+    "x189n2": xseeded2([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0xF000),
+    "x189p2": xseeded2([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
