@@ -567,6 +567,10 @@ PROBES = {
     # the same with A16..A19 seeded too and p1..p15 cleared first
     "x189n2": xseeded2([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0xF000),
     "x189p2": xseeded2([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
+    # 0x194 (2 words) with s2 negative / positive and p10 preset 0 / 1 (only p10 touched)
+    **{"x194%s%d" % (sg, pv): straight([0xE402958F, 0xB8500002],
+                                       ("ldi s2, #%#x" % sv, "ptst p10, s5, #1, #%#x" % (0x0F if pv else 0x0B)))
+       for sg, sv in (("n", 0xF002), ("p", 0x0102)) for pv in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
