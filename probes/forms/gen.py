@@ -675,6 +675,13 @@ PROBES = {
     # e3's word (0xE203) in _e3 to tie the read to e2
     **{"x6a3y%s" % nm: yseeded([0x00000019, 0x00100129, 0x00000400, 0xE4000403], pre=pre)
        for nm, pre in (("", ()), ("_e3", ("lde e2, #0x1030",)))},
+    # 0xBEF x15pt, lut 2 with S[7] = 0 (unmeasured): p3 <- f(p8, p7); beside it Y:[e2] <- s7 and
+    # e3 <- #0x13C5.  The four (p8, p7) pairs, p3 preset to the opposite of AND
+    **{"xbef_%d%d" % (a, b): straight([0x9C0278B5, 0x26E5BA41],
+                                      ("ptst p8, s5, #1, #%#x" % (0x0F if a else 0x0B),
+                                       "ptst p7, s5, #1, #%#x" % (0x0F if b else 0x0B),
+                                       "ptst p3, s5, #1, #%#x" % (0x0B if a and b else 0x0F)))
+       for a in (0, 1) for b in (0, 1)},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
