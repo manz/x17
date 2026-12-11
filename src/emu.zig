@@ -6006,6 +6006,21 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         if (dest_s != 0) state.s[dest_s] = 0;
         return;
     }
+    // 1020: op 2 (0x5ED) runs op 0's writes but p<S1[7:4]> <- 0 under cond 13 (p1 cleared from
+    // 1 with R2 = -1, 0 with R2 = 5 and 0).  Measured with S1[3] = 0, head[25] = 1, cond 13.
+    if (op == 2) {
+        const h = bundle[0];
+        if ((s1 >> 3) & 1 == 1 or s2 >> 31 == 1 or (h >> 25) & 1 == 0 or (h >> 21) & 0xF != 13) return RunError.UnknownForm;
+        const imm: u32 = (h >> 5) & 0xFFFF;
+        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        if (dest_a != 0) state.a[dest_a] = imm;
+        const pd: u32 = (s1 >> 4) & 0xF;
+        if (pd != 0) state.p[pd] = 0;
+        const r_dest: u32 = (s2 >> 5) & 0xF;
+        if (r_dest != 0) state.r[r_dest] = imm;
+        if (dest_s != 0) state.s[dest_s] = 0;
+        return;
+    }
     // op 5 is b - a.  Other ops await a measurement.
     if (op != 5) return RunError.UnknownForm;
 
@@ -8557,4 +8572,19 @@ test "0x10's class-011 pair writes s<h[24:21]> <- #h[20:5] (fact 1023)" {
     state.s[1] = 0xFFFF;
     try executeBundle(testing.allocator, &state, &.{ 0x00200030, 0x64460800 });
     try testing.expectEqual(@as(u32, 1), state.s[1]);
+}
+
+test "x17rsub op 2 clears its p beside op 0's writes (fact 1020)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[1] = 1;
+    state.r[2] = 0xFFFF;
+    state.s[2] = 7;
+    state.a[5] = 0x205;
+    state.r[8] = 0x3008;
+    try executeBundle(testing.allocator, &state, &.{ 0xaba00017, 0x0310a812, 0x26000104 });
+    try testing.expectEqual(@as(u8, 0), state.p[1]);
+    try testing.expectEqual(@as(u32, 0), state.s[2]);
+    try testing.expectEqual(@as(u32, 0), state.a[5]);
+    try testing.expectEqual(@as(u32, 0), state.r[8]);
 }
