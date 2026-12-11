@@ -65,6 +65,9 @@ pub const State = struct {
     /// syllables relative to the jmp bundle's own syllable position; null
     /// when no jump requested this bundle.  runLinear consumes it.
     pending_jmp_offset: ?i32 = null,
+    /// 1072: a zero-overhead loop (0x1D84): reaching `end` goes back to `start`; a jump that
+    /// lands outside [start, end) leaves it.  No count is known: frames never exit (unmeasured).
+    zol: ?struct { start: usize, end: usize } = null,
     /// 842: set by an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3]; until the run halts the
     /// x18 class-000 and ystm bundles execute twice.
     x00_double: bool = false,
@@ -405,6 +408,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
+    // 1072: 0x1D84 (078081d5 c40aa800) starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
+    // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
+    // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
+    if (bundle.len == 2 and head == 0x078081D5 and bundle[1] == 0xC40AA800) {
+        state.zol = .{ .start = state.pc + 2, .end = state.pc + 0x15 };
+        return;
+    }
     if (low5 == 0x10 and bundle.len >= 2) {
         // 1060: 0x1E04 (00400010 65660013), any p: e2 <- Y:[e2], s2 <- X:[A12].  Only that word.
         if (head == 0x00400010 and bundle[1] == 0x65660013) {
@@ -412,6 +422,15 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             const x: u32 = (state.readX(state.a[12]) orelse 0) & M24;
             state.e[2] = y;
             state.s[2] = x;
+            return;
+        }
+        // 1069: 0x1D8A (478081d0 000101ff) is bcc on p2, but silicon lands q - 3, not bcc's
+        // q + 4 * sext(S[8:0]) = q - 4 (sled; 0x1D87 starts a bundle).  Only that word.
+        if (head == 0x478081D0 and bundle[1] == 0x000101FF) {
+            try execBcc(gpa, state, bundle);
+            if (state.pending_jmp_offset) |off| if (off == -4) {
+                state.pending_jmp_offset = -3;
+            };
             return;
         }
         // 1061: 0x1E06 (00144610 401401e0), any p: e3 <- 0x4E02 whatever the seeds.  Only that word.
@@ -531,6 +550,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
+        // 1073: 0x1E49 (01000016 01005000 01fffcd8) with p1 = 0: s8 <- X:[A13] (16 bits, A13
+        // kept), the shape of 0xCE3 (1039).  p1 = 1 unmeasured (0xCE3's sibling jumps): refused.
+        if (bundle[0] == 0x01000016 and bundle[1] == 0x01005000 and bundle[2] == 0x01FFFCD8) {
+            if (state.p[1] != 0) return RunError.UnknownForm;
+            state.s[8] = (state.readX(state.a[13]) orelse 0) & 0xFFFF;
+            return;
+        }
         // 1065: 0x1D76 (00000396 93100008 6609e012): s2 <- e5, s3 <- s3 - 1, and on p1 = 1 a
         // jump to q + 0x27 after the two delay bundles (sled: p1 = 0 lands W + 5, p1 = 1 W + 0x27).
         // Whether the writes also run when taken is unmeasured (the taken dump skips s1..s7).
@@ -7146,6 +7172,13 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 i = state.jump_target;
             }
         }
+        if (state.zol) |lp| {
+            if (i < lp.start or i > lp.end) {
+                state.zol = null;
+            } else if (i == lp.end and state.jump_delay == 0) {
+                i = lp.start;
+            }
+        }
     }
     return bundles_run;
 }
@@ -9287,4 +9320,41 @@ test "0x1D7D's x18 clears s5 and copies e6 and A5 (fact 1066)" {
     try testing.expectEqual(@as(u32, 0), state.s[5]);
     try testing.expectEqual(@as(u32, 0x1060), state.e[5]);
     try testing.expectEqual(@as(u32, 0x250), state.a[3]);
+}
+
+test "0x1E49 loads s8 through A13 (fact 1073)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[13] = 0x777;
+    try state.putX(testing.allocator, 0x777, 0xFDA9);
+    try executeBundle(testing.allocator, &state, &.{ 0x01000016, 0x01005000, 0x01FFFCD8 });
+    try testing.expectEqual(@as(u32, 0xFDA9), state.s[8]);
+}
+
+test "0x1D8A's bcc lands q - 3 on p2 (fact 1069)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[2] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x478081D0, 0x000101FF });
+    try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
+}
+
+test "0x1D84's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
+    // q 0: 0x1D84's word, then one-word nops: the body q 2 .. 0x14 and three past it.
+    var prog: [0x18]u32 = undefined;
+    prog[0] = 0x078081D5;
+    prog[1] = 0xC40AA800;
+    for (2..0x15) |k| prog[k] = 0x40000005;
+    for (0x15..0x18) |k| prog[k] = 0x40000005;
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.RunawayProgram, runFrom(testing.allocator, &state, &prog, 0, 200));
+    try testing.expectEqual(@as(usize, 2), state.zol.?.start);
+    try testing.expectEqual(@as(usize, 0x15), state.zol.?.end);
+    // Without the loop word the same body runs once to the end.
+    prog[0] = 0x40000005;
+    prog[1] = 0x40000005;
+    var plain = State{};
+    defer plain.deinit(testing.allocator);
+    _ = try runFrom(testing.allocator, &plain, &prog, 0, 200);
 }
