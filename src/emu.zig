@@ -5219,8 +5219,18 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
             // unmeasured and taken as 2's
             2, 4 => sx16To24(yv),
             6 => (yv & 0xFF) << 8,
+            // 1024: mux 1 loads 0 (0xE209 in Y gave 0)
+            1 => 0,
             else => return RunError.UnknownForm,
         };
+    }
+    // 1024: under mux 1, A<{S1[2:0], h[31]}> <- #h[20:5] and p<S1[7:4]> <- 1 (R1 = seed, 0
+    // and -1 alike); the store still takes the old s.  Measured on 0x679's word only.
+    if ((s2 >> 1) & 7 == 1) {
+        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        if (dest_a != 0) state.a[dest_a] = imm;
+        const pd: u32 = (s1 >> 4) & 0xF;
+        if (pd != 0) state.p[pd] = 1;
     }
     const st_src: u32 = (s1 >> 24) & 0xF;
     const st_val: u32 = state.s[st_src] & 0xFFFF;
@@ -8587,4 +8597,17 @@ test "x17rsub op 2 clears its p beside op 0's writes (fact 1020)" {
     try testing.expectEqual(@as(u32, 0), state.s[2]);
     try testing.expectEqual(@as(u32, 0), state.a[5]);
     try testing.expectEqual(@as(u32, 0), state.r[8]);
+}
+
+test "x17ms mux 1 loads 0, writes its A and sets its p (fact 1024)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x123;
+    state.e[9] = 0x1090;
+    try state.putY(testing.allocator, 0x1090, 0xE209);
+    try executeBundle(testing.allocator, &state, &.{ 0x1c229617, 0x11048a93, 0xa0000002 });
+    try testing.expectEqual(@as(u32, 0), state.s[1]);
+    try testing.expectEqual(@as(?u32, 0x123), state.getY(0x1090));
+    try testing.expectEqual(@as(u32, 0x14B0), state.a[6]);
+    try testing.expectEqual(@as(u8, 1), state.p[9]);
 }
