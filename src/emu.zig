@@ -5198,6 +5198,18 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 /// Everything else is UnknownForm for now.
 fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 3) return RunError.UnknownForm;
+    // 1046: 0x1EF3 (1c000017 d802a034 c0056d40), any p: s11 <- X:[A6], A8 <- A7 + 1,
+    // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
+    if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
+        const x: u32 = (state.readX(state.a[6]) orelse 0) & M24;
+        const a8: u32 = (state.a[7] +% 1) & 0xFFFF;
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.s[11] = x;
+        state.a[8] = a8;
+        state.e[5] = e5;
+        state.p[3] = @intFromBool(sx16(e5) > 0);
+        return;
+    }
     const s1 = bundle[1];
     const s2 = bundle[2];
     const s1_class: u32 = (s1 >> 29) & 0x7;
@@ -8856,4 +8868,20 @@ test "0x1EE9's x04 loads s5 from X:[A8] and steps A3 into R5 (fact 1044)" {
     try testing.expectEqual(@as(u32, 0x231), state.a[3]);
     try testing.expectEqual(@as(u32, 0x231), state.r[5]);
     try testing.expectEqual(@as(u32, 0x280), state.a[8]);
+}
+
+test "0x1EF3's x17 counts e5 down into p3 (fact 1046)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x8000, 0x7FFF, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.a[6] = 0x777;
+        state.a[7] = 0x777;
+        try state.putX(testing.allocator, 0x777, 0xEA8B);
+        try executeBundle(testing.allocator, &state, &.{ 0x1C000017, 0xD802A034, 0xC0056D40 });
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[3]);
+        try testing.expectEqual(@as(u32, 0xEA8B), state.s[11]);
+        try testing.expectEqual(@as(u32, 0x778), state.a[8]);
+    }
 }
