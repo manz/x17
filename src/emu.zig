@@ -1957,14 +1957,17 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (dest_a != 0) state.a[dest_a] = e_val;
 }
 
-/// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[29:26]>), the A register
-/// read as 16-bit signed.  The rows over all 32 conditions were measured on 15 A values.
+/// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[29:26]> - #S[5:3]), the
+/// difference read as 16-bit signed.  The rows over all 32 conditions were measured on 15 A
+/// values with S[5:3] = 0; 1011: cond 30 (!=) against S[5:3] = 1, 4-7 is A != k (the decoder's
+/// element-id tests at 0x423-0x429, 0x19E7, 0x19E9, 0x1A42).
 fn execTst(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const hk: u32 = (h >> 26) & 0xF;
     const sel: u5 = @intCast((h >> 21) & 0x1F);
     if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
-    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(state.a[hk])));
+    const k: u32 = (bundle[1] >> 3) & 7;
+    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(state.a[hk] -% k)));
 }
 
 /// Fact 375's 32 conditions on a 16-bit signed v; the +1 / -1 forms wrap at 16 bits.
@@ -8431,4 +8434,17 @@ test "x17ld S1[22:15] = 5 jumps back on p<S1[5:3]> (facts 1007-1009)" {
     state.p[7] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x00028039, 0x61915008 });
     try testing.expectEqual(@as(?i32, -0x1BB), state.pending_jmp_offset);
+}
+
+test "tst compares A with #S[5:3] (fact 1011)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for ([_]struct { s: u32, p: u5, k: u32 }{
+        .{ .s = 0x2c080000, .p = 6, .k = 0 }, .{ .s = 0x2e080008, .p = 7, .k = 1 },
+        .{ .s = 0x30080030, .p = 8, .k = 6 }, .{ .s = 0x22080038, .p = 1, .k = 7 },
+    }) |c| for (0..8) |id| {
+        state.a[15] = @intCast(id);
+        try executeBundle(testing.allocator, &state, &.{ 0x3fc00012, c.s });
+        try testing.expectEqual(@as(u8, @intFromBool(id != c.k)), state.p[c.p]);
+    };
 }
