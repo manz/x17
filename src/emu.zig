@@ -147,6 +147,10 @@ pub const State = struct {
     /// Set when a read found too few bits queued: the run stops at that read, which runs
     /// again once the host queues more (784).
     stream_starved: bool = false,
+    /// Play's reading of the S1[22:20] = 010 stop (457, 465) as a wait the decoder's own event
+    /// releases (live runs past 0x115A, fact 986): the run goes on after the two-bundle shadow,
+    /// the first shadow bundle's Y stores lost (465).  Off, the run ends there as measured.
+    resume_after_wait: bool = false,
 
     pub fn deinit(self: *State, gpa: std.mem.Allocator) void {
         self.y_mem.deinit(gpa);
@@ -6625,7 +6629,10 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             var before = state.y_mem.clone(gpa) catch return RunError.OutOfMemory;
             defer before.deinit(gpa);
             try executeBundle(gpa, state, slice);
-            if (!sameY(&before, &state.y_mem)) return RunError.UnknownForm;
+            if (!sameY(&before, &state.y_mem)) {
+                if (!state.resume_after_wait) return RunError.UnknownForm;
+                if (shadow == 1) std.mem.swap(std.AutoHashMapUnmanaged(u32, u32), &before, &state.y_mem);
+            }
         } else {
             // 842: under the x00 selector the x18 class-000 step + store and ystm run twice; a
             // store-out tail (rop, x17.styi) ran once.  Other forms: unmeasured, run once.
@@ -6666,6 +6673,11 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         // The stop has a shadow (fact 72): an ldi and a st + wr after it
         // still run and the next pair does not; two bundles, exact count OPEN.
         if (shadow) |*n| {
+            if (n.* == 0 and wedge_shadow and state.resume_after_wait) {
+                wedge_shadow = false;
+                shadow = null;
+                continue;
+            }
             if (n.* == 0) return bundles_run + 1;
             n.* -= 1;
             continue;
@@ -8274,4 +8286,33 @@ test "x17 xpm counts e4 into p (fact 985)" {
         try testing.expectEqual(@as(u8, @intCast(row[2])), state.p[7]);
     }
     try testing.expectEqual(@as(u32, 0x2C3), state.a[12]);
+}
+
+test "resume_after_wait runs past the 010 stop, its first shadow store lost (fact 986)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.resume_after_wait = true;
+    state.e0_known = true;
+    state.s[10] = 0x77;
+    const b_halt = try asm_mod.assembleOne("x17.halt");
+    const b_ldi = try asm_mod.assembleOne("ldi s3, #0x333");
+    const pre = [_]u32{ 0x00029DD7, 0x38208000, 0xA0355202, 0x20029DAF, 0x21438000 };
+    var buf: [24]u32 = undefined;
+    @memcpy(buf[0..pre.len], &pre);
+    var n: usize = pre.len;
+    @memcpy(buf[n .. n + b_ldi.len], b_ldi.slice());
+    n += b_ldi.len;
+    @memcpy(buf[n .. n + b_ldi.len], b_ldi.slice());
+    n += b_ldi.len;
+    @memcpy(buf[n .. n + b_halt.len], b_halt.slice());
+    n += b_halt.len;
+    for (0..3) |_| {
+        buf[n] = 0x40000005;
+        n += 1;
+    }
+    _ = try runLinear(testing.allocator, &state, buf[0..n]);
+    try testing.expectEqual(@as(u32, 0x333), state.s[3]);
+    try testing.expect(state.halted);
+    var it = state.y_mem.valueIterator();
+    while (it.next()) |v| try testing.expect(v.* != 0x77);
 }

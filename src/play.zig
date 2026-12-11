@@ -374,6 +374,8 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     });
     defer h.deinit();
     if (opts.trap_list) |tl| h.state.on_unknown = .{ .ctx = tl, .f = TrapList.hook };
+    // 986: live runs past the decoder's S1[22:20] = 010 stops.
+    h.state.resume_after_wait = true;
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;
