@@ -463,6 +463,20 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 1077: 0x1EDB (9ca00012 a0000003) changes no register in any frame; the x12 AGU rule wrote
     // A6 <- 0 for it.  Only that word.
     if (bundle.len == 2 and head == 0x9CA00012 and bundle[1] == 0xA0000003) return;
+    // 1081: 0x1F1F (9c406012 a0000003) A7 <- A7 + R3 (16 bits), not the x12 AGU rule's A6 <- 0.
+    // Only that word.
+    if (bundle.len == 2 and head == 0x9C406012 and bundle[1] == 0xA0000003) {
+        state.a[7] = (state.a[7] +% state.r[3]) & 0xFFFF;
+        return;
+    }
+    // 1082: 0x1D79 (0680000e 20156200) s2 <- s2 >> 1, s4 <- 0.  Measured on positive s2 only;
+    // the sign fill is unmeasured (arithmetic taken).  Only that word.
+    if (bundle.len == 2 and head == 0x0680000E and bundle[1] == 0x20156200) {
+        const v: u32 = @as(u32, @bitCast(sx24(state.s[2]) >> 1)) & M24;
+        state.s[2] = v;
+        state.s[4] = 0;
+        return;
+    }
     if (low5 == 0x12 and bundle.len == 2 and bundle[1] & 0xE1F00000 == 0x20000000 and (bundle[1] >> 19) & 1 == 1) {
         return execTst(state, bundle);
     }
@@ -559,13 +573,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             if (d != 0 and d < 16) state.s[d] = v;
             return;
         }
-        // 1065: 0x1D76 (00000396 93100008 6609e012): s2 <- e5, s3 <- s3 - 1, and on p1 = 1 a
+        // 1065, 1084: 0x1D76 (00000396 93100008 6609e012): s2 <- e5, s3 <- s3 ^ 1, and on p1 = 1 a
         // jump to q + 0x27 after the two delay bundles (sled: p1 = 0 lands W + 5, p1 = 1 W + 0x27).
         // Whether the writes also run when taken is unmeasured (the taken dump skips s1..s7).
         // Only that word.
         if (bundle[0] == 0x00000396 and bundle[1] == 0x93100008 and bundle[2] == 0x6609E012) {
             const e5: u32 = state.e[5];
-            state.s[3] = (state.s[3] -% 1) & M24;
+            state.s[3] ^= 1;
             state.s[2] = e5;
             if (state.p[1] != 0) state.pending_jmp_offset = 0x27;
             return;
@@ -9287,7 +9301,7 @@ test "0x1D75 sets p1 and 0x1D8C changes nothing (facts 1064, 1070)" {
     try testing.expectEqual(@as(u32, 0x323), state.s[3]);
 }
 
-test "0x1D76 copies e5 into s2, counts s3 down and jumps on p1 (fact 1065)" {
+test "0x1D76 copies e5 into s2, flips s3 bit 0 and jumps on p1 (facts 1065, 1084)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     const w = [_]u32{ 0x00000396, 0x93100008, 0x6609E012 };
@@ -9297,6 +9311,9 @@ test "0x1D76 copies e5 into s2, counts s3 down and jumps on p1 (fact 1065)" {
     try testing.expectEqual(@as(u32, 0x1050), state.s[2]);
     try testing.expectEqual(@as(u32, 0x322), state.s[3]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.s[3] = 0;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 1), state.s[3]);
     state.p[1] = 1;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(?i32, 0x27), state.pending_jmp_offset);
@@ -9402,4 +9419,20 @@ test "0x1F08's x18 copies s12, adds s8 + s9 and loads s1 through A8 (fact 1075)"
     try testing.expectEqual(@as(u32, 0xC23), state.s[7]);
     try testing.expectEqual(@as(u32, 0x1146), state.s[10]);
     try testing.expectEqual(@as(u32, 0xFDA9), state.s[1]);
+}
+
+test "0x1F1F adds R3 into A7 and 0x1D79 halves s2 (facts 1081, 1082)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[6] = 0x260;
+    state.a[7] = 0x270;
+    state.r[3] = 0x3003;
+    state.s[2] = 0x223;
+    state.s[4] = 0x423;
+    try executeBundle(testing.allocator, &state, &.{ 0x9C406012, 0xA0000003 });
+    try testing.expectEqual(@as(u32, 0x3273), state.a[7]);
+    try testing.expectEqual(@as(u32, 0x260), state.a[6]);
+    try executeBundle(testing.allocator, &state, &.{ 0x0680000E, 0x20156200 });
+    try testing.expectEqual(@as(u32, 0x111), state.s[2]);
+    try testing.expectEqual(@as(u32, 0), state.s[4]);
 }
