@@ -421,10 +421,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.a[(head >> 15) & 0x1F] = (state.getY(state.e[(head >> 5) & 0xF]) orelse 0) & 0xFFFF;
         return;
     }
-    // 1101: 0x1D7B (00000010 a0064240) decrements e2 (7 -> 6, 0x88 -> 0x87); nothing else seen.
-    // Only that word.
+    // 1101, 1104: 0x1D7B (00000010 a0064240) decrements e2 and writes p1 <- (new e2 > 0, signed
+    // 16): 1 -> 0 clears p1, 0 -> 0xFFFF clears it.  Only that word.
     if (bundle.len == 2 and head == 0x00000010 and bundle[1] == 0xA0064240) {
         state.e[2] = (state.e[2] -% 1) & 0xFFFF;
+        state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
         return;
     }
     // 1074: 0x1D9D (c923016d) changes no register in any frame.  Only that word.
@@ -9520,15 +9521,25 @@ test "0x1E6D loads A5 from Y:[e1], the 1090 form (fact 1102)" {
     try testing.expectEqual(@as(u32, 0), state.a[15]);
 }
 
-test "0x1D7B decrements e2 and nothing else (fact 1101)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.e[2] = 0x88;
-    state.e[3] = 0x55;
-    try executeBundle(testing.allocator, &state, &.{ 0x00000010, 0xA0064240 });
-    try testing.expectEqual(@as(u32, 0x87), state.e[2]);
-    try testing.expectEqual(@as(u32, 0x55), state.e[3]);
-    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+test "0x1D7B decrements e2 and sets p1 to the new e2 > 0 (facts 1101, 1104)" {
+    for ([_]struct { e2: u32, p1: u8, e2_new: u32, p1_new: u8 }{
+        .{ .e2 = 7, .p1 = 1, .e2_new = 6, .p1_new = 1 },
+        .{ .e2 = 7, .p1 = 0, .e2_new = 6, .p1_new = 1 },
+        .{ .e2 = 1, .p1 = 1, .e2_new = 0, .p1_new = 0 },
+        .{ .e2 = 0, .p1 = 0, .e2_new = 0xFFFF, .p1_new = 0 },
+        .{ .e2 = 0x88, .p1 = 0, .e2_new = 0x87, .p1_new = 1 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[2] = c.e2;
+        state.p[1] = c.p1;
+        state.e[3] = 0x55;
+        try executeBundle(testing.allocator, &state, &.{ 0x00000010, 0xA0064240 });
+        try testing.expectEqual(c.e2_new, state.e[2]);
+        try testing.expectEqual(c.p1_new, state.p[1]);
+        try testing.expectEqual(@as(u32, 0x55), state.e[3]);
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    }
 }
 
 test "0x1E6B loads A15 from Y:[e1], 0xC4C's form (fact 1090)" {
