@@ -135,6 +135,8 @@ pub const Tracer = struct {
     log: emu.ReadLog = .{},
     wlog: emu.WriteLog = .{},
     regs: Regs = undefined,
+    /// The stream bit position before the bundle.
+    bit: usize = 0,
     /// A write or allocation failed; the trace is cut short.
     failed: bool = false,
 
@@ -166,6 +168,7 @@ pub const Tracer = struct {
         switch (phase) {
             .before => {
                 self.regs = regsOf(self.state);
+                self.bit = self.state.stream_bit;
                 self.log = .{};
                 self.wlog = .{};
                 self.state.read_log = &self.log;
@@ -198,6 +201,7 @@ pub const Tracer = struct {
 
     fn effects(self: *Tracer, w: *std.Io.Writer) !void {
         try self.regDiffs(w);
+        if (self.state.stream_bit != self.bit) try w.print(" bit {d}->{d}", .{ self.bit, self.state.stream_bit });
         for (self.log.reads()) |r| {
             try w.print(" r{c}[0x{x}]=", .{ @as(u8, if (r.bank == .x) 'X' else 'Y'), r.addr });
             if (r.value) |v| try w.print("0x{x}", .{v}) else try w.writeAll("unset");
