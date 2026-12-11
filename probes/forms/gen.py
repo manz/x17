@@ -99,6 +99,11 @@ LOOP10D8 = [0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B, 0x3282AD57, 0x9802A0
 X1BC = [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]
 
 
+SEQ13B4 = [0xCAC0002B, 0x42829446, 0x4036A00A, 0xC405D7E6, 0x40002229, 0x71A00027, 0x2CC5D9CF,
+           0x20000202, 0x41800628, 0x4405D9C6, 0x4180022A, 0x81AC0D2C, 0x3400B008, 0x4405D9A6,
+           0x4180022A]
+
+
 def straight(word, pre=()):
     """seeds, `pre` (extra asm lines), the word, two nops, jump to the dump."""
     p = Prog()
@@ -311,8 +316,8 @@ def dslot(word, pred=None, val=1, land=9, slots=(0x43000628, 0x43000648), e1=0x7
     pre += asm("lde e2, #0x740", "lde e1, #%#x" % e1)
     if pred is not None:
         pre += asm("ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B"))
-    if extra:
-        pre += asm(*extra)
+    for x in extra:
+        pre += [x] if isinstance(x, int) else asm(x)
     end = p.put(0, pre)
     W = 0x400
     p.put(end, jmp(end, W))
@@ -512,6 +517,11 @@ PROBES = {
     "pcb1": dslot(None, 13, 0, 0x17, (0x81AC0D2C, 0x3400B008, 0x43000628, 0x43000648), extra=("rimm R6, #1",)),
     "pcb0": dslot(None, 13, 1, 0x17, (0x81AC0D2C, 0x3400B008, 0x43000628, 0x43000648), extra=("rimm R6, #0",)),
     "pcb1n": dslot(None, 13, 0, 0x18, (0x81AC0D2C, NOP, 0x3400B008, 0x43000628, 0x43000648), extra=("rimm R6, #1",)),
+    # 0x13B4..0x13C2 as in the decoder (br at W + 12, +0x16: landing W + 0x22), Y:0x2EBF = 0xC,
+    # Y:0x2ECE = 0, p13 cleared first
+    "seq13b4": dslot(None, 13, 0, 0x22, SEQ13B4 + [0x43000628, 0x43000648],
+                     extra=("ldi s7, #0xC", "lde e3, #0x2EBF", 0x41C00668,
+                            "ldi s7, #0", "lde e3, #0x2ECE", 0x41C00668)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
