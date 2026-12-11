@@ -96,6 +96,9 @@ LOOP10D8 = [0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B, 0x3282AD57, 0x9802A0
             0x4F8181D0, 0x000381FF, 0x5405DB10, 0xE00C5A9A, 0x5D1D016D]
 
 
+X1BC = [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]
+
+
 def straight(word, pre=()):
     """seeds, `pre` (extra asm lines), the word, two nops, jump to the dump."""
     p = Prog()
@@ -493,6 +496,11 @@ PROBES = {
     # 0x115A x17 S1[22:20] = 010 in the straight frame (the dump is the marker past its
     # shadow); run plain and with a stream queued
     "w115a": straight([0x00029DD7, 0x38208000, 0xA0355202]),
+    # 0x1BC's x00 ctl 0x0F (w4[31:28] = 13) in the straight frame, p13 cleared / set first
+    # (every earlier frame had p13 = 1); 0x13C9 f2e0000b alone
+    "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
+    "x1bc1": straight(X1BC, ("ptst p13, s5, #1, #0x0F",)),
+    "f2e": straight([0xF2E0000B]),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
