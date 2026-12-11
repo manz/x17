@@ -682,6 +682,10 @@ PROBES = {
                                        "ptst p7, s5, #1, #%#x" % (0x0F if b else 0x0B),
                                        "ptst p3, s5, #1, #%#x" % (0x0B if a and b else 0x0F)))
        for a in (0, 1) for b in (0, 1)},
+    # 0xC73 x19imm fn 11 (unmeasured): e3 <- f(x = e3, y = R5, i = 4) (y - i: 0x3001 / 0x000C);
+    # R8 <- Y:[e3] (891) = 0xE203 in this frame
+    **{"xc73y%s" % nm: yseeded([0x6A000019, 0x00070816, 0x00022008, 0x27D38000], pre=pre)
+       for nm, pre in (("", ()), ("_r5", ("rimm R5, #0x10",)), ("_e3", ("lde e3, #0x1040",)))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
