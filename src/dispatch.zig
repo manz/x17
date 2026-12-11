@@ -338,6 +338,8 @@ const play_params = clap.parseParamsComptime(
     \\-r, --rate <usize>       sampling rate for the parameter block, default 44100
     \\-y, --y <str>...         ADDR=VALUE Y write after loading, before the first packet (hex ok)
     \\-x, --x <str>...         ADDR=VALUE X write (24-bit), as -y
+    \\    --preload-y <str>... BASE=FILE: FILE's u32 LE words to Y:BASE.. (16-bit), before -y
+    \\    --preload-x <str>... BASE=FILE: FILE's u32 LE words to X:BASE.. (24-bit), before -x
     \\    --max-bundles <usize> bundle budget per packet, default 2^26
     \\    --trap-list          skip refused bundles as nops; rank them by hits (hints only)
     \\    --trace <usize>      print the first N bundles run: changes, X / Y reads and writes
@@ -366,12 +368,52 @@ fn parseYWrite(s: []const u8) ?host_mod.Param {
     return .{ .addr = a, .value = @bitCast(v) };
 }
 
+/// `BASE=FILE`: FILE's little-endian u32 words become writes to BASE, BASE + 1, ...
+fn appendPreload(gpa: std.mem.Allocator, list: *std.ArrayList(host_mod.Param), s: []const u8, flag: []const u8, out: *Writer) !void {
+    const eq = std.mem.indexOfScalar(u8, s, '=') orelse {
+        try out.print("play: bad {s} '{s}', want BASE=FILE\n", .{ flag, s });
+        return error.InvalidArgument;
+    };
+    const base = std.fmt.parseInt(u32, s[0..eq], 0) catch {
+        try out.print("play: bad {s} base '{s}'\n", .{ flag, s[0..eq] });
+        return error.InvalidArgument;
+    };
+    const bytes = readFileMax(gpa, s[eq + 1 ..], 16 * 1024 * 1024) catch |e| {
+        try out.print("play: cannot read '{s}': {s}\n", .{ s[eq + 1 ..], @errorName(e) });
+        return e;
+    };
+    defer gpa.free(bytes);
+    if (bytes.len % 4 != 0) {
+        try out.print("play: {s} '{s}' is not whole u32 words\n", .{ flag, s[eq + 1 ..] });
+        return error.InvalidArgument;
+    }
+    try preloadWords(gpa, list, base, bytes);
+}
+
+fn preloadWords(gpa: std.mem.Allocator, list: *std.ArrayList(host_mod.Param), base: u32, bytes: []const u8) !void {
+    var i: u32 = 0;
+    while (i * 4 < bytes.len) : (i += 1) {
+        const w = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
+        try list.append(gpa, .{ .addr = base + i, .value = w });
+    }
+}
+
+test "preload words land at base, base + 1, ... in file order" {
+    const gpa = std.testing.allocator;
+    var list: std.ArrayList(host_mod.Param) = .empty;
+    defer list.deinit(gpa);
+    try preloadWords(gpa, &list, 0x14EF, &.{ 0x0A, 0, 0, 0, 0x80, 0x08, 0, 0 });
+    try std.testing.expectEqual(@as(usize, 2), list.items.len);
+    try std.testing.expectEqual(host_mod.Param{ .addr = 0x14EF, .value = 0x0A }, list.items[0]);
+    try std.testing.expectEqual(host_mod.Param{ .addr = 0x14F0, .value = 0x0880 }, list.items[1]);
+}
+
 fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
     var iter: SliceIter = .{};
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--profile N [--debug FILE]] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--profile N [--debug FILE]] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -388,6 +430,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     };
     var writes: std.ArrayList(host_mod.Param) = .empty;
     defer writes.deinit(gpa);
+    for (parsed.args.@"preload-y") |s| try appendPreload(gpa, &writes, s, "--preload-y", out);
     for (parsed.args.y) |s| try writes.append(gpa, parseYWrite(s) orelse {
         try out.print("play: bad -y '{s}', want ADDR=VALUE\n", .{s});
         return error.InvalidArgument;
@@ -395,6 +438,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
 
     var xwrites: std.ArrayList(host_mod.Param) = .empty;
     defer xwrites.deinit(gpa);
+    for (parsed.args.@"preload-x") |s| try appendPreload(gpa, &xwrites, s, "--preload-x", out);
     for (parsed.args.x) |s| try xwrites.append(gpa, parseYWrite(s) orelse {
         try out.print("play: bad -x '{s}', want ADDR=VALUE\n", .{s});
         return error.InvalidArgument;
