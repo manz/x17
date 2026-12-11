@@ -4262,6 +4262,15 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const w1_class: u32 = (bundle[1] >> 29) & 0x7;
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
+    // 1037: 0xCB3's x19 (80000019 28cc020e 000d0000 fa000001) stops when p1 = 1 (no dump,
+    // one-hot over p1..p15); with p1 = 0 it runs e13 <- e13 - 1 and R13 <- the new e13.  The
+    // stop is refused; only that word is admitted.
+    if (bundle[0] == 0x80000019 and bundle[1] == 0x28CC020E and bundle[2] == 0x000D0000 and bundle[3] == 0xFA000001) {
+        if (state.p[1] != 0) return RunError.UnknownForm;
+        state.e[13] = (state.e[13] -% 1) & 0xFFFF;
+        state.r[13] = state.e[13];
+        return;
+    }
     // 1027: 0x6A3's x19 (00000019 00100129 00000400 e4000403) loads s1 <- Y:[e2] (16 bits)
     // and steps e2 + 1 after.  Its p effects and a hang after the dump are unattributed; 0x6AB's
     // sibling differs in S1[31:20] (0xFFF) and S2[1:0] (3) and does the same (1028).  Only
@@ -8701,4 +8710,17 @@ test "0xC73's x19imm clears p4 (fact 1036)" {
     state.p[4] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 });
     try testing.expectEqual(@as(u8, 0), state.p[4]);
+}
+
+test "0xCB3's x19 steps e13 down into R13 when p1 is clear (fact 1037)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const w = [_]u32{ 0x80000019, 0x28CC020E, 0x000D0000, 0xFA000001 };
+    state.e[13] = 0x10D0;
+    state.p[1] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+    state.p[1] = 0;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 0x10CF), state.e[13]);
+    try testing.expectEqual(@as(u32, 0x10CF), state.r[13]);
 }
