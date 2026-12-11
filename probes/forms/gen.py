@@ -671,6 +671,10 @@ PROBES = {
     # shows the slots (expect e3 <- #0x11D4); 1 / 2 / 4 one-hot for which value stops
     **{"x6a0_%s" % nm: straight([0x00023A97, s1, 0x80030300]) for nm, s1 in (
         ("c0", 0x0006CA00), ("c1", 0x0016CA00), ("c2", 0x0026CA00), ("c4", 0x0046CA00))},
+    # 0x6A3 x19 (sibling of 0x68E): sc gave s1 <- 0x1F70, e2 + 1.  Y:[e_k] = 0xE200+k; e2 moved to
+    # e3's word (0xE203) in _e3 to tie the read to e2
+    **{"x6a3y%s" % nm: yseeded([0x00000019, 0x00100129, 0x00000400, 0xE4000403], pre=pre)
+       for nm, pre in (("", ()), ("_e3", ("lde e2, #0x1030",)))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
