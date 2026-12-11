@@ -477,6 +477,12 @@ PROBES = {
     # the bcc lands on the x18's last word as in the decoder.  p7 set / cleared first
     "lp10d8s": straight(LOOP10D8, ("ptst p7, s5, #1, #0x0F",)),
     "lp10d8c": straight(LOOP10D8, ("ptst p7, s5, #1, #0x0B",)),
+    # the loop's parts alone, p7 cleared / set first: the x18 (jump part on p7, +4 in x17) and
+    # 0x10DC; which writes p7, and does the x18 jump leave the straight line
+    "x18p0": straight(LOOP10D8[:4], ("ptst p7, s5, #1, #0x0B",)),
+    "x18p1": straight(LOOP10D8[:4], ("ptst p7, s5, #1, #0x0F",)),
+    "dcp0": straight(LOOP10D8[4:7], ("ptst p7, s5, #1, #0x0B",)),
+    "dcp1": straight(LOOP10D8[4:7], ("ptst p7, s5, #1, #0x0F",)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
