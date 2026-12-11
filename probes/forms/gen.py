@@ -571,6 +571,9 @@ PROBES = {
     **{"x194%s%d" % (sg, pv): straight([0xE402958F, 0xB8500002],
                                        ("ldi s2, #%#x" % sv, "ptst p10, s5, #1, #%#x" % (0x0F if pv else 0x0B)))
        for sg, sv in (("n", 0xF002), ("p", 0x0102)) for pv in (0, 1)},
+    # 0x19F (the x00 that should take the body every live packet) on p10 = 0 / 1: landing sled
+    **{"x19f%d" % v: sled_low([0x00A55000, 0x01D00080, 0x00540000, 0x00B00003, 0xA8600000,
+                               0x0700000A, 0x000E8004], 10, v) for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
