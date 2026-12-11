@@ -469,8 +469,8 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.a[7] = (state.a[7] +% state.r[3]) & 0xFFFF;
         return;
     }
-    // 1082: 0x1D79 (0680000e 20156200) s2 <- s2 >> 1, s4 <- 0.  Measured on positive s2 only;
-    // the sign fill is unmeasured (arithmetic taken).  Only that word.
+    // 1082, 1087: 0x1D79 (0680000e 20156200) s2 <- s2 >> 1 (arithmetic: 0x8000 gives 0xC000
+    // in the 16 bits read back), s4 <- 0.  Only that word.
     if (bundle.len == 2 and head == 0x0680000E and bundle[1] == 0x20156200) {
         const v: u32 = @as(u32, @bitCast(sx24(state.s[2]) >> 1)) & M24;
         state.s[2] = v;
@@ -4495,12 +4495,13 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const w1_class: u32 = (bundle[1] >> 29) & 0x7;
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
-    // 1047: 0x1F0C's x19 (9884b9f9 3f9c0002 80d40001 c0050001) leaves the frame on p3 = 1
-    // (target unmeasured: refused); on p3 = 0 it runs s9 <- s6 - s7 and A10 <- A10 + 1.
+    // 1047, 1086: 0x1F0C's x19 (9884b9f9 3f9c0002 80d40001 c0050001): s9 <- s6 - s7,
+    // A10 <- A10 + 1, and on p3 = 1 a jump to q - 0x19 (0x1EF3, the e5 count that sets p3) after
+    // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
     if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
-        if (state.p[3] != 0) return RunError.UnknownForm;
         state.s[9] = (state.s[6] -% state.s[7]) & M24;
         state.a[10] = (state.a[10] +% 1) & 0xFFFF;
+        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
         return;
     }
     // 1037: 0xCB3's x19 (80000019 28cc020e 000d0000 fa000001) stops when p1 = 1 (no dump,
@@ -9109,7 +9110,7 @@ test "0x1EF3's x17 counts e5 down into p3 (fact 1046)" {
     }
 }
 
-test "0x1F0C's x19 falls through on p3 clear with s9 <- s6 - s7 (fact 1047)" {
+test "0x1F0C's x19 runs s9 <- s6 - s7 and branches back on p3 (facts 1047, 1086)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     const w = [_]u32{ 0x9884B9F9, 0x3F9C0002, 0x80D40001, 0xC0050001 };
@@ -9120,7 +9121,8 @@ test "0x1F0C's x19 falls through on p3 clear with s9 <- s6 - s7 (fact 1047)" {
     try testing.expectEqual(@as(u32, 0xFFFF00), state.s[9]);
     try testing.expectEqual(@as(u32, 0x2A1), state.a[10]);
     state.p[3] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(?i32, -0x19), state.pending_jmp_offset);
 }
 
 test "0x1F1C's host request runs on in play, refused in frames (facts 1049, 1050)" {
