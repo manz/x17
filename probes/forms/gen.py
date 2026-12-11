@@ -758,6 +758,11 @@ PROBES = {
         ("mid0", [0x60830017, 0x40000000, 0x40004406]),     # S2[24:16] -> 0
         ("s2z", [0x60830017, 0x40000000, 0x40000000]),      # S2 = class bits only
         ("h0", [0x00830017, 0x40000000, 0x41F14406]))},     # h[31:29] 011 -> 000
+    # 1078: 0x1D8A's head 478081d0 moves its bcc landing W - 4 -> W - 3 (plain head 00000010):
+    # set one group of its bits on the plain head at a time to find which one adds the 1
+    **{"bcch_%s" % nm: sled_low([0x00000010 | m, 0x000101FF])
+       for nm, m in (("b30", 1 << 30), ("b26_23", 0xF << 23), ("b15", 1 << 15), ("b8_6", 0x7 << 6),
+                     ("all", 0x478081C0))},
     "lpctl": straight([NOP], tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2)),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
