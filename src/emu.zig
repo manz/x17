@@ -5235,10 +5235,22 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const r_mode: u32 = (s2 >> 1) & 7;
     if (r_mode == 5 and (s1 >> 27) & 1 == 0) return execX17StyE(gpa, state, bundle);
     if (r_mode == 1 or r_mode == 5) {
-        if ((s1 >> 27) & 1 == 0 or (bundle[0] >> 5) & 0x3F != 0 or (s2 >> 11) & 3 != 2) return RunError.UnknownForm;
+        if ((s1 >> 27) & 1 == 0) return RunError.UnknownForm;
+        const op: u32 = (bundle[0] >> 5) & 0x3F;
+        const n: u32 = (s1 >> 23) & 0xF;
+        // 1018: op 0xE at n = 0 passes a, beside the Y store Y:[e<S1[18:15]>] <- s<{S2[0],
+        // S1[31:29]}> (S2[12:11] = 11; 0x1F68 stores s5).  Its other n are unmeasured.
+        const op_e = op == 0xE and n == 0;
+        if (!(op == 0 or op_e)) return RunError.UnknownForm;
+        const st = (s2 >> 11) & 3;
+        if (!(st == 2 or (st == 3 and op_e))) return RunError.UnknownForm;
         const a: u32 = state.s[(s2 >> 25) & 0xF];
+        if (st == 3) {
+            const src: u32 = ((s2 & 1) << 3) | (s1 >> 29);
+            state.putY(gpa, state.e[(s1 >> 15) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
+        }
         const r_dest: u32 = (s1 >> 11) & 0xF;
-        if (r_dest != 0) state.r[r_dest] = (a << @intCast((s1 >> 23) & 0xF)) & 0xFFFF;
+        if (r_dest != 0) state.r[r_dest] = (a << @intCast(n)) & 0xFFFF;
         return;
     }
     if ((s2 >> 11) & 3 != 3) return RunError.UnknownForm;
@@ -8505,4 +8517,15 @@ test "0x46D's x17 jumps q + 4 * S1[3:0] + head[31:30] (fact 1016)" {
         try executeBundle(testing.allocator, &state, &.{ c.h, c.s1, 0x80202004 });
         try testing.expectEqual(@as(?i32, c.off), state.pending_jmp_offset);
     }
+}
+
+test "x17sty op 0xE at n = 0 passes a beside its Y store (fact 1018)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0xFFF0F0;
+    state.s[5] = 0x523;
+    state.e[1] = 0x7A0;
+    try executeBundle(testing.allocator, &state, &.{ 0x800001d7, 0xa8008800, 0x62001a0a });
+    try testing.expectEqual(@as(u32, 0xF0F0), state.r[1]);
+    try testing.expectEqual(@as(?u32, 0x523), state.getY(0x7A0));
 }
