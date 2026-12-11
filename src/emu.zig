@@ -4855,6 +4855,9 @@ fn execX19Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (dest_e != 0) state.e[dest_e] = v;
     if (dest_s != 0) state.s[dest_s] = v;
     if (r_on) state.r[dest_r] = r_val;
+    // 1035, 1036: 0xC73's word also clears p4 (R5 at 4 / 5 / 3 / 0 / 0x8004, Y set or not, p4
+    // preset either way).  The field naming it is unsplit: that word only.
+    if (head == 0x6A000019 and w1 == 0x00070816 and w2 == 0x00022008 and w3 == 0x27D38000) state.p[4] = 0;
 }
 
 fn execX19RAgua(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -8690,4 +8693,12 @@ test "x19imm fn 11 is y - i, its R load from the old e (fact 1031)" {
     try executeBundle(testing.allocator, &state, &.{ 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 });
     try testing.expectEqual(@as(u32, 0x000C), state.e[3]);
     try testing.expectEqual(@as(u32, 0xE204), state.r[8]);
+}
+
+test "0xC73's x19imm clears p4 (fact 1036)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[4] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 });
+    try testing.expectEqual(@as(u8, 0), state.p[4]);
 }
