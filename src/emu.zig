@@ -507,6 +507,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 0 and s2_class == 0 and (head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF != 0) return x16Jump(state, bundle);
         if (s1_class16 == 0 and s2_class == 0 and (bundle[2] >> 12) & 1 == 1) return execX16Sh(state, bundle);
+        if (bundle[0] == 0x00200016 and bundle[1] == 0x42046001 and bundle[2] == 0x40000080) return execX16XsA(state, bundle);
         if (s2_class == 0b010 and (s1_class16 == 0 or (bundle[1] >> 24) & 1 == 1)) return execX16Xs(state, bundle);
         if (s1_class16 == 3 and s2_class == 0b000) return execX16Xld(state, bundle);
         if (s1_class16 == 3 and s2_class == 0b111) return execX16St2(gpa, state, bundle);
@@ -2732,6 +2733,24 @@ fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
         else => return RunError.UnknownForm,
     };
     state.s[dest] = v;
+}
+
+/// 1038: 0xCC3 (00200016 42046001 40000080, S1 class 010 with S1[24] = 0) writes s1 <- 0 (the
+/// x16alu head[24:21] zero) and A2 <- 0x3211 = A1 + R1: 568's agu_xr operands (fn S2[10:6] = 2,
+/// x = A<S1[29:25]>, y = R<{S2[1:0], S1[31:30]}>) into A<2 * S1[2:0] + head[31]>, the A field
+/// reading INFERRED from one value.  Only that word is admitted.
+fn execX16XsA(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const av: u32 = aguXrEval((s2 >> 6) & 0x1F, state.a[(s1 >> 25) & 0x1F], state.r[((s2 & 3) << 2) | (s1 >> 30)]);
+    try x16Alu(state, s1, s2);
+    // 119: head[24:21] bit b zeroes s<1 << b>.
+    for (0..4) |b| if ((h >> @intCast(21 + b)) & 1 == 1) {
+        state.s[@as(usize, 1) << @intCast(b)] = 0;
+    };
+    const ad: u32 = ((s1 & 7) << 1) | (h >> 31);
+    if (ad != 0) state.a[ad] = av & 0xFFFF;
 }
 
 fn execX16Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -8723,4 +8742,16 @@ test "0xCB3's x19 steps e13 down into R13 when p1 is clear (fact 1037)" {
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(u32, 0x10CF), state.e[13]);
     try testing.expectEqual(@as(u32, 0x10CF), state.r[13]);
+}
+
+test "0xCC3's x16 zeroes s1 and writes A2 <- A1 + R1 (fact 1038)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x123;
+    state.a[1] = 0x210;
+    state.r[1] = 0x3001;
+    state.a[2] = 0x220;
+    try executeBundle(testing.allocator, &state, &.{ 0x00200016, 0x42046001, 0x40000080 });
+    try testing.expectEqual(@as(u32, 0), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x3211), state.a[2]);
 }
