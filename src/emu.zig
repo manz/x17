@@ -505,6 +505,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
+        // 1039: 0xCE3 (00200016 01005000 01ffe638) with p1 = 0 loads s1 <- X:[A3] (16 bits, A3
+        // not stepped), x16ld's mux 101.  p1 = 1 runs away in frames (likely the 917 stub's
+        // q - 13 jump, unmeasured): refused.  Only that word is admitted.
+        if (bundle[0] == 0x00200016 and bundle[1] == 0x01005000 and bundle[2] == 0x01FFE638) {
+            if (state.p[1] != 0) return RunError.UnknownForm;
+            state.s[1] = (state.readX(state.a[3]) orelse 0) & 0xFFFF;
+            return;
+        }
         if (s1_class16 == 0 and s2_class == 0 and (head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF != 0) return x16Jump(state, bundle);
         if (s1_class16 == 0 and s2_class == 0 and (bundle[2] >> 12) & 1 == 1) return execX16Sh(state, bundle);
         if (bundle[0] == 0x00200016 and bundle[1] == 0x42046001 and bundle[2] == 0x40000080) return execX16XsA(state, bundle);
@@ -8754,4 +8762,17 @@ test "0xCC3's x16 zeroes s1 and writes A2 <- A1 + R1 (fact 1038)" {
     try executeBundle(testing.allocator, &state, &.{ 0x00200016, 0x42046001, 0x40000080 });
     try testing.expectEqual(@as(u32, 0), state.s[1]);
     try testing.expectEqual(@as(u32, 0x3211), state.a[2]);
+}
+
+test "0xCE3's x16 loads s1 from X:[A3] under p1 clear (fact 1039)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const w = [_]u32{ 0x00200016, 0x01005000, 0x01FFE638 };
+    state.a[3] = 0x777;
+    try state.putX(testing.allocator, 0x777, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 0x5A3C), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x777), state.a[3]);
+    state.p[1] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
 }
