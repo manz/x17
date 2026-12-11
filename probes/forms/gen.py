@@ -609,6 +609,12 @@ PROBES = {
        for nm, w in (("f10c1o", [0x00000017, 0x00028039, (0x61915008 & ~(0x3FF << 14)) | 0x3F0 << 14]),  # s2[23:14] = -0x10
                      ("f10c6o1", [0x00007FF6, 0x01180030, 0x80002400]),       # w1[4:0] = 0x10
                      ("f10c6o2", [0x00007FF6, 0x01180032, 0x80002000]))},     # w2[13:9] = 0x10
+    # stream consumption (run with -s stream64.bin): getb 3 bits -> A15, the word, getb 12
+    # bits -> A11.  stream64 starts 11 22 33 ..: A15 = 0; A11 = the 12 bits after 3 + n consumed
+    **{"sc_%s" % nm: straight(STREAM_ON + [NOP] * 200 + [0xC0000016, 0x00040007, 0xE0000020] + w
+                              + [0xC0000016, 0x00040005, 0xE00000B0])
+       for nm, w in (("base", []), ("19e7", [0x3FC00012, 0x30080030]), ("19e9", [0x3FC00012, 0x26080028]),
+                     ("1a42", [0x3FC00012, 0x22080038]), ("423", [0x3FC00012, 0x2C080000]))},
     **{"x10cbs%d" % v: sled_low([0x005001D7, 0x8002A060, 0xC0005401], 14, v) for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
