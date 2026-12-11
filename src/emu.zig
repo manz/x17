@@ -4137,6 +4137,10 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         6 => {
             const rd: u32 = (s1 >> 11) & 0xF;
             if (rd != 0) state.r[rd] = (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
+            // 1023: s<h[24:21]> <- #h[20:5] beside it (0x208D's s1 <- 1; 828's word s10 <- 0).
+            // Its sign extension is unmeasured.
+            const sd: u32 = (head >> 21) & 0xF;
+            if (sd != 0) state.s[sd] = (head >> 5) & 0xFFFF;
         },
         else => {},
     }
@@ -8545,4 +8549,12 @@ test "0x10's class-011 pair loads R<S[14:11]> (fact 1021)" {
     try testing.expectEqual(@as(u32, 0), state.r[6]);
     try executeBundle(testing.allocator, &state, &.{ 0x00200030, 0x64461000 });
     try testing.expectEqual(@as(u32, 4), state.r[2]);
+}
+
+test "0x10's class-011 pair writes s<h[24:21]> <- #h[20:5] (fact 1023)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0xFFFF;
+    try executeBundle(testing.allocator, &state, &.{ 0x00200030, 0x64460800 });
+    try testing.expectEqual(@as(u32, 1), state.s[1]);
 }
