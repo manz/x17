@@ -459,6 +459,13 @@ PROBES = {
     # w3 (s14 stays seed 0x0E23); 3 words: s14 = 0x3333.  len18f: all four, then the ldi
     "len18": straight([0x1CA00018, 0x0013E306, 0x80000000] + asm("ldi s14, #0x3333")),
     "len18f": straight([0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B] + asm("ldi s14, #0x3333")),
+    # 0x10E3 5d1d016d: ptst p7, row 010 (b = s0), rel 10, head[19] = 1 (981's 7975016d had
+    # b = s12, head[19] = 0).  p7 set / cleared first; e19: head[19] cleared, p7 set first
+    "pt10e3s": straight([0x5D1D016D], ("ptst p7, s5, #1, #0x0F",)),
+    "pt10e3c": straight([0x5D1D016D], ("ptst p7, s5, #1, #0x0B",)),
+    "pt10e3e19": straight([0x5D15016D], ("ptst p7, s5, #1, #0x0F",)),
+    # 0x10DB a006002b alone as a head (low5 0x0B, high3 101)
+    "a6h": straight([0xA006002B]),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
