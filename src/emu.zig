@@ -4372,13 +4372,19 @@ fn execX19K00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (kalu and (mux == 1 or mux == 2)) state.s[(w1 >> 8) & 0xF] = s_val else state.s[(head >> 21) & 0xF] = s_val;
     const dest_r: u32 = (w3 >> 7) & 0xF;
     if (dest_r != 0) state.r[dest_r] = r_val;
-    if ((w2 >> 22) & 3 == 3) state.putX(gpa, state.a[(w2 >> 17) & 0x1F], store_val) catch return RunError.OutOfMemory;
+    const x_on = (w2 >> 22) & 3 == 3;
+    const x_ptr: u32 = state.a[(w2 >> 17) & 0x1F];
+    if (x_on) state.putX(gpa, x_ptr, store_val) catch return RunError.OutOfMemory;
     if (y_store) state.putY(gpa, x, y_val) catch return RunError.OutOfMemory;
     // 859: e<w1[23:20]> <- #head[20:5], as b16's (855), written after the slots read e.
     const dest_e: u32 = (w1 >> 20) & 0xF;
     if (dest_e != 0) state.e[dest_e] = (head >> 5) & 0xFFFF;
     if (dest_e2 != 0) state.e[dest_e2] = e2_val;
-    if ((w1 >> 3) & 1 == 0 and dest_a != 0) state.a[dest_a] = (head >> 5) & 0xFFFF;
+    // 994: 0x1136 (X store on, e dest live, w2[25] = 0) loads A1 <- A10 + 1, the store pointer
+    // + 1 with A10 kept, not the immediate; 885's word (X store on, no e dest, w2[25] = 1) took
+    // the immediate.  Which of those two fields decides is unmeasured.
+    const a_ptr = x_on and dest_e != 0 and (w2 >> 25) & 1 == 0;
+    if ((w1 >> 3) & 1 == 0 and dest_a != 0) state.a[dest_a] = if (a_ptr) (x_ptr + 1) & M24 else (head >> 5) & 0xFFFF;
     if (p_on) state.p[pd] = p_val;
 }
 
@@ -8363,4 +8369,14 @@ test "st pair 0x13BA copies R6 into s6 (fact 989)" {
     state.s[12] = 0x666;
     try executeBundle(testing.allocator, &state, &.{ 0x2cc5d9cf, 0x20000202 });
     try testing.expectEqual(@as(u32, 0x777), state.s[6]);
+}
+
+test "x19k beside its X store loads A with the store pointer + 1 (fact 994)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[10] = 0x2A0;
+    try executeBundle(testing.allocator, &state, &.{ 0x800213f9, 0x80140000, 0x01d40000, 0x00050000 });
+    try testing.expectEqual(@as(u32, 0x2A1), state.a[1]);
+    try testing.expectEqual(@as(u32, 0x2A0), state.a[10]);
+    try testing.expectEqual(@as(u32, 0x109F), state.e[1]);
 }
