@@ -652,6 +652,18 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         try common.apply(gpa, state);
         if (handled) return;
     }
+    // 1056: 0x1E24 (00000002 40000110 03060000 100309a3 000a1808 00001e00), any p:
+    // s1 <- Y:[e2][7:0] << 8 and e2 += 1, A3 += 1, A2 <- the new A3 + A13.  Only that word.
+    if (bundle.len >= 6 and head == 0x00000002 and bundle[1] == 0x40000110 and bundle[2] == 0x03060000 and bundle[3] == 0x100309A3 and bundle[4] == 0x000A1808 and bundle[5] == 0x00001E00) {
+        const e2: u32 = state.e[2];
+        const y: u32 = (state.getY(e2) orelse 0) & 0xFF;
+        const a3: u32 = (state.a[3] +% 1) & 0xFFFF;
+        state.s[1] = y << 8;
+        state.e[2] = (e2 +% 1) & 0xFFFF;
+        state.a[2] = (a3 +% state.a[13]) & 0xFFFF;
+        state.a[3] = a3;
+        return;
+    }
     // 1055: 0x1E1E (000000e2 00000110 04402001 13033da3 88d85843 00001e80), any p:
     // s8 <- Y:[e2][7:0] << 8 and e2 += 1, s2 <- 0, e6 <- e6 - 1, A15 <- A3 + A13, p1 <- 1,
     // operands read first.  Only that word.
@@ -9056,4 +9068,18 @@ test "0x1E1E reads a Y byte through e2 and sets p1 (fact 1055)" {
     try testing.expectEqual(@as(u32, 0x105F), state.e[6]);
     try testing.expectEqual(@as(u32, 0xA47), state.a[15]);
     try testing.expectEqual(@as(u8, 1), state.p[1]);
+}
+
+test "0x1E24 reads a Y byte through e2 and steps A3 into A2 (fact 1056)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x1020;
+    state.a[3] = 0x230;
+    state.a[13] = 0x2D0;
+    try state.putY(testing.allocator, 0x1020, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0x40000110, 0x03060000, 0x100309A3, 0x000A1808, 0x00001E00 });
+    try testing.expectEqual(@as(u32, 0x3C00), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x1021), state.e[2]);
+    try testing.expectEqual(@as(u32, 0x231), state.a[3]);
+    try testing.expectEqual(@as(u32, 0x501), state.a[2]);
 }
