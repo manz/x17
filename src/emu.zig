@@ -5286,6 +5286,14 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         if (!state.resume_after_wait) return RunError.UnknownForm;
         return;
     }
+    // 1057: 0x1E2A (8c000017 4002a001 c0004800), any p: s2 <- X:[A2] (A2 kept), A3 += 1.
+    // Only that word.
+    if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
+        const x: u32 = (state.readX(state.a[2]) orelse 0) & M24;
+        state.a[3] = (state.a[3] +% 1) & 0xFFFF;
+        state.s[2] = x;
+        return;
+    }
     // 1046: 0x1EF3 (1c000017 d802a034 c0056d40), any p: s11 <- X:[A6], A8 <- A7 + 1,
     // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
     if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
@@ -9082,4 +9090,16 @@ test "0x1E24 reads a Y byte through e2 and steps A3 into A2 (fact 1056)" {
     try testing.expectEqual(@as(u32, 0x1021), state.e[2]);
     try testing.expectEqual(@as(u32, 0x231), state.a[3]);
     try testing.expectEqual(@as(u32, 0x501), state.a[2]);
+}
+
+test "0x1E2A's x17 loads s2 from X:[A2] and steps A3 (fact 1057)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[2] = 0x220;
+    state.a[3] = 0x230;
+    try state.putX(testing.allocator, 0x220, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &.{ 0x8C000017, 0x4002A001, 0xC0004800 });
+    try testing.expectEqual(@as(u32, 0x5A3C), state.s[2]);
+    try testing.expectEqual(@as(u32, 0x220), state.a[2]);
+    try testing.expectEqual(@as(u32, 0x231), state.a[3]);
 }
