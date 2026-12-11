@@ -531,13 +531,15 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
         if (s1_class16 == 1 and s2_class == 0b111) return execX16B16(gpa, state, bundle);
-        // 1065: 0x1D76 (00000396 93100008 6609e012) with p1 = 0: s2 <- e5, s3 <- s3 - 1.  p1 = 1
-        // also transfers control (target unmeasured): refused.  Only that word.
+        // 1065: 0x1D76 (00000396 93100008 6609e012): s2 <- e5, s3 <- s3 - 1, and on p1 = 1 a
+        // jump to q + 0x27 after the two delay bundles (sled: p1 = 0 lands W + 5, p1 = 1 W + 0x27).
+        // Whether the writes also run when taken is unmeasured (the taken dump skips s1..s7).
+        // Only that word.
         if (bundle[0] == 0x00000396 and bundle[1] == 0x93100008 and bundle[2] == 0x6609E012) {
-            if (state.p[1] != 0) return RunError.UnknownForm;
             const e5: u32 = state.e[5];
             state.s[3] = (state.s[3] -% 1) & M24;
             state.s[2] = e5;
+            if (state.p[1] != 0) state.pending_jmp_offset = 0x27;
             return;
         }
         // 1039: 0xCE3 (00200016 01005000 01ffe638) with p1 = 0 loads s1 <- X:[A3] (16 bits, A3
@@ -5346,6 +5348,17 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         if (!state.resume_after_wait) return RunError.UnknownForm;
         return;
     }
+    // 1067: 0x1D81 (8c000017 7802a021 c0054540), any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1,
+    // p2 <- (new e5 > 0, signed 16 bits).  Only that word.
+    if (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540) {
+        const x: u32 = (state.readX(state.a[3]) orelse 0) & M24;
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.a[3] = (state.a[3] +% 1) & 0xFFFF;
+        state.s[1] = x;
+        state.e[5] = e5;
+        state.p[2] = @intFromBool(sx16(e5) > 0);
+        return;
+    }
     // 1057: 0x1E2A (8c000017 4002a001 c0004800), any p: s2 <- X:[A2] (A2 kept), A3 += 1.
     // Only that word.
     if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
@@ -9234,7 +9247,7 @@ test "0x1D75 sets p1 and 0x1D8C changes nothing (facts 1064, 1070)" {
     try testing.expectEqual(@as(u32, 0x323), state.s[3]);
 }
 
-test "0x1D76 copies e5 into s2 and counts s3 down on p1 clear (fact 1065)" {
+test "0x1D76 copies e5 into s2, counts s3 down and jumps on p1 (fact 1065)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     const w = [_]u32{ 0x00000396, 0x93100008, 0x6609E012 };
@@ -9243,8 +9256,25 @@ test "0x1D76 copies e5 into s2 and counts s3 down on p1 clear (fact 1065)" {
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(u32, 0x1050), state.s[2]);
     try testing.expectEqual(@as(u32, 0x322), state.s[3]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     state.p[1] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(?i32, 0x27), state.pending_jmp_offset);
+}
+
+test "0x1D81 loads s1 through A3 and counts e5 into p2 (fact 1067)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x8000, 0x7FFF, 1 }, .{ 0xFFFF, 0xFFFE, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.a[3] = 0x777;
+        try state.putX(testing.allocator, 0x777, 0xFDA9);
+        try executeBundle(testing.allocator, &state, &.{ 0x8C000017, 0x7802A021, 0xC0054540 });
+        try testing.expectEqual(@as(u32, 0xFDA9), state.s[1]);
+        try testing.expectEqual(@as(u32, 0x778), state.a[3]);
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[2]);
+    }
 }
 
 test "0x1D7D's x18 clears s5 and copies e6 and A5 (fact 1066)" {
