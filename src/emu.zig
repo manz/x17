@@ -4260,6 +4260,14 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const w1_class: u32 = (bundle[1] >> 29) & 0x7;
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
+    // 1027: 0x6A3's x19 (00000019 00100129 00000400 e4000403) loads s1 <- Y:[e2] (16 bits)
+    // and steps e2 + 1 after.  Its p effects and a hang after the dump are unattributed; 0x6AB's
+    // sibling (S1[31:20] = 0xFFF, S2[1:0] = 3) is unmeasured.  Only that word is admitted.
+    if (bundle[0] == 0x00000019 and bundle[1] == 0x00100129 and bundle[2] == 0x00000400 and bundle[3] == 0xE4000403) {
+        state.s[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
+        state.e[2] = (state.e[2] +% 1) & 0xFFFF;
+        return;
+    }
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
         return execX19Ld(gpa, state, bundle);
     }
@@ -8641,4 +8649,14 @@ test "0x6A0's x17e waits in play and writes e3 and e6 (fact 1026)" {
     try executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 });
     try testing.expectEqual(@as(u32, 0x11D4), state.e[3]);
     try testing.expectEqual(@as(u32, 0x102F), state.e[6]);
+}
+
+test "0x6A3's x19 loads s1 from Y:[e2] and steps e2 (fact 1027)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x1030;
+    try state.putY(testing.allocator, 0x1030, 0xE203);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0x00100129, 0x00000400, 0xE4000403 });
+    try testing.expectEqual(@as(u32, 0xE203), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x1031), state.e[2]);
 }
