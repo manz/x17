@@ -402,6 +402,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     defer state.a[0] = 0;
     const head = bundle[0];
     state.xd_pre = state.xd;
+    // 1106: 0x1E0E's 6-syllable word sets e3 <- R1 and s4 <- 0 on top of what its form does.
+    // s5 is OPEN (0 live, 0xF392 in a kit frame that stalled).  Only that word.
+    const is_1e0e = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });
+    const r1_pre = state.r[1];
+    defer if (is_1e0e) {
+        state.e[3] = r1_pre & 0xFFFF;
+        state.s[4] = 0;
+    };
 
     // Low5 0x10 bundles share value/mask across bcc/ystm/agu10r; isa.classify
     // returns the first match.  Discriminate by the S class before falling
@@ -446,9 +454,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             state.s[2] = x;
             return;
         }
-        // 1061: 0x1E06 (00144610 401401e0), any p: e3 <- 0x4E02 whatever the seeds.  Only that word.
+        // 1061, 1106: 0x1E06 (00144610 401401e0), any p: e3 <- R2 + 0x1E00 (1061's frames
+        // seeded R2 = 0x3002, hence 0x4E02 there; e3 itself and R3 do not feed it).  Only that word.
         if (head == 0x00144610 and bundle[1] == 0x401401E0) {
-            state.e[3] = 0x4E02;
+            state.e[3] = (state.r[2] +% 0x1E00) & 0xFFFF;
             return;
         }
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
@@ -9330,12 +9339,27 @@ test "0x1E04 loads e2 through itself from Y and s2 from X:[A12] (fact 1060)" {
     try testing.expectEqual(@as(u32, 0x31A), state.s[2]);
 }
 
-test "0x1E06 sets e3 to 0x4E02 (fact 1061)" {
+test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
+    for ([_][2]u32{ .{ 0x3002, 0x4E02 }, .{ 0, 0x1E00 }, .{ 5, 0x1E05 }, .{ 0x1234, 0x3034 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[3] = 0x1E12;
+        state.r[2] = c[0];
+        state.r[3] = 7;
+        try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
+        try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0x1E0E sets e3 to R1 and clears s4 (fact 1106)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[3] = 0x1030;
-    try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
-    try testing.expectEqual(@as(u32, 0x4E02), state.e[3]);
+    state.r[1] = 0x3001;
+    state.s[4] = 0x423;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });
+    try testing.expectEqual(@as(u32, 0x3001), state.e[3]);
+    try testing.expectEqual(@as(u32, 0), state.s[4]);
 }
 
 test "0x1D75 sets p1 and 0x1D8C changes nothing (facts 1064, 1070)" {
