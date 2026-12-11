@@ -531,6 +531,10 @@ PROBES = {
     # st6x: e1 0x0555, s12 0x0666, R6 0x0777, e0 = 1 (ldi)
     "st6": straight([0x2CC5D9CF, 0x20000202]),
     "st6x": straight([0x2CC5D9CF, 0x20000202], ("lde e1, #0x555", "ldi s12, #0x666", "rimm R6, #0x777", "ldi s9, #1")),
+    # 0x114A's x03 alone: A1 = 0x500, e1 = 3 (x17: X:[A1] <- s8, A1 + 1, e1 counts, a jump
+    # back on the count); peek X:0x4F0..0x50F after
+    "x114a": straight([0x40000003, 0x00000000, 0x1802E001, 0x80800001, 0x00004000, 0x001DC000],
+                      ("lda A1, #0x500", "lde e1, #3")),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
