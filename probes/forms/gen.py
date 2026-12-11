@@ -744,6 +744,11 @@ PROBES = {
                               tuple("ptst p%d, s5, #1, #%#x" % (k, 0x0F if (k >> b) & 1 else 0x0B)
                                     for k in range(1, 16) if k != 2))
        for b in range(4)},
+    # 0x1F1C under a live stream (run with -s stream64.bin): does it still block, and does it move
+    # or align the bit pointer?  A11 after = the 12 bits from 3 + n
+    "sc_1f1c": straight(STREAM_ON + [NOP] * 200 + [0xC0000016, 0x00040007, 0xE0000020]
+                        + [0x60830017, 0x40000000, 0x41F14406] + [NOP, NOP]
+                        + [0xC0000016, 0x00040005, 0xE00000B0]),
     "lpctl": straight([NOP], tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2)),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
