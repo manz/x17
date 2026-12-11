@@ -535,6 +535,9 @@ PROBES = {
     # back on the count); peek X:0x4F0..0x50F after
     "x114a": straight([0x40000003, 0x00000000, 0x1802E001, 0x80800001, 0x00004000, 0x001DC000],
                       ("lda A1, #0x500", "lde e1, #3")),
+    # 0x1136's x19k alone: x17 says A1 <- #0x109F (885) and e1 <- #0x109F (859), and an X
+    # store X:[A<w2[21:17]>] <- s<w1[31:28]> (w2[23:22] = 11)
+    "x1136": straight([0x800213F9, 0x80140000, 0x01D40000, 0x00050000]),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
