@@ -5324,6 +5324,17 @@ const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, n
 fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
+    // facts 1007-1009: with S2[23:9] != 0 the row is a jump, q + sx15(S2[23:9]) on p<S1[21:18]> after
+    // two delay bundles (0x10C6 lands 0x10D8 on p6), x16Jump's offset field.  Measured with
+    // no slot destinations: anything beside it is refused.
+    const off: u32 = (bundle[2] >> 9) & 0x7FFF;
+    if (off != 0) {
+        if ((s1 >> 25) & 0xF != 0 or (s1 >> 11) & 0xF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
+        const ps: u32 = (s1 >> 18) & 0xF;
+        if (ps == 0) return RunError.UnknownForm;
+        if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+        return;
+    }
     const alu_dest: u32 = (s1 >> 25) & 0xF;
     const rd: u32 = (s1 >> 11) & 0xF;
     const r_from_cell = rd != 0 and (s1 >> 24) & 1 == 0;
@@ -6056,6 +6067,15 @@ fn execX17Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // wedges), and only with S1[22:15] and S1[2:0] zero, so whether the asr and Y slots still run
     // beside it is unmeasured: anything else is refused.
     if ((s1 >> 27) & 1 == 0) {
+        // facts 1007-1009: S1[22:15] = 5 with S1[2:0] = 1 (0x10C1, no R write) jumps q + sx10(S2[23:14])
+        // on p<S1[5:3]> (0x10C1 lands 0xF06 on p7).  Only that shape is measured.
+        if ((s1 >> 15) & 0xFF == 5 and s1 & 7 == 1) {
+            if ((s1 >> 7) & 0xFF != 0 or (s2 >> 2) & 1 != 0) return RunError.UnknownForm;
+            const ps: u32 = (s1 >> 3) & 7;
+            if (ps == 0) return RunError.UnknownForm;
+            if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(((s2 >> 14) & 0x3FF) << 22)) >> 22;
+            return;
+        }
         if ((s1 >> 15) & 0xFF != 0 or s1 & 7 != 0) return RunError.UnknownForm;
         if ((s2 >> 2) & 1 == 0) return;
         if ((s1 >> 7) & 0xF != 10) return RunError.UnknownForm;
@@ -8391,4 +8411,24 @@ test "jmp mode 12 with p clear jumps W + imm after two slots (fact 1004)" {
     state.p[6] = 1;
     try executeBundle(testing.allocator, &state, &.{0x5980008b});
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "x16 class 100 with an offset jumps on p<S1[21:18]> (facts 1007-1009)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00007ff6, 0x01180032, 0x80002400 });
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[6] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x00007ff6, 0x01180032, 0x80002400 });
+    try testing.expectEqual(@as(?i32, 0x12), state.pending_jmp_offset);
+}
+
+test "x17ld S1[22:15] = 5 jumps back on p<S1[5:3]> (facts 1007-1009)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x00028039, 0x61915008 });
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[7] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x00028039, 0x61915008 });
+    try testing.expectEqual(@as(?i32, -0x1BB), state.pending_jmp_offset);
 }
