@@ -632,6 +632,12 @@ PROBES = {
     **{"x46ds%d" % v: sled_low([0xA0200017, 0x60300002, 0x80202004], 14, v,
                                pre=tuple("ptst p%d, s5, #1, #%#x" % (k, 0x0F if v else 0x0B)
                                          for k in range(1, 16) if k not in (2, 14))) for v in (0, 1)},
+    # 0x46D jumps W + 0xA on any p: split the candidate offset fields
+    **{"x46d_%s" % nm: sled_low(w, 14, 1) for nm, w in (
+        ("h6", [0x60200017, 0x60300002, 0x80202004]),     # head[31:28] A -> 6
+        ("hc", [0xC0200017, 0x60300002, 0x80202004]),     # head[31:28] A -> C
+        ("s1", [0xA0200017, 0x60300004, 0x80202004]),     # S1[3:0] 2 -> 4
+        ("s2", [0xA0200017, 0x60300002, 0x80202008]))},   # S2[3:0] 4 -> 8
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
