@@ -732,6 +732,12 @@ PROBES = {
            (0xEB5, [0x40002A69]), (0xEB6, [0x41A40227]))
        for v in (0, 1)},
     "lpctl0": straight([NOP], tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16) if k != 2)),
+    # 0xC73's p4 (1035): R5 (its AGU y, e3 <- R5 - 4) over 4 / 5 / 3 / 0 / 0x8004, straight (Y unset)
+    # and yseeded (Y:[e3 = 0x1030] = 0xE203, the R8 load), p4 preset 1; preset 0 on R5 = 5 / 3
+    **{"c73p_%x_%s%d" % (r, fr, pp): (straight if fr == "s" else yseeded)(
+        [0x6A000019, 0x00070816, 0x00022008, 0x27D38000],
+        **{"pre": ("rimm R5, #%#x" % r, "ptst p4, s5, #1, #%#x" % (0x0F if pp else 0x0B))})
+       for fr in ("s", "y") for r in (4, 5, 3, 0, 0x8004) for pp in (1, 0) if pp or r in (5, 3)},
     "lpctl": straight([NOP], tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2)),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
