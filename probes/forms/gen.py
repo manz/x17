@@ -483,6 +483,13 @@ PROBES = {
     "x18p1": straight(LOOP10D8[:4], ("ptst p7, s5, #1, #0x0F",)),
     "dcp0": straight(LOOP10D8[4:7], ("ptst p7, s5, #1, #0x0B",)),
     "dcp1": straight(LOOP10D8[4:7], ("ptst p7, s5, #1, #0x0F",)),
+    # 0x10DC: p7 against the e4 count it steps (p7 cleared first, e4 = 2 / 1 / 0), the p
+    # dest field S1[7:4] = 7 -> 5, and head[24:21] = 4 -> 3 (e3 the counter?)
+    "dce2": straight(LOOP10D8[4:7], ("lde e4, #2", "ptst p7, s5, #1, #0x0B")),
+    "dce1": straight(LOOP10D8[4:7], ("lde e4, #1", "ptst p7, s5, #1, #0x0B")),
+    "dce0": straight(LOOP10D8[4:7], ("lde e4, #0", "ptst p7, s5, #1, #0x0B")),
+    "dcp5": straight([0x3282AD57, 0x9802A056, 0xC6044D01], ("ptst p5, s5, #1, #0x0B", "ptst p7, s5, #1, #0x0B")),
+    "dch3": straight([0x3262AD57, 0x9802A076, 0xC6044D01], ("ptst p7, s5, #1, #0x0B",)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
