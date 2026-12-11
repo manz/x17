@@ -6679,9 +6679,10 @@ fn aluShift(op: AluOp, a_s: i32, b_s: i32) u32 {
         }
         return @as(u32, @bitCast(@as(i32, @truncate(shifted)))) & M24;
     }
-    var vv: i64 = v;
-    if (op == .asrrs and n != 0) vv += @as(i64, 1) << @as(u6, @intCast(n - 1));
+    // Past 48 every 24-bit value shifts to 0, rounding term included.
     const amount: u6 = @intCast(@min(n, 48));
+    var vv: i64 = v;
+    if (op == .asrrs and amount != 0) vv += @as(i64, 1) << (amount - 1);
     const result: i64 = vv >> amount;
     return @as(u32, @bitCast(@as(i32, @truncate(result)))) & M24;
 }
@@ -8282,6 +8283,15 @@ test "0x19 op 23: a negative count is a rounded right shift; left shifts saturat
     for ([_]i64{ 0x7FFFFF, 0x400000, -0x400000, -1, -0x800000 }) |a| {
         for ([_]i64{ -24, -25, -31, -32, -40, -64 }) |b| try testing.expectEqual(@as(i64, 0), shift23(a, b));
         for ([_]i64{ 24, 40 }) |b| try testing.expectEqual(@as(i64, if (a > 0) 0x7FFFFF else -0x800000), shift23(a, b));
+    }
+}
+
+test "aluShift: counts past 48 shift every value to 0 without overflow" {
+    for ([_]i32{ 0x7FFFFF, 1, 0, -1, -0x800000 }) |v| {
+        for ([_]i32{ 48, 64, 65, 0x7FFFFF }) |n| {
+            try testing.expectEqual(@as(u32, 0), aluShift(.asrrs, n, v));
+            try testing.expectEqual(@as(u32, if (v < 0) M24 else 0), aluShift(.asr, n, v));
+        }
     }
 }
 
