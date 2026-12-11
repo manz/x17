@@ -693,6 +693,11 @@ PROBES = {
                       + [0x2000008F, 0x20838000] + [NOP, NOP]
                       + asm("lde e2, #0x79F", "yld10 s3, e2", "lde e2, #0x7A0", "yld10 s5, e2",
                             "lde e2, #0x7A1", "yld10 s6, e2")),
+    # xstwr's control: no st.wr word.  Shows what store(0, a)'s s0 source writes (0x400 seen)
+    "xstwr_c": straight(store(0, 0x79F) + store(0, 0x7A0) + store(0, 0x7A1)
+                        + asm("lde e1, #0x7A0", "ldi s4, #0x4321") + [NOP, NOP] + [NOP, NOP]
+                        + asm("lde e2, #0x79F", "yld10 s3, e2", "lde e2, #0x7A0", "yld10 s5, e2",
+                              "lde e2, #0x7A1", "yld10 s6, e2")),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
