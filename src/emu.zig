@@ -4319,6 +4319,13 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (w2_class < 4 and w3_class == 0 and (w1_class == 1 or w1_class == 3 or w1_class == 4 or w1_class == 5 or w1_class == 7)) {
         return execX19K00(gpa, state, bundle);
     }
+    // 1025: 0x68E's x19 (20000019 49e803a9 00000000 e4000001) does e2 <- e2 - R4, 16-bit
+    // wrap; R2 and the other e are untouched.  Which fields name e2 and R4 is unsplit: only that
+    // word is admitted.
+    if (bundle.len == 4 and bundle[0] == 0x20000019 and bundle[1] == 0x49E803A9 and bundle[2] == 0 and bundle[3] == 0xE4000001) {
+        state.e[2] = (state.e[2] -% state.r[4]) & 0xFFFF;
+        return;
+    }
     if (bundle[0] == 0x00000419 and bundle[1] & 0xF00FFFFF == 0x50004000 and bundle[2] & 0xFFFFF0FF == 0x81008001 and bundle[3] == 0x81E78000) {
         return execX19Getb(state, bundle);
     }
@@ -8610,4 +8617,13 @@ test "x17ms mux 1 loads 0, writes its A and sets its p (fact 1024)" {
     try testing.expectEqual(@as(?u32, 0x123), state.getY(0x1090));
     try testing.expectEqual(@as(u32, 0x14B0), state.a[6]);
     try testing.expectEqual(@as(u8, 1), state.p[9]);
+}
+
+test "0x68E's x19 steps e2 back by R4 (fact 1025)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x1020;
+    state.r[4] = 0x3004;
+    try executeBundle(testing.allocator, &state, &.{ 0x20000019, 0x49E803A9, 0x00000000, 0xE4000001 });
+    try testing.expectEqual(@as(u32, 0xE01C), state.e[2]);
 }
