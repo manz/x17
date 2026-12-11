@@ -663,6 +663,10 @@ PROBES = {
     # R1 = seed / 0 / -1 for the p9 condition
     **{"x679y%s" % nm: yseeded([0x1C229617, 0x11048A93, 0xA0000002], post=("yld10 s5, e9",), pre=pre)
        for nm, pre in (("", ()), ("_r0", ("rimm R1, #0",)), ("_rn", ("rimm R1, #0xFFFF",)))},
+    # 0x68E x19: sc_68e gave e2 0x1020 -> 0xE01C = e2 - R4 (16-bit).  Vary R4, R2, e2
+    **{"x68e%s" % nm: straight([0x20000019, 0x49E803A9, 0x00000000, 0xE4000001], pre)
+       for nm, pre in (("", ()), ("_r4", ("rimm R4, #0x10",)), ("_r2", ("rimm R2, #0x10",)),
+                       ("_e2", ("lde e2, #0x2000", "rimm R4, #1")))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
