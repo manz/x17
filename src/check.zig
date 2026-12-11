@@ -94,6 +94,16 @@ fn parseNum(s: []const u8) ?u32 {
     return std.fmt.parseInt(u32, s, 10) catch null;
 }
 
+/// A bundle word: hex with or without "0x", or a JSON integer.
+fn wordNum(v: Value) ?u32 {
+    if (v == .string) {
+        const s = v.string;
+        const digits = if (std.mem.startsWith(u8, s, "0x") or std.mem.startsWith(u8, s, "0X")) s[2..] else s;
+        return std.fmt.parseInt(u32, digits, 16) catch null;
+    }
+    return num(v);
+}
+
 fn field(obj: Value, name: []const u8) ?Value {
     if (obj != .object) return null;
     return obj.object.get(name);
@@ -148,7 +158,7 @@ fn words(gpa: std.mem.Allocator, frame: Value) ![]u32 {
     if (arr != .array or arr.array.items.len == 0) return error.NoWords;
     const out = try gpa.alloc(u32, arr.array.items.len);
     errdefer gpa.free(out);
-    for (arr.array.items, 0..) |item, i| out[i] = num(item) orelse return error.NoWords;
+    for (arr.array.items, 0..) |item, i| out[i] = wordNum(item) orelse return error.NoWords;
     return out;
 }
 
@@ -329,6 +339,12 @@ test "check counts refused bundles, skipped frames and bad lines" {
     try testing.expectEqual(@as(usize, 1), r.sum.refused);
     try testing.expectEqual(@as(usize, 1), r.sum.skipped);
     try testing.expectEqual(@as(usize, 2), r.sum.bad);
+}
+
+test "check reads bundle words as hex without a 0x prefix" {
+    const r = try runText("{\"words\":[\"ca62468b\"],\"post\":{\"s\":[0,0,0,\"0x1234\"]},\"result\":\"done\"}");
+    defer testing.allocator.free(r.log);
+    try testing.expectEqual(@as(usize, 1), r.sum.agree);
 }
 
 test "check compares memory writes and the jump" {
