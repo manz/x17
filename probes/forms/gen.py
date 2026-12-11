@@ -527,6 +527,10 @@ PROBES = {
     **{"sq%d" % n: dslot(None, 13, 0, 0x22, SEQ13B4[:n],
                          extra=("ldi s7, #0xC", "lde e3, #0x2EBF", 0x41C00668,
                                 "ldi s7, #0", "lde e3, #0x2ECE", 0x41C00668)) for n in (5, 6, 8, 9, 11)},
+    # 0x13BA 2cc5d9cf 20000202 alone: s6's source.  Seeds: e1 0x1010, s12 0x0C23, R6 0x3006;
+    # st6x: e1 0x0555, s12 0x0666, R6 0x0777, e0 = 1 (ldi)
+    "st6": straight([0x2CC5D9CF, 0x20000202]),
+    "st6x": straight([0x2CC5D9CF, 0x20000202], ("lde e1, #0x555", "ldi s12, #0x666", "rimm R6, #0x777", "ldi s9, #1")),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
