@@ -738,6 +738,12 @@ PROBES = {
         [0x6A000019, 0x00070816, 0x00022008, 0x27D38000],
         **{"pre": ("rimm R5, #%#x" % r, "ptst p4, s5, #1, #%#x" % (0x0F if pp else 0x0B))})
        for fr in ("s", "y") for r in (4, 5, 3, 0, 0x8004) for pp in (1, 0) if pp or r in (5, 3)},
+    # 0xCB3 runs with every p but p2 at 0, stops with them at 1: bisect the gating p.  Probe b
+    # sets p_k = bit b of k (p2 kept 1); it runs iff bit b of the gate's index is 0
+    **{"cb3b%d" % b: straight([0x80000019, 0x28CC020E, 0x000D0000, 0xFA000001],
+                              tuple("ptst p%d, s5, #1, #%#x" % (k, 0x0F if (k >> b) & 1 else 0x0B)
+                                    for k in range(1, 16) if k != 2))
+       for b in range(4)},
     "lpctl": straight([NOP], tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2)),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
