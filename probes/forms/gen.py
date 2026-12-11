@@ -658,6 +658,11 @@ PROBES = {
     # Y:[e2 = 0x1020] = 0xE202: which R takes it; split S[14:11] (1 -> 0) and S[22] (1 -> 0)
     **{"x208d%s" % nm: yseeded([0x00200030, s1]) for nm, s1 in (
         ("", 0x64460800), ("_b11", 0x64460000), ("_b22", 0x64060800), ("_r2", 0x64461000))},
+    # 0x679 x17ms with S2 mux 1 (unmeasured): s1 <- ? from Y:[e9] (S1[28] fresh), Y:[e9] <- s1,
+    # A6 <- #0x14B0, p9 <- ? (cond source unknown).  Y:[e9 = 0x1090] = 0xE209; after, s5 <- Y:[e9].
+    # R1 = seed / 0 / -1 for the p9 condition
+    **{"x679y%s" % nm: yseeded([0x1C229617, 0x11048A93, 0xA0000002], post=("yld10 s5, e9",), pre=pre)
+       for nm, pre in (("", ()), ("_r0", ("rimm R1, #0",)), ("_rn", ("rimm R1, #0xFFFF",)))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
