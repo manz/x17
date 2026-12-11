@@ -9139,6 +9139,21 @@ test "x00 control 5 returns past the call's delay bundles (911)" {
     try testing.expectEqual(@as(?usize, null), st.link);
 }
 
+test "x00 control 5 empties the link; with it empty the return lands at 0x2FB (1103)" {
+    const gpa = testing.allocator;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.pc = 0x2100;
+    st.link = 0x2004;
+    try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
+    try testing.expectEqual(@as(?i32, 0x2004 - 0x2100), st.pending_jmp_offset);
+    try testing.expectEqual(@as(?usize, null), st.link);
+    st.pending_jmp_offset = null;
+    st.pc = 0x2004;
+    try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
+    try testing.expectEqual(@as(?i32, 0x2FB - 0x2004), st.pending_jmp_offset);
+}
+
 test "x00 control 5's return clears p<w2[17:14]> under w4[5], w5[4], w5[31] (938)" {
     const gpa = testing.allocator;
     for ([_]struct { w2: u32, w5: u32, cleared: ?usize }{

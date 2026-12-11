@@ -388,6 +388,9 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
     .{ "agu10r", @as(Handler, execAgu10r) },
 });
 
+/// Where an x00 control 5 return lands with no call in flight (fact 1103).
+pub const empty_link: usize = 0x2FB;
+
 pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     // s0 always reads 0 and a write to it is discarded (fact 438).
     state.s[0] = 0;
@@ -1976,14 +1979,19 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
             state.call_pending = true;
         },
-        // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  With
-        // no call in flight it stays the old fall-through.
-        5 => if (!x01 and state.link != null) {
-            state.pending_jmp_offset = @as(i32, @intCast(state.link.?)) - @as(i32, @intCast(state.pc));
+        // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  1103:
+        // the return empties the link, and a return with the link empty lands at absolute
+        // 0x2FB (a second return after a call, a return with no call, after an engine reset;
+        // A and e seeds do not move it).
+        5 => if (!x01) {
+            const called = state.link != null;
+            const back: usize = state.link orelse empty_link;
+            state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
             state.link = null;
             // 938: with w4[5], w5[4] and w5[31] set (0x1FBB) the return clears p<w2[17:14]>;
-            // moving any of them clears nothing visible (their roles OPEN).
-            if ((bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1) {
+            // moving any of them clears nothing visible (their roles OPEN).  Measured under a
+            // call only.
+            if (called and (bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1) {
                 const pd: u32 = (w2 >> 14) & 0xF;
                 if (pd != 0) state.p[pd] = 0;
             }
