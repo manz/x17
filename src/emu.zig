@@ -414,10 +414,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
-    // 1088, 1090, 1102: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C (8014206b)
-    // A8 / e3, 0x1E6B (8017a02b) A15 / e1, 0x1E6D (8012a02b) A5 / e1 (base e reads the frame's Y
-    // seed).  Only those three words.
-    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B or head == 0x8012A02B)) {
+    // 1088, 1090, 1102, 1105: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C
+    // (8014206b) A8 / e3, 0x1E6B (8017a02b) A15 / e1, 0x1E6D (8012a02b) A5 / e1, 0x1E94
+    // (8011202b) A2 / e1 (base e reads the frame's Y seed).  Only those four words.
+    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B or head == 0x8012A02B or head == 0x8011202B)) {
         state.a[(head >> 15) & 0x1F] = (state.getY(state.e[(head >> 5) & 0xF]) orelse 0) & 0xFFFF;
         return;
     }
@@ -9519,6 +9519,17 @@ test "0x1E6D loads A5 from Y:[e1], the 1090 form (fact 1102)" {
     try executeBundle(testing.allocator, &state, &.{0x8012A02B});
     try testing.expectEqual(@as(u32, 0x4321), state.a[5]);
     try testing.expectEqual(@as(u32, 0), state.a[15]);
+}
+
+test "0x1E94 loads A2 from Y:[e1], the 1090 form (fact 1105)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x800;
+    try state.putY(testing.allocator, 0x800, 0x1234);
+    try state.putY(testing.allocator, 0x801, 0x4321);
+    try executeBundle(testing.allocator, &state, &.{0x8011202B});
+    try testing.expectEqual(@as(u32, 0x1234), state.a[2]);
+    try testing.expectEqual(@as(u32, 0), state.a[5]);
 }
 
 test "0x1D7B decrements e2 and sets p1 to the new e2 > 0 (facts 1101, 1104)" {
