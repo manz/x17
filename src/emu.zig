@@ -408,6 +408,12 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
+    // 1088: 0xC4C (8014206b) A8 <- Y:[e3] (16 bits, e3 kept; base e3 = 0x1030 reads the frame's
+    // Y seed 0xE203).  Only that word.
+    if (bundle.len == 1 and head == 0x8014206B) {
+        state.a[8] = (state.getY(state.e[3]) orelse 0) & 0xFFFF;
+        return;
+    }
     // 1074: 0x1D9D (c923016d) changes no register in any frame.  Only that word.
     if (bundle.len == 1 and head == 0xC923016D) return;
     // 1072: 0x1D84 (078081d5 c40aa800) starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
@@ -9437,4 +9443,14 @@ test "0x1F1F adds R3 into A7 and 0x1D79 halves s2 (facts 1081, 1082)" {
     try executeBundle(testing.allocator, &state, &.{ 0x0680000E, 0x20156200 });
     try testing.expectEqual(@as(u32, 0x111), state.s[2]);
     try testing.expectEqual(@as(u32, 0), state.s[4]);
+}
+
+test "0xC4C loads A8 from Y:[e3] (fact 1088)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x1030;
+    try state.putY(testing.allocator, 0x1030, 0xE203);
+    try executeBundle(testing.allocator, &state, &.{0x8014206B});
+    try testing.expectEqual(@as(u32, 0xE203), state.a[8]);
+    try testing.expectEqual(@as(u32, 0x1030), state.e[3]);
 }
