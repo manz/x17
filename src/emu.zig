@@ -422,10 +422,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
-    // 1088, 1090, 1102, 1105: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C
+    // 1088, 1090, 1102, 1105, 1107: A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e kept): 0xC4C
     // (8014206b) A8 / e3, 0x1E6B (8017a02b) A15 / e1, 0x1E6D (8012a02b) A5 / e1, 0x1E94
-    // (8011202b) A2 / e1 (base e reads the frame's Y seed).  Only those four words.
-    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B or head == 0x8012A02B or head == 0x8011202B)) {
+    // (8011202b) A2 / e1, 0x1E9C (8015a02b) A11 / e1 (base e reads the frame's Y seed).  Only
+    // those five words.
+    if (bundle.len == 1 and (head == 0x8014206B or head == 0x8017A02B or head == 0x8012A02B or head == 0x8011202B or head == 0x8015A02B)) {
         state.a[(head >> 15) & 0x1F] = (state.getY(state.e[(head >> 5) & 0xF]) orelse 0) & 0xFFFF;
         return;
     }
@@ -436,8 +437,19 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
         return;
     }
-    // 1074: 0x1D9D (c923016d) changes no register in any frame.  Only that word.
-    if (bundle.len == 1 and head == 0xC923016D) return;
+    // 1074, 1107: 0x1D9D (c923016d) writes p2 <- (s4 <= 0, signed 16) and nothing else; s6, the
+    // e family and the other p do not feed it.  Only that word.
+    if (bundle.len == 1 and head == 0xC923016D) {
+        state.p[2] = @intFromBool(sx16(state.s[4]) <= 0);
+        return;
+    }
+    // 1107: 0x1DFE (3e240c74 db320d2c) loads s8 <- (Y:[e3] & 0xFF) << 8 and sets e6 <- e3 + 1;
+    // fact 105's 0xB600 was this load on other seeds.  Only that word.
+    if (bundle.len == 2 and head == 0x3E240C74 and bundle[1] == 0xDB320D2C) {
+        state.s[8] = ((state.getY(state.e[3]) orelse 0) & 0xFF) << 8;
+        state.e[6] = (state.e[3] +% 1) & 0xFFFF;
+        return;
+    }
     // 1072: 0x1D84 (078081d5 c40aa800) starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
     // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
     // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
@@ -9454,12 +9466,48 @@ test "0x1D84's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
     _ = try runFrom(testing.allocator, &plain, &prog, 0, 200);
 }
 
-test "0x1D9D and 0x1EDB change no register (facts 1074, 1077)" {
+test "0x1D9D sets p2 to s4 <= 0, signed 16 (facts 1074, 1107)" {
+    for ([_][2]u32{ .{ 0, 1 }, .{ 0x8000, 1 }, .{ 0xFFFF, 1 }, .{ 1, 0 }, .{ 0x423, 0 }, .{ 0x7FFF, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[4] = c[0];
+        state.s[6] = 0x623;
+        state.p[2] = @intCast(1 - c[1]);
+        try executeBundle(testing.allocator, &state, &.{0xC923016D});
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[2]);
+        try testing.expectEqual(@as(u8, 0), state.p[1]);
+    }
+}
+
+test "0x1DFE loads s8 from Y:[e3]'s low byte and sets e6 to e3 + 1 (fact 1107)" {
+    for ([_][2]u32{ .{ 0x1234, 0x3400 }, .{ 0x4321, 0x2100 }, .{ 0x7FFF, 0xFF00 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[3] = 0x1E12;
+        state.s[8] = 0x823;
+        try state.putY(testing.allocator, 0x1E12, c[0]);
+        try executeBundle(testing.allocator, &state, &.{ 0x3E240C74, 0xDB320D2C });
+        try testing.expectEqual(c[1], state.s[8]);
+        try testing.expectEqual(@as(u32, 0x1E13), state.e[6]);
+        try testing.expectEqual(@as(u32, 0x1E12), state.e[3]);
+    }
+}
+
+test "0x1E9C loads A11 from Y:[e1], the 1090 form (fact 1107)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x801;
+    try state.putY(testing.allocator, 0x800, 0x1234);
+    try state.putY(testing.allocator, 0x801, 0x4321);
+    try executeBundle(testing.allocator, &state, &.{0x8015A02B});
+    try testing.expectEqual(@as(u32, 0x4321), state.a[11]);
+}
+
+test "0x1EDB changes no register (fact 1077)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.a[6] = 0x260;
     state.s[3] = 0x323;
-    try executeBundle(testing.allocator, &state, &.{0xC923016D});
     try executeBundle(testing.allocator, &state, &.{ 0x9CA00012, 0xA0000003 });
     try testing.expectEqual(@as(u32, 0x260), state.a[6]);
     try testing.expectEqual(@as(u32, 0x323), state.s[3]);
