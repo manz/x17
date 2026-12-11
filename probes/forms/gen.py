@@ -301,7 +301,7 @@ def yread(addr, delay=1000):
     return p
 
 
-def dslot(word, pred=None, val=1, land=9, slots=(0x43000628, 0x43000648), e1=0x730):
+def dslot(word, pred=None, val=1, land=9, slots=(0x43000628, 0x43000648), e1=0x730, extra=()):
     """Does a taken jump run its delay bundles?  Y:0x730 and Y:0x740 are cleared, e1 = 0x730,
     e2 = 0x740, s12 = 0x1234; at W = 0x400 the word, then st1 Y:[e1] <- s12 (slot 1) and
     st1 Y:[e2] <- s12 (slot 2), then s14 = 0xFA11 (fall-through) and the dump; the landing
@@ -311,6 +311,8 @@ def dslot(word, pred=None, val=1, land=9, slots=(0x43000628, 0x43000648), e1=0x7
     pre += asm("lde e2, #0x740", "lde e1, #%#x" % e1)
     if pred is not None:
         pre += asm("ptst p%d, s5, #1, #%s" % (pred, "0x0F" if val else "0x0B"))
+    if extra:
+        pre += asm(*extra)
     end = p.put(0, pre)
     W = 0x400
     p.put(end, jmp(end, W))
@@ -505,6 +507,11 @@ PROBES = {
     # after the store served the old word (0) or the new (1)?  R6 at Y:0x746
     **{"sl%d" % k: straight([0x41400628, NOP, NOP, NOP, 0x41800628] + [NOP] * k + [0x4180022A],
                             ("ldi s5, #0", "ldi s6, #1", "lde e1, #0x751")) for k in (0, 1, 2, 3)},
+    # 0x13BF pcond p13 <- (R6 != 0) straight into 0x13C0's br on p13 (+0x16): does the br see
+    # the new p13?  R6 = 1 / 0 with p13 the opposite first; pcb1n: a nop between them
+    "pcb1": dslot(None, 13, 0, 0x17, (0x81AC0D2C, 0x3400B008, 0x43000628, 0x43000648), extra=("rimm R6, #1",)),
+    "pcb0": dslot(None, 13, 1, 0x17, (0x81AC0D2C, 0x3400B008, 0x43000628, 0x43000648), extra=("rimm R6, #0",)),
+    "pcb1n": dslot(None, 13, 0, 0x18, (0x81AC0D2C, NOP, 0x3400B008, 0x43000628, 0x43000648), extra=("rimm R6, #1",)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
