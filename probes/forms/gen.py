@@ -466,6 +466,9 @@ PROBES = {
     "pt10e3e19": straight([0x5D15016D], ("ptst p7, s5, #1, #0x0F",)),
     # 0x10DB a006002b alone as a head (low5 0x0B, high3 101)
     "a6h": straight([0xA006002B]),
+    # 0x13B1 718000cb: jmp mode 12 on p12, +6.  Taken (p clear) with +0x20 (7180040B); control p set
+    "ds_m12": dslot(0x7180040B, 12, 0, 0x20),
+    "ds_m12c": dslot(0x7180040B, 12, 1, 0x20),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
