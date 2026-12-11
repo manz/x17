@@ -5855,6 +5855,10 @@ fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
     if (alu_v) |v| state.s[alu_dest] = v;
 }
 
+/// S1 class 100 / S2 class 110: s<S2[13:10]> <- X:[A<8*S2[1:0] + 4>].  985: with a p
+/// dest S1[7:4] (3282ad57 9802a076 c6044d01), A post-increments, e4 steps down (16-bit
+/// wrap) and p <- (new e4 > 0, signed): 2 -> 1 sets, 1 -> 0 and 0 -> 0xFFFF clear.
+/// head[24:21] does not pick the e (3 still counted e4); which field does is OPEN.
 fn execX17Xpm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     const s2 = bundle[2];
@@ -5865,6 +5869,13 @@ fn execX17Xpm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 
     const addr: u32 = state.a[a_idx];
     const loaded: u32 = state.readX(addr) orelse 0;
+    const pd: u32 = (bundle[1] >> 4) & 0xF;
+    if (pd != 0) {
+        const count: u32 = (state.e[4] -% 1) & 0xFFFF;
+        state.e[4] = count;
+        state.p[pd] = @intFromBool(count != 0 and count & 0x8000 == 0);
+        state.a[a_idx] = (addr + 1) & M24;
+    }
     state.s[dest_s] = loaded;
 }
 
@@ -8248,4 +8259,19 @@ test "jmp mode 22 jumps relative on p set (fact 982)" {
     defer off.deinit(testing.allocator);
     try executeBundle(testing.allocator, &off, &.{0x6ac0080b});
     try testing.expectEqual(@as(?i32, null), off.pending_jmp_offset);
+}
+
+test "x17 xpm counts e4 into p (fact 985)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const b = [_]u32{ 0x3282ad57, 0x9802a076, 0xc6044d01 };
+    state.a[12] = 0x2C0;
+    for ([_][3]u32{ .{ 2, 1, 1 }, .{ 1, 0, 0 }, .{ 0, 0xFFFF, 0 } }) |row| {
+        state.e[4] = row[0];
+        state.p[7] = 1 - @as(u8, @intCast(row[2]));
+        try executeBundle(testing.allocator, &state, &b);
+        try testing.expectEqual(row[1], state.e[4]);
+        try testing.expectEqual(@as(u8, @intCast(row[2])), state.p[7]);
+    }
+    try testing.expectEqual(@as(u32, 0x2C3), state.a[12]);
 }
