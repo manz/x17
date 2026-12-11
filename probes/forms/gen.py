@@ -698,6 +698,21 @@ PROBES = {
                         + asm("lde e1, #0x7A0", "ldi s4, #0x4321") + [NOP, NOP] + [NOP, NOP]
                         + asm("lde e2, #0x79F", "yld10 s3, e2", "lde e2, #0x7A0", "yld10 s5, e2",
                               "lde e2, #0x7A1", "yld10 s6, e2")),
+    # the 0xBDD..0xEB6 loop's bundles with every p but p2 preset 1: live leaves the loop (0xC88,
+    # 0xEB7 run) so something clears p4 or p6; play's rules write neither
+    **{"lp%s" % nm: straight(w, tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2))
+       for nm, w in (
+           ("bdd", [0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000]),
+           ("bf3", [0x00001802, 0x00000000, 0x06C2E000, 0x18100000, 0x0000F028, 0x00841000]),
+           ("bf9", [0xA4054D8F, 0x30006C00]),
+           ("bfb", [0x00A729C0, 0x00000018, 0xB380C100, 0x00C00000, 0x3C100000, 0x06000000, 0x00000000]),
+           ("c02", [0x00000003, 0x00000000, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120]),
+           ("c08", [0x9C029C95, 0x30004219]),
+           ("c0c", [0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0x00000000]),
+           ("c4e", [0x236C8672, 0x26180100]),
+           ("c51", [0x80025416, 0x01180019, 0x80004000]),
+           ("eaf", [0x00E268D6, 0x02845006, 0xE10AA400]))},
+    "lpctl": straight([NOP], tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k != 2)),
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
