@@ -4132,7 +4132,12 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const s1 = bundle[1];
     switch ((s1 >> 16) & 0xF) {
         5 => return RunError.UnknownForm,
-        6 => state.r[6] = (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF,
+        // 1021: the R is R<S[14:11]> (1 and 2 measured; 0x208D's 1 feeds the lookups' R1).
+        // S[14:11] = 0 keeps 828's R6, though 1021's S[14:11] = 0 split wrote no R1..R15.
+        6 => {
+            const rd: u32 = (s1 >> 11) & 0xF;
+            state.r[if (rd == 0) 6 else rd] = (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
+        },
         else => {},
     }
     // 876: with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits),
@@ -8528,4 +8533,16 @@ test "x17sty op 0xE at n = 0 passes a beside its Y store (fact 1018)" {
     try executeBundle(testing.allocator, &state, &.{ 0x800001d7, 0xa8008800, 0x62001a0a });
     try testing.expectEqual(@as(u32, 0xF0F0), state.r[1]);
     try testing.expectEqual(@as(?u32, 0x523), state.getY(0x7A0));
+}
+
+test "0x10's class-011 pair loads R<S[14:11]> (fact 1021)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x108E;
+    try state.putY(testing.allocator, 0x108E, 4);
+    try executeBundle(testing.allocator, &state, &.{ 0x00200030, 0x64460800 });
+    try testing.expectEqual(@as(u32, 4), state.r[1]);
+    try testing.expectEqual(@as(u32, 0), state.r[6]);
+    try executeBundle(testing.allocator, &state, &.{ 0x00200030, 0x64461000 });
+    try testing.expectEqual(@as(u32, 4), state.r[2]);
 }
