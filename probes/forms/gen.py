@@ -522,6 +522,11 @@ PROBES = {
     "seq13b4": dslot(None, 13, 0, 0x22, SEQ13B4 + [0x43000628, 0x43000648],
                      extra=("ldi s7, #0xC", "lde e3, #0x2EBF", 0x41C00668,
                             "ldi s7, #0", "lde e3, #0x2ECE", 0x41C00668)),
+    # the same sequence cut after 0x13B8 / 0x13B9 / 0x13BA / 0x13BC / 0x13BE (no branch): which
+    # bundle writes s6 (silicon s6 = 0xC after the whole run; x17 keeps 0x13B4's 1)?
+    **{"sq%d" % n: dslot(None, 13, 0, 0x22, SEQ13B4[:n],
+                         extra=("ldi s7, #0xC", "lde e3, #0x2EBF", 0x41C00668,
+                                "ldi s7, #0", "lde e3, #0x2ECE", 0x41C00668)) for n in (5, 6, 8, 9, 11)},
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
