@@ -426,15 +426,6 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             state.s[2] = x;
             return;
         }
-        // 1069: 0x1D8A (478081d0 000101ff) is bcc on p2, but silicon lands q - 3, not bcc's
-        // q + 4 * sext(S[8:0]) = q - 4 (sled; 0x1D87 starts a bundle).  Only that word.
-        if (head == 0x478081D0 and bundle[1] == 0x000101FF) {
-            try execBcc(gpa, state, bundle);
-            if (state.pending_jmp_offset) |off| if (off == -4) {
-                state.pending_jmp_offset = -3;
-            };
-            return;
-        }
         // 1061: 0x1E06 (00144610 401401e0), any p: e3 <- 0x4E02 whatever the seeds.  Only that word.
         if (head == 0x00144610 and bundle[1] == 0x401401E0) {
             state.e[3] = 0x4E02;
@@ -2531,8 +2522,10 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const b: u32 = state.s[(h >> 26) & 0xF];
         state.s[hd] = (try aluWord(h, sx24(a), sx24(b))) orelse return RunError.UnknownForm;
     }
-    // p0 is always true (fact 111 / own-bcc-fwd).
-    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4;
+    // p0 is always true (fact 111 / own-bcc-fwd).  Head bit 30 adds 1 to the target (1078:
+    // 0x1D8A's head with only bit 30 kept lands W - 3, the plain head W - 4).
+    const plus: i32 = @intCast((h >> 30) & 1);
+    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus;
 }
 
 fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -9345,7 +9338,7 @@ test "0x1E49 loads s8 through A13 (fact 1073)" {
     try testing.expectEqual(@as(u32, 0xFDA9), state.s[8]);
 }
 
-test "0x1D8A's bcc lands q - 3 on p2 (fact 1069)" {
+test "0x1D8A's bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.p[2] = 1;
