@@ -6195,8 +6195,12 @@ fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const s2 = bundle[2];
 
     // S1[23:20] != 0: of 17 silicon rows 9 run, 4 arm the halt deadline and 4 stop, and no
-    // field predicts which (fact 481): refused.
-    if ((s1 >> 20) & 0xF != 0) return RunError.UnknownForm;
+    // field predicts which (fact 481): refused.  1026: on 0x6A0's word (00023a97 0086ca00
+    // 80030300) 1, 4 and 8 stop and 2 runs with the slots of 0; live runs past its 8, so play's
+    // wait reading (as 986) runs it as 0.  What releases it, and its shadow, are unmeasured.
+    const w6a0 = head & 0xFFFFFFE0 == 0x00023A80 and s1 & 0xFF0FFFFF == 0x0006CA00 and s2 == 0x80030300;
+    const sel: u32 = (s1 >> 20) & 0xF;
+    if (sel != 0 and !(w6a0 and (sel == 2 or (sel == 8 and state.resume_after_wait)))) return RunError.UnknownForm;
     const dest_s: u32 = (head >> 21) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     // S2[3:0] = 4 stops the program one bundle later and loads s<h[24:21]> from a counter that
@@ -8626,4 +8630,15 @@ test "0x68E's x19 steps e2 back by R4 (fact 1025)" {
     state.r[4] = 0x3004;
     try executeBundle(testing.allocator, &state, &.{ 0x20000019, 0x49E803A9, 0x00000000, 0xE4000001 });
     try testing.expectEqual(@as(u32, 0xE01C), state.e[2]);
+}
+
+test "0x6A0's x17e waits in play and writes e3 and e6 (fact 1026)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x1030;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 }));
+    state.resume_after_wait = true;
+    try executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 });
+    try testing.expectEqual(@as(u32, 0x11D4), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x102F), state.e[6]);
 }
