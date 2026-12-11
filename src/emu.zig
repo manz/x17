@@ -686,8 +686,8 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     // 1055: 0x1E1E (000000e2 00000110 04402001 13033da3 88d85843 00001e80), any p:
-    // s8 <- Y:[e2][7:0] << 8 and e2 += 1, s2 <- 0, e6 <- e6 - 1, A15 <- A3 + A13, p1 <- 1,
-    // operands read first.  Only that word.
+    // s8 <- Y:[e2][7:0] << 8 and e2 += 1, s2 <- 0, e6 <- e6 - 1, A15 <- A3 + A13, operands
+    // read first; p1 <- (new e6 > 0, signed 16 bits) (1063).  Only that word.
     if (bundle.len >= 6 and head == 0x000000E2 and bundle[1] == 0x00000110 and bundle[2] == 0x04402001 and bundle[3] == 0x13033DA3 and bundle[4] == 0x88D85843 and bundle[5] == 0x00001E80) {
         const e2: u32 = state.e[2];
         const y: u32 = (state.getY(e2) orelse 0) & 0xFF;
@@ -695,9 +695,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.s[8] = y << 8;
         state.e[2] = (e2 +% 1) & 0xFFFF;
         state.s[2] = 0;
-        state.e[6] = (state.e[6] -% 1) & 0xFFFF;
+        const e6: u32 = (state.e[6] -% 1) & 0xFFFF;
+        state.e[6] = e6;
         state.a[15] = a15;
-        state.p[1] = 1;
+        state.p[1] = @intFromBool(sx16(e6) > 0);
         return;
     }
     // 1058: 0x1E2D (c0000003 00002003 01400a42 0000300c 00042a38 00040102), any p:
@@ -9109,6 +9110,18 @@ test "0x1E1E reads a Y byte through e2 and sets p1 (fact 1055)" {
     try testing.expectEqual(@as(u32, 0x105F), state.e[6]);
     try testing.expectEqual(@as(u32, 0xA47), state.a[15]);
     try testing.expectEqual(@as(u8, 1), state.p[1]);
+}
+
+test "0x1E1E's p1 is the e6 count-down test (fact 1063)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x8000, 0x7FFF, 1 }, .{ 0xFFFF, 0xFFFE, 0 }, .{ 0x7FFF, 0x7FFE, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[6] = c[0];
+        state.p[1] = @intCast(1 - c[2]);
+        try executeBundle(testing.allocator, &state, &.{ 0x000000E2, 0x00000110, 0x04402001, 0x13033DA3, 0x88D85843, 0x00001E80 });
+        try testing.expectEqual(c[1], state.e[6]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[1]);
+    }
 }
 
 test "0x1E24 reads a Y byte through e2 and steps A3 into A2 (fact 1056)" {
