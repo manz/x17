@@ -638,6 +638,11 @@ PROBES = {
         ("hc", [0xC0200017, 0x60300002, 0x80202004]),     # head[31:28] A -> C
         ("s1", [0xA0200017, 0x60300004, 0x80202004]),     # S1[3:0] 2 -> 4
         ("s2", [0xA0200017, 0x60300002, 0x80202008]))},   # S2[3:0] 4 -> 8
+    # 0x46D as a loop: R1 (0x46C sets R1 = 2 before it) preset 1 / 2 / 3, and R2 = 3 with R1 = 0.
+    # Body W+3..W+9 holds 2 nops + 5 INC14: each extra pass adds 5 to s14 over 0xF2
+    **{"x46dr%s" % nm: sled_low([0xA0200017, 0x60300002, 0x80202004], 14, 1, pre=pre) for nm, pre in (
+        ("1", ("rimm R1, #1",)), ("2", ("rimm R1, #2",)), ("3", ("rimm R1, #3",)),
+        ("q", ("rimm R1, #0", "rimm R2, #3")))},
     "x45f": straight([0x00000419, 0x53304000, 0x81008701, 0x81E78000]),
     "x45fx": xseeded([0x00000419, 0x53304000, 0x81008701, 0x81E78000], 0x0100),
     # 0x42B with p8 / p3 preset apart: 921 says p3 <- p8 (and the n test)
