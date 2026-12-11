@@ -92,6 +92,10 @@ class Prog:
         return struct.pack("<I", 4) + runs
 
 
+LOOP10D8 = [0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B, 0x3282AD57, 0x9802A076, 0xC6044D01,
+            0x4F8181D0, 0x000381FF, 0x5405DB10, 0xE00C5A9A, 0x5D1D016D]
+
+
 def straight(word, pre=()):
     """seeds, `pre` (extra asm lines), the word, two nops, jump to the dump."""
     p = Prog()
@@ -469,6 +473,10 @@ PROBES = {
     # 0x13B1 718000cb: jmp mode 12 on p12, +6.  Taken (p clear) with +0x20 (7180040B); control p set
     "ds_m12": dslot(0x7180040B, 12, 0, 0x20),
     "ds_m12c": dslot(0x7180040B, 12, 1, 0x20),
+    # 0x10D8..0x10E3 as one block (x18, 0x10DC, bcc -1 on p7 with its two slots, the ptst):
+    # the bcc lands on the x18's last word as in the decoder.  p7 set / cleared first
+    "lp10d8s": straight(LOOP10D8, ("ptst p7, s5, #1, #0x0F",)),
+    "lp10d8c": straight(LOOP10D8, ("ptst p7, s5, #1, #0x0B",)),
     "ds_jm1": dslot(0x4020000B | 0x20 << 5, None, 1, 0x20),
     # the stream unit: run with and without sm1run -s
     "su1": stream_unit(),
