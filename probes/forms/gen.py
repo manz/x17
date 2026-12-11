@@ -104,7 +104,22 @@ SEQ13B4 = [0xCAC0002B, 0x42829446, 0x4036A00A, 0xC405D7E6, 0x40002229, 0x71A0002
            0x4180022A]
 
 
-def yseeded(word):
+def xseeded(word, base):
+    """seeds, then X:[A_k] = base + k for k = 1..15 (s15 as the scratch, reseeded), the word,
+    then the dump."""
+    p = Prog()
+    w = seeds()
+    for k in range(1, 16):
+        w += asm("ldi s15, #%#x" % (base + k), "stx A%d, s15" % k)
+    w += asm("ldi s15, #0xF23") + [NOP, NOP] + word + [NOP, NOP]
+    end = p.put(0, w)
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
+def yseeded(word, post=()):
     """seeds, then Y:[e_k] = 0xE200 + k for k = 1..15 and X:[A17 = 0x600] = 0x5A5A (s15 as the
     scratch, reseeded), the word, then s3 <- X:0x600 and s4 <- X:[A17] before the dump."""
     p = Prog()
@@ -114,7 +129,7 @@ def yseeded(word):
     w += asm("ldi s15, #0x5A5A", "lda A17, #0x600", "stx A17, s15",
              "ldi s15, #0xF23", "lde e1, #0x1010") + [NOP, NOP]
     w += word + [NOP, NOP] + asm("lda A1, #0x600", "xld10 s0, #1, #0, s3, #0",
-                                 "xld10 s0, #1, #0, s4, #4")
+                                 "xld10 s0, #1, #0, s4, #4", *post)
     end = p.put(0, w)
     d = end + 3
     p.put(end, jmp(end, d))
@@ -526,6 +541,11 @@ PROBES = {
     # 0x157 and 0x15D alone, Y:[e_k] = 0xE200 + k and X:[A17] seeded (see yseeded)
     "y157": yseeded([0x7B368AAA]),
     "y15d": yseeded([0x01C21036, 0xE0951C00, 0xF8967100]),
+    # y15d, then X:0x640 <- s14 for its full 24 bits (peek X:0x640 after the run)
+    "y15dx": yseeded([0x01C21036, 0xE0951C00, 0xF8967100], ("lda A2, #0x640", "stx A2, s14")),
+    # 0x189 with X:[A_k] = 0xFFF000 + k (negative) / 0x100 + k (positive): p row and s2
+    "x189n": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0xF000),
+    "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
     # 0x1BC with X:[A17 = 0x600] seeded 0x5A5A in the frame itself; after the word s3 <- X:0x600
     # (through A1) and s4 <- X:[A17] (wherever A17 is then).  x17: X:0x600 <- s14 = 0xE23.
