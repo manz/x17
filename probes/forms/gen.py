@@ -600,6 +600,15 @@ PROBES = {
                                              for k in range(1, 16) if k not in (2, 14)))
        for nm, w in (("x10c1", [0x00000017, 0x00028039, 0x61915008]),
                      ("x10c6", [0x00007FF6, 0x01180032, 0x80002400])) for b in range(4)},
+    # field splits: p5-only presets with the p field moved to 5; all-p-1 with the offset moved
+    **{nm: sled_low(w, 14, 0, pre=tuple("ptst p%d, s5, #1, #%#x" % (k, 0x0F if k == 5 else 0x0B)
+                                       for k in range(1, 16) if k not in (2, 14)))
+       for nm, w in (("f10c1p", [0x00000017, 0x00028029, 0x61915008]),        # s1[5:3] = 5
+                     ("f10c6p", [0x00007FF6, 0x01140032, 0x80002400]))},      # w1[21:18] = 5
+    **{nm: sled_low(w, 14, 1, pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16) if k not in (2, 14)))
+       for nm, w in (("f10c1o", [0x00000017, 0x00028039, (0x61915008 & ~(0x3FF << 14)) | 0x3F0 << 14]),  # s2[23:14] = -0x10
+                     ("f10c6o1", [0x00007FF6, 0x01180030, 0x80002400]),       # w1[4:0] = 0x10
+                     ("f10c6o2", [0x00007FF6, 0x01180032, 0x80002000]))},     # w2[13:9] = 0x10
     **{"x10cbs%d" % v: sled_low([0x005001D7, 0x8002A060, 0xC0005401], 14, v) for v in (0, 1)},
     "x189p": xseeded([0x1C4295D8, 0x00005009, 0x60634000, 0xC4028001], 0x0100),
     "x1bc0": straight(X1BC, ("ptst p13, s5, #1, #0x0B",)),
