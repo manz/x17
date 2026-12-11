@@ -5206,6 +5206,14 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 /// Everything else is UnknownForm for now.
 fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 3) return RunError.UnknownForm;
+    // 1049, 1050: 0x1F1C (60830017 40000000 41f14406) raises event bit 26 and blocks in every
+    // frame, stream fed or not; live the bit is set and cleared every packet, so it is a request
+    // the host answers (#h[20:5] = 0x1800, 6144 bits).  Play's host queues the whole packet
+    // before the run, so play runs on as fed; frames refuse it.  Its other writes are unmeasured.
+    if (bundle[0] == 0x60830017 and bundle[1] == 0x40000000 and bundle[2] == 0x41F14406) {
+        if (!state.resume_after_wait) return RunError.UnknownForm;
+        return;
+    }
     // 1046: 0x1EF3 (1c000017 d802a034 c0056d40), any p: s11 <- X:[A6], A8 <- A7 + 1,
     // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
     if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
@@ -8906,4 +8914,13 @@ test "0x1F0C's x19 falls through on p3 clear with s9 <- s6 - s7 (fact 1047)" {
     try testing.expectEqual(@as(u32, 0x2A1), state.a[10]);
     state.p[3] = 1;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+}
+
+test "0x1F1C's host request runs on in play, refused in frames (facts 1049, 1050)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const w = [_]u32{ 0x60830017, 0x40000000, 0x41F14406 };
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+    state.resume_after_wait = true;
+    try executeBundle(testing.allocator, &state, &w);
 }
