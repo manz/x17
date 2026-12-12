@@ -419,6 +419,8 @@ def yzero_probe(word, pre=()):
     return p
 
 
+P_WORDS2 = (("6e8", [0x00000FF9, 0x00240000, 0x17010993, 0x04000000]), ("6ec", [0x40A00127]),
+            ("6f0", [0x40ACC047]), ("6f1", [0x402C44C7]))
 P_WORDS = (("18f9", [0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]), ("716", [0x8014A1AB]),
            ("751", [0xE848E1AC]), ("756", [0x300001D6, 0x00A04306, 0x60002103]), ("772", [0xC0C006E8]))
 # every s/e/R reseeded away from seeds(): s_k = 0x7000 - 0x111k, e_k = 0x2400 + 0x31k, R_k = 0x0500 + 0x23k
@@ -877,7 +879,7 @@ PROBES = {
     "ys0": y_sweep(enable=False, kick=False),
     **{"p%s_%s" % (n, v): straight(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
                                                 for k in range(1, 16)) + (RESEED if v == "rs" else ()))
-       for n, w in P_WORDS for v in ("clr", "set", "rs")},
+       for n, w in P_WORDS + P_WORDS2 for v in ("clr", "set", "rs")},
     "y716": yseeded([0x8014A1AB]),
     **{"s76bk%d" % k: sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00,
                                val=int(k == 14),
