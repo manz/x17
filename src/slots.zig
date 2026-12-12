@@ -502,13 +502,32 @@ fn formName(prog: []const u32, q: usize) []const u8 {
     return if (isa.matchSubForm(prog[q..][0..len])) |sf| sf.name else "";
 }
 
-/// An x02.vc (x02.v with the third slot's fields shown) in w4 mode 5, where fact 1165 was
-/// measured, whose third slot, s<{w5[1:0], w4[31:30]}>, writes nothing.
+/// An x02 whose third slot, s<{w5[1:0], w4[31:30]}>, writes nothing, in a form where an op
+/// there was measured beside the form's own slots: x02.v / x02.vc / x02.vs / x02.ainc in w4
+/// mode 5 and x02.agu / x02.aa in mode 0 (facts 549, 1165, 1167).
 pub fn freeX3(prog: []const u32, q: usize) bool {
+    if (q + 6 > prog.len or prog[q] & 0x1F != 0x02) return false;
     const name = formName(prog, q);
-    if (!std.mem.eql(u8, name, "x02.vc") and !std.mem.eql(u8, name, "x02.v")) return false;
-    if (q + 6 > prog.len or (prog[q + 4] >> 11) & 7 != 5) return false;
+    const mode = (prog[q + 4] >> 11) & 7;
+    const mode5 = [_][]const u8{ "x02.v", "x02.vc", "x02.vs", "x02.ainc" };
+    const mode0 = [_][]const u8{ "x02.agu", "x02.aa" };
+    var ok = false;
+    for (mode5) |n| ok = ok or (mode == 5 and std.mem.eql(u8, name, n));
+    for (mode0) |n| ok = ok or (mode == 0 and std.mem.eql(u8, name, n));
+    if (!ok) return false;
     return ((prog[q + 5] & 3) << 2 | prog[q + 4] >> 30) == 0;
+}
+
+/// The s register an x02's multiply reads while the same bundle's X read writes it, with a
+/// product kept: the multiply sees the old value (fact 1167).  Null when there is none.
+pub fn mpyReadsLoad(prog: []const u32, q: usize) ?u32 {
+    if (q + 6 > prog.len or prog[q] & 0x1F != 0x02) return null;
+    const w2 = prog[q + 2];
+    const w4 = prog[q + 4];
+    if ((w4 >> 11) & 7 != 5 or (prog[q + 5] >> 19) & 1 == 1) return null;
+    const xrd = (w4 >> 3) & 0xF;
+    if (xrd == 0 or ((w2 >> 9) & 0xF == 0 and (w4 >> 7) & 0xF == 0)) return null;
+    return if ((w2 >> 1) & 0xF == xrd or (w2 >> 5) & 0xF == xrd) xrd else null;
 }
 
 /// An op x02's third slot runs as its own bundle does (facts 182, 549, 627, 628, 1165): a

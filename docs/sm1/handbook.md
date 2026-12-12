@@ -241,7 +241,11 @@ silicon before trusting them (chapter 10, Measuring).
   codes 32/34 (clear). w5[5] negates the shift count. Code 0x10 is a - b, as the alu's
   (§1165, m = 0 and #0). The third slot and the low product (plo) on one register both land,
   ORed (§1165); the assembler refuses that pairing. Against the w2 product, the third slot's
-  value stays (§184).
+  value stays (§184). The slot runs add, sub and and the same way inside x02.vs, x02.ainc,
+  x02.agu and x02.aa, beside each form's own store or step (§1167).
+- **An x02's multiply reads s before its own X read writes it (§1167).** A bundle loading s3
+  while multiplying s3 multiplies the old s3, as the third slot does. The assembler refuses
+  such a line when a product is kept.
 - **Product accumulate (§603-§605, §600, §601).** x03's high product adds 2ab to the 48-bit
   accumulator built from two s registers and takes [47:24], rounding half up on request. x18's
   class-110 multiply gives (2ab)>>24 doubled or integer, signed or unsigned. x18's MAC can add
@@ -418,7 +422,9 @@ and it counts which bundle follows which. It lists:
   bundle that reads, writes or overwrites what it touches (§83, §94, §661); and A or e steps
   that a neighbouring store, x17 load, x03 or x02 can carry as its side write (§345, §349,
   §429, §658, §660); and an alu or x18.and / x18.or next to an x02.vc whose third slot is
-  free, which the slot can run (§1165);
+  free, which the slot can run (§1165); x02.vs, x02.ainc, x02.agu and x02.aa count as hosts
+  too (§1167). The report also ranks the empty third slots and lists any bundle whose multiply
+  reads the register its own X read loads;
 - **independent neighbours**: pairs where the later bundle reads nothing the earlier one
   writes, since a bundle reads before it writes (§47, §491). A chain is paired off in order. Most
   of these combinations have no measured template, so the figure is a ceiling;

@@ -771,12 +771,25 @@ pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.An
             }
         };
         std.mem.sort(usize, free.items, C{ .c = an.counts }, C.more);
-        try w.print("free third slots (x02.vc runs with nothing in x3): {d} runs ({d} per packet)\n", .{ sum, sum / @max(n_packets, 1) });
+        try w.print("free third slots (x02 runs with nothing in x3): {d} runs ({d} per packet)\n", .{ sum, sum / @max(n_packets, 1) });
         for (free.items[0..@min(n_top, free.items.len)]) |q| {
             try w.print("  {d:>11}  ", .{an.counts[q]});
             try writeWhere(w, q, prog, &sites, blocks);
             try w.writeAll("\n");
         }
+    }
+    // Bundles whose multiply reads a register their own X read writes: silicon multiplies
+    // the old value (fact 1167), so code that wanted the loaded one is wrong.
+    {
+        var n: usize = 0;
+        for (an.counts, 0..) |c, q| if (c != 0 and slots.mpyReadsLoad(prog, q) != null) {
+            if (n == 0) try w.writeAll("multiply reads the register its own X read loads (gets the old value, fact 1167):\n");
+            n += 1;
+            try w.print("  {d:>11}  s{d}  ", .{ c, slots.mpyReadsLoad(prog, q).? });
+            try writeWhere(w, q, prog, &sites, blocks);
+            try w.writeAll("\n");
+        };
+        if (n == 0) try w.writeAll("multiply reads the register its own X read loads (fact 1167): none run\n");
     }
     if (blocks.len == 0) return;
 
