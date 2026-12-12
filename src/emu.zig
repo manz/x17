@@ -453,6 +453,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 1125, 1126: 0x6AF (c0400668) changes no register, p or Y word and falls through (live
     // reaches 0x6B3).  Only that word.
     if (bundle.len == 1 and head == 0xC0400668) return;
+    // 1127, 1128, 1129: 0x6ED (10000016 00000391 61fee001) jumps to q - 5 after two delay
+    // bundles and writes e2 <- e2 - R2 (operands read first); no p moves.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x10000016, 0x00000391, 0x61FEE001 })) {
+        state.pending_jmp_offset = -5;
+        state.e[2] = (state.e[2] -% state.r[2]) & 0xFFFF;
+        return;
+    }
     // 1126: 0x705 (00000016 54640000 4002e740) clears e6 and R7 and nothing else.  Only
     // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
@@ -930,6 +937,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (std.mem.eql(u32, bundle, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 })) {
         state.e[1] = 0x103F;
         state.p[6] = 0;
+        return;
+    }
+    // 1127, 1129: 0x6BB jumps to q + 0x123B (w1[30:18], relative: W 0x2000 and 0x2100 both)
+    // and loads e6 <- 0x4453 whatever W and s1 hold (source OPEN); nothing else moves.  Its
+    // delay slots are unmeasured: fact 94's two.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 })) {
+        state.pending_jmp_offset = 0x123B;
+        state.e[6] = 0x4453;
         return;
     }
     // 1110, 1111: 0x155F jumps to q - 10 on p7 (the x03 layout) and sets e9 <- e2 + R6,
@@ -9486,6 +9501,22 @@ test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0xC0400669}));
+}
+
+test "0x6BB jumps +0x123B loading e6, 0x6ED jumps -5 with e2 - R2 (facts 1127-1129)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[6] = 0x1060;
+    try executeBundle(testing.allocator, &state, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 });
+    try testing.expectEqual(@as(?i32, 0x123B), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x4453), state.e[6]);
+    var b = State{};
+    defer b.deinit(testing.allocator);
+    b.e[2] = 0x1020;
+    b.r[2] = 0x1234;
+    try executeBundle(testing.allocator, &b, &.{ 0x10000016, 0x00000391, 0x61FEE001 });
+    try testing.expectEqual(@as(?i32, -5), b.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0xFDEC), b.e[2]);
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
