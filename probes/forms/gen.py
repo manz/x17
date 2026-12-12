@@ -440,7 +440,7 @@ PROBES = {
     "p18d": straight([0x4020000E, 0x0AF48000], ("ptst p10, s5, #1, #0x0F",)),
     # q 5085: ystm with S[18] = 0
     "p19": straight([0x0014C210, 0x40180008]),
-    # q 999's mode 15 jump taken: the image word (offset 4) and offset 0x40
+    # q 999's mode 15 jump taken: its own word (offset 4) and offset 0x40
     "p20a": sled(0x79E0008B),
     "p20b": sled(0x79E0080B),
     "p20c": sled(0x79E0008B, 14, 0),
