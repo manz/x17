@@ -361,7 +361,8 @@ const play_params = clap.parseParamsComptime(
     \\    --warm-host <str>    a 64 KiB mode-0 host view of X and Y (0x22030000..) written before the first packet, before -x / -y
     \\    --warm-regs <str>    JSON {"regs": {"s1": .., "e2": .., "A3": .., "R4": .., "p": "p1..p15 bits"}} set before the first packet
     \\    --profile <usize>    print the decoder's hot list, N rows per table: packets, P use, functions, blocks, bundles
-    \\    --debug <str>        sidecar for --profile labels and lines (default: the image path with .json)
+    \\    --slots <usize>      probe what each decoder bundle reads and writes; print N rows of nops to drop, delay slots to fill, pointer steps to carry and neighbours to pair
+    \\    --debug <str>        sidecar for --profile and --slots labels and lines (default: the image path with .json)
     \\<str>                    image path (.x17i)
     \\
 );
@@ -459,7 +460,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N [--debug FILE]] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -474,6 +475,10 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         try out.writeAll("play: missing -o <out.pcm>\n");
         return error.MissingFile;
     };
+    if (parsed.args.slots != null and parsed.args.trace != null) {
+        try out.writeAll("play: --slots and --trace both watch every bundle; use one\n");
+        return error.InvalidArgument;
+    }
     var writes: std.ArrayList(host_mod.Param) = .empty;
     defer writes.deinit(gpa);
     var xwrites: std.ArrayList(host_mod.Param) = .empty;
@@ -543,6 +548,8 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     defer dump.deinit();
     var prof: play_mod.Profile = .{ .gpa = gpa };
     defer prof.deinit();
+    var an: play_mod.slots.Analyzer = .{ .gpa = gpa };
+    defer an.deinit();
     var unset: emu.UnsetReads = .{};
     var res = try play_mod.play(gpa, &img, pkts, .{
         .rate_hz = @intCast(parsed.args.rate orelse 44100),
@@ -565,6 +572,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .restart_each = parsed.args.@"restart-each" != 0,
         .warm_regs = regs.items,
         .profile = if (parsed.args.profile != null) &prof else null,
+        .slots = if (parsed.args.slots != null) &an else null,
     });
     defer res.deinit(gpa);
     try writeFile(gpa, out_path, std.mem.sliceAsBytes(res.pcm));
@@ -579,7 +587,13 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
             try out.writeAll("\n");
         }
     }
-    if (parsed.args.profile) |n| try printPlayProfile(gpa, out, &prof, &img, img_path, parsed.args.debug, n);
+    if (parsed.args.profile != null or parsed.args.slots != null) {
+        var sc = try readSidecar(gpa, out, img_path, parsed.args.debug);
+        defer sc.deinit(gpa);
+        const v = if (sc.parsed) |p| p.value else null;
+        if (parsed.args.profile) |n| try play_mod.writeProfile(gpa, out, &prof, &img, v, n);
+        if (parsed.args.slots) |n| try play_mod.writeSlots(gpa, out, &an, &img, v, res.packets, n);
+    }
     if (parsed.args.@"unset-reads" != 0) {
         try out.print("unset reads: X {d}", .{unset.x});
         if (unset.first_x) |a| try out.print(" (first 0x{x})", .{a});
@@ -607,27 +621,36 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     }
 }
 
-/// The profile report, with labels and lines from the sidecar when one can be read.  An
-/// explicit --debug that cannot be read is an error; the default path is optional.
-fn printPlayProfile(gpa: std.mem.Allocator, out: *Writer, prof: *const play_mod.Profile, img: *const image_mod.Image, img_path: []const u8, debug: ?[]const u8, n: usize) !void {
+/// The x17i's debug sidecar, for labels and lines.  An explicit --debug that cannot be read is
+/// an error; the default path (the x17i path, with .json) is optional.
+const Sidecar = struct {
+    bytes: ?[]u8 = null,
+    parsed: ?std.json.Parsed(std.json.Value) = null,
+
+    fn deinit(self: *Sidecar, gpa: std.mem.Allocator) void {
+        if (self.parsed) |*p| p.deinit();
+        if (self.bytes) |b| gpa.free(b);
+    }
+};
+
+fn readSidecar(gpa: std.mem.Allocator, out: *Writer, img_path: []const u8, debug: ?[]const u8) !Sidecar {
     const stem = if (std.mem.endsWith(u8, img_path, ".x17i")) img_path[0 .. img_path.len - 5] else img_path;
     const default_path = try std.fmt.allocPrint(gpa, "{s}.json", .{stem});
     defer gpa.free(default_path);
-    const bytes: ?[]u8 = readFileMax(gpa, debug orelse default_path, 256 * 1024 * 1024) catch |e| blk: {
+    var sc: Sidecar = .{};
+    errdefer sc.deinit(gpa);
+    sc.bytes = readFileMax(gpa, debug orelse default_path, 256 * 1024 * 1024) catch |e| blk: {
         if (debug != null) {
             try out.print("play: cannot read sidecar '{s}': {s}\n", .{ debug.?, @errorName(e) });
             return e;
         }
         break :blk null;
     };
-    defer if (bytes) |b| gpa.free(b);
-    var parsed: ?std.json.Parsed(std.json.Value) = null;
-    defer if (parsed) |*p| p.deinit();
-    if (bytes) |b| parsed = std.json.parseFromSlice(std.json.Value, gpa, b, .{}) catch |e| {
+    if (sc.bytes) |b| sc.parsed = std.json.parseFromSlice(std.json.Value, gpa, b, .{}) catch |e| {
         try out.print("play: sidecar '{s}' is not JSON: {s}\n", .{ debug orelse default_path, @errorName(e) });
         return e;
     };
-    try play_mod.writeProfile(gpa, out, prof, img, if (parsed) |p| p.value else null, n);
+    return sc;
 }
 
 // ---------------------------------------------------------------------------

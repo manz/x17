@@ -406,6 +406,24 @@ one only the bundle table prints, as disassembly. A block runs from its label to
 label, so a block's count can include straight code after its loop; read the bundle table to
 see where the loop ends. `x17 run --profile N` gives the bundle table for a single `.sm` file.
 
+`x17 play --slots N` ranks where bundles could go away. It runs each q's first three passes
+again with every register perturbed in turn, which gives what the bundle reads and writes,
+and it counts which bundle follows which. It lists:
+
+- **measured rules**: nops outside delay slots (§659-§662, §666); empty delay slots that the
+  bundles just before the jump can fill, as long as each mover keeps its order and passes no
+  bundle that reads, writes or overwrites what it touches (§83, §94, §661); and A or e steps
+  that a neighbouring store, x17 load, x03 or x02 can carry as its side write (§345, §349,
+  §429, §658, §660);
+- **independent neighbours**: pairs where the later bundle reads nothing the earlier one
+  writes, since a bundle reads before it writes (§47, §491). A chain is paired off in order. Most
+  of these combinations have no measured template, so the figure is a ceiling;
+- **kept apart**: neighbours with the register or memory word that blocks them.
+
+Each line names the q, the label it falls under and the instruction. A per-block table
+follows. The probes undo their stores, so the run's output is unchanged. `--slots` and
+`--trace` cannot be used together.
+
 Bundle counts are not time (chapter 6, §1117). To profile on silicon, sample +0xC10 while the
 decoder plays: it reads 0 when idle and 0x10000 | q while running (a self-jump at q 0x1234 reads
 0x11234..0x11236, the jump and its two slots). About 4000 samples at ~74 a second give each q's

@@ -12,6 +12,7 @@ const host_mod = @import("host");
 const image = @import("image");
 const asm_mod = @import("asm");
 const disasm = @import("disasm.zig");
+pub const slots = @import("slots.zig");
 
 /// Decode-arm entry (fact 770).
 pub const decode_entry: usize = 256;
@@ -67,6 +68,8 @@ pub const Options = struct {
     unset: ?*emu.UnsetReads = null,
     /// Count the decoder's bundles by q and by packet (init passes are not counted).
     profile: ?*Profile = null,
+    /// Probe the decoder's bundles for what they read and write, for the slot-fill report.
+    slots: ?*slots.Analyzer = null,
 };
 
 /// Where a play run spent its decoder bundles: per q (`counts`, indexed like the program) and
@@ -463,6 +466,7 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
 
     try loadData(gpa, &h.state, prog, img, image.decoder_pass);
     if (k == 0) if (opts.profile) |pf| try pf.attach(&h.state, prog.len);
+    if (k == 0) if (opts.slots) |an| try an.attach(&h.state, prog.len);
     h.state.break_at = opts.stop_at;
     h.state.break_skip = opts.stop_skip;
     for (opts.y_writes) |w| try h.state.y_mem.put(gpa, w.addr, w.value & 0xFFFF);
@@ -683,6 +687,150 @@ pub fn writeProfile(gpa: std.mem.Allocator, w: *std.Io.Writer, pf: *const Profil
         }
         try w.writeAll("\n");
     }
+}
+
+/// The slot-fill report: every finding of a probed run, ranked by bundle runs saved, the ones
+/// a measured idiom covers first, then neighbours that are independent but need a template,
+/// then neighbours a dependence keeps apart, and the blocks they fall in.
+pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.Analyzer, img: *const image.Image, sidecar: ?std.json.Value, n_packets: usize, n_top: usize) !void {
+    const prog = try gpa.alloc(u32, asm_mod.layout.lanes * asm_mod.layout.p_rows);
+    defer gpa.free(prog);
+    @memset(prog, 0);
+    for (img.sections) |sec| if (sec.kind == .p and sec.pass == image.decoder_pass) image.placeRows(prog, sec);
+    if (an.failed) |e| try w.print("slots: probing stopped early ({s}); findings cover what ran before\n", .{@errorName(e)});
+    const fs = try an.findings(gpa, prog);
+    defer gpa.free(fs);
+    var sites = try siteMap(gpa, sidecar);
+    defer sites.deinit(gpa);
+    const blocks: []Region = if (sidecar) |sc| try regions(gpa, sc, false) else &.{};
+    defer gpa.free(blocks);
+
+    var total: u64 = 0;
+    for (an.counts) |c| total += c;
+    var probed: usize = 0;
+    for (an.counts) |c| probed += @intFromBool(c != 0);
+    try w.print("slots: {d} bundle runs over {d} q, each probed on its first {d} runs\n", .{ total, probed, an.max_probes });
+
+    const Section = struct { title: []const u8, pick: *const fn (slots.Finding) bool };
+    const sections = [_]Section{
+        .{ .title = "saved by a measured rule (nop drop, slot fill, side-write step)", .pick = struct {
+            fn f(x: slots.Finding) bool {
+                return x.block == null and x.measured();
+            }
+        }.f },
+        .{ .title = "independent neighbours (no measured template holds both)", .pick = struct {
+            fn f(x: slots.Finding) bool {
+                return x.block == null and !x.measured();
+            }
+        }.f },
+        .{ .title = "kept apart (ranked by the later bundle's runs)", .pick = struct {
+            fn f(x: slots.Finding) bool {
+                return x.block != null;
+            }
+        }.f },
+    };
+    for (sections, 0..) |sec, si| {
+        var sum: u64 = 0;
+        for (fs) |f| if (sec.pick(f)) {
+            sum += if (si == 2) an.counts[f.q] else f.saved;
+        };
+        try w.print("{s}: {d} runs ({d:.1}%, {d} per packet)\n", .{ sec.title, sum, pct(sum, total), sum / @max(n_packets, 1) });
+        var shown: usize = 0;
+        const order = try gpa.dupe(slots.Finding, fs);
+        defer gpa.free(order);
+        if (si == 2) {
+            const C = struct {
+                c: []const u64,
+                fn more(c: @This(), a: slots.Finding, b: slots.Finding) bool {
+                    return c.c[a.q] > c.c[b.q];
+                }
+            };
+            std.mem.sort(slots.Finding, order, C{ .c = an.counts }, C.more);
+        }
+        for (order) |f| {
+            if (shown >= n_top) break;
+            if (!sec.pick(f)) continue;
+            shown += 1;
+            try writeFinding(w, an, f, prog, &sites, blocks, if (si == 2) an.counts[f.q] else f.saved);
+        }
+    }
+    if (blocks.len == 0) return;
+
+    // Per block: runs, empty bundles run (slots included), and what each section would save.
+    const Row = struct { r: Region, empty: u64 = 0, measured: u64 = 0, pairs: u64 = 0 };
+    const rows = try gpa.alloc(Row, blocks.len);
+    defer gpa.free(rows);
+    for (rows, blocks) |*r, b| r.* = .{ .r = b };
+    for (an.counts, 0..) |c, q| if (c != 0) {
+        const i = blockOf(blocks, q) orelse continue;
+        rows[i].r.count += c;
+        if (slots.isNop(prog[q])) rows[i].empty += c;
+    };
+    for (fs) |f| {
+        const i = blockOf(blocks, f.q) orelse continue;
+        if (f.measured()) rows[i].measured += f.saved else rows[i].pairs += f.saved;
+    }
+    const C = struct {
+        fn more(_: void, a: Row, b: Row) bool {
+            return a.measured + a.pairs > b.measured + b.pairs;
+        }
+    };
+    std.mem.sort(Row, rows, {}, C.more);
+    try w.writeAll("by block (runs, nops run, saved by rule, saved by pairing):\n");
+    for (rows[0..@min(n_top, rows.len)]) |r| {
+        if (r.measured + r.pairs == 0) break;
+        try w.print("  {d:>11} {d:>9} {d:>9} {d:>9}  q {d}  {s}\n", .{ r.r.count, r.empty, r.measured, r.pairs, r.r.q, r.r.name });
+    }
+}
+
+fn blockOf(blocks: []const Region, q: usize) ?usize {
+    var lo: usize = 0;
+    var hi: usize = blocks.len;
+    while (lo < hi) {
+        const mid = (lo + hi) / 2;
+        if (blocks[mid].q <= q) lo = mid + 1 else hi = mid;
+    }
+    return if (lo > 0) lo - 1 else null;
+}
+
+fn writeWhere(w: *std.Io.Writer, q: usize, prog: []const u32, sites: *const std.AutoHashMapUnmanaged(u32, Site), blocks: []const Region) !void {
+    try w.print("q {d} (0x{x})", .{ q, q });
+    if (blockOf(blocks, q)) |i| try w.print(" {s}+{d}", .{ blocks[i].name, q - blocks[i].q });
+    // The instruction alone: a label in front and a comment after are left out.
+    if (sites.get(@intCast(q))) |st| {
+        var t = st.text;
+        if (std.mem.indexOfScalar(u8, t, ';')) |k| t = t[0..k];
+        if (std.mem.indexOfScalar(u8, t, ':')) |k| {
+            if (std.mem.indexOfAny(u8, t[0..k], " ,#") == null) t = t[k + 1 ..];
+        }
+        try w.print("  {s}", .{std.mem.trim(u8, t, " \t")});
+    } else {
+        var buf: [256]u8 = undefined;
+        const len = @min(emu.bundleLen(prog[q]) orelse 1, prog.len - q);
+        const n = disasm.disasmBundle(&buf, prog[q..][0..len]) catch 0;
+        try w.print("  {s}", .{if (n == 0) "?" else buf[0..n]});
+    }
+}
+
+fn writeFinding(w: *std.Io.Writer, an: *const slots.Analyzer, f: slots.Finding, prog: []const u32, sites: *const std.AutoHashMapUnmanaged(u32, Site), blocks: []const Region, runs: u64) !void {
+    var rb: [8]u8 = undefined;
+    try w.print("  {d:>11}  {s:<4}  ", .{ runs, @tagName(f.kind) });
+    try writeWhere(w, f.q, prog, sites, blocks);
+    try w.writeAll("\n                     ");
+    switch (f.kind) {
+        .nop => try w.writeAll("drop: no delay slot needs it"),
+        .slot => try w.writeAll("empty delay slot; fill with "),
+        .step => try w.print("step of {s} as the side write of ", .{slots.regName(&rb, f.reg)}),
+        .pair => try w.writeAll("joins "),
+    }
+    if (f.kind != .nop) if (f.other) |o| try writeWhere(w, o, prog, sites, blocks);
+    if (f.block) |b| {
+        var buf: [96]u8 = undefined;
+        try w.print("\n                     blocked: {s}", .{slots.describeBlock(&buf, b)});
+        if (b.at) |q| if (q != f.q and q != f.other) try w.print(" (q {d})", .{q});
+    }
+    try w.writeAll("\n");
+    _ = an;
 }
 
 // ---------------------------------------------------------------------------
