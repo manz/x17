@@ -357,7 +357,7 @@ const play_params = clap.parseParamsComptime(
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each
     \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: .mode from the x17i, else 0); outside it stores drop and loads read 0
     \\    --configure-arm      945's arming: one run at configure, packet 1 only queued, then one run per packet
-    \\    --restart-each       every packet's run enters at the arm entry on its own packet; the --packet-end-at wait ends it
+    \\    --restart-each       every packet's run enters at the arm entry; the --packet-end-at wait ends it
     \\    --profile <usize>    print the decoder's hot list, N rows per table: packets, P use, functions, blocks, bundles
     \\    --debug <str>        sidecar for --profile labels and lines (default: the image path with .json)
     \\<str>                    image path (.x17i)
