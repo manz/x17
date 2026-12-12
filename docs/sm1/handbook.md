@@ -169,6 +169,16 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
 
+**Time per bundle is not uniform in real code (§1117).** One decoder, profiled two ways:
+emulator bundle shares on a tone stream, and silicon time shares sampled from +0xC10 on
+music streams. Its transform and window loops took about 28% of the bundles but about 7% of
+the time. Its stream-read code (the bit-read macro, the refill and their padding) took about
+15% of the bundles but about 26% of the time. Its load/store/pack macros came out about even
+(30% and 31%). The streams differ, and spectral content moves the work between stages, so
+only the gross mismatch is safe: tight arithmetic loops cost less than their count, and
+stream-read code costs more. Which stalls cause it is not characterised. Rank hot spots on
+silicon before trusting them (chapter 10, Measuring).
+
 ## 7. Arithmetic
 
 **Wrap, not saturate.** The ALU wraps at 24 bits (§497, §518). The exceptions are listed below.
@@ -341,6 +351,14 @@ one only the bundle table prints, as disassembly. A block runs from its label to
 label, so a block's count can include straight code after its loop; read the bundle table to
 see where the loop ends. `x17 run --profile N` gives the bundle table for a single `.sm` file.
 
+Bundle counts are not time (chapter 6, §1117). To profile on silicon, sample +0xC10 while the
+decoder plays: it reads 0 when idle and 0x10000 | q while running (a self-jump at q 0x1234 reads
+0x11234..0x11236, the jump and its two slots). About 4000 samples at ~74 a second give each q's
+share of busy time. The busy fraction agreed with the engine-time counter to within about 1 ms per
+packet. Map the samples to source with the sidecar, as the emulator's profile does, and set each
+region's time share against its bundle share: where the two disagree, the time share is the one to
+optimise.
+
 Measured idioms, cheapest first:
 
 - **No padding.** Loads, A steps, alu results feeding branches and back-to-back multiplies all
@@ -462,7 +480,10 @@ Measured idioms, cheapest first:
   pattern built into one form.
 - **Fewer, wider stream reads.** Each stream read is a bundle; read a wider field once and
   split it with shifts rather than reading narrow fields one at a time (*inferred* from the
-  bundle cost; stream read widths are in the reference).
+  bundle cost; stream read widths are in the reference). Stream-read code costs more time on
+  silicon than its bundle count says (§1117): a software bit reader with refills and padding
+  nops is a first candidate for the one-bundle `x16.getb` (§783), and every padding nop in it
+  should be checked against a measured latency (No padding, above).
 - **Measured forms only.** A fit on small operands can hide a different rule: x18 min/max
   matched a signed compare on every pair §644 measured, and a sweep over the extremes showed
   otherwise (fact 951). Before leaning on a form in a hot loop, sweep it over the extremes of
@@ -502,8 +523,9 @@ Offsets are from the sm1 block's MMIO base.
   - bit 26: running (§16).
   - bit 1: a continuing x17 ran (§98).
   - bit 12: feed wait, answered with +0x804 = 1 and +0x858 = 1 (§82).
-- **+0xC10:** bit 16 = running, [15:0] = the q pc. Bits 14-15 seen during stalls are undefined
-  (§18, §35, §73).
+- **+0xC10:** bit 16 = running, [15:0] = the q pc; 0 when idle. Readable while a program runs, so
+  sampling it profiles a running decoder (§1117; chapter 10, Measuring). Bits 14-15 seen during
+  stalls are undefined (§18, §35, §73).
 - **Do not touch +0x1004.** It is a driver scratch flag; poking it dropped the unit off USB (§331).
 
 The codec-side contract (parameter block, input stream, output ring) is in `src/host.zig` and
