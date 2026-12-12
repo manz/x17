@@ -410,6 +410,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.e[3] = r1_pre & 0xFFFF;
         state.s[4] = 0;
     };
+    // 1157, 1158: x18.min s5, s5, s0 and x18.min s4, s4, s0 (class 011 code 0x26) also set p1,
+    // whatever s5 / s4 and p held.  The field naming p1 is OPEN.  Only those words.
+    const sets_p1 = std.mem.eql(u32, bundle, &.{ 0x4C000018, 0x00010500, 0x00004014, 0x61D53805 }) or
+        std.mem.eql(u32, bundle, &.{ 0x4C000018, 0x00010400, 0x00004010, 0x61D53805 });
+    defer if (sets_p1) {
+        state.p[1] = 1;
+    };
     // 1110, 1112: 0x1559's 6-syllable word also counts e5 down, sets p7 <- (new e5 > 0, signed
     // 16), like 922's counter without the jump, and e2 <- R3 + 1 (old e2 and R4 not read).
     // Only that word.
@@ -1086,6 +1093,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             const e_pre = state.e;
             try execX03Xrd(gpa, state, bundle);
             try execX03Agu(gpa, state, bundle, e_pre);
+            // 1157, 1158: p<w2[16:13]> <- 1 whatever the operands (A6 <- A14 + 0 with A14 = 0,
+            // = A6, > 0, < 0; w2[16:13] = 5 moved it to p5).  Measured on that agu word only.
+            const pd: u32 = (bundle[2] >> 13) & 0xF;
+            if (pd != 0) state.p[pd] = 1;
             if (phi) |w| state.s[w.dest] = w.value;
             if (plo) |w| state.s[w.dest] = w.value;
             return;
@@ -9753,6 +9764,21 @@ test "0x6FF clears R5 and e2, 0x717 sets p1 with R7 (fact 1151)" {
     try executeBundle(testing.allocator, &state, &.{ 0x27C401F2, 0x22F80068 });
     try testing.expectEqual(@as(u32, 0x26E0), state.r[7]);
     try testing.expectEqual(@as(u8, 1), state.p[1]);
+}
+
+test "x03.agu sets p<w2[16:13]>, x18.min sets p1 (fact 1158)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[14] = 0x100;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006838, 0x00140102 });
+    try testing.expectEqual(@as(u8, 1), state.p[7]);
+    try testing.expectEqual(@as(u32, 0x100), state.a[6]);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0x00000002, 0x0140A000, 0x0400180E, 0x00006838, 0x00140102 });
+    try testing.expectEqual(@as(u8, 1), state.p[5]);
+    state.s[5] = 5;
+    try executeBundle(testing.allocator, &state, &.{ 0x4C000018, 0x00010500, 0x00004014, 0x61D53805 });
+    try testing.expectEqual(@as(u8, 1), state.p[1]);
+    try testing.expectEqual(@as(u32, 0), state.s[5]);
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
