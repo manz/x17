@@ -238,7 +238,10 @@ silicon before trusting them (chapter 10, Measuring).
 - **Third-slot ops on x02 (§627, §628).** Besides the adder codes, the third slot runs code 6
   (asr b by a, no rounding, no saturation), code 7 (asrrs: rounds right, saturates left), codes
   22/31 (a logic table: xor, xnor, or, and, not a, a; code 22 then shifts left by w5[5:2]) and
-  codes 32/34 (clear). w5[5] negates the shift count.
+  codes 32/34 (clear). w5[5] negates the shift count. Code 0x10 is a - b, as the alu's
+  (§1165, m = 0 and #0). The third slot and the low product (plo) on one register both land,
+  ORed (§1165); the assembler refuses that pairing. Against the w2 product, the third slot's
+  value stays (§184).
 - **Product accumulate (§603-§605, §600, §601).** x03's high product adds 2ab to the 48-bit
   accumulator built from two s registers and takes [47:24], rounding half up on request. x18's
   class-110 multiply gives (2ab)>>24 doubled or integer, signed or unsigned. x18's MAC can add
@@ -414,7 +417,8 @@ and it counts which bundle follows which. It lists:
   bundles just before the jump can fill, as long as each mover keeps its order and passes no
   bundle that reads, writes or overwrites what it touches (§83, §94, §661); and A or e steps
   that a neighbouring store, x17 load, x03 or x02 can carry as its side write (§345, §349,
-  §429, §658, §660);
+  §429, §658, §660); and an alu or x18.and / x18.or next to an x02.vc whose third slot is
+  free, which the slot can run (§1165);
 - **independent neighbours**: pairs where the later bundle reads nothing the earlier one
   writes, since a bundle reads before it writes (§47, §491). A chain is paired off in order. Most
   of these combinations have no measured template, so the figure is a ceiling;
@@ -470,6 +474,8 @@ Measured idioms, cheapest first:
   slot and R slot and x16alu's R slot.
 - **Packed bundles that are measured** (§155, §183, §185, §347-§350, §513, §174, §203):
   - x02: X read, multiply, second product, third-slot ALU, A step, and an optional X store;
+    a one-syllable alu (adder codes, sub, asr, asrrs, clear) or an x18.and / x18.or beside an
+    x02.vc goes into its free third slot, reading before the products write (§1165);
   - x03: X read, multiply, accumulate, A copy, e counter, and a Y store;
   - x18 class 111: Y load, negate, e step and MAC;
   - x03 one-bundle tap (§671, §672): s <- X:[A], A <- A + 1 and {hi:lo} += 2 s b. The read

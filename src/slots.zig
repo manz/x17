@@ -23,6 +23,7 @@
 const std = @import("std");
 const emu = @import("emu");
 const disasm = @import("disasm.zig");
+const isa = @import("isa");
 
 /// Register index: s0..15, e0..15, R0..15, A0..31, p0..15, V0..3, xd, yd, z.
 pub const n_regs = 16 + 16 + 16 + 32 + 16 + 4 + 3;
@@ -340,6 +341,8 @@ pub const Analyzer = struct {
         defer covered.deinit(gpa);
         var paired: std.AutoHashMapUnmanaged(usize, void) = .empty;
         defer paired.deinit(gpa);
+        var cands: std.ArrayList(Finding) = .empty;
+        defer cands.deinit(gpa);
         for (self.counts, 0..) |c, q| if (c != 0 and self.info[q].jump) try self.jumpSlots(gpa, &preds, &succ, q, prog, &out, &covered);
         for (self.counts, 0..) |c, q| {
             if (c == 0) continue;
@@ -365,16 +368,25 @@ pub const Analyzer = struct {
             if (width(prog, q) >= 6 and width(prog, a) >= 6) continue;
             var f: Finding = .{ .kind = .pair, .q = q, .other = a, .saved = c };
             f.block = conflict(ia, inf);
-            if (f.block != null) {
-                f.saved = 0;
-            } else {
-                // A bundle joins at most one neighbour: along a chain of independent bundles,
-                // pair them off in order, so a run of n saves n / 2.
-                if (paired.contains(a)) continue;
-                try paired.put(gpa, q, {});
-            }
-            try out.append(gpa, f);
+            // An x02.vc with a free third slot takes the other bundle's alu op (fact 1165).
+            if ((freeX3(prog, a) and x3Fits(prog, q, inf)) or (freeX3(prog, q) and x3Fits(prog, a, ia))) f.kind = .x3;
+            if (f.block != null) f.saved = 0;
+            try cands.append(gpa, f);
         }
+        // A bundle joins at most one neighbour.  Third-slot pairs, a measured template, pick
+        // first; then along a chain of independent bundles the rest pair off in order, so a
+        // run of n saves n / 2.
+        for ([_]Finding.Kind{ .x3, .pair }) |kind| for (cands.items) |f| {
+            if (f.kind != kind) continue;
+            if (f.block != null) {
+                try out.append(gpa, f);
+                continue;
+            }
+            if (paired.contains(f.q) or paired.contains(f.other.?)) continue;
+            try paired.put(gpa, f.q, {});
+            try paired.put(gpa, f.other.?, {});
+            try out.append(gpa, f);
+        };
         const S = struct {
             fn more(_: void, x: Finding, y: Finding) bool {
                 return x.saved > y.saved;
@@ -484,6 +496,36 @@ pub const Analyzer = struct {
     }
 };
 
+fn formName(prog: []const u32, q: usize) []const u8 {
+    const len = @min(emu.bundleLen(prog[q]) orelse 1, prog.len - q);
+    if (len == 1) return if (isa.classify(prog[q])) |f| f.name else "";
+    return if (isa.matchSubForm(prog[q..][0..len])) |sf| sf.name else "";
+}
+
+/// An x02.vc (x02.v with the third slot's fields shown) in w4 mode 5, where fact 1165 was
+/// measured, whose third slot, s<{w5[1:0], w4[31:30]}>, writes nothing.
+pub fn freeX3(prog: []const u32, q: usize) bool {
+    const name = formName(prog, q);
+    if (!std.mem.eql(u8, name, "x02.vc") and !std.mem.eql(u8, name, "x02.v")) return false;
+    if (q + 6 > prog.len or (prog[q + 4] >> 11) & 7 != 5) return false;
+    return ((prog[q + 5] & 3) << 2 | prog[q + 4] >> 30) == 0;
+}
+
+/// An op x02's third slot runs as its own bundle does (facts 182, 549, 627, 628, 1165): a
+/// one-syllable alu on two s registers, x18.and or x18.or, writing one s and nothing else.
+fn x3Fits(prog: []const u32, q: usize, inf: *const Info) bool {
+    if (inf.writes.count() != 1 or inf.mem_writes.any() or inf.mem_reads.any()) return false;
+    const w = inf.writes.findFirstSet().?;
+    if (w == 0 or w >= off_e) return false;
+    var it = inf.reads.iterator(.{});
+    while (it.next()) |r| if (r >= off_e) return false;
+    const name = formName(prog, q);
+    if (std.mem.eql(u8, name, "x18.and") or std.mem.eql(u8, name, "x18.or")) return true;
+    if (!std.mem.eql(u8, name, "alu") and !std.mem.eql(u8, name, "alu.m")) return false;
+    const h = prog[q];
+    return emu.x3RunsAlu((h >> 5) & 0x3F, (h >> 23) & 7, (h >> 19) & 0xF);
+}
+
 fn width(prog: []const u32, q: usize) u8 {
     return emu.bundleLen(prog[q]) orelse 1;
 }
@@ -553,7 +595,7 @@ pub const Why = enum { raw, waw, war, mem_raw, mem_waw, mem_war, join, control, 
 pub const Block = struct { why: Why, reg: usize = 0, at: ?usize = null };
 
 pub const Finding = struct {
-    pub const Kind = enum { nop, slot, step, pair };
+    pub const Kind = enum { nop, slot, step, pair, x3 };
     kind: Kind,
     q: usize,
     /// The neighbour: the bundle to merge with, or the one that would fill the slot.
@@ -700,4 +742,28 @@ test "slots: the bundles before a jump fill its two empty delay slots, in order"
         if (f.q == 4 and f.other == 1) seen |= 2;
     };
     try testing.expectEqual(@as(u2, 3), seen);
+}
+
+test "slots: an alu beside an x02.vc with a free third slot is a measured saving (fact 1165)" {
+    const gpa = testing.allocator;
+    var an: Analyzer = .{ .gpa = gpa };
+    defer an.deinit();
+    var st: emu.State = .{};
+    defer st.deinit(gpa);
+    const words = try analyse(gpa,
+        \\        ldi s5, #0x523
+        \\        ldi s6, #0x623
+        \\        ldi s3, #0x323
+        \\        x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #0, #0, s5, s6, #0, #0, #0, #0, R0
+        \\        alu s10, s5, s6, #14
+        \\        x17.halt
+    , &an, &st);
+    defer gpa.free(words);
+    const fs = try an.findings(gpa, words);
+    defer gpa.free(fs);
+    var found = false;
+    for (fs) |f| if (f.kind == .x3 and f.q == 9 and f.other == 3 and f.block == null and f.saved == 1) {
+        found = true;
+    };
+    try testing.expect(found);
 }
