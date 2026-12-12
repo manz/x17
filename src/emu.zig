@@ -623,6 +623,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (low5 == 0x08) {
         return execBr(gpa, state, head);
     }
+    // 1116: 0xB98 (9c05d7f5 300003e0), the x15Pt form under lut 3 with S[7] = 1: p8 <- NOT p12
+    // (p<S[6:3]>; the other source is p0), whatever p8 held; no other p moves.  The e1 <-
+    // #h[20:5] write is 860's.  Only that word.
+    if (bundle.len == 2 and head == 0x9C05D7F5 and bundle[1] == 0x300003E0) {
+        state.e[1] = (head >> 5) & 0xFFFF;
+        state.p[8] = 1 - state.p[12];
+        return;
+    }
     if (low5 == 0x15 and bundle.len >= 2) {
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         if (s_class == 0b101) return execX15Alu(gpa, state, bundle);
@@ -9418,6 +9426,18 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0xB98 sets p8 to NOT p12 (fact 1116)" {
+    for ([_][3]u8{ .{ 0, 0, 1 }, .{ 0, 1, 1 }, .{ 1, 0, 0 }, .{ 1, 1, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[12] = c[0];
+        state.p[8] = c[1];
+        try executeBundle(testing.allocator, &state, &.{ 0x9C05D7F5, 0x300003E0 });
+        try testing.expectEqual(c[2], state.p[8]);
+        try testing.expectEqual(@as(u32, 0x2EBF), state.e[1]);
     }
 }
 
