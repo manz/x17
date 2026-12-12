@@ -410,10 +410,12 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.e[3] = r1_pre & 0xFFFF;
         state.s[4] = 0;
     };
-    // 1110: 0x1559's 6-syllable word also counts e5 down and sets p7 <- (new e5 > 0, signed
-    // 16), like 922's counter without the jump.  Its e2 write is OPEN.  Only that word.
+    // 1110, 1112: 0x1559's 6-syllable word also counts e5 down, sets p7 <- (new e5 > 0, signed
+    // 16), like 922's counter without the jump, and e2 <- R3 + 1 (old e2 and R4 not read).
+    // Only that word.
     const is_1559 = std.mem.eql(u32, bundle, &.{ 0x80000003, 0x40000191, 0x0140E000, 0xCA801C07, 0x00045812, 0x00FC0100 });
     const e5_pre = state.e[5];
+    const e2_1559 = (state.r[3] +% 1) & 0xFFFF;
     // 1111: 0x1555's word walks e9 <- e3 + R3 (operands read first) on top of its form's
     // effects.  Only that word.
     const is_1555 = std.mem.eql(u32, bundle, &.{ 0x00200018, 0x1A428000, 0x0002A700, 0x06001800 });
@@ -424,6 +426,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     defer if (is_1559) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
         state.p[7] = @intFromBool(sx16(state.e[5]) > 0);
+        state.e[2] = e2_1559;
     };
 
     // Low5 0x10 bundles share value/mask across bcc/ystm/agu10r; isa.classify
@@ -9421,6 +9424,19 @@ test "0x155F jumps back on p7 and walks e9 to e2 + R6 (facts 1110, 1111)" {
         try testing.expectEqual(@as(u32, 0x5006), state.e[9]);
         try testing.expectEqual(@as(u32, 0x261), state.a[6]);
         try testing.expectEqual(@as(u32, 0), state.s[2]);
+    }
+}
+
+test "0x1559 sets e2 to R3 + 1 whatever e2 and R4 held (fact 1112)" {
+    for ([_][2]u32{ .{ 0, 1 }, .{ 4, 5 }, .{ 0x100, 0x101 }, .{ 0x42, 0x43 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[3] = c[0];
+        state.r[4] = 0x1234;
+        state.e[2] = 0x3F;
+        state.e[5] = 2;
+        try executeBundle(testing.allocator, &state, &.{ 0x80000003, 0x40000191, 0x0140E000, 0xCA801C07, 0x00045812, 0x00FC0100 });
+        try testing.expectEqual(c[1], state.e[2]);
     }
 }
 
