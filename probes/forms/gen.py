@@ -876,6 +876,11 @@ PROBES = {
     "bbdn": yzero_probe((NOP,)),
     **{"bbd_%s%s" % (n, ow): yzero_probe(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, op) for k in range(1, 16)))
        for n, op in (("p1", "0x0F"), ("p0", "0x0B")) for ow, w in (("", BBD), ("n", (NOP,)))},
+    **{"bbd_p6%s" % ow: yzero_probe(w, pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))
+                                     + ("ptst p6, s5, #1, #0x0F",))
+       for ow, w in (("", BBD), ("n", (NOP,)))},
+    "bbd_p1s": yzero_probe(BBD, pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))
+                           + tuple("ldi s%d, #%#x" % (k, 0x200 * k + 0x45) for k in range(1, 15))),
     **{"bbd_v%x%s" % (v & 0xFFFFFF, "z" if z else ""): yzero_probe(BBD, pre=(("ptst p1, s5, #1, #0x0B",) if z else ())
                                                                 + ("ldi s1, #%d" % v,))
        for v in (0, 1, 0x123, 0x200, 0x245, 0x2045, 0x7FFF, -0x8000, -1) for z in (False, True)},
