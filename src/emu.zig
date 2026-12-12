@@ -630,7 +630,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (low5 == 0x08 and (head >> 29) == 0b010 and (head >> 5) & 0x30 == 0x30) {
         return execStk(gpa, state, head);
     }
+    // Every measured br has h[31:30] = 00; 0x6AF (c0400668, h[31:30] = 11) read as one jumped
+    // +0x800 into the wrong path, so other classes are refused until measured.
     if (low5 == 0x08) {
+        if (head >> 30 != 0) return RunError.UnknownForm;
         return execBr(gpa, state, head);
     }
     // 1116: 0xB98 (9c05d7f5 300003e0), the x15Pt form under lut 3 with S[7] = 1: p8 <- NOT p12
@@ -9467,6 +9470,12 @@ test "0xC5E counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
         try testing.expectEqual(@as(u32, 0x271), state.a[7]);
         try testing.expectEqual(@as(u32, 8), state.s[3]);
     }
+}
+
+test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0xC0400668}));
 }
 
 test "0x1A1F jumps back 0xE8A and 0xBBD sets e1, clears p6 (facts 1119, 1124)" {
