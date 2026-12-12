@@ -383,6 +383,45 @@ def dslot(word, pred=None, val=1, land=9, slots=(0x43000628, 0x43000648), e1=0x7
     return p
 
 
+def a16_probe(yval, word=(0x8018202B,)):
+    """A16 exposure (fact 1088 form, dest A16): A16 = 0xCDE, Y:0x700 = yval, X:0xABC/0xBCD/0xCDE
+    cleared, e1 = 0x700, the word, then stx A16, s15 (s15 = 0x5A5A).  s3/s4/s5 <- X:0xABC,
+    X:0xBCD, X:0xCDE before the dump: the 0x5A5A shows where A16 pointed."""
+    p = Prog()
+    w = seeds()
+    w += asm("ldi s15, #%#x" % yval) + store(15, 0x700)
+    w += asm("ldi s14, #0")
+    for a in (0xABC, 0xBCD, 0xCDE):
+        w += asm("lda A1, #%#x" % a, "stx A1, s14")
+    w += asm("lda A16, #0xcde", "ldi s15, #0x5a5a", "lde e1, #0x700") + [NOP, NOP]
+    w += list(word) + [NOP, NOP] + asm("stx A16, s15") + [NOP, NOP]
+    for k, a in ((3, 0xABC), (4, 0xBCD), (5, 0xCDE)):
+        w += asm("lda A1, #%#x" % a, "xld10 s0, #1, #0, s%d, #0" % k)
+    end = p.put(0, w)
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
+def yzero_probe(word, pre=()):
+    """seeds, Y:0x750..0x7FF cleared (s15 = 0), `pre`, the word, two nops, the dump.  Read
+    Y:0x700..0x7FF: a store the word makes above the dump block shows as a nonzero cell."""
+    p = Prog()
+    w = seeds() + asm("ldi s15, #0")
+    for a in range(0x750, 0x800):
+        w += store(15, a)
+    w += asm("ldi s15, #0xf23", "lde e1, #0x1010", *pre) + [NOP, NOP] + list(word) + [NOP, NOP]
+    end = p.put(0, w)
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
+BBD = (0x80000019, 0x60004200, 0x0101A701, 0x89D58000)
+
+
 PROBES = {
     "ctrl": straight([]),
     "p1": straight([0x4DB98385]),
@@ -828,6 +867,13 @@ PROBES = {
     **{"yr%x" % (a & 0xF): yread(a) for a in (0xFFC0, 0xFFC1, 0xFFC3, 0xFFC4, 0xFFC5, 0xFFC6, 0xFFC7)},
     "yr3late": yread(0xFFC3, 8000),
     "ys0": y_sweep(enable=False, kick=False),
+    "a16": a16_probe(0x0ABC),
+    "a16c": a16_probe(0x0BCD),
+    "a16n": a16_probe(0x0ABC, word=(NOP,)),
+    "bbd0": yzero_probe(BBD),
+    "bbd1": yzero_probe(BBD, pre=("lde e1, #0x1110",)),
+    "bbd2": yzero_probe(BBD, pre=tuple("ldi s%d, #%#x" % (k, 0x200 * k + 0x45) for k in range(1, 15))),
+    "bbdn": yzero_probe((NOP,)),
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
