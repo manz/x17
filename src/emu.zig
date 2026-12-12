@@ -537,11 +537,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 1142, 1143: 0xF25 (an x00 bundle) jumps to q + 0x6EF on p3 (relative: W 0x2000 and 0x2100;
     // only p3 of p1..p8 alone takes it; delay slots unmeasured, fact 94's two); clears s1, s4,
     // s6 and e6; s8 <- low 16 bits of s7 * s8 and s7 <- bits 31:24 of it (both seed sets
-    // positive); p1 <- 1, p8 <- 0.  R8 and e1 read 0 in every W 0x2000 frame but 0x0F04 once at
-    // W 0x2100, and a Y:0 poke did not reach them: their source is OPEN, so only Y:[0] = 0 (the
-    // R slot's index-0 read, 516) is admitted.  Only that word.
+    // positive); p1 <- 1, p8 <- 0.  1145: R8 and e1 <- Y:[0] (the R slot's index-0 read, 516;
+    // 3 and 0x5A5B stored just before were read back).  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143 })) {
-        if ((state.getY(0) orelse 0) & 0xFFFF != 0) return RunError.UnknownForm;
+        const y0: u32 = (state.getY(0) orelse 0) & 0xFFFF;
         const a: u64 = state.s[7] & M24;
         const b: u64 = state.s[8] & M24;
         if (a & 0x800000 != 0 or b & 0x800000 != 0) return RunError.UnknownForm;
@@ -553,8 +552,8 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.e[6] = 0;
         state.s[8] = @intCast(prod & 0xFFFF);
         state.s[7] = @intCast((prod >> 24) & 0xFF);
-        state.e[1] = 0;
-        state.r[8] = 0;
+        state.e[1] = y0;
+        state.r[8] = y0;
         state.p[1] = 1;
         state.p[8] = 0;
         return;
@@ -9705,16 +9704,19 @@ test "0xF0E and 0xF15 on both seed sets (facts 1138, 1140)" {
     try testing.expectEqual(@as(u8, 1), state.p[5]);
 }
 
-test "0xF25's product, clears and p3 jump (facts 1142, 1143)" {
+test "0xF25's product, Y:0 load, clears and p3 jump (facts 1142, 1143, 1145)" {
     const w = [_]u32{ 0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143 };
     var state = State{};
     defer state.deinit(testing.allocator);
+    try state.putY(testing.allocator, 0, 0x5A5B);
     state.s[7] = 0x6889;
     state.s[8] = 0x6778;
     state.p[8] = 1;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(u32, 0x1F38), state.s[8]);
     try testing.expectEqual(@as(u32, 0x2A), state.s[7]);
+    try testing.expectEqual(@as(u32, 0x5A5B), state.r[8]);
+    try testing.expectEqual(@as(u32, 0x5A5B), state.e[1]);
     try testing.expectEqual(@as(u8, 1), state.p[1]);
     try testing.expectEqual(@as(u8, 0), state.p[8]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
