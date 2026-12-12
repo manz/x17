@@ -414,6 +414,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 16), like 922's counter without the jump.  Its e2 write is OPEN.  Only that word.
     const is_1559 = std.mem.eql(u32, bundle, &.{ 0x80000003, 0x40000191, 0x0140E000, 0xCA801C07, 0x00045812, 0x00FC0100 });
     const e5_pre = state.e[5];
+    // 1111: 0x1555's word walks e9 <- e3 + R3 (operands read first) on top of its form's
+    // effects.  Only that word.
+    const is_1555 = std.mem.eql(u32, bundle, &.{ 0x00200018, 0x1A428000, 0x0002A700, 0x06001800 });
+    const e9_1555 = (state.e[3] +% state.r[3]) & 0xFFFF;
+    defer if (is_1555) {
+        state.e[9] = e9_1555;
+    };
     defer if (is_1559) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
         state.p[7] = @intFromBool(sx16(state.e[5]) > 0);
@@ -852,6 +859,15 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.s[3] = s3;
         state.a[12] = a1;
         state.a[5] = (a1 +% 1) & 0xFFFF;
+        return;
+    }
+    // 1110, 1111: 0x155F jumps to q - 10 on p7 (the x03 layout) and sets e9 <- e2 + R6,
+    // A6 += 1, s2 <- 0, operands read first.  Its s1 write is OPEN (kept).  Only that word.
+    if (bundle.len == 6 and head == 0x40008003 and bundle[1] == 0x1FD8A348 and bundle[2] == 0x180C0424 and bundle[3] == 0x10000006 and bundle[4] == 0x00000000 and bundle[5] == 0x0195C008) {
+        if (state.p[7] != 0) state.pending_jmp_offset = -10;
+        state.e[9] = (state.e[2] +% state.r[6]) & 0xFFFF;
+        state.a[6] = (state.a[6] +% 1) & 0xFFFF;
+        state.s[2] = 0;
         return;
     }
     if (low5 == 0x03 and bundle.len >= 6) {
@@ -9375,6 +9391,36 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0x1555 walks e9 to e3 + R3 (fact 1111)" {
+    for ([_][3]u32{ .{ 0x1030, 0x3003, 0x4033 }, .{ 0x2000, 0x3003, 0x5003 }, .{ 0x1030, 0, 0x1030 }, .{ 0x1500, 0x42, 0x1542 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[3] = c[0];
+        state.r[3] = c[1];
+        state.e[9] = 0x1541;
+        try executeBundle(testing.allocator, &state, &.{ 0x00200018, 0x1A428000, 0x0002A700, 0x06001800 });
+        try testing.expectEqual(c[2], state.e[9]);
+    }
+}
+
+test "0x155F jumps back on p7 and walks e9 to e2 + R6 (facts 1110, 1111)" {
+    for ([_]u8{ 0, 1 }) |p7| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.pc = 0x155F;
+        state.p[7] = p7;
+        state.e[2] = 0x2000;
+        state.r[6] = 0x3006;
+        state.a[6] = 0x260;
+        state.s[2] = 0x223;
+        try executeBundle(testing.allocator, &state, &.{ 0x40008003, 0x1FD8A348, 0x180C0424, 0x10000006, 0x00000000, 0x0195C008 });
+        try testing.expectEqual(if (p7 == 1) @as(?i32, -10) else null, state.pending_jmp_offset);
+        try testing.expectEqual(@as(u32, 0x5006), state.e[9]);
+        try testing.expectEqual(@as(u32, 0x261), state.a[6]);
+        try testing.expectEqual(@as(u32, 0), state.s[2]);
     }
 }
 
