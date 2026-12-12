@@ -920,6 +920,11 @@ PROBES = {
        for k in range(1, 16)},
     "sf25_wset": sled_low(F25, W=0x2100, top=0x3800, S=0x3C00, val=1,
                           pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))),
+    **{"sf25_yr%x" % v: sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=0,
+                                pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16)),
+                                pre_words=asm("ldi s15, #%#x" % v) + store(15, 0) + asm("lde e3, #0")
+                                + [0x40002669, NOP, NOP])
+       for v in (0x5A5B, 3)},
     "sf25_y0": sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=0,
                         pre_words=asm("ldi s15, #0x5A5B") + store(15, 0),
                         pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))),
