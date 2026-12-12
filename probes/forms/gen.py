@@ -476,6 +476,13 @@ P_WORDS5 = (("gf24", [0x02C0E012, 0xA0000006]),
             ("gfba", [0x00000002, 0x00000000, 0x00840000, 0x00000006, 0x00000000, 0x00000000]),
             ("gfc0", [0x80000018, 0x00001008, 0x60000000, 0xA0215200]),
             ("gfc4", [0x00000002, 0x00000000, 0x00860000, 0x00000002, 0x00000000, 0x02000000]))
+PCLR = tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))
+PSET = tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))
+# G3 0xFAD x03.agu A6, A14 as is, with w2[16:13] = 5, and with w4[6:3] = 5.
+AGU7 = ([0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006838, 0x00140102],
+        [0x00000003, 0x00000002, 0x0140A000, 0x0400180E, 0x00006838, 0x00140102],
+        [0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006828, 0x00140102])
+MIN1 = [0x4C000018, 0x00010500, 0x00004014, 0x61D53805]
 P_WORDS = (("18f9", [0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]), ("716", [0x8014A1AB]),
            ("751", [0xE848E1AC]), ("756", [0x300001D6, 0x00A04306, 0x60002103]), ("772", [0xC0C006E8]))
 # every s/e/R reseeded away from seeds(): s_k = 0x7000 - 0x111k, e_k = 0x2400 + 0x31k, R_k = 0x0500 + 0x23k
@@ -938,6 +945,18 @@ PROBES = {
     **{"pt7_%s_%s" % (n, v): straight([0x5DA0016D], pre=("ptst p7, s5, #1, #%s" % ("0x0F" if v == "set" else "0x0B"),
                                                           "ldi s4, #0x1c", "ldi s8, #%#x" % b, "alu s4, s4, s8, #0x10"))
        for n, b in (("neg", 0x35), ("zero", 0x1C), ("pos", 0x10)) for v in ("clr", "set")},
+    # 1157 sweeps: which rule sets p7 at x03.agu (G3 0xFAD) and p1 at x18.min (0xF4C).
+    **{"agu7_%s_%s" % (n, v): straight(AGU7[f], pre=(PCLR if v == "clr" else PSET) + pre)
+       for n, f, pre in (("z", 0, ("lda A14, #0",)), ("eq", 0, ("lda A14, #0x260",)),
+                         ("pos", 0, ("lda A14, #0x100",)), ("neg", 0, ("lda A14, #-0x10",)),
+                         ("a6z", 0, ("lda A14, #0x100", "lda A6, #0")),
+                         ("f5", 1, ()), ("w5", 2, ()))
+       for v in ("clr", "set")},
+    **{"min1_%s_%s" % (n, v): straight(MIN1, pre=(PCLR if v == "clr" else PSET) + pre)
+       for n, pre in (("neg", ("ldi s5, #-5",)), ("z", ("ldi s5, #0",)), ("pos", ("ldi s5, #5",)),
+                      ("s0lt", ("ldi s0, #3", "ldi s5, #1")), ("s0eq", ("ldi s0, #3", "ldi s5, #3")),
+                      ("s0gt", ("ldi s0, #3", "ldi s5, #5")))
+       for v in ("clr", "set")},
     "y716": yseeded([0x8014A1AB]),
     "s735": sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00),
     **{"s735_%s" % v: sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00, val=int(v == "set"),
