@@ -450,6 +450,16 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         return;
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
+    // 1125, 1126: 0x6AF (c0400668) changes no register, p or Y word and falls through (live
+    // reaches 0x6B3).  Only that word.
+    if (bundle.len == 1 and head == 0xC0400668) return;
+    // 1126: 0x705 (00000016 54640000 4002e740) clears e6 and R7 and nothing else.  Only
+    // that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
+        state.e[6] = 0;
+        state.r[7] = 0;
+        return;
+    }
     // 1088, 1090, 1102, 1105, 1107, 1108: head & 0xFFF07E1F == 0x8010200B is
     // A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e and the other A kept).  Measured for A1..A15
     // through e1, e2, e3, e6, e7, e9, e12; e13 (0x716) read something else.  1118: A16 through
@@ -9475,7 +9485,25 @@ test "0xC5E counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
 test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0xC0400668}));
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0xC0400669}));
+}
+
+test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for (1..16) |k| {
+        state.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+        state.r[k] = 0x3000 + @as(u32, @intCast(k));
+    }
+    const before = state;
+    try executeBundle(testing.allocator, &state, &.{0xC0400668});
+    try testing.expectEqual(before.e, state.e);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x54640000, 0x4002E740 });
+    try testing.expectEqual(@as(u32, 0), state.e[6]);
+    try testing.expectEqual(@as(u32, 0), state.r[7]);
+    try testing.expectEqual(@as(u32, 0x1050), state.e[5]);
+    try testing.expectEqual(@as(u32, 0x3008), state.r[8]);
 }
 
 test "0x1A1F jumps back 0xE8A and 0xBBD sets e1, clears p6 (facts 1119, 1124)" {
