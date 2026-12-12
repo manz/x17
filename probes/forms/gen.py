@@ -879,6 +879,11 @@ PROBES = {
                                                 for k in range(1, 16)) + (RESEED if v == "rs" else ()))
        for n, w in P_WORDS for v in ("clr", "set", "rs")},
     "y716": yseeded([0x8014A1AB]),
+    **{"s76bk%d" % k: sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00,
+                               val=int(k == 14),
+                               pre=tuple("ptst p%d, s5, #1, #0x0B" % j for j in range(1, 16))
+                               + ("ptst p%d, s5, #1, #0x0F" % k,))
+       for k in range(1, 16)},
     **{"s76b_%s" % v: sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00,
                                val=int(v == "set"),
                                pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
