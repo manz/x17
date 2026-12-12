@@ -452,8 +452,8 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (bundle.len == 1 and head == 0xC682AD45) return;
     // 1088, 1090, 1102, 1105, 1107, 1108: head & 0xFFF07E1F == 0x8010200B is
     // A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e and the other A kept).  Measured for A1..A15
-    // through e1, e2, e3, e6, e7, e9, e12; e13 (0x716) read something else and A16+ were not
-    // read back, so those stay refused.
+    // through e1, e2, e3, e6, e7, e9, e12; e13 (0x716) read something else.  1118: A16 through
+    // e1 too (read back by stx A16); A17+ and A16 through another e stay refused.
     if (bundle.len == 1 and head & 0xFFF07E1F == 0x8010200B) {
         const dest: u32 = (head >> 15) & 0x1F;
         const src: u32 = (head >> 5) & 0xF;
@@ -461,7 +461,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             1, 2, 3, 6, 7, 9, 12 => true,
             else => false,
         };
-        if (dest == 0 or dest > 15 or !src_ok) return RunError.UnknownForm;
+        if (dest == 0 or dest > 16 or (dest == 16 and src != 1) or !src_ok) return RunError.UnknownForm;
         state.a[dest] = (state.getY(state.e[src]) orelse 0) & 0xFFFF;
         return;
     }
@@ -7947,8 +7947,10 @@ fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const k: u32 = (head >> 26) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     // k = 0 loads A<[25:21]> instead (fact 51, 829); with k = 1..7, [25:21] is ignored (59, 829).
+    // 1118: lda A16 leaves A16 as it was (stx A16 still stores through the old value).
     if (k == 0) {
-        state.a[(head >> 21) & 0x1F] = imm;
+        const dest: u32 = (head >> 21) & 0x1F;
+        if (dest != 16) state.a[dest] = imm;
         return;
     }
     // 882: class 011 (k = 8..15 under h[31:30] = 01) writes A<[25:21]> as well; the other
@@ -9454,6 +9456,18 @@ test "0xC5E counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
     }
 }
 
+test "A16 loads from Y:[e1] and lda does not reach it (fact 1118)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.putY(testing.allocator, 0x700, 0x0ABC);
+    state.e[1] = 0x700;
+    try executeBundle(testing.allocator, &state, &.{0x42019BC6}); // lda A16, #0xCDE
+    try testing.expectEqual(@as(u32, 0), state.a[16]);
+    try executeBundle(testing.allocator, &state, &.{0x8018202B});
+    try testing.expectEqual(@as(u32, 0x0ABC), state.a[16]);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018204B}));
+}
+
 test "0xB98 sets p8 to NOT p12 (fact 1116)" {
     for ([_][3]u8{ .{ 0, 0, 1 }, .{ 0, 1, 1 }, .{ 1, 0, 0 }, .{ 1, 1, 0 } }) |c| {
         var state = State{};
@@ -9718,11 +9732,11 @@ test "the A <- Y:[e] form loads A<head[19:15]> through e<head[8:5]> (fact 1108)"
     }
 }
 
-test "the A <- Y:[e] form refuses e13 and A16+ (fact 1108)" {
+test "the A <- Y:[e] form refuses e13 and A17+ (facts 1108, 1118)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8014A1AB}));
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018202B}));
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018A02B}));
 }
 
 test "0x1E9C loads A11 from Y:[e1], the 1090 form (fact 1107)" {
