@@ -462,6 +462,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
         return;
     }
+    // 1113: 0x0C5A (00200018 40030030 00028055 00000000) counts e5 down, sets p3 <- (new e5 > 0,
+    // signed 16) and s1 <- 0, the 1110 counter writing p3.  Only that word.
+    if (bundle.len == 4 and head == 0x00200018 and bundle[1] == 0x40030030 and bundle[2] == 0x00028055 and bundle[3] == 0) {
+        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
+        state.p[3] = @intFromBool(sx16(state.e[5]) > 0);
+        state.s[1] = 0;
+        return;
+    }
     // 1074, 1107: 0x1D9D (c923016d) writes p2 <- (s4 <= 0, signed 16) and nothing else; s6, the
     // e family and the other p do not feed it.  Only that word.
     if (bundle.len == 1 and head == 0xC923016D) {
@@ -9394,6 +9402,19 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0xC5A counts e5 down into p3 and clears s1 (fact 1113)" {
+    for ([_][3]u32{ .{ 2, 1, 1 }, .{ 1, 0, 0 }, .{ 0, 0xFFFF, 0 }, .{ 0xFFFF, 0xFFFE, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.s[1] = 0x77;
+        try executeBundle(testing.allocator, &state, &.{ 0x00200018, 0x40030030, 0x00028055, 0x00000000 });
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[3]);
+        try testing.expectEqual(@as(u32, 0), state.s[1]);
     }
 }
 
