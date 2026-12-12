@@ -470,6 +470,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.s[1] = 0;
         return;
     }
+    // 1114: 0xC51 (80025416 01180019 80004000) jumps q + 32 after two delay bundles on p3 only
+    // (p1, p2, p5, p9, p14, p15 inert), not unconditionally as 917's S1[8:5] = 0 reads.  The
+    // field holding 3 is not separated (S1[22:19] fits it and 0x39C).  Only that word.
+    if (bundle.len == 3 and head == 0x80025416 and bundle[1] == 0x01180019 and bundle[2] == 0x80004000) {
+        if (state.p[3] != 0) state.pending_jmp_offset = 32;
+        return;
+    }
     // 1074, 1107: 0x1D9D (c923016d) writes p2 <- (s4 <= 0, signed 16) and nothing else; s6, the
     // e family and the other p do not feed it.  Only that word.
     if (bundle.len == 1 and head == 0xC923016D) {
@@ -9402,6 +9409,25 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0xC51 jumps +32 on p3 alone (fact 1114)" {
+    for ([_]struct { mask: u16, taken: bool }{
+        .{ .mask = 1 << 3, .taken = true },
+        .{ .mask = 0b1110, .taken = true },
+        .{ .mask = 1 << 1, .taken = false },
+        .{ .mask = 1 << 2, .taken = false },
+        .{ .mask = (1 << 5) | (1 << 9), .taken = false },
+        .{ .mask = (1 << 14) | (1 << 15), .taken = false },
+        .{ .mask = 0, .taken = false },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        for (1..16) |k| state.p[k] = @intCast((c.mask >> @intCast(k)) & 1);
+        state.pc = 0xC51;
+        try executeBundle(testing.allocator, &state, &.{ 0x80025416, 0x01180019, 0x80004000 });
+        try testing.expectEqual(if (c.taken) @as(?i32, 32) else null, state.pending_jmp_offset);
     }
 }
 
