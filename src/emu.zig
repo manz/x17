@@ -1301,12 +1301,19 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // commits (fact 182/184 / own-x02x3, own-x02coll).
         // Snapshot s-regs so x3 reads pre-slot values.
         const s_pre = state.s;
-        // The X read writes before the multiply reads here.  Whether silicon's
-        // multiply sees the old or the new s is OPEN (own-x02yrd overlaps them
-        // but observes only the read); code should not lean on either.  A read
-        // into s0 is never seen (652).
+        // A read into s0 is never seen (652).
         try execX02Xrd(gpa, state, bundle);
+        // 1167: the multiply reads s as it stood before the bundle, not the X read's new
+        // value (an x02.vc loading s3 while multiplying s3 by s4 gave the old s3's product).
+        // Its own writes then land over the read's.
+        const s_xrd = state.s;
+        state.s = s_pre;
         try execX02Mpy(gpa, state, bundle);
+        var merged = s_xrd;
+        for ([_]u32{ (bundle[2] >> 9) & 0xF, (bundle[4] >> 7) & 0xF }) |d| {
+            if (d != 0 and state.s[d] != s_pre[d]) merged[d] = state.s[d];
+        }
+        state.s = merged;
         try execX02Ainc(gpa, state, bundle);
         // 1165: the third slot and the low product on one s both land, ORed (184: against
         // the w2 product the third slot's value stays, as below).
@@ -8992,6 +8999,21 @@ test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
     state.s[12] = 0x200;
     try executeBundle(testing.allocator, &state, &.{0x68f3a96d});
     try testing.expectEqual(@as(u8, 1), state.p[10]);
+}
+
+test "x02.vc: the multiply reads the s its own X read overwrites as it was (fact 1167)" {
+    const gpa = testing.allocator;
+    // x02.vc s3, A5, A0, A0, A0, s9, s3, s4, s11, ... (the assembler refuses it, so raw)
+    const words = [_]u32{ 0x00000002, 0x0000A000, 0x00001286, 0x00000000, 0x000A2D98, 0x00004200 };
+    var state = State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.a[5] = 0x250;
+    try state.putX(gpa, 0x250, 0x105);
+    try executeBundle(gpa, &state, &words);
+    try testing.expectEqual(@as(u32, 0x105), state.s[3]);
+    // 2 * 0x323 * 0x423, the old s3's low product.
+    try testing.expectEqual(@as(u32, 0x19F392), state.s[11]);
 }
 
 test "x02.vs: the multiply and low product run beside the X store (fact 1166)" {

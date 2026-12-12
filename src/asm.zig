@@ -1194,6 +1194,13 @@ fn assembleX17(head: Token, lex: *Lexer, src: []const u8, env: ?*const Env) Resu
         d.setHint("use the fn's wrapping twin (fn + 6, e.g. #8 for x+r) or drop #k");
         return .{ .err = d };
     }
+    if (mpyReadsLoad(ops, b.words[0..b.len])) |k| {
+        var d = Diagnostic{ .code = .e0029_form_collision, .span = tokSpan(head) };
+        var buf: [112]u8 = undefined;
+        d.setMsg(std.fmt.bufPrint(&buf, "the multiply reads s{d} before this bundle's X read writes it (fact 1167)", .{k}) catch "the multiply reads its X read's register before the read lands (fact 1167)");
+        d.setHint("load it a bundle earlier, or read the old value from another register");
+        return .{ .err = d };
+    }
     if (x3PloShared(ops, b.words[0..b.len])) |k| {
         var d = Diagnostic{ .code = .e0029_form_collision, .span = tokSpan(head) };
         var buf: [96]u8 = undefined;
@@ -1267,6 +1274,26 @@ fn wrapWithoutModulo(ops: []const isa.Operand, words: []const u32) bool {
     if (k == 0 or words.len < 3) return false;
     const f = (words[2] >> 22) & 0x1F;
     return f < 6 or f > 11;
+}
+
+/// The s register x02's X read (xrd_d) writes while the multiply (mpy_a / mpy_b) reads it,
+/// with a product kept (mpy_d or plo): the multiply sees the old value (fact 1167), which
+/// x17 got wrong until then, so such a line is refused rather than silently changed.
+fn mpyReadsLoad(ops: []const isa.Operand, words: []const u32) ?u32 {
+    var xrd: u32 = 0;
+    var a: ?u32 = null;
+    var b: ?u32 = null;
+    var kept = false;
+    for (ops) |o| {
+        if (o.syll >= words.len) continue;
+        const v = o.valueIn(words);
+        if (std.mem.eql(u8, o.name, "xrd_d")) xrd = v;
+        if (std.mem.eql(u8, o.name, "mpy_a")) a = v;
+        if (std.mem.eql(u8, o.name, "mpy_b")) b = v;
+        if ((std.mem.eql(u8, o.name, "mpy_d") or std.mem.eql(u8, o.name, "plo")) and v != 0) kept = true;
+    }
+    if (xrd == 0 or !kept) return null;
+    return if (a == xrd or b == xrd) xrd else null;
 }
 
 /// The s register both x02's third slot ({x3_dlo, x3_dhi}) and its low product (plo) name,
@@ -2644,6 +2671,15 @@ test "x17.sty refuses s0 and s8, whose bundle decodes as x17.ld" {
         .err => return error.TestUnexpectedResult,
         .ok => {},
     }
+}
+
+test "x02: a multiply reading its own X read's register is refused (fact 1167)" {
+    switch (assembleOneResult("x02.vc s3, A5, A0, A0, A0, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0")) {
+        .ok => return error.TestUnexpectedResult,
+        .err => |d| try testing.expect(std.mem.indexOf(u8, d.msg(), "1167") != null),
+    }
+    // Dropping both products leaves nothing that depends on the order.
+    _ = try assembleOne("x02.vc s3, A5, A0, A0, A0, s0, s3, s4, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0");
 }
 
 test "x02: the third slot and plo on one register are refused (fact 1165)" {
