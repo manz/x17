@@ -558,6 +558,22 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.p[8] = 0;
         return;
     }
+    // 1151: 0x6FF (0000000f a0202810) clears R5 and e2, in every frame.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x0000000F, 0xA0202810 })) {
+        state.r[5] = 0;
+        state.e[2] = 0;
+        return;
+    }
+    // 1151: 0x717 (27c401f2 22f80068), x12 AGU R7 <- e15 + 1, also sets p1.  Every measured
+    // R7 was positive, so p1 may test it: a result <= 0 is refused.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x27C401F2, 0x22F80068 })) {
+        const v: u32 = (state.e[15] +% 1) & 0xFFFF;
+        if (sx16(v) <= 0) return RunError.UnknownForm;
+        try execX12Agu(gpa, state, bundle);
+        if (state.r[7] != v) return RunError.UnknownForm;
+        state.p[1] = 1;
+        return;
+    }
     // 1126: 0x705 (00000016 54640000 4002e740) clears e6 and R7 and nothing else.  Only
     // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
@@ -9723,6 +9739,20 @@ test "0xF25's product, Y:0 load, clears and p3 jump (facts 1142, 1143, 1145)" {
     state.p[3] = 1;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(?i32, 0x6EF), state.pending_jmp_offset);
+}
+
+test "0x6FF clears R5 and e2, 0x717 sets p1 with R7 (fact 1151)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x2462;
+    state.r[5] = 0x5AF;
+    try executeBundle(testing.allocator, &state, &.{ 0x0000000F, 0xA0202810 });
+    try testing.expectEqual(@as(u32, 0), state.e[2]);
+    try testing.expectEqual(@as(u32, 0), state.r[5]);
+    state.e[15] = 0x26DF;
+    try executeBundle(testing.allocator, &state, &.{ 0x27C401F2, 0x22F80068 });
+    try testing.expectEqual(@as(u32, 0x26E0), state.r[7]);
+    try testing.expectEqual(@as(u8, 1), state.p[1]);
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
