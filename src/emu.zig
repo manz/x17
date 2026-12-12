@@ -501,15 +501,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         if (state.p[2] != 0) state.pending_jmp_offset = -4;
         return;
     }
-    // 1136: 0x6E8 (00000ff9 00240000 17010993 04000000) loads e2 <- 0x7F, steps e9 -= 1 and
-    // sets p2, the loop counter 0x6ED's jump reads.  Both measured steps left e9 > 0, so p2
-    // may be (new e9 > 0): a step to 0 or below is refused until measured.  Only that word.
+    // 1136, 1137: 0x6E8 (00000ff9 00240000 17010993 04000000) loads e2 <- 0x7F, steps e9 -= 1
+    // and writes p2 <- (new e9 > 0, signed 16), the loop counter 0x6ED's jump reads.  Only
+    // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 })) {
         const e9n: u32 = (state.e[9] -% 1) & 0xFFFF;
-        if (sx16(e9n) <= 0) return RunError.UnknownForm;
         state.e[2] = 0x7F;
         state.e[9] = e9n;
-        state.p[2] = 1;
+        state.p[2] = @intFromBool(sx16(e9n) > 0);
         return;
     }
     // 1126: 0x705 (00000016 54640000 4002e740) clears e6 and R7 and nothing else.  Only
@@ -9618,7 +9617,7 @@ test "0x76B steps R7 down 0x3C and jumps back 4 on p2 (facts 1134, 1135)" {
     try testing.expectEqual(@as(?i32, -4), state.pending_jmp_offset);
 }
 
-test "0x6E8 counts e9 down and 0x6F1's rop writes e2 (fact 1136)" {
+test "0x6E8 counts e9 down into p2 and 0x6F1's rop writes e2 (facts 1136, 1137)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[9] = 0x1090;
@@ -9630,8 +9629,13 @@ test "0x6E8 counts e9 down and 0x6F1's rop writes e2 (fact 1136)" {
     state.r[2] = 0x3002;
     try executeBundle(testing.allocator, &state, &.{0x402C44C7});
     try testing.expectEqual(@as(u32, 0x4062), state.e[2]);
-    state.e[9] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 }));
+    for ([_][2]u32{ .{ 1, 0 }, .{ 0, 0xFFFF } }) |c| {
+        state.e[9] = c[0];
+        state.p[2] = 1;
+        try executeBundle(testing.allocator, &state, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 });
+        try testing.expectEqual(c[1], state.e[9]);
+        try testing.expectEqual(@as(u8, 0), state.p[2]);
+    }
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
