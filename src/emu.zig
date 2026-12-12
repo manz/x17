@@ -502,13 +502,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     }
     // 1088, 1090, 1102, 1105, 1107, 1108: head & 0xFFF07E1F == 0x8010200B is
     // A<head[19:15]> <- Y:[e<head[8:5]>] (16 bits, e and the other A kept).  Measured for A1..A15
-    // through e1, e2, e3, e6, e7, e9, e12; e13 (0x716) read something else.  1118: A16 through
-    // e1 too (read back by stx A16); A17+ and A16 through another e stay refused.
+    // through e1, e2, e3, e6, e7, e9, e12.  1134: e13 too (0x716 loads A9 <- Y:[e13] = 0xE20D;
+    // why 1108 read something else is OPEN).  1118: A16 through e1 (read back by stx
+    // A16); A17+ and A16 through another e stay refused.
     if (bundle.len == 1 and head & 0xFFF07E1F == 0x8010200B) {
         const dest: u32 = (head >> 15) & 0x1F;
         const src: u32 = (head >> 5) & 0xF;
         const src_ok = switch (src) {
-            1, 2, 3, 6, 7, 9, 12 => true,
+            1, 2, 3, 6, 7, 9, 12, 13 => true,
             else => false,
         };
         if (dest == 0 or dest > 16 or (dest == 16 and src != 1) or !src_ok) return RunError.UnknownForm;
@@ -9890,10 +9891,13 @@ test "the A <- Y:[e] form loads A<head[19:15]> through e<head[8:5]> (fact 1108)"
     }
 }
 
-test "the A <- Y:[e] form refuses e13 and A17+ (facts 1108, 1118)" {
+test "the A <- Y:[e] form loads A9 through e13 and refuses A17+ (facts 1108, 1118, 1134)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8014A1AB}));
+    try state.putY(testing.allocator, 0x10D0, 0xE20D);
+    state.e[13] = 0x10D0;
+    try executeBundle(testing.allocator, &state, &.{0x8014A1AB});
+    try testing.expectEqual(@as(u32, 0xE20D), state.a[9]);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018A02B}));
 }
 
