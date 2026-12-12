@@ -410,6 +410,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.e[3] = r1_pre & 0xFFFF;
         state.s[4] = 0;
     };
+    // 1110: 0x1559's 6-syllable word also counts e5 down and sets p7 <- (new e5 > 0, signed
+    // 16), like 922's counter without the jump.  Its e2 write is OPEN.  Only that word.
+    const is_1559 = std.mem.eql(u32, bundle, &.{ 0x80000003, 0x40000191, 0x0140E000, 0xCA801C07, 0x00045812, 0x00FC0100 });
+    const e5_pre = state.e[5];
+    defer if (is_1559) {
+        state.e[5] = (e5_pre -% 1) & 0xFFFF;
+        state.p[7] = @intFromBool(sx16(state.e[5]) > 0);
+    };
 
     // Low5 0x10 bundles share value/mask across bcc/ystm/agu10r; isa.classify
     // returns the first match.  Discriminate by the S class before falling
@@ -9367,6 +9375,18 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0x1559 counts e5 down and sets p7 to the new e5 > 0 (fact 1110)" {
+    for ([_][3]u32{ .{ 2, 1, 1 }, .{ 1, 0, 0 }, .{ 0, 0xFFFF, 0 }, .{ 0xFFFF, 0xFFFE, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.p[7] = @intCast(1 - c[2]);
+        try executeBundle(testing.allocator, &state, &.{ 0x80000003, 0x40000191, 0x0140E000, 0xCA801C07, 0x00045812, 0x00FC0100 });
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[7]);
     }
 }
 
