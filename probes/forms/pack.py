@@ -100,9 +100,6 @@ KITS = {
     "war": ([x02vc(x3_d=10, x3_a="s11", m=3, code=31)],
             [x02vc(), "x18.and s10, s11, s6"],
             "s10", "x3 reads s11, which the low product writes in the same bundle: the pack reads the old s11 (47, 491); the control the new one"),
-    "waw": ([x02vc(x3_d=11, m=3, code=31)],
-            [x02vc(), "x18.and s11, s5, s6"],
-            "s11", "x3 and the low product both write s11: which one lands is unmeasured"),
 }
 
 
@@ -160,9 +157,139 @@ def write_kit(out, name, pack, ctrl, reg, note):
         f.write("\n".join(lines) + "\n")
 
 
+# ---------------------------------------------------------------------------
+# Raw-word kits: x3 patched into forms whose operands do not expose it.
+# ---------------------------------------------------------------------------
+
+import json  # noqa: E402
+import re  # noqa: E402
+
+
+def x3_patch(words, dest, a, b, code, m=0, n=0):
+    """Set x02's third slot: s<dest> <- alu code (m, #n) over s<a>, s<b> (facts 182, 549)."""
+    w = list(words)
+    w[0] = (w[0] & ~(0x3F << 5)) | code << 5
+    w[4] = (w[4] & ~(3 << 30 | 0xF << 22 | 0xF << 26)) | (dest & 3) << 30 | a << 22 | b << 26
+    w[5] = (w[5] & ~(3 | 7 << 6 | 0xF << 2)) | dest >> 2 | m << 6 | n << 2
+    return w
+
+
+def seed_state():
+    a = [0] * 32
+    for k in range(1, 16):
+        a[k] = SEED["A%d" % k]
+    return {"s": [0] + [SEED["s%d" % k] for k in range(1, 16)],
+            "e": [0] + [SEED["e%d" % k] for k in range(1, 16)],
+            "r": [0] + [SEED["R%d" % k] for k in range(1, 16)],
+            "a": a, "p": [1] + [0] * 15}
+
+
+def emulate(bundles, x_pre=None):
+    """Registers after the bundles, run one by one from the seeds through `x17 check`; None
+    when x17 refuses one."""
+    st = seed_state()
+    bank = {"s": "s", "e": "e", "R": "r", "r": "r", "A": "a", "a": "a", "p": "p"}
+    for words in bundles:
+        frame = {"q": "0x100", "words": ["0x%08x" % w for w in words], "frame": "straight",
+                 "pre": st, "post": st, "result": "done"}
+        if x_pre:
+            frame["x_pre"] = {"%#x" % k: v for k, v in x_pre.items()}
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(json.dumps(frame) + "\n")
+        try:
+            out = subprocess.run([gen.X17, "check", f.name], capture_output=True, text=True).stdout
+        finally:
+            os.unlink(f.name)
+        if " refused" in out.splitlines()[-1] and not out.splitlines()[-1].startswith("0 agree, 0 disagree, 0 refused") \
+                and re.search(r"[1-9]\d* refused", out):
+            return None
+        st = json.loads(json.dumps(st))
+        for m in re.finditer(r"\b([seRrAap])(\d+) x17=(0x[0-9a-f]+)", out):
+            st[bank[m.group(1)]][int(m.group(2))] = int(m.group(3), 16)
+    regs = {}
+    for k in range(1, 16):
+        regs["s%d" % k], regs["e%d" % k], regs["R%d" % k] = st["s"][k], st["e"][k], st["r"][k]
+        regs["A%d" % k], regs["p%d" % k] = st["a"][k], st["p"][k]
+    return regs
+
+
+OPS = {"add": (0x0E, 0, "alu s10, s5, s6, #14", 0x0B46),
+       "sub": (0x10, 0, "alu s10, s5, s6, #0x10", 0xFF00),
+       "and": (31, 3, "x18.and s10, s5, s6", 0x0423)}
+
+
+def raw_kit(out, name, host, op, note, x_pre=None, frame=None):
+    code, m, alone, want = OPS[op]
+    pack = x3_patch(host, 10, 5, 6, code, m)
+    ctrl = [host, gen.asm(alone)]
+    build = frame or (lambda w: gen.straight(w))
+    with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+        f.write(build(pack).bin())
+    with open(os.path.join(out, "pk_%s_ctrl.bin" % name), "wb") as f:
+        f.write(build(ctrl[0] + ctrl[1]).bin())
+    seed_y = dump_of(emulate([], x_pre))
+    lines = ["# pk_%s: %s" % (name, note),
+             "# pack:    " + " ".join("%08x" % w for w in pack) + "  (x3: s10 <- s5 %s s6)" % op,
+             "# control: " + " ".join("%08x" % w for w in host) + " || " + alone,
+             "# dump: Y:0x700+k s_k (k 1..14), 0x70F e1, 0x710+k e_k, 0x720+k A_k, 0x730+k p_k, 0x740+k R_k; 16 bits each"]
+    got_c = emulate(ctrl, x_pre)
+    got_p = emulate([pack], x_pre)
+    if got_c is not None:
+        y = dump_of(got_c)
+        lines.append("# control as x17 predicts; the lines that differ from the seeds:")
+        lines += ["ctrl %#05x %-4s %04x" % (a, NAMES[a], y[a]) for a in sorted(y) if y[a] != seed_y[a]]
+    lines.append("# if it packs, the pack dump equals the control's: s10 = %04x" % want)
+    if got_p is not None:
+        y = dump_of(got_p)
+        lines.append("# pack as x17 predicts:")
+        lines += ["pack %#05x %-4s %04x" % (a, NAMES[a], y[a]) for a in sorted(y) if y[a] != seed_y[a]]
+    else:
+        lines.append("# pack: x17 refuses it (OPEN)")
+    lines.append("# second op dropped: s10 stays 0a23 (its seed) and the rest matches the control")
+    lines.append("# misdecoded: s10 takes another value, or the host form's own lines (A, R, s9, s11) differ")
+    with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def mpy_after_load(out):
+    """x02.vc loading s3 from X:[A5] while its multiply reads s3: old or new s3?  OPEN in
+    x17 (its X read writes before the multiply reads, by code order only)."""
+    base = 0x100
+    word = gen.asm("x02.vc s3, A5, A0, A0, A0, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0")
+    with open(os.path.join(out, "pk_mpyld.bin"), "wb") as f:
+        f.write(gen.xseeded(word, base).bin())
+    new = base + 5
+    old = SEED["s3"]
+    s4 = SEED["s4"]
+    lines = ["# pk_mpyld: x02.vc s3 <- X:[A5] (= %#x) beside s9, s11 <- s3 * s4: which s3 does the multiply read?" % new,
+             "# words: " + " ".join("%08x" % w for w in word),
+             "# frame: gen.xseeded (X:[A_k] = 0x100 + k), so the dump's s3 reads %04x either way" % new,
+             "# x17 orders the X read first (OPEN): it predicts the new s3",
+             "pack? 0x70b s11  %04x  the multiply reads the old s3 (%#x): reads before writes, as x3 does" % ((2 * old * s4) & 0xFFFF, old),
+             "pack? 0x70b s11  %04x  the multiply reads the loaded s3 (%#x)" % ((2 * new * s4) & 0xFFFF, new),
+             "# s9 (the high product) is 0000 both ways; s11 alone tells them apart"]
+    with open(os.path.join(out, "pk_mpyld.expect"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def raw_kits(out):
+    mpy_after_load(out)
+    vs = gen.asm("x02.vs s0, A12, A12, A0, A12, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0")
+    ainc = gen.asm("x02.ainc #9, #9")
+    agu = gen.asm("x02.agu R7, R3, #0, #0")
+    aa = gen.asm("x02.aa A1, A2, R3, #0, A0, A0")
+    for op in ("add", "sub", "and"):
+        raw_kit(out, "vs_" + op, vs, op, "x3 inside x02.vs: multiply (s9, s11), X store of s7 at A12, A12 step")
+        raw_kit(out, "ainc_" + op, ainc, op, "x3 inside x02.ainc: A9 <- A9 + 1")
+    for op in ("sub", "and"):
+        raw_kit(out, "agu_" + op, agu, op, "x3 inside x02.agu (w4 mode 0, fact 549 measured add)")
+        raw_kit(out, "aa_" + op, aa, op, "x3 inside x02.aa (w4 mode 0, fact 549 measured add)")
+
+
 if __name__ == "__main__":
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     for name, (pack, ctrl, reg, note) in KITS.items():
         write_kit(out, name, pack, ctrl, reg, note)
         print("pk_%s" % name)
+    raw_kits(out)
