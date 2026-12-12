@@ -37,6 +37,7 @@ test {
     // The CLI's files (dispatch, disasm, doc, fmt, play) and the test-only suites run in this binary
     // (see build.zig).
     _ = dispatch;
+    _ = @import("check.zig");
     _ = @import("disasm.zig");
     _ = @import("doc.zig");
     _ = @import("fmt.zig");

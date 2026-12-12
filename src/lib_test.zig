@@ -523,7 +523,7 @@ test "the deadline counts words: a two-word st pair takes two" {
 test "x18 class 000 with w2[17], w2[18] and w3[7] clear is refused: it may stop" {
     // fact 485, 487: x18.eagu's template with w2[17] cleared stops, with w3[8] set too;
     // w3[7] set runs on. own-x18e2nd-w17 (180: 80800018 80028024 0000A97B 00048100) runs on
-    // silicon yet no field separates it, so it is refused as well.
+    // silicon yet no field separates it; 1040 measured its slots and admits that word alone.
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
@@ -534,7 +534,7 @@ test "x18 class 000 with w2[17], w2[18] and w3[7] clear is refused: it may stop"
     var img = emu.State{};
     defer img.deinit(gpa);
     try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &img, &.{ 0x80800018, 0x80028024, 0x0000A97B, 0x00048200, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
-    for ([_][4]u32{ .{ 0x00000018, 0x00000004, 0x0000AC00, 0x00040100 }, .{ 0x80800018, 0x80028024, 0x0000A97B, 0x00048100 } }) |b| {
+    for ([_][4]u32{.{ 0x00000018, 0x00000004, 0x0000AC00, 0x00040100 }}) |b| {
         var st = emu.State{};
         defer st.deinit(gpa);
         try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &st, &(b ++ [_]u32{ 0x00000017, 0x31308000, 0xA0000000 }), 0, 16));
@@ -3517,15 +3517,15 @@ test "0x0F with a class-001 second sets p<w1[28:25]> when R<head[28:25]> and R<w
     }
 }
 
-test "0x10's class-011 pair loads R6 from Y:[e<S[28:25]>] with S[19:16] = 6" {
-    // fact 828: head[23:22] does not move the R; the e pointer does not step.
+test "0x10's class-011 pair with S[14:11] = 0 loads no R (fact 1021)" {
+    // 1021 retracts 828's R6; the e pointer does not step.
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
     state.e[3] = 0x2C01;
     try state.y_mem.put(gpa, 0x2C01, 0x5678);
     _ = try emu.runFrom(gpa, &state, &.{ 0x01400010, 0x66060000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    try testing.expectEqual(@as(u32, 0x5678), state.r[6]);
+    try testing.expectEqual(@as(u32, 0), state.r[6]);
     try testing.expectEqual(@as(u32, 0x2C01), state.e[3]);
 }
 
@@ -4103,7 +4103,16 @@ test "no A index is masked to 4 bits (A has 32 registers)" {
     const src = @embedFile("emu.zig");
     var i: usize = 0;
     while (std.mem.indexOfPos(u8, src, i, "state.a[")) |at| : (i = at + 1) {
-        const close = std.mem.indexOfScalarPos(u8, src, at, ']') orelse break;
+        // The matching ']', past any nested index such as bundle[2].
+        var depth: usize = 0;
+        var close: usize = at + "state.a".len;
+        while (close < src.len) : (close += 1) {
+            if (src[close] == '[') depth += 1;
+            if (src[close] == ']') {
+                depth -= 1;
+                if (depth == 0) break;
+            }
+        }
         try testing.expect(std.mem.indexOf(u8, src[at..close], "& 0xF)") == null);
         try testing.expect(!std.mem.endsWith(u8, src[at..close], "& 0xF"));
     }
@@ -6246,12 +6255,12 @@ test "x19.xrd reads A<{w1[2:0], head[31:30]}> (651)" {
     }
     try testing.expectError(error.AssemblyFailed, asm_mod.assembleOne("x19.xrd s7, #0"));
     try testing.expectError(error.AssemblyFailed, asm_mod.assembleOne("x19.xrd s7, #31"));
-    // the assembled word writes no A (654); one that does is refused
+    // the assembled word writes no A (654); one that does with an unmeasured AGU3 fn (4) is refused
     const w = try asm_mod.assembleOne("x19.xrd s7, #11");
     try testing.expectEqual(@as(u32, 0), (w.slice()[0] >> 25) & 0x1F);
     var st2 = emu.State{};
     defer st2.deinit(testing.allocator);
-    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st2, &.{ 0xc8e00019, 0x08028002, 0x80003000, 0x61510554, 0x00000017, 0x31308000, 0xA0000000 }, 0, 8));
+    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st2, &.{ 0xc8e00019, 0x08028002, 0x80003000, 0x60410554, 0x00000017, 0x31308000, 0xA0000000 }, 0, 8));
 }
 
 test "an x02.v X read into s0 reaches no other slot (652)" {
@@ -8874,7 +8883,7 @@ test "x16 b16 under any S1 class with S1[18] and S2 0xE004 (fact 778)" {
     var state = emu.State{};
     defer state.deinit(gpa);
     state.e[4] = 0x300;
-    state.xa = 0x40;
+    state.a[17] = 0x40;
     state.s[14] = 0x123456;
     state.s[3] = 0x000777;
     try state.y_mem.put(gpa, 0x300, 0xB454);
@@ -8891,7 +8900,6 @@ test "x16 b16's xa load also writes A17 (fact 840)" {
     // The x16.b16 base under S1 class 001 (head[31], S1[3] set), head[20:5] = 0x11C3.
     try emu.executeBundle(gpa, &state, &.{ 0x80000016 | (0x11C3 << 5), 0x20041008, 0xE0067100 });
     try testing.expectEqual(@as(u32, 0x11C3), state.a[17]);
-    try testing.expectEqual(@as(?u32, 0x11C3), state.xa);
 }
 
 test "x16 b16 placement 10 zero-extends the Y word (fact 800)" {
@@ -8900,7 +8908,7 @@ test "x16 b16 placement 10 zero-extends the Y word (fact 800)" {
     var state = emu.State{};
     defer state.deinit(gpa);
     state.e[4] = 0x300;
-    state.xa = 0x40;
+    state.a[17] = 0x40;
     try state.y_mem.put(gpa, 0x300, 0xB454);
     try emu.executeBundle(gpa, &state, &.{ 0x01C00016, 0xE0042C00, 0xE6846000 });
     try testing.expectEqual(@as(u32, 0x00B454), state.s[14]);
@@ -9129,6 +9137,21 @@ test "x00 control 5 returns past the call's delay bundles (911)" {
     _ = try emu.runLinear(gpa, &st, prog.items);
     try testing.expectEqual([_]u32{ 1, 2, 3, 4, 0 }, st.s[1..6].*);
     try testing.expectEqual(@as(?usize, null), st.link);
+}
+
+test "x00 control 5 empties the link; with it empty the return lands at 0x2FB (1103)" {
+    const gpa = testing.allocator;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.pc = 0x2100;
+    st.link = 0x2004;
+    try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
+    try testing.expectEqual(@as(?i32, 0x2004 - 0x2100), st.pending_jmp_offset);
+    try testing.expectEqual(@as(?usize, null), st.link);
+    st.pending_jmp_offset = null;
+    st.pc = 0x2004;
+    try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
+    try testing.expectEqual(@as(?i32, 0x2FB - 0x2004), st.pending_jmp_offset);
 }
 
 test "x00 control 5's return clears p<w2[17:14]> under w4[5], w5[4], w5[31] (938)" {

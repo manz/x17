@@ -2794,7 +2794,7 @@ Two-syllable bundle: stores a source register to Y memory at an address entry, w
 
 ### `tst`
 
-Sets a predicate register p from a test function selected by two head fields.
+Sets a predicate register p from one of 32 conditions on an A register read as 16-bit signed.
 
 - Syllables: 2
 - Base: `00000012` `20080000`

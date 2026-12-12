@@ -154,7 +154,7 @@ name = "bcc"
 mask = "0x0000001F"
 value = "0x00000010"
 evidence = "MEASURED"
-ref = "fact 111 pass 137: with a class-000 second S: branch if p<S[18:15]> (p0 always) to q + 4 * sext(S[8:0]) after two delay slots counted in instructions (a two-word slot still leaves the next instruction in the second slot); S[8:0] = 1 falls through, 0 loops on itself; S[14] = 1 wedges; s<head[18:15]> and s<1 << b> for S[9 + b] are written with a value OPEN (head[22:19] reads as an immediate in one context).  own-bcc-back, own-bcc-fwd"
+ref = "fact 111 pass 137: with a class-000 second S: branch if p<S[18:15]> (p0 always) to q + 4 * sext(S[8:0]) after two delay slots counted in instructions (a two-word slot still leaves the next instruction in the second slot); S[8:0] = 1 falls through, 0 loops on itself; S[14] = 1 wedges; head bit 30 adds 1 to the target (1078); s<head[18:15]> and s<1 << b> for S[9 + b] are written with a value OPEN (head[22:19] reads as an immediate in one context).  own-bcc-back, own-bcc-fwd"
 
 [[form]]
 name = "ystm"
@@ -523,7 +523,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # disasm.decode, executed by emu.Engine.step - the head's meaning depends on the second's class):
 #   second 001.. [20:19]=11   head = ldi2 s<[24:21]> <- [20:5]; second = Y:[e<[28:25]>] <- s<[24:21]>   own-slot-st
 #   second 010.. [18:16]=111  Y:[e<head[8:5]>] <- s<[15:12]>; R<[28:25]> (0 = none) <- yd, the last Y read
-#   second 011.. [7]=0        e<[6:3]> <- head[20:5] (835); [19:16] = 6 also R6 <- Y:[e<[28:25]>] (828; the R field is open, head[23:22] inert), 5 writes R6 another value (refused)
+#   second 011.. [7]=0        e<[6:3]> <- head[20:5] (835); [19:16] = 6 also R<[14:11]> <- Y:[e<[28:25]>] (1021, retracting 828's R6), 5 writes R6 another value (refused)
 #   second 100.. [14]=1       s<head[18:15]> <- 0? and R<[24:21]> <- 0? (source OPEN: not yd)
 #   a second of 0 or a nop wedges
 
@@ -630,7 +630,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x16.mul2 jump gate (905): taken iff S1[8:5] = 0 or p<S1[8:5]>; S1[14] wedges (refused).
 # zmv p (907): [21:18] = 0101 with z[15:0] = 0 clears p1, p2, p3; z = 0x920D writes no p; other codes on z = 0 refused.
 # x17sty e (908): stop form, S2[3:1] = 101: v = op S2[10:8] of s<S2[28:25]> -> e<{S1[2:0], h[31]}>, R<S1[14:11]>, s<S1[22:19]>; Y:[old e<S1[18:15]>] <- s<{S2[0], S1[31:29]}> (S2[12:11] = 11); p1 = 1 does not stop (909): branch to q + 8 after two delay bundles (910).
-# x00 return (911): low5 0 with control w3[4:0] = 5 returns to the bundle after the call's two delay bundles, itself after two delay bundles; one level, nested calls refused.
+# x00 return (911): low5 0 with control w3[4:0] = 5 returns to the bundle after the call's two delay bundles, itself after two delay bundles; one link: a call with a link open replaces it (1042); a call in another's delay bundles refused.
 # x03 counted jr (915, 922): the e counter writes p<w2[16:13]> <- (e_new > 0), after the jump reads it: e + 1 passes when that is the tested p; index 0 writes nothing.  0x464 (no counter e write) writes p8 = 1 whatever e0, s3, e8 hold: source OPEN, kept as 1.  902's w0[22] is inert beside a counted jr.
 # x17 p8 jump (922): S2 class 101 with S1[22:19] = 0001 jumps q + sx15(S2[23:9]) after two delays iff p8 (0x19BC); no field moves the p.
 # x16 call (923, 924, 928): S1[23:21] = 001, S2[31] = 1, S2[29] = 0 calls base + S2[21:9] after two delays, linking past them (0x4CD → 0x1F4A).
