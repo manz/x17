@@ -935,6 +935,9 @@ PROBES = {
     **{"p%s_%s" % (n, v): straight(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
                                                 for k in range(1, 16)) + (RESEED if v == "rs" else ()))
        for n, w in P_WORDS + P_WORDS2 + P_WORDS3 + P_WORDS4 + P_WORDS5 for v in ("clr", "set", "rs")},
+    **{"pt7_%s_%s" % (n, v): straight([0x5DA0016D], pre=("ptst p7, s5, #1, #%s" % ("0x0F" if v == "set" else "0x0B"),
+                                                          "ldi s4, #0x1c", "ldi s8, #%#x" % b, "alu s4, s4, s8, #0x10"))
+       for n, b in (("neg", 0x35), ("zero", 0x1C), ("pos", 0x10)) for v in ("clr", "set")},
     "y716": yseeded([0x8014A1AB]),
     "s735": sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00),
     **{"s735_%s" % v: sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00, val=int(v == "set"),
