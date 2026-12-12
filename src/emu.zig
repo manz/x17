@@ -511,6 +511,29 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.p[2] = @intFromBool(sx16(e9n) > 0);
         return;
     }
+    // 1138, 1140: 0xF0E (7 syllables) clears s4, s6, s7, A4 and R9, writes e2 <- e3 - 1 and
+    // sets p9, on both seed sets.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470 })) {
+        state.e[2] = (state.e[3] -% 1) & 0xFFFF;
+        state.s[4] = 0;
+        state.s[6] = 0;
+        state.s[7] = 0;
+        state.a[4] = 0;
+        state.r[9] = 0;
+        state.p[9] = 1;
+        return;
+    }
+    // 1138, 1140: 0xF15 (40171012 2bad8cd2) copies R8 into s4, e8 and R13 and sets p5.  Both
+    // measured R8 were positive; how s takes a negative one is OPEN, so that is refused.
+    if (std.mem.eql(u32, bundle, &.{ 0x40171012, 0x2BAD8CD2 })) {
+        const v: u32 = state.r[8] & 0xFFFF;
+        if (v & 0x8000 != 0) return RunError.UnknownForm;
+        state.s[4] = v;
+        state.e[8] = v;
+        state.r[13] = v;
+        state.p[5] = 1;
+        return;
+    }
     // 1126: 0x705 (00000016 54640000 4002e740) clears e6 and R7 and nothing else.  Only
     // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
@@ -9636,6 +9659,25 @@ test "0x6E8 counts e9 down into p2 and 0x6F1's rop writes e2 (facts 1136, 1137)"
         try testing.expectEqual(c[1], state.e[9]);
         try testing.expectEqual(@as(u8, 0), state.p[2]);
     }
+}
+
+test "0xF0E and 0xF15 on both seed sets (facts 1138, 1140)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x2493;
+    state.s[4] = 0x423;
+    state.r[9] = 0x3009;
+    try executeBundle(testing.allocator, &state, &.{ 0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470 });
+    try testing.expectEqual(@as(u32, 0x2492), state.e[2]);
+    try testing.expectEqual(@as(u32, 0), state.s[4]);
+    try testing.expectEqual(@as(u32, 0), state.r[9]);
+    try testing.expectEqual(@as(u8, 1), state.p[9]);
+    state.r[8] = 0x618;
+    try executeBundle(testing.allocator, &state, &.{ 0x40171012, 0x2BAD8CD2 });
+    try testing.expectEqual(@as(u32, 0x618), state.s[4]);
+    try testing.expectEqual(@as(u32, 0x618), state.e[8]);
+    try testing.expectEqual(@as(u32, 0x618), state.r[13]);
+    try testing.expectEqual(@as(u8, 1), state.p[5]);
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
