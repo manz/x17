@@ -181,6 +181,12 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
   1-tick sleep, and that wake is late and erratic, so those rows read high by an unknown margin:
   level 2's slope rests on one good 1600-pass run, and level 3's on two pairs whose completion is
   known only from +0xA98 bit 2.
+- **Fast state, for whole decoders (§1160).** With 0x38501000 = 1 at level 0, full decoder
+  builds run at 9.68-9.94 ns per bundle. A blind prediction of two builds, x17 bundle counts
+  over 200 packets × 9.9 ns, landed within 0.5% of silicon (2.909 vs 2.91 ms, 2.827 vs 2.84 ms
+  per packet). The rate came partly from those runs, and identical code moved 4.5% between two
+  builds (9.27 vs 9.71 ns per bundle), so the working rule is **count × ~9.8 ns, ±3%**: rank
+  builds by bundle count, and run any change predicted under 3% on silicon.
 - Memory stalls are not characterised.
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
