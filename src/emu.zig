@@ -423,6 +423,16 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     defer if (is_1555) {
         state.e[9] = e9_1555;
     };
+    // 1116: 0xC5E's word counts e5 down, sets p3 <- (new e5 > 0, signed 16) and steps A7 by
+    // one, beside its form's s3 <- 8; the ctl 0x0F transfer still reads the old p3.  Where it
+    // goes with p3 set is OPEN (1117: outside a kit's loaded P), so play keeps 987's park.
+    const is_c5e = std.mem.eql(u32, bundle, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 });
+    const a7_c5e = (state.a[7] +% 1) & 0xFFFF;
+    defer if (is_c5e) {
+        state.e[5] = (e5_pre -% 1) & 0xFFFF;
+        state.p[3] = @intFromBool(sx16(state.e[5]) > 0);
+        state.a[7] = a7_c5e;
+    };
     defer if (is_1559) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
         state.p[7] = @intFromBool(sx16(state.e[5]) > 0);
@@ -9426,6 +9436,21 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0xC5E counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x3FE, 0x3FD, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.s[3] = 0x323;
+        state.a[7] = 0x270;
+        try executeBundle(testing.allocator, &state, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 });
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[3]);
+        try testing.expectEqual(@as(u32, 0x271), state.a[7]);
+        try testing.expectEqual(@as(u32, 8), state.s[3]);
     }
 }
 
