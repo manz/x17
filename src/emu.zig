@@ -493,6 +493,14 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.p[2] = 0;
         return;
     }
+    // 1134, 1135: 0x76B (3801e017 00003d90 61ff2004) steps R7 -= 0x3C (measured from 0x3007
+    // only) and jumps to q - 4 on p2 (p1, p3, p4 alone fall through, p5..p15 alone unrun; all
+    // clear falls through).  Delay slots unmeasured: fact 94's two.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x3801E017, 0x00003D90, 0x61FF2004 })) {
+        state.r[7] = (state.r[7] -% 0x3C) & 0xFFFF;
+        if (state.p[2] != 0) state.pending_jmp_offset = -4;
+        return;
+    }
     // 1126: 0x705 (00000016 54640000 4002e740) clears e6 and R7 and nothing else.  Only
     // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
@@ -9581,6 +9589,18 @@ test "the 0x18F9 trio, 0x756 and 0x751 on both seed sets (facts 1132, 1133)" {
         try testing.expectEqual(@as(u32, if (rs) 0xFD54 else 0xD2DC), c.r[13]);
         try testing.expectEqual(@as(u8, 0), c.p[2]);
     }
+}
+
+test "0x76B steps R7 down 0x3C and jumps back 4 on p2 (facts 1134, 1135)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[7] = 0x3007;
+    try executeBundle(testing.allocator, &state, &.{ 0x3801E017, 0x00003D90, 0x61FF2004 });
+    try testing.expectEqual(@as(u32, 0x2FCB), state.r[7]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[2] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x3801E017, 0x00003D90, 0x61FF2004 });
+    try testing.expectEqual(@as(?i32, -4), state.pending_jmp_offset);
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
