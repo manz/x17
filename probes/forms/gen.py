@@ -871,6 +871,8 @@ PROBES = {
     "k6bb": straight([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001]),
     "k6ed": straight([0x10000016, 0x00000391, 0x61FEE001]),
     "k705": straight([0x00000016, 0x54640000, 0x4002E740]),
+    "s6bb": sled_low([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001], W=0x1000, top=0x1800, S=0x1C00),
+    "s6ed": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00),
     "a16": a16_probe(0x0ABC),
     "a16c": a16_probe(0x0BCD),
     "a16n": a16_probe(0x0ABC, word=(NOP,)),
