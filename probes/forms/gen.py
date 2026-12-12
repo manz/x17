@@ -421,6 +421,25 @@ def yzero_probe(word, pre=()):
 
 P_WORDS2 = (("6e8", [0x00000FF9, 0x00240000, 0x17010993, 0x04000000]), ("6ec", [0x40A00127]),
             ("6f0", [0x40ACC047]), ("6f1", [0x402C44C7]))
+def call_probe(word, pre=()):
+    """seeds, `pre`, a call (jmp mode 4, absolute) to the word at W = 0x2000.  The call's return
+    point C + 3 marks s14 = 0xCA11; the word's fall-through (after two nops) marks s14 = 0xFA11;
+    both go to the dump.  A conditional return taken reads 0xCA11."""
+    p = Prog()
+    W = 0x2000
+    end = p.put(0, seeds() + (asm(*pre) if pre else []))
+    C = end
+    at = p.put(C, [0x40800000 | W << 5 | 0x0B, NOP, NOP])
+    d = 0x3000
+    at = p.put(at, asm("ldi s14, #0xCA11"))
+    p.put(at, jmp(at, d))
+    at = p.put(W, list(word) + [NOP, NOP] + asm("ldi s14, #0xFA11"))
+    p.put(at, jmp(at, d))
+    p.put(d, dump())
+    return p
+
+
+F25 = [0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143]
 P_WORDS3 = (("f0e", [0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470]),
             ("f15", [0x40171012, 0x2BAD8CD2]))
 P_WORDS = (("18f9", [0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]), ("716", [0x8014A1AB]),
@@ -888,6 +907,13 @@ PROBES = {
                                pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
                                          for k in range(1, 16)))
        for v in ("clr", "set")},
+    **{"c735_%s" % v: call_probe([0x45E000CB], pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                                          for k in range(1, 16)))
+       for v in ("clr", "set")},
+    **{"sf25_%s" % v: sled_low(F25, W=0x2100 if v == "w" else 0x2000, top=0x3800, S=0x3C00, val=int(v == "set"),
+                               pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                         for k in range(1, 16)) + (RESEED if v == "rs" else ()))
+       for v in ("w", "clr", "set", "rs")},
     "sf25": sled_low([0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143],
                      W=0x2000, top=0x3800, S=0x3C00),
     "kf0e": straight([0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470]),
