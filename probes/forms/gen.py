@@ -442,6 +442,10 @@ def call_probe(word, pre=()):
 F25 = [0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143]
 P_WORDS3 = (("f0e", [0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470]),
             ("f15", [0x40171012, 0x2BAD8CD2]))
+P_WORDS4 = (("6f6", [0x00000000, 0x03380048, 0x00000000, 0x80000003, 0x10106120, 0x06000030, 0x00000000]),
+            ("6ff", [0x0000000F, 0xA0202810]), ("701", [0x80000018, 0x60000001, 0x3414D409, 0xA053D500]),
+            ("712", [0x00200018, 0xA0001001, 0x3410D209, 0xA0013880]), ("717", [0x27C401F2, 0x22F80068]),
+            ("71a", [0x27C00012, 0x22080060]))
 P_WORDS = (("18f9", [0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]), ("716", [0x8014A1AB]),
            ("751", [0xE848E1AC]), ("756", [0x300001D6, 0x00A04306, 0x60002103]), ("772", [0xC0C006E8]))
 # every s/e/R reseeded away from seeds(): s_k = 0x7000 - 0x111k, e_k = 0x2400 + 0x31k, R_k = 0x0500 + 0x23k
@@ -900,7 +904,7 @@ PROBES = {
     "ys0": y_sweep(enable=False, kick=False),
     **{"p%s_%s" % (n, v): straight(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
                                                 for k in range(1, 16)) + (RESEED if v == "rs" else ()))
-       for n, w in P_WORDS + P_WORDS2 + P_WORDS3 for v in ("clr", "set", "rs")},
+       for n, w in P_WORDS + P_WORDS2 + P_WORDS3 + P_WORDS4 for v in ("clr", "set", "rs")},
     "y716": yseeded([0x8014A1AB]),
     "s735": sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00),
     **{"s735_%s" % v: sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00, val=int(v == "set"),
