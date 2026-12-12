@@ -359,6 +359,13 @@ packet. Map the samples to source with the sidecar, as the emulator's profile do
 region's time share against its bundle share: where the two disagree, the time share is the one to
 optimise.
 
+Order of work from §1117's profile: stream-read code first (about 26% of time for 15% of bundles:
+try the one-bundle `x16.getb` against the software reader, and drop any padding nop that a measured
+latency does not require), then load/store/pack code (about 31% of time: remove packing and copy
+steps the data layout does not need), and transform and window loops last (about 7% of time for 28%
+of bundles). Re-measure every change on silicon, as time per packet from the engine-time counter
+plus +0xC10 shares, since the emulator's bundle count can move the wrong way.
+
 Measured idioms, cheapest first:
 
 - **No padding.** Loads, A steps, alu results feeding branches and back-to-back multiplies all
