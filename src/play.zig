@@ -52,8 +52,8 @@ pub const Options = struct {
     /// arms nothing (it queues its bytes and, 947, resumes that run if it parked on the
     /// stream), and feed N >= 2 arms one run.  Off: one run per packet.
     configure_arm: bool = false,
-    /// 1109: every packet's run enters at the arm entry; the wait at packet_end_at ends a
-    /// packet instead of parking the run for the next one.  The stream carries over.
+    /// 1109: every packet's run enters at the arm entry on its own packet; the wait at
+    /// packet_end_at ends a packet instead of parking the run for the next one.
     restart_each: bool = false,
     /// Play the image this many times on one engine: each later track reconfigures the host
     /// and reruns the init passes on the state the last track left (silicon resets only P,

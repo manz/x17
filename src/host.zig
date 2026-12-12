@@ -120,9 +120,8 @@ pub const Host = struct {
     overwritten: ?u32 = null,
     /// Where a run waiting on the stream stopped: the next `feed` resumes there (784).
     resume_at: ?usize = null,
-    /// 1109: every packet's run enters at the arm entry; a wait at packet_end_at ends the run
-    /// instead of parking it.  The stream keeps its unread bits: packets are fixed-size slices
-    /// of the data, not whole frames.
+    /// 1109: every packet's run enters at the arm entry on a stream holding only that
+    /// packet; a wait at packet_end_at ends the run instead of parking it.
     restart_each: bool = false,
 
     pub fn init(gpa: std.mem.Allocator, cfg: Config) Error!Host {
@@ -190,7 +189,11 @@ pub const Host = struct {
             while (a <= r.hi) : (a += 1) try self.putY(a, self.cfg.clobber_value);
         }
         for (self.cfg.params) |q| try self.putY(q.addr, q.value);
-        if (self.restart_each) self.state.request_waited_at = null;
+        if (self.restart_each) {
+            self.state.stream.clearRetainingCapacity();
+            self.state.stream_bit = 0;
+            self.state.request_waited_at = null;
+        }
         try self.state.queueStream(self.gpa, packet);
 
         const guard = try self.snapshotOwned();
@@ -368,7 +371,7 @@ test "packets join one input stream; a read past them waits for the next (783, 7
     try testing.expectEqual(@as(u32, 0xD), h.state.a[13]);
 }
 
-test "restart_each: a wait at packet_end_at ends the run; the next re-enters on the same stream (fact 1109)" {
+test "restart_each: a wait at packet_end_at ends the run; the next packet enters afresh (fact 1109)" {
     const prog = try assemble(&.{
         "ldi s12, #1",      "ldi s14, #4",     "ld0e.sen #0, #0",
         "x16.getb #7, #11", "x16.getb #6, #3", "x17.halt",
@@ -388,7 +391,7 @@ test "restart_each: a wait at packet_end_at ends the run; the next re-enters on 
     try testing.expectEqual(@as(?usize, null), h.resume_at);
     _ = try h.feed(prog, &.{ 0xAD, 0xBE });
     try testing.expect(h.state.halted);
-    try testing.expectEqual(@as(u32, 0xDEA), h.state.a[15]); // 12 bits across both packets
+    try testing.expectEqual(@as(u32, 0xADB), h.state.a[15]); // the old packet's bits are gone
 }
 
 test "the host drains an owned entry once the status header is raised" {
