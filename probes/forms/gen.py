@@ -878,6 +878,11 @@ PROBES = {
                        pre=("ldi s1, #0x456",)),
     "s6edr": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00,
                       pre=("rimm R2, #0x1234",)),
+    "s6edp0": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00, val=0,
+                       pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))),
+    "s6edpos": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00,
+                        pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))
+                        + ("lde e2, #0x5000", "rimm R2, #0x1000")),
     "s6ed": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00),
     "a16": a16_probe(0x0ABC),
     "a16c": a16_probe(0x0BCD),
