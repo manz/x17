@@ -914,6 +914,15 @@ PROBES = {
                                pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
                                          for k in range(1, 16)) + (RESEED if v == "rs" else ()))
        for v in ("w", "clr", "set", "rs")},
+    **{"sf25k%d" % k: sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=int(k == 14),
+                               pre=tuple("ptst p%d, s5, #1, #0x0B" % j for j in range(1, 16))
+                               + ("ptst p%d, s5, #1, #0x0F" % k,))
+       for k in range(1, 16)},
+    "sf25_wset": sled_low(F25, W=0x2100, top=0x3800, S=0x3C00, val=1,
+                          pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))),
+    "sf25_y0": sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=0,
+                        pre_words=asm("ldi s15, #0x5A5B") + store(15, 0),
+                        pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))),
     "sf25": sled_low([0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143],
                      W=0x2000, top=0x3800, S=0x3C00),
     "kf0e": straight([0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470]),
