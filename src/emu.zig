@@ -573,6 +573,15 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 486: a class-011 second with S[28:27] = 10 writes the immediate unconditionally.
         if (s_class == 0b011 and (bundle[1] >> 27) & 3 == 2 and pc14C3PMeasured(bundle)) return execPc14(gpa, state, bundle);
     }
+    // 1115: 0xC4E (236c8672 26180100) is the x12 AGU's e3 <- e3 + R4 plus p3 <- 0 in every
+    // case measured (wrap, overflow, zero, negative).  S[18:15] = 3 under S[20:19] = 11 and
+    // S[8] = 1 reads as the p destination; whether that mode always writes 0 is OPEN.  Only
+    // that word.
+    if (bundle.len == 2 and head == 0x236C8672 and bundle[1] == 0x26180100) {
+        try execX12Agu(gpa, state, bundle);
+        state.p[3] = 0;
+        return;
+    }
     if (low5 == 0x12 and bundle.len >= 2) {
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         // S class 011 runs as 001 (618).
@@ -9409,6 +9418,19 @@ test "0x1E06 sets e3 to R2 + 0x1E00 (facts 1061, 1106)" {
         state.r[3] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00144610, 0x401401E0 });
         try testing.expectEqual(c[1], state.e[3]);
+    }
+}
+
+test "0xC4E adds R4 to e3 and clears p3 (fact 1115)" {
+    for ([_][3]u32{ .{ 0x10AD, 0, 0x10AD }, .{ 0xFFFF, 1, 0 }, .{ 0x7FFF, 1, 0x8000 }, .{ 1, 0xFFFF, 0 }, .{ 0, 0, 0 }, .{ 0x8000, 0, 0x8000 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[3] = c[0];
+        state.r[4] = c[1];
+        state.p[3] = 1;
+        try executeBundle(testing.allocator, &state, &.{ 0x236C8672, 0x26180100 });
+        try testing.expectEqual(c[2], state.e[3]);
+        try testing.expectEqual(@as(u8, 0), state.p[3]);
     }
 }
 
