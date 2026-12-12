@@ -874,6 +874,9 @@ PROBES = {
     "bbd1": yzero_probe(BBD, pre=("lde e1, #0x1110",)),
     "bbd2": yzero_probe(BBD, pre=tuple("ldi s%d, #%#x" % (k, 0x200 * k + 0x45) for k in range(1, 15))),
     "bbdn": yzero_probe((NOP,)),
+    **{"bbd_v%x%s" % (v & 0xFFFFFF, "z" if z else ""): yzero_probe(BBD, pre=(("ptst p1, s5, #1, #0x0B",) if z else ())
+                                                                + ("ldi s1, #%d" % v,))
+       for v in (0, 1, 0x123, 0x200, 0x245, 0x2045, 0x7FFF, -0x8000, -1) for z in (False, True)},
     **{"bbd_s%d" % k: yzero_probe(BBD, pre=("ldi s%d, #%#x" % (k, 0x200 * k + 0x45),)) for k in range(1, 15)},
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
