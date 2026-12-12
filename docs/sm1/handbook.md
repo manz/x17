@@ -355,6 +355,39 @@ unknown.
 - **Rank by dynamic cost.** A bundle's cost is its width-free count times how often it runs.
   Static size says nothing about time: one inner loop is usually most of a packet.
 
+### Keeping P small
+
+Time is counted in bundles, but P is counted in syllables: a 6-syllable x02 costs six times
+the P of an alu. A complete stereo AAC decoder fits in about 8.4K syllables: about 4,000
+bundles at 2.1 syllables each, half of them one syllable wide, and about 9% six or seven
+wide (*measured* on a working decoder). A build at 15.9K had nearly twice the bundles (7,600)
+with 15% of them six or seven wide, and half its syllables came from inlined memory macros.
+The rules, in order of what they save:
+
+- **No x02 for scalar moves.** Keep the six-syllable x02 templates for multiplies, MACs and
+  vector work. A pack or store helper written as an x02 costs 6 syllables at every site:
+  three such macros, inlined 810 times, held 4.9K syllables of the 15.9K build.
+- **One-syllable memory forms.** `st1` stores s to Y:[e] in one syllable (§61, §101) where
+  `x17.sty` takes three; `dld` reads X:[A] and Y:[e] into two registers in one syllable
+  (§524, §854) where an ldy and an X read take two bundles.
+- **No address bundle per access.** An `lde e6, #ADDR` before each fixed-address load or store
+  doubles that access. Keep a base in an e register and step it with the access's own side
+  write (Free pointer steps, above), or use a form with a head immediate address (`st`, §21).
+  Separate `lde`/`ldi`/`rimm` bundles were 22% of the 15.9K build's bundles and about 9%
+  of the 8.4K one's.
+- **Count macro sites, not macro size.** Before inlining a macro, multiply its syllables by
+  its call sites. Past a few hundred syllables in total, share one copy. Working decoders
+  enter shared code with `x00.ctl #(sub - dsp_entry), #4`, but calls and returns are not yet
+  measured facts (§230, §310): test the pattern on silicon before relying on it.
+- **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
+  and 838 nops, the 8.4K one about 200 and 523. Fill the slots (§661), merge tests
+  into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
+  with selects (§646, §497) for short conditionals.
+
+`x17 play --profile N` prints P use (syllables across every pass against 16,384); the x17i's
+debug sidecar gives each bundle's width and source line, so sum syllables per macro to find
+what to cut.
+
 ### Measuring
 
 Measure before changing anything. `x17 play --profile N` runs an `.x17i` over a packet file
