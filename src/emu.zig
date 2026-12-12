@@ -906,6 +906,19 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.a[5] = (a1 +% 1) & 0xFFFF;
         return;
     }
+    // 1124 (1120): 0x1A1F jumps to q - 0xE8A after two delay bundles in every clean frame;
+    // what condition, if any, it tests is OPEN (1120's blocked runs had carried-over state).
+    if (std.mem.eql(u32, bundle, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 })) {
+        state.pending_jmp_offset = -0xE8A;
+        return;
+    }
+    // 1119, 1124: 0xBBD loads e1 <- 0x103F and clears p6 (from any p row and s1..s14), and
+    // nothing else.
+    if (std.mem.eql(u32, bundle, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 })) {
+        state.e[1] = 0x103F;
+        state.p[6] = 0;
+        return;
+    }
     // 1110, 1111: 0x155F jumps to q - 10 on p7 (the x03 layout) and sets e9 <- e2 + R6,
     // A6 += 1, s2 <- 0, operands read first.  Its s1 write is OPEN (kept).  Only that word.
     if (bundle.len == 6 and head == 0x40008003 and bundle[1] == 0x1FD8A348 and bundle[2] == 0x180C0424 and bundle[3] == 0x10000006 and bundle[4] == 0x00000000 and bundle[5] == 0x0195C008) {
@@ -9454,6 +9467,20 @@ test "0xC5E counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
         try testing.expectEqual(@as(u32, 0x271), state.a[7]);
         try testing.expectEqual(@as(u32, 8), state.s[3]);
     }
+}
+
+test "0x1A1F jumps back 0xE8A and 0xBBD sets e1, clears p6 (facts 1119, 1124)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 });
+    try testing.expectEqual(@as(?i32, -0xE8A), state.pending_jmp_offset);
+    var b = State{};
+    defer b.deinit(testing.allocator);
+    for (1..16) |k| b.p[k] = 1;
+    b.e[1] = 0x1010;
+    try executeBundle(testing.allocator, &b, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 });
+    try testing.expectEqual(@as(u32, 0x103F), b.e[1]);
+    for (1..16) |k| try testing.expectEqual(@as(u8, if (k == 6) 0 else 1), b.p[k]);
 }
 
 test "A16 loads from Y:[e1] and lda does not reach it (fact 1118)" {
