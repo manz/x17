@@ -453,10 +453,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 1125, 1126: 0x6AF (c0400668) changes no register, p or Y word and falls through (live
     // reaches 0x6B3).  Only that word.
     if (bundle.len == 1 and head == 0xC0400668) return;
-    // 1127, 1128, 1129: 0x6ED (10000016 00000391 61fee001) jumps to q - 5 after two delay
-    // bundles and writes e2 <- e2 - R2 (operands read first); no p moves.  Only that word.
+    // 1127-1131: 0x6ED (10000016 00000391 61fee001) writes e2 <- e2 - R2 (operands read first)
+    // and jumps to q - 5 after two delay bundles if p2 (only p2 of p1..p15 decides); no p
+    // moves.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x10000016, 0x00000391, 0x61FEE001 })) {
-        state.pending_jmp_offset = -5;
+        if (state.p[2] != 0) state.pending_jmp_offset = -5;
         state.e[2] = (state.e[2] -% state.r[2]) & 0xFFFF;
         return;
     }
@@ -9503,7 +9504,7 @@ test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0xC0400669}));
 }
 
-test "0x6BB jumps +0x123B loading e6, 0x6ED jumps -5 with e2 - R2 (facts 1127-1129)" {
+test "0x6BB jumps +0x123B loading e6, 0x6ED jumps -5 on p2 with e2 - R2 (facts 1127-1131)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[6] = 0x1060;
@@ -9514,9 +9515,13 @@ test "0x6BB jumps +0x123B loading e6, 0x6ED jumps -5 with e2 - R2 (facts 1127-11
     defer b.deinit(testing.allocator);
     b.e[2] = 0x1020;
     b.r[2] = 0x1234;
+    for (1..16) |k| b.p[k] = @intFromBool(k != 2);
+    try executeBundle(testing.allocator, &b, &.{ 0x10000016, 0x00000391, 0x61FEE001 });
+    try testing.expectEqual(@as(?i32, null), b.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0xFDEC), b.e[2]);
+    b.p[2] = 1;
     try executeBundle(testing.allocator, &b, &.{ 0x10000016, 0x00000391, 0x61FEE001 });
     try testing.expectEqual(@as(?i32, -5), b.pending_jmp_offset);
-    try testing.expectEqual(@as(u32, 0xFDEC), b.e[2]);
 }
 
 test "0x6AF changes nothing and 0x705 clears e6 and R7 (facts 1125, 1126)" {
