@@ -8994,6 +8994,22 @@ test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
     try testing.expectEqual(@as(u8, 1), state.p[10]);
 }
 
+test "x02.vs: the multiply and low product run beside the X store (fact 1166)" {
+    const gpa = testing.allocator;
+    const b = try asm_mod.assembleOne("x02.vs s0, A12, A12, A0, A12, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0");
+    var state = State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.s[3] = 0x1234;
+    state.s[4] = 0x4000;
+    state.a[12] = 0x2C0;
+    try executeBundle(gpa, &state, b.slice());
+    try testing.expectEqual(@as(u32, 9), state.s[9]);
+    try testing.expectEqual(@as(u32, 0x1A0000), state.s[11]);
+    try testing.expectEqual(@as(u32, 0x2C1), state.a[12]);
+    try testing.expect(state.getX(0x2C0) != null);
+}
+
 test "x02 third slot: sub, and an OR with plo on one register (fact 1165)" {
     const gpa = testing.allocator;
     const line = "x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #2, s5, s6, #0, #0, #16, #0, R0";
