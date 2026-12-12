@@ -1,0 +1,23 @@
+; Bundle rate, fact 379's empty loop: OUTER x 1000 inner iterations of 7 bundles
+; (x02, nop, pcond, nop, taken jmp, 2 delay nops).  Time two sizes; the slope is
+; the per-iteration cost, 7 bundle times.
+
+        ldi s2, #1                  ; outer step
+        ldi s5, #0                  ; outer count
+        ldi s8, #OUTER - 1          ; last s5 tested (the add sits in a delay slot)
+        rimm R5, #1000              ; inner limit
+outer:  x16.aset #0, #0             ; A1 <- 0
+inner:  x02.mpy s3, s1, s2          ; A1 <- A1 + 1 (w2 00020642, product to s3)
+        alu s0, s0, s0, #0
+        pcond p1, R5, A1, #30       ; p1 <- R5 != A1
+        alu s0, s0, s0, #0
+        jmp #3, #1, inner           ; if p1
+        alu s0, s0, s0, #0
+        alu s0, s0, s0, #0
+        ptst p2, s5, #6, #0x0B      ; p2 <- s5 >= s8
+        jmp #2, #2, outer           ; if !p2
+        alu s5, s5, s2, #14         ; delay slot, runs either way: s5 <- s5 + 1
+        alu s0, s0, s0, #0
+; Rows 6..11 hold the own-all gate's measured tail, spliced in by replay.py:
+; st.y Y:2 at r6l2, ldi s1 at r6l3, x17 at r7l3, mv [a1] <- s5 at r8l0, stop at
+; r9l0, zero elsewhere.  The loop falls into them; Y:2 ends holding the outer count.
