@@ -419,6 +419,14 @@ def yzero_probe(word, pre=()):
     return p
 
 
+P_WORDS = (("18f9", [0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]), ("716", [0x8014A1AB]),
+           ("751", [0xE848E1AC]), ("756", [0x300001D6, 0x00A04306, 0x60002103]), ("772", [0xC0C006E8]))
+# every s/e/R reseeded away from seeds(): s_k = 0x7000 - 0x111k, e_k = 0x2400 + 0x31k, R_k = 0x0500 + 0x23k
+RESEED = tuple("ldi s%d, #%#x" % (k, 0x7000 - 0x111 * k) for k in range(1, 15)) + \
+    tuple("lde e%d, #%#x" % (k, 0x2400 + 0x31 * k) for k in range(1, 16)) + \
+    tuple("rimm R%d, #%#x" % (k, 0x500 + 0x23 * k) for k in range(1, 16))
+
+
 BBD = (0x80000019, 0x60004200, 0x0101A701, 0x89D58000)
 
 
@@ -867,6 +875,10 @@ PROBES = {
     **{"yr%x" % (a & 0xF): yread(a) for a in (0xFFC0, 0xFFC1, 0xFFC3, 0xFFC4, 0xFFC5, 0xFFC6, 0xFFC7)},
     "yr3late": yread(0xFFC3, 8000),
     "ys0": y_sweep(enable=False, kick=False),
+    **{"p%s_%s" % (n, v): straight(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                                for k in range(1, 16)) + (RESEED if v == "rs" else ()))
+       for n, w in P_WORDS for v in ("clr", "set", "rs")},
+    "s76b": sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00),
     "k6af": straight([0xC0400668]),
     "k18f9": straight([0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]),
     "k18fd": straight([0x00000018, 0xC9800020, 0x002180EE, 0x0C000101]),
