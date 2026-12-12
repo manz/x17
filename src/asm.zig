@@ -1194,6 +1194,13 @@ fn assembleX17(head: Token, lex: *Lexer, src: []const u8, env: ?*const Env) Resu
         d.setHint("use the fn's wrapping twin (fn + 6, e.g. #8 for x+r) or drop #k");
         return .{ .err = d };
     }
+    if (x3PloShared(ops, b.words[0..b.len])) |k| {
+        var d = Diagnostic{ .code = .e0029_form_collision, .span = tokSpan(head) };
+        var buf: [96]u8 = undefined;
+        d.setMsg(std.fmt.bufPrint(&buf, "the third slot and plo both write s{d}: silicon ORs the two (fact 1165)", .{k}) catch "the third slot and plo write one register (fact 1165)");
+        d.setHint("give the third slot or plo another register");
+        return .{ .err = d };
+    }
 
     const tail = switch (lex.next()) {
         .tok => |t| t,
@@ -1260,6 +1267,23 @@ fn wrapWithoutModulo(ops: []const isa.Operand, words: []const u32) bool {
     if (k == 0 or words.len < 3) return false;
     const f = (words[2] >> 22) & 0x1F;
     return f < 6 or f > 11;
+}
+
+/// The s register both x02's third slot ({x3_dlo, x3_dhi}) and its low product (plo) name,
+/// when they name the same nonzero one.
+fn x3PloShared(ops: []const isa.Operand, words: []const u32) ?u32 {
+    var lo: ?u32 = null;
+    var hi: ?u32 = null;
+    var plo: ?u32 = null;
+    for (ops) |o| {
+        if (o.syll >= words.len) continue;
+        if (std.mem.eql(u8, o.name, "x3_dlo")) lo = o.valueIn(words);
+        if (std.mem.eql(u8, o.name, "x3_dhi")) hi = o.valueIn(words);
+        if (std.mem.eql(u8, o.name, "plo")) plo = o.valueIn(words);
+    }
+    const p = plo orelse return null;
+    const d = (lo orelse return null) << 2 | (hi orelse return null);
+    return if (p != 0 and p == d) p else null;
 }
 
 fn collides(form: []const u8, operand: []const u8, v: u32) ?Collision {
@@ -2620,4 +2644,17 @@ test "x17.sty refuses s0 and s8, whose bundle decodes as x17.ld" {
         .err => return error.TestUnexpectedResult,
         .ok => {},
     }
+}
+
+test "x02: the third slot and plo on one register are refused (fact 1165)" {
+    const bad = "x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #3, s5, s6, #3, #0, #31, #0, R0";
+    switch (assembleOneResult(bad)) {
+        .ok => return error.TestUnexpectedResult,
+        .err => |d| {
+            try testing.expectEqual(ErrorCode.e0029_form_collision, d.code);
+            try testing.expect(std.mem.indexOf(u8, d.msg(), "s11") != null);
+        },
+    }
+    // The third slot on s10 beside plo on s11 is fine.
+    _ = try assembleOne("x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #2, s5, s6, #3, #0, #31, #0, R0");
 }
