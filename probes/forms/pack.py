@@ -460,7 +460,55 @@ def stream_overread(out):
             f.write("\n".join(lines) + "\n")
 
 
+def load24(reg, v):
+    """asm lines putting the 24-bit value v in s<reg> (s13 is scratch)."""
+    v &= 0xFFFFFF
+    sv = v - 0x1000000 if v & 0x800000 else v
+    if -0x8000 <= sv < 0x8000:
+        return ["ldi s%d, #%d" % (reg, sv)]
+    hi, lo = v >> 16, v & 0xFFFF
+    lines = ["ldi s%d, #%d" % (reg, hi), "ldi s13, #-16", "alu s%d, s13, s%d, #6" % (reg, reg)]
+    if lo:
+        lo_s = lo - 0x10000 if lo & 0x8000 else lo
+        if lo_s < 0:                     # lo >= 0x8000: add 0x10000 + lo_s by adding lo_s and 1 << 16
+            lines = ["ldi s%d, #%d" % (reg, hi + 1), "ldi s13, #-16", "alu s%d, s13, s%d, #6" % (reg, reg)]
+        lines += ["ldi s13, #%d" % lo_s, "alu s%d, s%d, s13, #14" % (reg, reg)]
+    return lines
+
+
+def relu(out):
+    """alu.m D, s0, D, #0x28, #5, #0 = max(0, b) (871): measured for b = -15, -0x8000, 1, 0x10,
+    0x7000 only.  Each kit runs it on six 24-bit values in s1..s6 and copies each result >> 8
+    into s7..s12 (s14 = 8), so the dump's 16 bits show all 24."""
+    sets = {"relu_a": [0, 1, -1, 0x7FFF, -0x8000, 0x018000],
+            "relu_b": [0x400000, 0x7FFFFF, -0x800000, -0x400000, 0x00FFFF, 0x3FFF00]}
+    for name, vals in sets.items():
+        lines = []
+        for k, v in enumerate(vals, 1):
+            lines += load24(k, v)
+        lines += ["ldi s14, #8"]
+        lines += ["alu.m s%d, s0, s%d, #0x28, #5, #0" % (k, k) for k in range(1, 7)]
+        lines += ["alu s%d, s14, s%d, #6" % (k + 6, k) for k in range(1, 7)]
+        body = gen.asm(*lines)
+        with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+            f.write(gen.straight(body).bin())
+        got = run(lines)
+        out_lines = ["# pk_%s: alu.m sK, s0, sK, #0x28, #5, #0 = max(0, b) on six 24-bit values" % name,
+                     "# s1..s6 = the results' bits 15:0 (0x701..0x706); s7..s12 = bits 23:8 (0x707..0x70c)"]
+        for k, v in enumerate(vals, 1):
+            v24 = v & 0xFFFFFF
+            want = v24 if not v24 & 0x800000 else 0
+            x = got["s%d" % k] if got else None
+            out_lines.append("b = %06x (%+d): max(0, b) = %06x -> s%d %04x, s%d %04x;  x17 gives %s" % (
+                v24, v, want, k, want & 0xFFFF, k + 6, (want >> 8) & 0xFFFF,
+                ("%06x" % x) if x is not None else "refused"))
+        out_lines.append("# a 16-bit compare would clamp 0x018000, 0x00FFFF and 0x3FFF00 (positive, bit 15 set) to 0: watch those lines")
+        with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+            f.write("\n".join(out_lines) + "\n")
+
+
 def raw_kits(out):
+    relu(out)
     stream_overread(out)
     store_s0_near(out)
     store_s0(out)
