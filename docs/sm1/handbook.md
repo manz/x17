@@ -206,7 +206,8 @@ silicon before trusting them (chapter 10, Measuring).
 
 **Wrap, not saturate.** The ALU wraps at 24 bits (§497, §518). The exceptions are listed below.
 
-- **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402). x02's
+- **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402); x02's
+  low product saturates with it, to 0xFFFFFF, not 0 (§1183). Its
   >>23 form is floor(x + 1/2) on both signs; its >>24 form (the MAC high part) is a true floor
   (§657).
 - **Low products.** Every low-product slot measured (x02's second destination, x03's, x18's)

@@ -4452,6 +4452,25 @@ const GATES = [_]Gate{
         .post = &.{.{ .s_reg = .{ .index = 2, .value = 0x7FFFFF } }},
     },
     .{
+        .name = "own-mpysat-x02plo",
+        // fact 1183: x02.vc sgn 1, -1 * -1: the high half saturates to 0x7FFFFF and the low half
+        // to 0xFFFFFF; sgn 4 (unsigned) gives 0x400000 and 0 on the same operands.
+        .pre = &.{
+            .{ .bank = .s, .index = 3, .value = 0x800000 }, .{ .bank = .s, .index = 4, .value = 0x800000 },
+        },
+        .src =
+        \\x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0
+        \\x02.vc s0, A0, A0, A0, A0, s5, s3, s4, s6, #4, #0, #0, s0, s0, #0, #0, #0, #0, R0
+        \\x17.halt
+        ,
+        .post = &.{
+            .{ .s_reg = .{ .index = 9, .value = 0x7FFFFF } },
+            .{ .s_reg = .{ .index = 11, .value = 0xFFFFFF } },
+            .{ .s_reg = .{ .index = 5, .value = 0x400000 } },
+            .{ .s_reg = .{ .index = 6, .value = 0x000000 } },
+        },
+    },
+    .{
         .name = "own-x02aa",
         // fact 403: 00000002 00000000 008E0000 000014C3 00000000 01400000.
         // fn 2: A7 <- A3 + R5 = 0x50; A5 <- that + A6 = 0x150.
