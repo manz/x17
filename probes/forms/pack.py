@@ -255,7 +255,8 @@ def mpy_after_load(out):
     """x02.vc loading s3 from X:[A5] while its multiply reads s3: old or new s3?  OPEN in
     x17 (its X read writes before the multiply reads, by code order only)."""
     base = 0x100
-    word = gen.asm("x02.vc s3, A5, A0, A0, A0, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0")
+    # x02.vc s3, A5, A0, A0, A0, s9, s3, s4, s11, ...: raw, since the assembler refuses it (1167)
+    word = [0x00000002, 0x0000A000, 0x00001286, 0x00000000, 0x000A2D98, 0x00004200]
     with open(os.path.join(out, "pk_mpyld.bin"), "wb") as f:
         f.write(gen.xseeded(word, base).bin())
     new = base + 5
@@ -323,7 +324,58 @@ def a_carry(out):
             f.write("\n".join(lines) + "\n")
 
 
+def store_s0(out):
+    """An x02 X store whose data field names s0, after an X read that leaves xd = 0x111: what
+    lands at X:[A8]?  stx from s0 stores xd << 8 (fact 709); x17 stores 0 for x02's store, and
+    a silicon decode turned bit-exact when one such store became a store of an s holding 0."""
+    vs = gen.asm("x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0")
+
+    def with_store(w):
+        w = list(w)
+        w[1] &= ~(7 << 29)                       # data s<{w2[0], w1[31:29]}> = s0
+        w[2] &= ~1
+        w[4] = (w[4] & ~(0x1F << 17)) | 8 << 17  # X:[A8]
+        w[5] |= 3 << 9                           # w5[10:9] = 11: the X store
+        return w
+
+    hosts = {
+        "vs": vs,
+        "vc": with_store(gen.asm("x02.vc s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0")),
+        "ainc": with_store(gen.asm("x02.ainc #9, #9")),
+        "agu": with_store(gen.asm("x02.agu R7, R3, #0, #0")),
+        "aa": with_store(gen.asm("x02.aa A1, A2, R3, #0, A0, A0")),
+    }
+    pre = ["lda A8, #0x280", "ldi s15, #0x5A5A", "stx A8, s15",
+           "lda A17, #0x600", "ldi s15, #0x111", "stx A17, s15",
+           "lda A1, #0x600", "xld10 s0, #1, #0, s3, #0",       # xd <- 0x111, s3 = 0x111
+           "ldi s15, #0xF23", "ldi s4, #0"]
+    post = ["lda A1, #0x280", "xld10 s0, #1, #0, s4, #0"]         # s4 <- X:0x280
+    kits = {"s0_" + k: v for k, v in hosts.items()}
+    kits["s0_stx"] = gen.asm("stx A8, s0")
+    kits["s0_zero"] = gen.asm("x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #4, #0, #0, R0")
+    for name, word in kits.items():
+        body = gen.asm(*pre) + word + [gen.NOP, gen.NOP] + gen.asm(*post)
+        with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+            f.write(gen.straight(body).bin())
+        what = {"s0_stx": "control: stx A8, s0, fact 709 says xd << 8 = 0x011100",
+                "s0_zero": "control: the same x02.vs storing s4 (ldi #0 just before): 0"}.get(
+            name, "x02.%s with its X store on (w5[10:9] = 11), data field s0, at X:[A8 = 0x280]" % name[3:])
+        lines = ["# pk_%s: %s" % (name, what),
+                 "# word: " + " ".join("%08x" % w for w in word),
+                 "# before it: X:0x280 = 0x5A5A, X:0x600 = 0x111 read last, so xd = 0x111; s3 = 0111",
+                 "# after it: s4 <- X:0x280 (the stored word, 16 bits in the dump at 0x704)",
+                 "# x17 predicts s4 = %s" % ("1100" if name == "s0_stx" else "0000"),
+                 "pack? 0x704 s4   0000  stores 0 (x17's model for x02)",
+                 "pack? 0x704 s4   1100  stores the X latch << 8 (0x011100), as stx does (709)",
+                 "pack? 0x704 s4   5a00  stores its own X read's word << 8 (0x5A5A00), if the bundle read X:[A8] first",
+                 "pack? 0x704 s4   5a5a  stores nothing, or its own read's word unshifted",
+                 "# A8's dump line (0x728) shows whether the bundle stepped A8"]
+        with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def raw_kits(out):
+    store_s0(out)
     a_carry(out)
     styr_late(out)
     mpy_after_load(out)
