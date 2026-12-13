@@ -86,6 +86,10 @@ pub const State = struct {
     xd: u32 = 0,
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
     xd_pre: u32 = 0,
+    /// Whether the running bundle, and the one before it, read X: a store from s0 right after a
+    /// read stores 0 (fact 1175; xld10, x02 and x03.tap0 reads all measured).
+    x_read_now: bool = false,
+    x_read_last: bool = false,
     /// The Y read latch yagu loads (fact 100, 105, 110).
     yd: u32 = 0,
     /// Set when runLinear met a stop; a run without one is a wedge on silicon.
@@ -254,6 +258,7 @@ pub const State = struct {
     pub fn readX(self: *State, addr: u32) ?u32 {
         const v = self.getX(addr);
         self.xd = v orelse 0;
+        self.x_read_now = true;
         return v;
     }
 };
@@ -402,6 +407,8 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     defer state.a[0] = 0;
     const head = bundle[0];
     state.xd_pre = state.xd;
+    state.x_read_last = state.x_read_now;
+    state.x_read_now = false;
     // 1106: 0x1E0E's 6-syllable word sets e3 <- R1 and s4 <- 0 on top of what its form does.
     // s5 is OPEN (0 live, 0xF392 in a kit frame that stalled).  Only that word.
     const is_1e0e = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });
@@ -1379,7 +1386,8 @@ fn x02Common(state: *const State, bundle: []const u32) RunError!X02Common {
     if ((w5 >> 9) & 3 == 3) {
         c.x_on = true;
         c.x_addr = state.a[(w4 >> 17) & 0x1F];
-        c.x_val = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
+        // From s0 it stores the xd latch << 8, as stx does (709, 1175).
+        c.x_val = try stxValue(state, ((w2 & 1) << 3) | (w1 >> 29));
     }
     const r_dest: u32 = (w3 >> 19) & 0xF;
     if (r_dest != 0) {
@@ -7814,12 +7822,13 @@ fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     try state.putX(gpa, addr, try stxValue(state, src_s));
 }
 
-/// The value an stx store writes from s<src>: s0 stores the xd latch << 8, not 0 (709:
-/// 0x011100 after reading 0x111).  Measured with a small xd; a shift past 24 bits is refused.
+/// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
+/// << 8, not 0 (709: 0x011100 after reading 0x111; 1175, 1176), and 0 when the bundle before
+/// read X (1175, x03.tap0 included: 709's 0x022200 was the latch a previous run left).
 fn stxValue(state: *const State, src: u32) RunError!u32 {
     if (src != 0) return state.s[src] & M24;
-    if (state.xd > 0xFFFF) return RunError.UnknownForm;
-    return (state.xd << 8) & M24;
+    if (state.x_read_last) return 0;
+    return (state.xd & 0xFFFF) << 8;
 }
 
 /// low5 0x0E, head[31] = 0, code != 0x23 (fact 221): s<S[11:8]> <-
@@ -9030,6 +9039,35 @@ test "x02.vs: the multiply and low product run beside the X store (fact 1166)" {
     try testing.expectEqual(@as(u32, 0x1A0000), state.s[11]);
     try testing.expectEqual(@as(u32, 0x2C1), state.a[12]);
     try testing.expect(state.getX(0x2C0) != null);
+}
+
+test "x02.vs from s0 stores the last X word read << 8, as stx does (fact 709, 1175, 1176)" {
+    const gpa = testing.allocator;
+    // the decoder's words: x02.vs s0, A8, A8, A0, A8, s0, ...
+    const b = [_]u32{ 0x00000002, 0x0000A000, 0x00100000, 0x00000008, 0x00102800, 0x00004600 };
+    var state = State{};
+    defer state.deinit(gpa);
+    try state.putX(gpa, 0x280, 0x5A5A);
+    _ = state.readX(0x280);
+    try executeBundle(gpa, &state, &.{0x40000005});
+    state.a[8] = 0x1B8B;
+    try executeBundle(gpa, &state, &b);
+    try testing.expectEqual(@as(?u32, 0x5A5A00), state.getX(0x1B8B));
+    // an X read in the bundle right before: 0
+    try state.putX(gpa, 0x600, 0x0ABC);
+    state.a[1] = 0x600;
+    const ld = try asm_mod.assembleOne("xld10 s0, #1, #0, s3, #0");
+    try executeBundle(gpa, &state, ld.slice());
+    try testing.expectEqual(@as(u32, 0x0ABC), state.s[3]);
+    state.a[8] = 0x1B8B; // the store stepped A8
+    try executeBundle(gpa, &state, &b);
+    try testing.expectEqual(@as(?u32, 0), state.getX(0x1B8B));
+    // only the latch's bits 15:0 are stored (1176)
+    try executeBundle(gpa, &state, &.{0x40000005});
+    state.xd = 0xABCDEF;
+    state.a[8] = 0x1B8B;
+    try executeBundle(gpa, &state, &b);
+    try testing.expectEqual(@as(?u32, 0xCDEF00), state.getX(0x1B8B));
 }
 
 test "x02 third slot: sub, and an OR with plo on one register (fact 1165)" {

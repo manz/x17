@@ -560,13 +560,15 @@ Measured idioms, cheapest first:
   can share every bundle: each link then carries one operation of each chain, and an x02's free
   third slot takes a third. `x17 play --slots` lists the links under "kept apart", with the
   register that holds each pair apart.
-- **s0 is not a zero source for stores (§709).** `stx An, s0` stores the xd latch << 8 (the
-  last X word read, shifted), not 0. An x02's X store whose data field names s0 does not store
-  0 either: a decoder that used one went wrong on silicon, and was bit-exact once that store took
-  a register holding 0. What it stores is unmeasured, and x17 still stores 0 there, so x17 cannot
-  catch the bug: `x17 play --slots` lists every such store that runs. To zero memory, store a
-  register cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes: `x03.tap0 sL, #n, s0, s0, s0` is a pure X load
-  and step.
+- **s0 is not a zero source for stores (§709, §1175).** `stx An, s0` and an x02 X store
+  whose data field names s0 both store the xd latch's bits 15:0 << 8 (§1176): the last X word
+  read, shifted. The latch survives from one run to the next until a reset (0 after one), so the
+  stored word can come from an earlier run. With an X read in the bundle right before, the store
+  writes 0; from two bundles on, it writes that read's word. A decoder that used one went wrong
+  on silicon, and was bit-exact once that store took a register holding 0. x17 models the latch,
+  and `x17 play --slots` lists every such store that runs. To zero memory, store a register
+  cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
+  `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
 - **Free e load.** x19alu mode 8 with w1[2:0] != 0 writes #head[26:11] (or its negation, 0,
   1 or 0xFFFF by w1[10:7]) to e<2*w1[2:0] + head[31]> and sets p<w2[17:14]> <- !(Y:[e<w3[28:25]>] & 1)
   unless w2[0] = 1 (§851, §852, §858).
@@ -755,7 +757,6 @@ guessing.
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - Modulo or bit-reversed modes outside agu_xr's wrap-once.
-- An x02 X store whose data field is s0: it does not store 0, and what it stores is unmeasured.
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.
