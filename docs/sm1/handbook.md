@@ -125,6 +125,7 @@ a violated distance gives a lost or wrong value, never a trap.
 | x02's A step (A<k> + 1), then a bundle using A<k> | none; steps chain back to back, and the x02's own X read uses the old A (§660) |
 | x16ld's A write, then a load through it | 2 instructions (§122) |
 | x02, then an x02 reading its result; a shift, then an alu reading it; a store, then two `ldi` | none (§666). The old §46, §91 and §188 windows were a sticky wedge left by earlier runs, not hazards |
+| `x17.styr`'s R write, then a bundle reading that R | none: the next bundle sees it (§1168) |
 
 **Delay slots.** Every jump and branch executes the next 2 bundles (§83, §94, §302), of any class
 and length: ldi, lde/ldy, x17sty, a 6-word x02, a 4-word x18 and a 4-word x19a43 read all run
@@ -413,6 +414,11 @@ one only the bundle table prints, as disassembly. A block runs from its label to
 label, so a block's count can include straight code after its loop; read the bundle table to
 see where the loop ends. `x17 run --profile N` gives the bundle table for a single `.sm` file.
 
+To find what a build changed, profile it and the build before it over the same packets with
+their sidecars moved away (copy each `.x17i` to a directory without its `.json`). The bundle
+table then shows disassembly, so the encodings that only one build runs are its diff, whatever
+labels and macros moved.
+
 `x17 play --slots N` ranks where bundles could go away. It runs each q's first three passes
 again with every register perturbed in turn, which gives what the bundle reads and writes,
 and it counts which bundle follows which. It lists:
@@ -483,7 +489,8 @@ Measured idioms, cheapest first:
 - **Packed bundles that are measured** (§155, §183, §185, §347-§350, §513, §174, §203):
   - x02: X read, multiply, second product, third-slot ALU, A step, and an optional X store;
     a one-syllable alu (adder codes, sub, asr, asrrs, clear) or an x18.and / x18.or beside an
-    x02.vc goes into its free third slot, reading before the products write (§1165);
+    x02.vc goes into its free third slot, reading before the products write (§1165), and the
+    same holds in x02.vs, x02.ainc, x02.agu and x02.aa beside their own store or step (§1167);
   - x03: X read, multiply, accumulate, A copy, e counter, and a Y store;
   - x18 class 111: Y load, negate, e step and MAC;
   - x03 one-bundle tap (§671, §672): s <- X:[A], A <- A + 1 and {hi:lo} += 2 s b. The read
@@ -536,7 +543,22 @@ Measured idioms, cheapest first:
   clamp at 0 (max: relu); never use the pair to clamp against another bound, since
   min(0, 0x7FFF) = 0x7FFF. abs wraps at -2^23:
   abs(0x800000) = 0x800000, so a max|v| scan must treat 0x800000 as the largest magnitude.
+  The clamp at 0 also fits one syllable: `alu.m` code 0x28 with m = 5 and #0 is max(0, b),
+  and with #n it is max(n, b) (§870, §871). Code 0x2B with m = 1 and #0 is the unsigned
+  24-bit min of a and b (§870). Each saves three syllables of P over the x18 form.
+- **Floor division on the multiply (§145, §185).** With w1[17] = 1 the x02 multiply returns
+  floor(a b / 2^24), so b = 2^(24 - k) gives floor(a / 2^k) in the multiply slot. That leaves
+  the third slot free for another op on the same value (a mask of the low k bits, say), where
+  both would otherwise need it. Keep b below 2^23, or mark it unsigned (w1[15] = 0), so it is
+  not read as negative.
   x03's X store writes all 24 bits of s, so a counted loop copies 24-bit words.
+- **Break serial chains.** A run where each bundle reads what the one before wrote costs one
+  bundle per link, however wide the bundles are. Results need no gap (§659-§662, §666) and a
+  bundle's slots read before any writes (§47, §491), so a second chain that is independent of
+  the first (the next pass's address work, the other channel, the other half of a butterfly)
+  can share every bundle: each link then carries one operation of each chain, and an x02's free
+  third slot takes a third. `x17 play --slots` lists the links under "kept apart", with the
+  register that holds each pair apart.
 - **s0 is not a zero source for stores (§709).** `stx An, s0` stores the xd latch << 8 (the
   last X word read, shifted), not 0. To zero memory, store a register cleared by `ldi #0` or an
   ALU result. As a destination, s0 drops writes: `x03.tap0 sL, #n, s0, s0, s0` is a pure X load
@@ -729,6 +751,8 @@ guessing.
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - Modulo or bit-reversed modes outside agu_xr's wrap-once.
+- An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
+  §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.
 - Every bit a form's reference entry marks OPEN, and every bit it marks as a wedge gate.
 - Power-on register values.
