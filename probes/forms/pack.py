@@ -345,11 +345,22 @@ def store_s0(out):
         "agu": with_store(gen.asm("x02.agu R7, R3, #0, #0")),
         "aa": with_store(gen.asm("x02.aa A1, A2, R3, #0, A0, A0")),
     }
+    # The readback path is checked first (s6 <- X:0x280 = 5a5a before anything stores there),
+    # then xd is set by reading 0x111, then the word, then two late readbacks through
+    # different A registers.
     pre = ["lda A8, #0x280", "ldi s15, #0x5A5A", "stx A8, s15",
            "lda A17, #0x600", "ldi s15, #0x111", "stx A17, s15",
-           "lda A1, #0x600", "xld10 s0, #1, #0, s3, #0",       # xd <- 0x111, s3 = 0x111
-           "ldi s15, #0xF23", "ldi s4, #0"]
-    post = ["lda A1, #0x280", "xld10 s0, #1, #0, s4, #0"]         # s4 <- X:0x280
+           "lda A1, #0x280", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0",
+           "xld10 s0, #1, #0, s6, #0",                           # s6 <- X:0x280 (5a5a)
+           "lda A1, #0x600", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0",
+           "xld10 s0, #1, #0, s3, #0",                           # xd <- 0x111, s3 = 0x111
+           "ldi s15, #0xF23", "ldi s4, #0", "ldi s5, #0"]
+    post = ["alu s0, s0, s0, #0"] * 4 + \
+           ["lda A1, #0x280", "lda A5, #0x280", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0",
+            "xld10 s0, #1, #0, s4, #0",                          # s4 <- X:[A1]
+            "alu s0, s0, s0, #0", "alu s0, s0, s0, #0",
+            "xld10 s0, #1, #0, s5, #1",                          # s5 <- X:[A5]
+            "alu s0, s0, s0, #0", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0"]
     kits = {"s0_" + k: v for k, v in hosts.items()}
     kits["s0_stx"] = gen.asm("stx A8, s0")
     kits["s0_zero"] = gen.asm("x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #4, #0, #0, R0")
@@ -362,14 +373,15 @@ def store_s0(out):
             name, "x02.%s with its X store on (w5[10:9] = 11), data field s0, at X:[A8 = 0x280]" % name[3:])
         lines = ["# pk_%s: %s" % (name, what),
                  "# word: " + " ".join("%08x" % w for w in word),
-                 "# before it: X:0x280 = 0x5A5A, X:0x600 = 0x111 read last, so xd = 0x111; s3 = 0111",
-                 "# after it: s4 <- X:0x280 (the stored word, 16 bits in the dump at 0x704)",
-                 "# x17 predicts s4 = %s" % ("1100" if name == "s0_stx" else "0000"),
+                 "# frame check: s6 (0x706) = 5a5a proves the X readback path; s3 (0x703) = 0111 proves xd = 0x111",
+                 "# readbacks of X:0x280 after 4 nops: s4 (0x704) through A1, s5 (0x705) through A5, two bundles apart",
+                 "# x17 predicts s4 = s5 = %s" % ("1100" if name == "s0_stx" else "0000"),
                  "pack? 0x704 s4   0000  stores 0 (x17's model for x02)",
                  "pack? 0x704 s4   1100  stores the X latch << 8 (0x011100), as stx does (709)",
-                 "pack? 0x704 s4   5a00  stores its own X read's word << 8 (0x5A5A00), if the bundle read X:[A8] first",
-                 "pack? 0x704 s4   5a5a  stores nothing, or its own read's word unshifted",
-                 "# A8's dump line (0x728) shows whether the bundle stepped A8"]
+                 "pack? 0x704 s4   5a00  stores its own X read's word << 8 (0x5A5A00)",
+                 "pack? 0x704 s4   5a5a  stores nothing (the seed is still there)",
+                 "# s5 should equal s4; if s4 and s5 differ, the readback timing is still in play",
+                 "# A8's line (0x728) shows whether the bundle stepped A8"]
         with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
             f.write("\n".join(lines) + "\n")
 
