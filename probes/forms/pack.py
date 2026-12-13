@@ -428,7 +428,40 @@ def store_s0_near(out):
                 f.write("\n".join(lines) + "\n")
 
 
+def stream_overread(out):
+    """Read a stream of L bytes one byte at a time with x16.getb, and 4 bytes past L: where does
+    the read stop?  783 / 784: a read with too few bits left stops the program at that read
+    until the next packet arms.  Before read i, Y:0x7A0 <- i; read i's byte goes to Y:0x760 + i
+    (copied A1 -> R6 -> s10 as the dump does); after the last, Y:0x7A1 <- 0xD0E.  Run with
+    sm1run -s on the matching stream file (L bytes 0x11, 0x22, ...)."""
+    copy_a1 = [1 << 28 | 0x01500017, 0x40000000, 0x400000C0, gen.NOP, 0x2D45D9CF, 0x20000202, gen.NOP]
+    for L in (13, 16):
+        w = list(gen.STREAM_ON) + [gen.NOP] * 200
+        for i in range(L + 4):
+            w += gen.asm("ldi s5, #%d" % i) + gen.store(5, 0x7A0)
+            w += gen.asm("x16.getb #0, #7") + [gen.NOP, gen.NOP] + copy_a1 + gen.store(10, 0x760 + i)
+        w += gen.asm("ldi s5, #0xD0E") + gen.store(5, 0x7A1)
+        name = "sover%d" % L
+        with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+            f.write(gen.straight(w).bin())
+        data = bytes((0x11 * (k + 1)) & 0xFF for k in range(L))
+        with open(os.path.join(out, "pk_%s.stream" % name), "wb") as f:
+            f.write(data)
+        lines = ["# pk_%s: a %d-byte stream (pk_%s.stream: %s), read a byte at a time, then 4 past its end" % (
+                     name, L, name, " ".join("%02x" % b for b in data)),
+                 "# run: sm1run -s pk_%s.stream, one packet, nothing queued after it" % name,
+                 "# Y:0x7A0 = index of the last read started; Y:0x760 + i = byte i; Y:0x7A1 = 0d0e when every read returned",
+                 "# +0xC10 / +0xA98 at the end tell a stop at a read (784: +0xA98 = 0x04C00206) from a finish",
+                 "expect Y:0x760..0x%03x = the %d bytes above" % (0x760 + L - 1, L),
+                 "# the question (Q37): with Y:0x7A0 = %d, did read %d (the first byte past the end) stop, as 784 says," % (L, L),
+                 "#   or return a byte with no stop?  If reads %d..%d return, note their values and whether 0x7A1 = 0d0e" % (L, L + 3),
+                 "# x17 models 784: it stops at read %d (Y:0x7A0 = %d, 0x7A1 unwritten)" % (L, L)]
+        with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def raw_kits(out):
+    stream_overread(out)
     store_s0_near(out)
     store_s0(out)
     a_carry(out)
