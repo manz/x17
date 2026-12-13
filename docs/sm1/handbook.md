@@ -431,8 +431,8 @@ and it counts which bundle follows which. It lists:
   that a neighbouring store, x17 load, x03 or x02 can carry as its side write (§345, §349,
   §429, §658, §660); and an alu or x18.and / x18.or next to an x02.vc whose third slot is
   free, which the slot can run (§1165); x02.vs, x02.ainc, x02.agu and x02.aa count as hosts
-  too (§1167). The report also ranks the empty third slots and lists any bundle whose multiply
-  reads the register its own X read loads;
+  too (§1167). The report also ranks the empty third slots, and lists any bundle whose multiply
+  reads the register its own X read loads and any x02 X store from s0;
 - **independent neighbours**: pairs where the later bundle reads nothing the earlier one
   writes, since a bundle reads before it writes (§47, §491). A chain is paired off in order. Most
   of these combinations have no measured template, so the figure is a ceiling;
@@ -487,7 +487,8 @@ Measured idioms, cheapest first:
   must move by less than M, and the step must use fn 6..11 (§963, §964). Measured on x02's A
   slot and R slot and x16alu's R slot.
 - **Packed bundles that are measured** (§155, §183, §185, §347-§350, §513, §174, §203):
-  - x02: X read, multiply, second product, third-slot ALU, A step, and an optional X store;
+  - x02: X read, multiply, second product, third-slot ALU, A step, and an optional X store
+    (x02.vs: the multiply and low product run beside the store, §1166);
     a one-syllable alu (adder codes, sub, asr, asrrs, clear) or an x18.and / x18.or beside an
     x02.vc goes into its free third slot, reading before the products write (§1165), and the
     same holds in x02.vs, x02.ainc, x02.agu and x02.aa beside their own store or step (§1167);
@@ -560,8 +561,11 @@ Measured idioms, cheapest first:
   third slot takes a third. `x17 play --slots` lists the links under "kept apart", with the
   register that holds each pair apart.
 - **s0 is not a zero source for stores (§709).** `stx An, s0` stores the xd latch << 8 (the
-  last X word read, shifted), not 0. To zero memory, store a register cleared by `ldi #0` or an
-  ALU result. As a destination, s0 drops writes: `x03.tap0 sL, #n, s0, s0, s0` is a pure X load
+  last X word read, shifted), not 0. An x02's X store whose data field names s0 does not store
+  0 either: a decoder that used one went wrong on silicon, and was bit-exact once that store took
+  a register holding 0. What it stores is unmeasured, and x17 still stores 0 there, so x17 cannot
+  catch the bug: `x17 play --slots` lists every such store that runs. To zero memory, store a
+  register cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes: `x03.tap0 sL, #n, s0, s0, s0` is a pure X load
   and step.
 - **Free e load.** x19alu mode 8 with w1[2:0] != 0 writes #head[26:11] (or its negation, 0,
   1 or 0xFFFF by w1[10:7]) to e<2*w1[2:0] + head[31]> and sets p<w2[17:14]> <- !(Y:[e<w3[28:25]>] & 1)
@@ -751,6 +755,7 @@ guessing.
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - Modulo or bit-reversed modes outside agu_xr's wrap-once.
+- An x02 X store whose data field is s0: it does not store 0, and what it stores is unmeasured.
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.
