@@ -791,6 +791,19 @@ pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.An
         };
         if (n == 0) try w.writeAll("multiply reads the register its own X read loads (fact 1167): none run\n");
     }
+    // x02 X stores from s0: x17 stores 0, but stx from s0 stores the X latch << 8 on silicon
+    // (fact 709), and x02's own store from s0 is unmeasured.
+    {
+        var n: usize = 0;
+        for (an.counts, 0..) |c, q| if (c != 0 and slots.x02StoresS0(prog, q)) {
+            if (n == 0) try w.writeAll("x02 X stores from s0 (x17 stores 0; stx from s0 stores the X latch << 8, fact 709):\n");
+            n += 1;
+            try w.print("  {d:>11}  ", .{c});
+            try writeWhere(w, q, prog, &sites, blocks);
+            try w.writeAll("\n");
+        };
+        if (n == 0) try w.writeAll("x02 X stores from s0: none run\n");
+    }
     if (blocks.len == 0) return;
 
     // Per block: runs, empty bundles run (slots included), and what each section would save.

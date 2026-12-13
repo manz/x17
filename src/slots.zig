@@ -528,6 +528,15 @@ pub fn freeX3(prog: []const u32, q: usize) bool {
     return ((prog[q + 5] & 3) << 2 | prog[q + 4] >> 30) == 0;
 }
 
+/// An x02 whose X store (w5[10:9] = 11) takes its data from s0, s<{w2[0], w1[31:29]}> = 0.
+/// stx from s0 stores the X latch << 8, not 0 (fact 709); for x02's store that is unmeasured,
+/// and x17 stores 0.
+pub fn x02StoresS0(prog: []const u32, q: usize) bool {
+    if (q + 6 > prog.len or prog[q] & 0x1F != 0x02) return false;
+    if ((prog[q + 5] >> 9) & 3 != 3) return false;
+    return ((prog[q + 2] & 1) << 3 | prog[q + 1] >> 29) == 0;
+}
+
 /// The s register an x02's multiply reads while the same bundle's X read writes it, with a
 /// product kept: the multiply sees the old value (fact 1167).  Null when there is none.
 pub fn mpyReadsLoad(prog: []const u32, q: usize) ?u32 {
