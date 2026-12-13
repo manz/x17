@@ -386,7 +386,50 @@ def store_s0(out):
             f.write("\n".join(lines) + "\n")
 
 
+def store_s0_near(out):
+    """The x02 / stx store from s0 with the X load that sets xd in the bundle right before it,
+    as in a decoder, and the stored word read back whole: s4 holds bits 15:0, s7 = s4 >> 8 holds
+    bits 23:8.  X:0x600 = 0x0ABC is the loaded word; X:0x280 starts as 0x5A5A."""
+    vs = gen.asm("x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0")
+    words = {"stx": gen.asm("stx A8, s0"), "vs": vs,
+             "zero": gen.asm("x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #4, #0, #0, R0")}
+    loads = {"ld": ["lda A1, #0x600", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0"],
+             "xrd": ["lda A12, #0x600", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0"]}
+    last = {"ld": gen.asm("xld10 s0, #1, #0, s3, #0"),
+            "xrd": gen.asm("x02.vc s3, A12, A0, A0, A0, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, R0")}
+    pre = ["lda A8, #0x280", "ldi s15, #0x5A5A", "stx A8, s15",
+           "lda A17, #0x600", "ldi s15, #0xABC", "stx A17, s15",
+           "ldi s15, #0xF23", "ldi s4, #0", "ldi s9, #8"]
+    post = ["alu s0, s0, s0, #0"] * 4 + \
+           ["lda A1, #0x280", "alu s0, s0, s0, #0", "alu s0, s0, s0, #0",
+            "xld10 s0, #1, #0, s4, #0",                          # s4 <- X:0x280
+            "alu s0, s0, s0, #0", "alu s0, s0, s0, #0",
+            "alu s7, s9, s4, #6",                                # s7 <- s4 >> 8
+            "alu s0, s0, s0, #0", "alu s0, s0, s0, #0"]
+    for wn, word in words.items():
+        for ln in loads:
+            name = "s0n_%s_%s" % (wn, ln)
+            body = gen.asm(*(pre + loads[ln])) + last[ln] + word + [gen.NOP, gen.NOP] + gen.asm(*post)
+            with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+                f.write(gen.straight(body).bin())
+            x17 = {"stx": "s4 bc00, s7 0abc (X = 0x0ABC00)", "vs": "s4 0000, s7 0000", "zero": "s4 0000, s7 0000"}[wn]
+            lines = ["# pk_%s: %s from s0 right after %s reads X:0x600 = 0x0ABC into s3" % (
+                         name, {"stx": "stx A8, s0", "vs": "x02.vs", "zero": "x02.vs storing s4 = 0 (control)"}[wn],
+                         {"ld": "xld10", "xrd": "x02.vc's X read"}[ln]),
+                     "# words: " + " ".join("%08x" % w for w in last[ln] + word),
+                     "# readback: s4 (0x704) = X:0x280 bits 15:0, s7 (0x707) = bits 23:8; s3 (0x703) = 0abc checks the load",
+                     "# x17 predicts %s" % x17,
+                     "pack? s4 0000 s7 0000  stores 0",
+                     "pack? s4 bc00 s7 0abc  stores the X latch << 8 (0x0ABC00), as 709 says for stx",
+                     "pack? s4 0abc s7 000a  stores the latch unshifted",
+                     "pack? s4 0000 s7 bc00  stores the latch << 16 (0xBC0000)",
+                     "pack? s4 5a5a s7 005a  stores nothing"]
+            with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+                f.write("\n".join(lines) + "\n")
+
+
 def raw_kits(out):
+    store_s0_near(out)
     store_s0(out)
     a_carry(out)
     styr_late(out)
