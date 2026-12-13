@@ -429,6 +429,9 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x02 third slot (182): s<{w5[1:0], w4[31:30]}> <- (a op w5[8:6] b) << w5[5:2], a = s<w4[25:22]>, b = s<w4[29:26]>; ops a+b, b-a, b, b+1, b-1, a-b, -b, |b|; w5[16] X read.  own-x02x3
 # x02 s<w4[10:7]> (183): the w2 multiply's low half, (P << (w1[17] ? 0 : 1))[15:0]; mode 000 0; w5[20] X read.  own-x02plo
 # x02 (184): third slot and w2 slot on one register: the third slot's value stays.  own-x02coll
+# x02 (1167): x3 add / sub / and run inside x02.vs, ainc, agu and aa beside their own slots; the mode-5 multiply reads s before the bundle's X read writes it.
+# x02.vs (1166): the w2 multiply and plo run beside the X store (0x1234 x 0x4000, sgn 1 -> 9); the stored word reads back through x02.vc's X read; x3 reads s before the X read writes it.
+# x02.vc (1165): third slot code 0x10 is a - b (m 0, #0); third slot and plo on one register: both land, ORed; and / add / sub there match the alu beside the w2 multiply.
 # x02 multiply (185): >>24 form truncates; b = s<w2[8:5]> unsigned 24-bit if w1[15] = 0, a = s<w2[4:1]> unsigned if w1[15] = w1[16].  own-x02u24, own-x02uu24
 # x02 w4 slot memory (186): w5[14] = 1 X:[A<w4[21:17]>]; w5[14] = 0, w5[12] = 1 Y:[e<w3[30:27]>], same slices.  own-x02yrd
 # x02 mux 001/010 override (187): w5[29:28] 10 = e<w3[30:27]>, 01 per-run count (OPEN), 11 Y:0x40 (OPEN).  own-x02esrc

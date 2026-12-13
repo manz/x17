@@ -713,7 +713,7 @@ pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.An
 
     const Section = struct { title: []const u8, pick: *const fn (slots.Finding) bool };
     const sections = [_]Section{
-        .{ .title = "saved by a measured rule (nop drop, slot fill, side-write step)", .pick = struct {
+        .{ .title = "saved by a measured rule (nop drop, slot fill, side-write step, third slot)", .pick = struct {
             fn f(x: slots.Finding) bool {
                 return x.block == null and x.measured();
             }
@@ -753,6 +753,43 @@ pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.An
             shown += 1;
             try writeFinding(w, an, f, prog, &sites, blocks, if (si == 2) an.counts[f.q] else f.saved);
         }
+    }
+    // Third slots that run empty: an independent alu scheduled next to one rides for free
+    // (fact 1165).
+    {
+        var free: std.ArrayList(usize) = .empty;
+        defer free.deinit(gpa);
+        var sum: u64 = 0;
+        for (an.counts, 0..) |c, q| if (c != 0 and slots.freeX3(prog, q)) {
+            try free.append(gpa, q);
+            sum += c;
+        };
+        const C = struct {
+            c: []const u64,
+            fn more(c: @This(), a: usize, b: usize) bool {
+                return c.c[a] > c.c[b];
+            }
+        };
+        std.mem.sort(usize, free.items, C{ .c = an.counts }, C.more);
+        try w.print("free third slots (x02 runs with nothing in x3): {d} runs ({d} per packet)\n", .{ sum, sum / @max(n_packets, 1) });
+        for (free.items[0..@min(n_top, free.items.len)]) |q| {
+            try w.print("  {d:>11}  ", .{an.counts[q]});
+            try writeWhere(w, q, prog, &sites, blocks);
+            try w.writeAll("\n");
+        }
+    }
+    // Bundles whose multiply reads a register their own X read writes: silicon multiplies
+    // the old value (fact 1167), so code that wanted the loaded one is wrong.
+    {
+        var n: usize = 0;
+        for (an.counts, 0..) |c, q| if (c != 0 and slots.mpyReadsLoad(prog, q) != null) {
+            if (n == 0) try w.writeAll("multiply reads the register its own X read loads (gets the old value, fact 1167):\n");
+            n += 1;
+            try w.print("  {d:>11}  s{d}  ", .{ c, slots.mpyReadsLoad(prog, q).? });
+            try writeWhere(w, q, prog, &sites, blocks);
+            try w.writeAll("\n");
+        };
+        if (n == 0) try w.writeAll("multiply reads the register its own X read loads (fact 1167): none run\n");
     }
     if (blocks.len == 0) return;
 
@@ -818,10 +855,11 @@ fn writeFinding(w: *std.Io.Writer, an: *const slots.Analyzer, f: slots.Finding, 
     try writeWhere(w, f.q, prog, sites, blocks);
     try w.writeAll("\n                     ");
     switch (f.kind) {
-        .nop => try w.writeAll("drop: no delay slot needs it"),
+        .nop => try w.writeAll(if (f.block == null) "drop: no delay slot needs it" else "not a delay slot"),
         .slot => try w.writeAll("empty delay slot; fill with "),
         .step => try w.print("step of {s} as the side write of ", .{slots.regName(&rb, f.reg)}),
         .pair => try w.writeAll("joins "),
+        .x3 => try w.writeAll("goes into the free third slot with "),
     }
     if (f.kind != .nop) if (f.other) |o| try writeWhere(w, o, prog, sites, blocks);
     if (f.block) |b| {

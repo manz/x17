@@ -1301,14 +1301,27 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // commits (fact 182/184 / own-x02x3, own-x02coll).
         // Snapshot s-regs so x3 reads pre-slot values.
         const s_pre = state.s;
-        // The X read writes before the multiply reads here.  Whether silicon's
-        // multiply sees the old or the new s is OPEN (own-x02yrd overlaps them
-        // but observes only the read); code should not lean on either.  A read
-        // into s0 is never seen (652).
+        // A read into s0 is never seen (652).
         try execX02Xrd(gpa, state, bundle);
+        // 1167: the multiply reads s as it stood before the bundle, not the X read's new
+        // value (an x02.vc loading s3 while multiplying s3 by s4 gave the old s3's product).
+        // Its own writes then land over the read's.
+        const s_xrd = state.s;
+        state.s = s_pre;
         try execX02Mpy(gpa, state, bundle);
+        var merged = s_xrd;
+        for ([_]u32{ (bundle[2] >> 9) & 0xF, (bundle[4] >> 7) & 0xF }) |d| {
+            if (d != 0 and state.s[d] != s_pre[d]) merged[d] = state.s[d];
+        }
+        state.s = merged;
         try execX02Ainc(gpa, state, bundle);
+        // 1165: the third slot and the low product on one s both land, ORed (184: against
+        // the w2 product the third slot's value stays, as below).
+        const plo_d: u32 = (bundle[4] >> 7) & 0xF;
+        const x3_d: u32 = ((bundle[5] & 3) << 2) | (bundle[4] >> 30);
+        const plo_v = state.s[plo_d];
         try execX02X3Pre(gpa, state, bundle, s_pre);
+        if (plo_d != 0 and plo_d == x3_d) state.s[plo_d] |= plo_v;
         return true;
     }
     if (w4_mode == 0) {
@@ -2686,7 +2699,8 @@ fn execX02X3Pre(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pr
 const X02_XOR_M = [8]?enum { xor, xnor, or_, and_, not_a, a }{ .xor, .xnor, .or_, .and_, .not_a, null, .a, .a };
 
 /// The third slot's non-adder head codes (627, 628), w5[16] = 0 only: 6 asr and 7 asrrs of
-/// b by a (w5[5] negates a), 22 / 31 XOR_M (22 then << w5[5:2]), 32 / 34 clear.
+/// b by a (w5[5] negates a), 22 / 31 XOR_M (22 then << w5[5:2]), 32 / 34 clear, and 0x10
+/// a - b, as the alu's (1165; measured with m = 0 and #0 only).
 fn x02X3Other(code: u32, w5: u32, a: u32, b: u32) RunError!u32 {
     if ((w5 >> 16) & 1 == 1) return RunError.UnknownForm;
     const n: u32 = if ((w5 >> 5) & 1 == 1) (0 -% a) & M24 else a;
@@ -2706,7 +2720,20 @@ fn x02X3Other(code: u32, w5: u32, a: u32, b: u32) RunError!u32 {
             break :blk (v << sh) & M24;
         },
         32, 34 => 0,
+        0x10 => if ((w5 >> 2) & 0x7F != 0) RunError.UnknownForm else (a -% b) & M24,
         else => RunError.UnknownForm,
+    };
+}
+
+/// Whether x02's third slot computes alu code `code` with m, #n as a one-syllable alu does:
+/// the adder codes through the same alu_word (182, 549), 0x10 sub and the asr / asrrs / clear
+/// codes with no modifiers (627, 628, 1165).
+pub fn x3RunsAlu(code: u32, m: u32, n: u32) bool {
+    if (code > 0x3F) return false;
+    if (ALU05[code] == .add) return true;
+    return switch (code) {
+        0x10, 6, 7, 32, 34 => m == 0 and n == 0,
+        else => false,
     };
 }
 
@@ -8972,6 +8999,61 @@ test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
     state.s[12] = 0x200;
     try executeBundle(testing.allocator, &state, &.{0x68f3a96d});
     try testing.expectEqual(@as(u8, 1), state.p[10]);
+}
+
+test "x02.vc: the multiply reads the s its own X read overwrites as it was (fact 1167)" {
+    const gpa = testing.allocator;
+    // x02.vc s3, A5, A0, A0, A0, s9, s3, s4, s11, ... (the assembler refuses it, so raw)
+    const words = [_]u32{ 0x00000002, 0x0000A000, 0x00001286, 0x00000000, 0x000A2D98, 0x00004200 };
+    var state = State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.a[5] = 0x250;
+    try state.putX(gpa, 0x250, 0x105);
+    try executeBundle(gpa, &state, &words);
+    try testing.expectEqual(@as(u32, 0x105), state.s[3]);
+    // 2 * 0x323 * 0x423, the old s3's low product.
+    try testing.expectEqual(@as(u32, 0x19F392), state.s[11]);
+}
+
+test "x02.vs: the multiply and low product run beside the X store (fact 1166)" {
+    const gpa = testing.allocator;
+    const b = try asm_mod.assembleOne("x02.vs s0, A12, A12, A0, A12, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0");
+    var state = State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.s[3] = 0x1234;
+    state.s[4] = 0x4000;
+    state.a[12] = 0x2C0;
+    try executeBundle(gpa, &state, b.slice());
+    try testing.expectEqual(@as(u32, 9), state.s[9]);
+    try testing.expectEqual(@as(u32, 0x1A0000), state.s[11]);
+    try testing.expectEqual(@as(u32, 0x2C1), state.a[12]);
+    try testing.expect(state.getX(0x2C0) != null);
+}
+
+test "x02 third slot: sub, and an OR with plo on one register (fact 1165)" {
+    const gpa = testing.allocator;
+    const line = "x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #2, s5, s6, #0, #0, #16, #0, R0";
+    var b = try asm_mod.assembleOne(line);
+    var state = State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    try executeBundle(gpa, &state, b.slice());
+    // s10 <- s5 - s6; s9 and s11 take the high and low products of s3 * s4.
+    try testing.expectEqual(@as(u32, 0xFFFF00), state.s[10]);
+    try testing.expectEqual(@as(u32, 0), state.s[9]);
+    try testing.expectEqual(@as(u32, 0x19F392), state.s[11]);
+    // and on s11 too (w4[31:30] = 3: s<2 << 2 | 3>): silicon ORs the two writes.
+    b = try asm_mod.assembleOne("x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #2, s5, s6, #3, #0, #31, #0, R0");
+    var w = b.slice();
+    var words: [6]u32 = undefined;
+    @memcpy(words[0..w.len], w);
+    words[4] |= 3 << 30;
+    w = words[0..b.len];
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    try executeBundle(gpa, &state, w);
+    try testing.expectEqual(@as(u32, 0x19F7B3), state.s[11]);
 }
 
 test "x02 mode 6 writes 0xE00000 | head[31:11]; the X store takes the old s (fact 971)" {
