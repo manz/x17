@@ -326,8 +326,8 @@ def a_carry(out):
 
 def store_s0(out):
     """An x02 X store whose data field names s0, after an X read that leaves xd = 0x111: what
-    lands at X:[A8]?  stx from s0 stores xd << 8 (fact 709); x17 stores 0 for x02's store, and
-    a silicon decode turned bit-exact when one such store became a store of an s holding 0."""
+    lands at X:[A8]?  Both stx and x02 store xd[15:0] << 8, the last X word read (709, 1175,
+    1176)."""
     vs = gen.asm("x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0")
 
     def with_store(w):
@@ -375,8 +375,8 @@ def store_s0(out):
                  "# word: " + " ".join("%08x" % w for w in word),
                  "# frame check: s6 (0x706) = 5a5a proves the X readback path; s3 (0x703) = 0111 proves xd = 0x111",
                  "# readbacks of X:0x280 after 4 nops: s4 (0x704) through A1, s5 (0x705) through A5, two bundles apart",
-                 "# x17 predicts s4 = s5 = %s" % ("1100" if name == "s0_stx" else "0000"),
-                 "pack? 0x704 s4   0000  stores 0 (x17's model for x02)",
+                 "# x17 predicts s4 = s5 = %s" % ("0000" if name == "s0_zero" else "1100 (the latch, 1175)"),
+                 "pack? 0x704 s4   0000  stores 0",
                  "pack? 0x704 s4   1100  stores the X latch << 8 (0x011100), as stx does (709)",
                  "pack? 0x704 s4   5a00  stores its own X read's word << 8 (0x5A5A00)",
                  "pack? 0x704 s4   5a5a  stores nothing (the seed is still there)",
@@ -412,7 +412,7 @@ def store_s0_near(out):
             body = gen.asm(*(pre + loads[ln])) + last[ln] + word + [gen.NOP, gen.NOP] + gen.asm(*post)
             with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
                 f.write(gen.straight(body).bin())
-            x17 = {"stx": "s4 bc00, s7 0abc (X = 0x0ABC00)", "vs": "s4 0000, s7 0000", "zero": "s4 0000, s7 0000"}[wn]
+            x17 = "s4 0000, s7 0000 (a read right before zeroes the store, 1175)"
             lines = ["# pk_%s: %s from s0 right after %s reads X:0x600 = 0x0ABC into s3" % (
                          name, {"stx": "stx A8, s0", "vs": "x02.vs", "zero": "x02.vs storing s4 = 0 (control)"}[wn],
                          {"ld": "xld10", "xrd": "x02.vc's X read"}[ln]),
@@ -507,6 +507,195 @@ def relu(out):
             f.write("\n".join(out_lines) + "\n")
 
 
+STORE_VS = "x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0"
+NOP_LINE = "alu s0, s0, s0, #0"
+
+
+def store_s0_dist(out):
+    """How many bundles before a store from s0 must an X read be to reach the latch it stores?
+    xld10 s3 <- X:0x600 = 0x0ABC, d - 1 nops, then stx / x02.vs from s0 at A8 = 0x1b8b
+    (facts 1175: distance 1 stores 0)."""
+    pre = ["lda A8, #0x280", "ldi s15, #0x5A5A", "stx A8, s15",
+           "lda A10, #0x600", "ldi s15, #0xABC", "stx A10, s15",
+           "lda A17, #0x1b8b", "ldi s15, #0x1E1E", "stx A17, s15",
+           "ldi s15, #0xF23", "ldi s4, #0", "ldi s5, #0", "ldi s9, #8",
+           "lda A8, #0x1b8b", "lda A1, #0x600", NOP_LINE, NOP_LINE]
+    post = [NOP_LINE] * 4 + ["lda A1, #0x1b8b", NOP_LINE, NOP_LINE, "xld10 s0, #1, #0, s4, #0", NOP_LINE, NOP_LINE,
+                             "lda A1, #0x280", NOP_LINE, NOP_LINE, "xld10 s0, #1, #0, s5, #0", NOP_LINE, NOP_LINE,
+                             "alu s7, s9, s4, #6", "alu s8, s9, s5, #6", NOP_LINE, NOP_LINE]
+    lines = ["# pk_ld_*: xld10 s3 <- X:0x600 = 0x0ABC, then d-1 nops, then a store from s0 at A8 = 0x1b8b (X:0x1b8b seeded 0x1E1E).",
+             "# readback: s4/s7 = X:0x1b8b bits 15:0 / 23:8; s3 (0x703) = 0abc checks the load.",
+             "# 0abc00 (s4 bc00, s7 0abc): the load reached the latch; 000000: distance 1 (1175).",
+             "# x17 predicts 000000 for d = 1, 0abc00 for d >= 2."]
+    for kind, store in (("vs", gen.asm(STORE_VS)), ("stx", gen.asm("stx A8, s0"))):
+        for d in (1, 2, 3, 4):
+            body = gen.asm(*pre) + gen.asm("xld10 s0, #1, #0, s3, #0") + [gen.NOP] * (d - 1) + store
+            name = "pk_ld_%s%d" % (kind, d)
+            with open(os.path.join(out, name + ".bin"), "wb") as f:
+                f.write(gen.straight(body + [gen.NOP, gen.NOP] + gen.asm(*post)).bin())
+            lines.append("%s: %s from s0, load %d bundle(s) before" % (name, "x02.vs" if kind == "vs" else "stx", d))
+    with open(os.path.join(out, "pk_ld.expect"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def store_s0_tap(out):
+    """An x03.tap0 or xld10 X read in the bundle right before a store from s0 (1175: both give 0)."""
+    tap = [0x40000003, 0x00006001, 0x000A0000, 0x00000005, 0x00002818, 0x00040002]  # s3 <- X:[A5], A5 += 1
+    pre = ["lda A10, #0x600", "ldi s15, #0xABC", "stx A10, s15",
+           "lda A17, #0x1b8b", "ldi s15, #0x1E1E", "stx A17, s15",
+           "ldi s15, #0xF23", "ldi s4, #0", "ldi s9, #8",
+           "lda A8, #0x1b8b", "lda A1, #0x600", "lda A5, #0x600", NOP_LINE, NOP_LINE]
+    post = [NOP_LINE] * 4 + ["lda A1, #0x1b8b", NOP_LINE, NOP_LINE, "xld10 s0, #1, #0, s4, #0", NOP_LINE, NOP_LINE,
+                             "alu s7, s9, s4, #6", NOP_LINE, NOP_LINE]
+    lines = ["# pk_tp_*: an X read of X:0x600 = 0x0ABC in the bundle right before a store from s0 at A8 = 0x1b8b.",
+             "# readback: s4/s7 = X:0x1b8b bits 15:0 / 23:8; s3 (0x703) = 0abc checks the read.",
+             "# 0abc00 (s4 bc00, s7 0abc): the read reached the store at distance 1;  000000: the 1175 zero.",
+             "# x17 predicts 000000 for all four."]
+    for rname, rd in (("tap", tap), ("xld", gen.asm("xld10 s0, #1, #0, s3, #0"))):
+        for sname, st in (("stx", gen.asm("stx A8, s0")), ("vs", gen.asm(STORE_VS))):
+            name = "pk_tp_%s_%s" % (rname, sname)
+            body = gen.asm(*pre) + rd + st + [gen.NOP, gen.NOP] + gen.asm(*post)
+            with open(os.path.join(out, name + ".bin"), "wb") as f:
+                f.write(gen.straight(body).bin())
+            lines.append("%s: %s then %s from s0" % (name, "x03.tap0" if rname == "tap" else "xld10",
+                                                     "stx" if sname == "stx" else "x02.vs"))
+    with open(os.path.join(out, "pk_tp.expect"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def store_s0_w24(out):
+    """Which 16 bits of a 24-bit X word does the store from s0 keep (1176: bits 15:0, << 8)?"""
+    post = [NOP_LINE] * 4 + ["lda A1, #0x1b8b", NOP_LINE, NOP_LINE, "xld10 s0, #1, #0, s4, #0", NOP_LINE, NOP_LINE,
+                             "alu s7, s9, s4, #6", NOP_LINE, NOP_LINE]
+    lines = ["# pk_w24_*: X:0x600 = a 24-bit word W; xld10 s3 <- it, a nop, then a store from s0 at A8 = 0x1b8b (distance 2).",
+             "# readback: s4 (0x704) = X:0x1b8b bits 15:0, s7 (0x707) = bits 23:8; s3 (0x703) = W bits 15:0 checks the load.",
+             "# x17 predicts W bits 15:0 << 8."]
+    for wname, w in (("123456", 0x123456), ("abcdef", 0xABCDEF)):
+        for kind, store in (("vs", gen.asm(STORE_VS)), ("stx", gen.asm("stx A8, s0"))):
+            pre = load24(15, w) + ["lda A10, #0x600", NOP_LINE, "stx A10, s15",
+                                   "lda A17, #0x1b8b", "ldi s15, #0x1E1E", "stx A17, s15", "ldi s4, #0", "ldi s9, #8",
+                                   "lda A8, #0x1b8b", "lda A1, #0x600", NOP_LINE, NOP_LINE]
+            body = gen.asm(*pre) + gen.asm("xld10 s0, #1, #0, s3, #0") + [gen.NOP] + store
+            name = "pk_w24_%s_%s" % (kind, wname)
+            with open(os.path.join(out, name + ".bin"), "wb") as f:
+                f.write(gen.straight(body + [gen.NOP, gen.NOP] + gen.asm(*post)).bin())
+            lo, hi = (w << 8) & 0xFFFFFF, (w >> 8) << 8
+            lines.append("%s: W = %06x. bits 15:0 << 8 -> %06x (s4 %04x s7 %04x); bits 23:8 << 8 -> %06x (s4 %04x s7 %04x); "
+                         "W unshifted -> s4 %04x s7 %04x" % (name, w, lo, lo & 0xFFFF, lo >> 8, hi, hi & 0xFFFF, hi >> 8,
+                                                             w & 0xFFFF, w >> 8))
+    with open(os.path.join(out, "pk_w24.expect"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def x3_abs_or(out):
+    """x3 |b| (adder code 0x0E, m 7) and x3 OR (codes 22 / 31, m 2) at 24 bits (594, 628)."""
+    vals = [-0x800000, -1, 0x7FFFFF, 0x018000, -0x8000, 0x00FFFF]
+    s15 = 0x0A5A5A
+
+    def vc(dest, a, b, code, m):
+        return "x02.vc s0, A0, A0, A0, A0, s13, s3, s4, s14, #1, #%d, #%d, %s, %s, #%d, #0, #%d, #0, R0" % (
+            dest >> 2, dest & 3, a, b, m, code)
+
+    kits = {"x3abs": (0x0E, 7, lambda v: abs(v) & 0xFFFFFF, "|b|", "s0"),
+            "x3or22": (22, 2, lambda v: (v | s15) & 0xFFFFFF, "b | s15", "s15"),
+            "x3or31": (31, 2, lambda v: (v | s15) & 0xFFFFFF, "b | s15", "s15")}
+    for name, (code, m, fn, what, a) in kits.items():
+        lines = []
+        for k, v in enumerate(vals, 1):
+            lines += load24(k, v)
+        lines += load24(15, s15)
+        lines += [vc(k, a, "s%d" % k, code, m) for k in range(1, 7)]
+        lines += ["ldi s14, #8"] + ["alu s%d, s14, s%d, #6" % (k + 6, k) for k in range(1, 7)]
+        with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+            f.write(gen.straight(gen.asm(*lines)).bin())
+        got = run(lines)
+        txt = ["# pk_%s: x02.vc third slot code %d, m %d: sK <- %s, K = 1..6 (s15 = %06x); the multiply -> s13/s14 (scratch)"
+               % (name, code, m, what, s15),
+               "# s1..s6 (0x701..0x706) = bits 15:0; s7..s12 (0x707..0x70c) = bits 23:8"]
+        for k, v in enumerate(vals, 1):
+            w = fn(v)
+            x = got["s%d" % k] if got else None
+            txt.append("b = %06x: %s = %06x -> s%d %04x, s%d %04x;  x17 gives %s" % (
+                v & 0xFFFFFF, what, w, k, w & 0xFFFF, k + 6, (w >> 8) & 0xFFFF, "%06x" % x if x is not None else "refused"))
+        txt.append("# x3 runs nothing: sK keeps b; a 16-bit |b| shows on 0x018000 / 0x00FFFF / -0x800000")
+        with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+            f.write("\n".join(txt) + "\n")
+
+
+def mpy_sign(out):
+    """x02's multiply with sgn w1[17:15] = 4 (unsigned x unsigned, floor P / 2^24) and 1 (signed, round
+    P / 2^23; -1 x -1 saturates both halves, 402 / 1183) on operands with bit 23 set."""
+    m24 = 0xFFFFFF
+    vals = [0x800000, 0xFFFFFF, 0x7FFFFF, 0x000001]
+
+    def sx(v):
+        return v - 0x1000000 if v & 0x800000 else v
+
+    post = ["ldi s13, #8", "alu s12, s13, s9, #6", "alu s14, s13, s11, #6"]
+    lines = ["# pk_ms_<sgn>_<a>_<b>: s3 = a, s4 = b; x02.vc s9 (high), s11 (low) <- s3 * s4, sgn field w1[17:15] = 4 or 1.",
+             "# 24-bit readback: hi = s12 (0x70c) << 8 | s9 (0x709) & 0xff; lo = s14 (0x70e) << 8 | s11 (0x70b) & 0xff.",
+             "# sgn 4: lo is the same for every signedness; hi tells uu / ss / su / us apart."]
+    for g in (4, 1):
+        for a in vals:
+            for b in vals:
+                x = "x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #%d, #0, #0, s0, s0, #0, #0, #0, #0, R0" % g
+                src = load24(3, a) + load24(4, b) + [x]
+                name = "pk_ms_%d_%06x_%06x" % (g, a, b)
+                with open(os.path.join(out, name + ".bin"), "wb") as f:
+                    f.write(gen.straight(gen.asm(*(src + [NOP_LINE] * 2 + post))).bin())
+                r = run(src)
+                x17 = "x17 hi %06x lo %06x" % (r["s9"] & m24, r["s11"] & m24) if r else "x17 refuses"
+                if g == 4:
+                    hyp = {"uu": a * b, "ss": sx(a) * sx(b), "su": sx(a) * b, "us": a * sx(b)}
+                    alt = "  ".join("%s hi %06x" % (k, (p >> 24) & m24) for k, p in hyp.items())
+                    lines.append("%s: %s | %s" % (name, x17, alt))
+                else:
+                    lines.append("%s: %s" % (name, x17))
+    with open(os.path.join(out, "pk_ms.expect"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def stall_slope(out):
+    """Stall pairs timed by slope: OUTER x INNER iterations of M copies of a pair plus a 4-bundle
+    inner overhead; time OUTER = 40 and 160, slope / (120 * INNER * M) = time per pair."""
+    inner, copies = 100, 128
+    pairs = {
+        "xstld_same": ["stx A8, s9", "xld10 s0, #1, #0, s7, #0"],
+        "xstld_other": ["stx A9, s9", "xld10 s0, #1, #0, s7, #0"],
+        "xst_nop": ["stx A8, s9", NOP_LINE],
+        "yld_use": ["ldy s4, e6", "alu s7, s4, s4, #14"],
+        "yld_nouse": ["ldy s4, e6", "alu s7, s11, s11, #14"],
+        "nop2": [NOP_LINE, NOP_LINE],
+    }
+
+    def program(pair, outer, n_inner):
+        src = ["        ldi s2, #1", "        ldi s5, #0", "        ldi s8, #%d" % (outer - 1),
+               "        ldi s12, #%d" % (n_inner - 1), "        ldi s9, #0x123", "        ldi s11, #5",
+               "        lda A8, #0x280", "        lda A1, #0x280", "        lda A9, #0x300", "        lde e6, #0x7F0",
+               "        " + NOP_LINE, "        " + NOP_LINE, "outer:  ldi s6, #0"]
+        body = ["        " + x for x in pair] * copies
+        body[0] = "inner:  " + pair[0]
+        src += body
+        src += ["        ptst p1, s6, #7, #0x0B", "        jmp #2, #1, inner",     # s6 vs s12 (inner limit)
+                "        alu s6, s6, s2, #14", "        " + NOP_LINE,
+                "        ptst p2, s5, #6, #0x0B", "        jmp #2, #2, outer",     # s5 vs s8 (outer limit)
+                "        alu s5, s5, s2, #14", "        " + NOP_LINE,
+                "        x17.halt"]
+        return src
+
+    notes = ["# pk_sl_<pair>_o<OUTER>: OUTER x %d inner iterations, each %d copies of the pair + 4 overhead." % (inner, copies),
+             "# per pair = (t(o160) - t(o40)) / (120 * %d * %d); compare against pk_sl_nop2 for the stall." % (inner, copies)]
+    for name, pair in pairs.items():
+        for outer in (40, 160):
+            p = gen.Prog()
+            p.put(0, gen.asm(*program(pair, outer, inner)))
+            with open(os.path.join(out, "pk_sl_%s_o%d.bin" % (name, outer)), "wb") as f:
+                f.write(p.bin())
+        notes.append("pk_sl_%s: %s" % (name, " ; ".join(pair)))
+    with open(os.path.join(out, "pk_sl.expect"), "w") as f:
+        f.write("\n".join(notes) + "\n")
+
+
 def raw_kits(out):
     relu(out)
     stream_overread(out)
@@ -515,6 +704,12 @@ def raw_kits(out):
     a_carry(out)
     styr_late(out)
     mpy_after_load(out)
+    store_s0_dist(out)
+    store_s0_tap(out)
+    store_s0_w24(out)
+    x3_abs_or(out)
+    mpy_sign(out)
+    stall_slope(out)
     vs = gen.asm("x02.vs s0, A12, A12, A0, A12, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0")
     ainc = gen.asm("x02.ainc #9, #9")
     agu = gen.asm("x02.agu R7, R3, #0, #0")
