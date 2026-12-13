@@ -7826,14 +7826,13 @@ fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     try state.putX(gpa, addr, try stxValue(state, src_s));
 }
 
-/// The value an stx or x02 store writes from s<src>: s0 stores the xd latch << 8, the last X
-/// word read, not 0 (709: 0x011100 after reading 0x111; 1175), and 0 when the bundle before
-/// read X (1175), except through an x03 (709's tap0 right before still gives the word).  Measured with a 16-bit xd; a wider one is refused.
+/// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
+/// << 8, not 0 (709: 0x011100 after reading 0x111; 1175, 1176), and 0 when the bundle before
+/// read X (1175), except through an x03 (709's tap0 right before still gives the word).
 fn stxValue(state: *const State, src: u32) RunError!u32 {
     if (src != 0) return state.s[src] & M24;
     if (state.x_read_last) return 0;
-    if (state.xd > 0xFFFF) return RunError.UnknownForm;
-    return (state.xd << 8) & M24;
+    return (state.xd & 0xFFFF) << 8;
 }
 
 /// low5 0x0E, head[31] = 0, code != 0x23 (fact 221): s<S[11:8]> <-
@@ -9046,7 +9045,7 @@ test "x02.vs: the multiply and low product run beside the X store (fact 1166)" {
     try testing.expect(state.getX(0x2C0) != null);
 }
 
-test "x02.vs from s0 stores the last X word read << 8, as stx does (fact 709, 1175)" {
+test "x02.vs from s0 stores the last X word read << 8, as stx does (fact 709, 1175, 1176)" {
     const gpa = testing.allocator;
     // the decoder's words: x02.vs s0, A8, A8, A0, A8, s0, ...
     const b = [_]u32{ 0x00000002, 0x0000A000, 0x00100000, 0x00000008, 0x00102800, 0x00004600 };
@@ -9067,10 +9066,12 @@ test "x02.vs from s0 stores the last X word read << 8, as stx does (fact 709, 11
     state.a[8] = 0x1B8B; // the store stepped A8
     try executeBundle(gpa, &state, &b);
     try testing.expectEqual(@as(?u32, 0), state.getX(0x1B8B));
-    // a latch past 16 bits is unmeasured: refused
+    // only the latch's bits 15:0 are stored (1176)
     try executeBundle(gpa, &state, &.{0x40000005});
-    state.xd = 0x15A5A;
-    try testing.expectError(RunError.UnknownForm, executeBundle(gpa, &state, &b));
+    state.xd = 0xABCDEF;
+    state.a[8] = 0x1B8B;
+    try executeBundle(gpa, &state, &b);
+    try testing.expectEqual(@as(?u32, 0xCDEF00), state.getX(0x1B8B));
 }
 
 test "x02 third slot: sub, and an OR with plo on one register (fact 1165)" {
