@@ -181,6 +181,12 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
   1-tick sleep, and that wake is late and erratic, so those rows read high by an unknown margin:
   level 2's slope rests on one good 1600-pass run, and level 3's on two pairs whose completion is
   known only from +0xA98 bit 2.
+- **Fast state, for whole decoders (§1160).** With 0x38501000 = 1 at level 0, full decoder
+  builds run at 9.68-9.94 ns per bundle. A blind prediction of two builds, x17 bundle counts
+  over 200 packets × 9.9 ns, landed within 0.5% of silicon (2.909 vs 2.91 ms, 2.827 vs 2.84 ms
+  per packet). The rate came partly from those runs, and identical code moved 4.5% between two
+  builds (9.27 vs 9.71 ns per bundle), so the working rule is **count × ~9.8 ns, ±3%**: rank
+  builds by bundle count, and run any change predicted under 3% on silicon.
 - Memory stalls are not characterised.
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
@@ -349,6 +355,39 @@ unknown.
 - **Rank by dynamic cost.** A bundle's cost is its width-free count times how often it runs.
   Static size says nothing about time: one inner loop is usually most of a packet.
 
+### Keeping P small
+
+Time is counted in bundles, but P is counted in syllables: a 6-syllable x02 costs six times
+the P of an alu. A complete stereo AAC decoder fits in about 8.4K syllables: about 4,000
+bundles at 2.1 syllables each, half of them one syllable wide, and about 9% six or seven
+wide (*measured* on a working decoder). A build at 15.9K had nearly twice the bundles (7,600)
+with 15% of them six or seven wide, and half its syllables came from inlined memory macros.
+The rules, in order of what they save:
+
+- **No x02 for scalar moves.** Keep the six-syllable x02 templates for multiplies, MACs and
+  vector work. A pack or store helper written as an x02 costs 6 syllables at every site:
+  three such macros, inlined 810 times, held 4.9K syllables of the 15.9K build.
+- **One-syllable memory forms.** `st1` stores s to Y:[e] in one syllable (§61, §101) where
+  `x17.sty` takes three; `dld` reads X:[A] and Y:[e] into two registers in one syllable
+  (§524, §854) where an ldy and an X read take two bundles.
+- **No address bundle per access.** An `lde e6, #ADDR` before each fixed-address load or store
+  doubles that access. Keep a base in an e register and step it with the access's own side
+  write (Free pointer steps, above), or use a form with a head immediate address (`st`, §21).
+  Separate `lde`/`ldi`/`rimm` bundles were 22% of the 15.9K build's bundles and about 9%
+  of the 8.4K one's.
+- **Count macro sites, not macro size.** Before inlining a macro, multiply its syllables by
+  its call sites. Past a few hundred syllables in total, share one copy. Working decoders
+  enter shared code with `x00.ctl #(sub - dsp_entry), #4`, but calls and returns are not yet
+  measured facts (§230, §310): test the pattern on silicon before relying on it.
+- **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
+  and 838 nops, the 8.4K one about 200 and 523. Fill the slots (§661), merge tests
+  into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
+  with selects (§646, §497) for short conditionals.
+
+`x17 play --profile N` prints P use (syllables across every pass against 16,384); the x17i's
+debug sidecar gives each bundle's width and source line, so sum syllables per macro to find
+what to cut.
+
 ### Measuring
 
 Measure before changing anything. `x17 play --profile N` runs an `.x17i` over a packet file
@@ -366,6 +405,24 @@ Labels and lines come from the assembler's sidecar (`<name>.json` next to the `.
 one only the bundle table prints, as disassembly. A block runs from its label to the next
 label, so a block's count can include straight code after its loop; read the bundle table to
 see where the loop ends. `x17 run --profile N` gives the bundle table for a single `.sm` file.
+
+`x17 play --slots N` ranks where bundles could go away. It runs each q's first three passes
+again with every register perturbed in turn, which gives what the bundle reads and writes,
+and it counts which bundle follows which. It lists:
+
+- **measured rules**: nops outside delay slots (§659-§662, §666); empty delay slots that the
+  bundles just before the jump can fill, as long as each mover keeps its order and passes no
+  bundle that reads, writes or overwrites what it touches (§83, §94, §661); and A or e steps
+  that a neighbouring store, x17 load, x03 or x02 can carry as its side write (§345, §349,
+  §429, §658, §660);
+- **independent neighbours**: pairs where the later bundle reads nothing the earlier one
+  writes, since a bundle reads before it writes (§47, §491). A chain is paired off in order. Most
+  of these combinations have no measured template, so the figure is a ceiling;
+- **kept apart**: neighbours with the register or memory word that blocks them.
+
+Each line names the q, the label it falls under and the instruction. A per-block table
+follows. The probes undo their stores, so the run's output is unchanged. `--slots` and
+`--trace` cannot be used together.
 
 Bundle counts are not time (chapter 6, §1117). To profile on silicon, sample +0xC10 while the
 decoder plays: it reads 0 when idle and 0x10000 | q while running (a self-jump at q 0x1234 reads

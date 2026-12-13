@@ -383,6 +383,117 @@ def dslot(word, pred=None, val=1, land=9, slots=(0x43000628, 0x43000648), e1=0x7
     return p
 
 
+def a16_probe(yval, word=(0x8018202B,)):
+    """A16 exposure (fact 1088 form, dest A16): A16 = 0xCDE, Y:0x700 = yval, X:0xABC/0xBCD/0xCDE
+    cleared, e1 = 0x700, the word, then stx A16, s15 (s15 = 0x5A5A).  s3/s4/s5 <- X:0xABC,
+    X:0xBCD, X:0xCDE before the dump: the 0x5A5A shows where A16 pointed."""
+    p = Prog()
+    w = seeds()
+    w += asm("ldi s15, #%#x" % yval) + store(15, 0x700)
+    w += asm("ldi s14, #0")
+    for a in (0xABC, 0xBCD, 0xCDE):
+        w += asm("lda A1, #%#x" % a, "stx A1, s14")
+    w += asm("lda A16, #0xcde", "ldi s15, #0x5a5a", "lde e1, #0x700") + [NOP, NOP]
+    w += list(word) + [NOP, NOP] + asm("stx A16, s15") + [NOP, NOP]
+    for k, a in ((3, 0xABC), (4, 0xBCD), (5, 0xCDE)):
+        w += asm("lda A1, #%#x" % a, "xld10 s0, #1, #0, s%d, #0" % k)
+    end = p.put(0, w)
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
+def yzero_probe(word, pre=()):
+    """seeds, Y:0x750..0x7FF cleared (s15 = 0), `pre`, the word, two nops, the dump.  Read
+    Y:0x700..0x7FF: a store the word makes above the dump block shows as a nonzero cell."""
+    p = Prog()
+    w = seeds() + asm("ldi s15, #0")
+    for a in range(0x750, 0x800):
+        w += store(15, a)
+    w += asm("ldi s15, #0xf23", "lde e1, #0x1010", *pre) + [NOP, NOP] + list(word) + [NOP, NOP]
+    end = p.put(0, w)
+    d = end + 3
+    p.put(end, jmp(end, d))
+    p.put(d, dump())
+    return p
+
+
+P_WORDS2 = (("6e8", [0x00000FF9, 0x00240000, 0x17010993, 0x04000000]), ("6ec", [0x40A00127]),
+            ("6f0", [0x40ACC047]), ("6f1", [0x402C44C7]))
+def call_probe(word, pre=()):
+    """seeds, `pre`, a call (jmp mode 4, absolute) to the word at W = 0x2000.  The call's return
+    point C + 3 marks s14 = 0xCA11; the word's fall-through (after two nops) marks s14 = 0xFA11;
+    both go to the dump.  A conditional return taken reads 0xCA11."""
+    p = Prog()
+    W = 0x2000
+    end = p.put(0, seeds() + (asm(*pre) if pre else []))
+    C = end
+    at = p.put(C, [0x40800000 | W << 5 | 0x0B, NOP, NOP])
+    d = 0x3000
+    at = p.put(at, asm("ldi s14, #0xCA11"))
+    p.put(at, jmp(at, d))
+    at = p.put(W, list(word) + [NOP, NOP] + asm("ldi s14, #0xFA11"))
+    p.put(at, jmp(at, d))
+    p.put(d, dump())
+    return p
+
+
+F25 = [0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143]
+P_WORDS3 = (("f0e", [0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470]),
+            ("f15", [0x40171012, 0x2BAD8CD2]))
+P_WORDS4 = (("6f6", [0x00000000, 0x03380048, 0x00000000, 0x80000003, 0x10106120, 0x06000030, 0x00000000]),
+            ("6ff", [0x0000000F, 0xA0202810]), ("701", [0x80000018, 0x60000001, 0x3414D409, 0xA053D500]),
+            ("712", [0x00200018, 0xA0001001, 0x3410D209, 0xA0013880]), ("717", [0x27C401F2, 0x22F80068]),
+            ("71a", [0x27C00012, 0x22080060]))
+# The band-record path between ptst p7 and the branch on p7 (own code): which one writes p7.
+P_WORDS5 = (("gf24", [0x02C0E012, 0xA0000006]),
+            ("gf28", [0x02C0E012, 0xA0000002]),
+            ("gf2c", [0x02C0E012, 0xA0000004]),
+            ("gf32", [0x00000017, 0xA8036800, 0x68001202]),
+            ("gf36", [0x80000018, 0x00001008, 0x60000000, 0xA0266E80]),
+            ("gf3a", [0x00000002, 0x0000A000, 0x00180000, 0x0000000C, 0x00182810, 0x00004200]),
+            ("gf40", [0x00000002, 0x0000A000, 0x00180DA4, 0x0000000C, 0x00182818, 0x00004200]),
+            ("gf46", [0x00000002, 0x0000A000, 0x00180000, 0x0000000C, 0x4DD82808, 0x00004341]),
+            ("gf4c", [0x4C000018, 0x00010500, 0x00004014, 0x61D53805]),
+            ("gf50", [0x00000002, 0x0000A000, 0x001815A2, 0x0000000C, 0x6D582848, 0x00004201]),
+            ("gf56", [0x000000E2, 0x0000A000, 0x00000000, 0x00000000, 0x99402800, 0x00004201]),
+            ("gf5d", [0x4C000018, 0x00010400, 0x00004010, 0x61D53805]),
+            ("gf61", [0x00000002, 0x0000A000, 0x0000058C, 0x00000000, 0x2D002800, 0x00004201]),
+            ("gf67", [0x000000E2, 0x0000A000, 0x00000000, 0x00000000, 0xA9002800, 0x00004202]),
+            ("gf6d", [0x00000002, 0x4000A000, 0x00100394, 0x00000008, 0xD8102800, 0x00004740]),
+            ("gf73", [0x00000002, 0x6000A000, 0x00480000, 0x00000004, 0x68082800, 0x00004742]),
+            ("gf79", [0x807ACF2C]),
+            ("gf7b", [0x00000002, 0x2000A000, 0x00100000, 0x00000008, 0x00102800, 0x00004600]),
+            ("gf81", [0x00000002, 0x2000A000, 0x00480001, 0x00000004, 0x00082800, 0x00004600]),
+            ("gf94", [0x00000018, 0x0B000008, 0x0002AC00, 0x18040000]),
+            ("gfa4", [0x08000017, 0x00060600, 0x5A000000]),
+            ("gfa7", [0x00000019, 0x0800B900, 0x00002008, 0x6D900000]),
+            ("gfab", [0x02C0E012, 0xA0000007]),
+            ("gfad", [0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006838, 0x00140102]),
+            ("gfb4", [0x00000017, 0xA8035800, 0x64001202]),
+            ("gfb7", [0x00000017, 0xA8035000, 0x6A001202]),
+            ("gfba", [0x00000002, 0x00000000, 0x00840000, 0x00000006, 0x00000000, 0x00000000]),
+            ("gfc0", [0x80000018, 0x00001008, 0x60000000, 0xA0215200]),
+            ("gfc4", [0x00000002, 0x00000000, 0x00860000, 0x00000002, 0x00000000, 0x02000000]))
+PCLR = tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))
+PSET = tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))
+# G3 0xFAD x03.agu A6, A14 as is, with w2[16:13] = 5, and with w4[6:3] = 5.
+AGU7 = ([0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006838, 0x00140102],
+        [0x00000003, 0x00000002, 0x0140A000, 0x0400180E, 0x00006838, 0x00140102],
+        [0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006828, 0x00140102])
+MIN1 = [0x4C000018, 0x00010500, 0x00004014, 0x61D53805]
+P_WORDS = (("18f9", [0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]), ("716", [0x8014A1AB]),
+           ("751", [0xE848E1AC]), ("756", [0x300001D6, 0x00A04306, 0x60002103]), ("772", [0xC0C006E8]))
+# every s/e/R reseeded away from seeds(): s_k = 0x7000 - 0x111k, e_k = 0x2400 + 0x31k, R_k = 0x0500 + 0x23k
+RESEED = tuple("ldi s%d, #%#x" % (k, 0x7000 - 0x111 * k) for k in range(1, 15)) + \
+    tuple("lde e%d, #%#x" % (k, 0x2400 + 0x31 * k) for k in range(1, 16)) + \
+    tuple("rimm R%d, #%#x" % (k, 0x500 + 0x23 * k) for k in range(1, 16))
+
+
+BBD = (0x80000019, 0x60004200, 0x0101A701, 0x89D58000)
+
+
 PROBES = {
     "ctrl": straight([]),
     "p1": straight([0x4DB98385]),
@@ -828,6 +939,119 @@ PROBES = {
     **{"yr%x" % (a & 0xF): yread(a) for a in (0xFFC0, 0xFFC1, 0xFFC3, 0xFFC4, 0xFFC5, 0xFFC6, 0xFFC7)},
     "yr3late": yread(0xFFC3, 8000),
     "ys0": y_sweep(enable=False, kick=False),
+    **{"p%s_%s" % (n, v): straight(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                                for k in range(1, 16)) + (RESEED if v == "rs" else ()))
+       for n, w in P_WORDS + P_WORDS2 + P_WORDS3 + P_WORDS4 + P_WORDS5 for v in ("clr", "set", "rs")},
+    **{"pt7_%s_%s" % (n, v): straight([0x5DA0016D], pre=("ptst p7, s5, #1, #%s" % ("0x0F" if v == "set" else "0x0B"),
+                                                          "ldi s4, #0x1c", "ldi s8, #%#x" % b, "alu s4, s4, s8, #0x10"))
+       for n, b in (("neg", 0x35), ("zero", 0x1C), ("pos", 0x10)) for v in ("clr", "set")},
+    # 1157 sweeps: which rule sets p7 at x03.agu (G3 0xFAD) and p1 at x18.min (0xF4C).
+    **{"agu7_%s_%s" % (n, v): straight(AGU7[f], pre=(PCLR if v == "clr" else PSET) + pre)
+       for n, f, pre in (("z", 0, ("lda A14, #0",)), ("eq", 0, ("lda A14, #0x260",)),
+                         ("pos", 0, ("lda A14, #0x100",)), ("neg", 0, ("lda A14, #-0x10",)),
+                         ("a6z", 0, ("lda A14, #0x100", "lda A6, #0")),
+                         ("f5", 1, ()), ("w5", 2, ()))
+       for v in ("clr", "set")},
+    **{"min1_%s_%s" % (n, v): straight(MIN1, pre=(PCLR if v == "clr" else PSET) + pre)
+       for n, pre in (("neg", ("ldi s5, #-5",)), ("z", ("ldi s5, #0",)), ("pos", ("ldi s5, #5",)),
+                      ("s0lt", ("ldi s0, #3", "ldi s5, #1")), ("s0eq", ("ldi s0, #3", "ldi s5, #3")),
+                      ("s0gt", ("ldi s0, #3", "ldi s5, #5")))
+       for v in ("clr", "set")},
+    "y716": yseeded([0x8014A1AB]),
+    "s735": sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00),
+    **{"s735_%s" % v: sled_low([0x45E000CB], W=0x2000, top=0x3800, S=0x3C00, val=int(v == "set"),
+                               pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                         for k in range(1, 16)))
+       for v in ("clr", "set")},
+    **{"c735_%s" % v: call_probe([0x45E000CB], pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                                          for k in range(1, 16)))
+       for v in ("clr", "set")},
+    **{"sf25_%s" % v: sled_low(F25, W=0x2100 if v == "w" else 0x2000, top=0x3800, S=0x3C00, val=int(v == "set"),
+                               pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                         for k in range(1, 16)) + (RESEED if v == "rs" else ()))
+       for v in ("w", "clr", "set", "rs")},
+    **{"sf25k%d" % k: sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=int(k == 14),
+                               pre=tuple("ptst p%d, s5, #1, #0x0B" % j for j in range(1, 16))
+                               + ("ptst p%d, s5, #1, #0x0F" % k,))
+       for k in range(1, 16)},
+    "sf25_wset": sled_low(F25, W=0x2100, top=0x3800, S=0x3C00, val=1,
+                          pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))),
+    **{"sf25_yr%x" % v: sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=0,
+                                pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16)),
+                                pre_words=asm("ldi s15, #%#x" % v) + store(15, 0) + asm("lde e3, #0")
+                                + [0x40002669, NOP, NOP])
+       for v in (0x5A5B, 3)},
+    "sf25_y0": sled_low(F25, W=0x2000, top=0x3800, S=0x3C00, val=0,
+                        pre_words=asm("ldi s15, #0x5A5B") + store(15, 0),
+                        pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))),
+    "sf25": sled_low([0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143],
+                     W=0x2000, top=0x3800, S=0x3C00),
+    "kf0e": straight([0x23000D00, 0x4C6E2087, 0x00027553, 0x244C2500, 0x402C4447, 0x80153A4B, 0x80146470]),
+    "kf15": straight([0x40171012, 0x2BAD8CD2]),
+    "kf25": straight([0x00000000, 0x000EC908, 0x00904200, 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143]),
+    **{"p6e8_e%d_%s" % (e9, v): straight([0x00000FF9, 0x00240000, 0x17010993, 0x04000000],
+                                        pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                                  for k in range(1, 16)) + ("lde e9, #%d" % e9,))
+       for e9 in (0, 1, 2) for v in ("clr", "set")},
+    **{"s76bk%d" % k: sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00,
+                               val=int(k == 14),
+                               pre=tuple("ptst p%d, s5, #1, #0x0B" % j for j in range(1, 16))
+                               + ("ptst p%d, s5, #1, #0x0F" % k,))
+       for k in range(1, 16)},
+    **{"s76b_%s" % v: sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00,
+                               val=int(v == "set"),
+                               pre=tuple("ptst p%d, s5, #1, #%s" % (k, "0x0F" if v == "set" else "0x0B")
+                                         for k in range(1, 16)))
+       for v in ("clr", "set")},
+    "s76b": sled_low([0x3801E017, 0x00003D90, 0x61FF2004], W=0x2000, top=0x3800, S=0x3C00),
+    "k6af": straight([0xC0400668]),
+    "k18f9": straight([0x00000018, 0xC9800020, 0x004180EE, 0x0C000101]),
+    "k18fd": straight([0x00000018, 0xC9800020, 0x002180EE, 0x0C000101]),
+    "k1901": straight([0x00000018, 0xC9800020, 0x000180EE, 0x0C000101]),
+    "k716": straight([0x8014A1AB]),
+    "k751": straight([0xE848E1AC]),
+    "k756": straight([0x300001D6, 0x00A04306, 0x60002103]),
+    "k76b": straight([0x3801E017, 0x00003D90, 0x61FF2004]),
+    "k772": straight([0xC0C006E8]),
+    "k6bb": straight([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001]),
+    "k6ed": straight([0x10000016, 0x00000391, 0x61FEE001]),
+    "k705": straight([0x00000016, 0x54640000, 0x4002E740]),
+    "s6bb": sled_low([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001], W=0x1000, top=0x1800, S=0x1C00),
+    "s6bbw": sled_low([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001], W=0x2000, top=0x3800, S=0x3C00),
+    "s6bbw2": sled_low([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001], W=0x2100, top=0x3800, S=0x3C00),
+    "s6bbws": sled_low([0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001], W=0x2000, top=0x3800, S=0x3C00,
+                       pre=("ldi s1, #0x456",)),
+    "s6edr": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00,
+                      pre=("rimm R2, #0x1234",)),
+    "s6edp0": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00, val=0,
+                       pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))),
+    "s6edpos": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00,
+                        pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))
+                        + ("lde e2, #0x5000", "rimm R2, #0x1000")),
+    **{"s6edk%d" % k: sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00,
+                               val=int(k == 14),
+                               pre=tuple("ptst p%d, s5, #1, #0x0B" % j for j in range(1, 16))
+                               + ("ptst p%d, s5, #1, #0x0F" % k,))
+       for k in range(1, 16)},
+    "s6ed": sled_low([0x10000016, 0x00000391, 0x61FEE001], W=0x1000, top=0x1800, S=0x1C00),
+    "a16": a16_probe(0x0ABC),
+    "a16c": a16_probe(0x0BCD),
+    "a16n": a16_probe(0x0ABC, word=(NOP,)),
+    "bbd0": yzero_probe(BBD),
+    "bbd1": yzero_probe(BBD, pre=("lde e1, #0x1110",)),
+    "bbd2": yzero_probe(BBD, pre=tuple("ldi s%d, #%#x" % (k, 0x200 * k + 0x45) for k in range(1, 15))),
+    "bbdn": yzero_probe((NOP,)),
+    **{"bbd_%s%s" % (n, ow): yzero_probe(w, pre=tuple("ptst p%d, s5, #1, #%s" % (k, op) for k in range(1, 16)))
+       for n, op in (("p1", "0x0F"), ("p0", "0x0B")) for ow, w in (("", BBD), ("n", (NOP,)))},
+    **{"bbd_p6%s" % ow: yzero_probe(w, pre=tuple("ptst p%d, s5, #1, #0x0B" % k for k in range(1, 16))
+                                     + ("ptst p6, s5, #1, #0x0F",))
+       for ow, w in (("", BBD), ("n", (NOP,)))},
+    "bbd_p1s": yzero_probe(BBD, pre=tuple("ptst p%d, s5, #1, #0x0F" % k for k in range(1, 16))
+                           + tuple("ldi s%d, #%#x" % (k, 0x200 * k + 0x45) for k in range(1, 15))),
+    **{"bbd_v%x%s" % (v & 0xFFFFFF, "z" if z else ""): yzero_probe(BBD, pre=(("ptst p1, s5, #1, #0x0B",) if z else ())
+                                                                + ("ldi s1, #%d" % v,))
+       for v in (0, 1, 0x123, 0x200, 0x245, 0x2045, 0x7FFF, -0x8000, -1) for z in (False, True)},
+    **{"bbd_s%d" % k: yzero_probe(BBD, pre=("ldi s%d, #%#x" % (k, 0x200 * k + 0x45),)) for k in range(1, 15)},
     "p14": call4([0x00A55000, 0x7DBC0000, 0x00000000, 0xC1000004, 0x00200020, 0x07200008, 0x00006002], 0x1F6F),
 }
 
