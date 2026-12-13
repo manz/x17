@@ -272,7 +272,33 @@ def mpy_after_load(out):
         f.write("\n".join(lines) + "\n")
 
 
+def styr_late(out):
+    """x17.styr R6 <- s8 (row 0, a << 0), then x02.aa A1 <- A2 + R6 after 0, 1 or 2 nops:
+    does the next bundle see the new R6?  No fact covers the gap; x17 writes R in the styr's
+    own bundle."""
+    styr = gen.asm("x17.styr R6, s8, #0, e6, #0")
+    ldi = gen.asm("ldi s8, #0x1234")
+    reader = gen.asm("x02.aa A1, A2, R6, #2, A0, A0")
+    a2, old, new = SEED["A2"], SEED["R6"], 0x1234
+    for n in (0, 1, 2):
+        body = ldi + styr + [gen.NOP] * n + reader
+        name = "styr%d" % n
+        with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+            f.write(gen.straight(body).bin())
+        got = emulate([ldi, styr] + [[gen.NOP]] * n + [reader])
+        pred = ("%04x" % (got["A1"] & 0xFFFF)) if got else "refused"
+        lines = ["# pk_%s: x17.styr R6, s8 (s8 = 0x1234), %d nop(s), then x02.aa A1 <- A2 + R6" % (name, n),
+                 "# words: " + " ".join("%08x" % w for w in body),
+                 "# x17 predicts A1 = %s (it writes R in the styr's bundle)" % pred,
+                 "pack? 0x721 A1   %04x  the reader sees the new R6" % ((a2 + new) & 0xFFFF),
+                 "pack? 0x721 A1   %04x  the reader sees the old R6 (the write lands late)" % ((a2 + old) & 0xFFFF),
+                 "# the dump's R6 line (0x746) reads 1234 either way, if styr writes R6 at all"]
+        with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def raw_kits(out):
+    styr_late(out)
     mpy_after_load(out)
     vs = gen.asm("x02.vs s0, A12, A12, A0, A12, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0")
     ainc = gen.asm("x02.ainc #9, #9")
