@@ -529,8 +529,8 @@ pub fn freeX3(prog: []const u32, q: usize) bool {
 }
 
 /// An x02 whose X store (w5[10:9] = 11) takes its data from s0, s<{w2[0], w1[31:29]}> = 0.
-/// stx from s0 stores the X latch << 8, not 0 (fact 709); for x02's store that is unmeasured,
-/// and x17 stores 0.
+/// It stores the xd latch << 8, the last X word read, as stx from s0 does (facts 709, 1175):
+/// not 0, and whatever the code read last, even in an earlier run.
 pub fn x02StoresS0(prog: []const u32, q: usize) bool {
     if (q + 6 > prog.len or prog[q] & 0x1F != 0x02) return false;
     if ((prog[q + 5] >> 9) & 3 != 3) return false;
