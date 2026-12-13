@@ -297,7 +297,34 @@ def styr_late(out):
             f.write("\n".join(lines) + "\n")
 
 
+def a_carry(out):
+    """x02.aa A1 <- A10 + R6 (fn 2) with R6 negative, so the 16-bit sum carries out of bit
+    15 (0x1B8B + 0xFFFB): does A drop the carry?  962 measured only a sum that does not carry.
+    s3 <- X:[A1] shows the address, since the dump's A lines are 16 bits."""
+    for name, a10, r6 in (("acarry", 0x1B8B, 0xFFFB), ("anocarry", 0x1B8B, 0x0005)):
+        target = (a10 + r6) & 0xFFFF
+        lines_asm = ["lda A10, #%#x" % a10, "rimm R6, #%#x" % r6,
+                     "lda A11, #%#x" % target, "ldi s15, #0x5A5A", "stx A11, s15",
+                     "ldi s15, #0xF23",
+                     "x02.aa A1, A10, R6, #2, A0, A0",
+                     "xld10 s0, #1, #0, s3, #0"]
+        body = gen.asm(*lines_asm)
+        with open(os.path.join(out, "pk_%s.bin" % name), "wb") as f:
+            f.write(gen.straight(body).bin())
+        got = run(lines_asm)
+        pred = ("s3 %04x, A1 %04x" % (got["s3"] & 0xFFFF, got["A1"] & 0xFFFF)) if got else "refused"
+        lines = ["# pk_%s: A10 = %#x, R6 = %#x, x02.aa A1 <- A10 + R6 (fn 2), then s3 <- X:[A1]" % (name, a10, r6),
+                 "# X:%#x holds 0x5A5A (stored through A11); nothing else near it is written" % target,
+                 "# x17 predicts %s" % pred,
+                 "pack? 0x703 s3   5a5a  A keeps 16 bits: A1 = %#06x" % target,
+                 "pack? 0x703 s3   ????  anything else: A1 is wider than 16 bits (%#x) or the sum is done another way" % (a10 + r6),
+                 "# the A1 line (0x721) shows only the low 16 bits either way"]
+        with open(os.path.join(out, "pk_%s.expect" % name), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def raw_kits(out):
+    a_carry(out)
     styr_late(out)
     mpy_after_load(out)
     vs = gen.asm("x02.vs s0, A12, A12, A0, A12, s9, s3, s4, s11, #1, #0, #0, s0, s0, #0, #0, #7, #0, #0, R0")
