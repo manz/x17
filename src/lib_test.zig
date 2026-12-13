@@ -7456,7 +7456,7 @@ test "x03's X store writes all 24 bits (708)" {
     }
 }
 
-test "x03.tap0 into s0 is a pure X load-and-step; stx from s0 stores xd << 8 (709)" {
+test "x03.tap0 into s0 is a pure X load-and-step; stx from s0 right after it stores 0 (709, 1175)" {
     const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
     // 709's word: x03.tap0 s3, #5, s0, s0, s0 but with the multiplicand w2[4:1] = s0 (the
     // mnemonic ties it to sL = s3; both discard the product, only this one is measured).
@@ -7479,7 +7479,9 @@ test "x03.tap0 into s0 is a pure X load-and-step; stx from s0 stores xd << 8 (70
     try testing.expectEqual(@as(u32, 0x42), st.a[5]);
     try testing.expectEqual(@as(u32, 0), st.s[0]);
     for (1..15) |k| if (k != 3) try testing.expectEqual(@as(u32, @intCast(0x10 * k)), st.s[k]);
-    try testing.expectEqual(@as(?u32, 0x022200), st.readX(0x80));
+    // The stx follows the second tap0's read directly, so it stores 0 (1175); 709's 0x022200
+    // was the latch the run before left, the same read.
+    try testing.expectEqual(@as(?u32, 0), st.readX(0x80));
 }
 
 test "x18 class 011 codes 0x22 and 0x23 ignore the op field (710)" {

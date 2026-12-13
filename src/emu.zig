@@ -87,7 +87,7 @@ pub const State = struct {
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
     xd_pre: u32 = 0,
     /// Whether the running bundle, and the one before it, read X: a store from s0 right after a
-    /// read stores 0 (fact 1175, xld10 and x02 reads); after an x03 read it stores the word (709).
+    /// read stores 0 (fact 1175; xld10, x02 and x03.tap0 reads all measured).
     x_read_now: bool = false,
     x_read_last: bool = false,
     /// The Y read latch yagu loads (fact 100, 105, 110).
@@ -409,10 +409,6 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     state.xd_pre = state.xd;
     state.x_read_last = state.x_read_now;
     state.x_read_now = false;
-    // 709: an x03 read right before stx s0 still gave the word; only that family is exempt.
-    defer if (head & 0x1F == 0x03) {
-        state.x_read_now = false;
-    };
     // 1106: 0x1E0E's 6-syllable word sets e3 <- R1 and s4 <- 0 on top of what its form does.
     // s5 is OPEN (0 live, 0xF392 in a kit frame that stalled).  Only that word.
     const is_1e0e = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });
@@ -7828,7 +7824,7 @@ fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 
 /// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
 /// << 8, not 0 (709: 0x011100 after reading 0x111; 1175, 1176), and 0 when the bundle before
-/// read X (1175), except through an x03 (709's tap0 right before still gives the word).
+/// read X (1175, x03.tap0 included: 709's 0x022200 was the latch a previous run left).
 fn stxValue(state: *const State, src: u32) RunError!u32 {
     if (src != 0) return state.s[src] & M24;
     if (state.x_read_last) return 0;
