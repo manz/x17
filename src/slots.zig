@@ -349,7 +349,17 @@ pub const Analyzer = struct {
             const inf = &self.info[q];
             if (self.isEmpty(prog, q)) {
                 const free = c - @min(c, inf.slot_runs);
-                if (free > 0) try out.append(gpa, .{ .kind = .nop, .q = q, .saved = free });
+                if (free > 0) {
+                    var f: Finding = .{ .kind = .nop, .q = q, .saved = free };
+                    // A nop between a write and a read of the same register may be spacing:
+                    // only some writers are measured to need no gap (facts 659-662, 666).
+                    if (preds.get(q)) |a| if (succ.get(q)) |n| {
+                        var both = self.info[a].writes;
+                        both.setIntersection(self.info[n].reads);
+                        if (both.findFirstSet()) |r| f = f.blocked(.spacing, r, a);
+                    };
+                    try out.append(gpa, f);
+                }
                 if (inf.slot_runs > 0 and !covered.contains(q))
                     try out.append(gpa, (Finding{ .kind = .slot, .q = q, .saved = 0 }).blocked(.join, 0, q));
                 continue;
@@ -609,7 +619,7 @@ fn moveConflict(p: *const Info, x: *const Info) ?Block {
     return null;
 }
 
-pub const Why = enum { raw, waw, war, mem_raw, mem_waw, mem_war, join, control, side_busy, no_carrier };
+pub const Why = enum { raw, waw, war, mem_raw, mem_waw, mem_war, join, control, side_busy, no_carrier, spacing };
 
 pub const Block = struct { why: Why, reg: usize = 0, at: ?usize = null };
 
@@ -652,6 +662,7 @@ pub fn describeBlock(buf: []u8, b: Block) []const u8 {
         .control => std.fmt.bufPrint(buf, "the bundle before the jump is itself control, a slot or empty", .{}),
         .side_busy => std.fmt.bufPrint(buf, "its side field already writes {s}", .{r}),
         .no_carrier => std.fmt.bufPrint(buf, "no neighbour with a side write for {s}", .{r}),
+        .spacing => std.fmt.bufPrint(buf, "may be spacing: the bundle before writes {s}, the one after reads it", .{r}),
     }) catch "?";
 }
 
@@ -714,6 +725,28 @@ test "slots: probes find reads and writes, rank a drop, a fill and a blocked pai
         else => {},
     };
     try testing.expectEqual(@as(u4, 15), seen);
+}
+
+test "slots: a nop between a write and a read of one register may be spacing" {
+    const gpa = testing.allocator;
+    var an: Analyzer = .{ .gpa = gpa };
+    defer an.deinit();
+    var st: emu.State = .{};
+    defer st.deinit(gpa);
+    const words = try analyse(gpa,
+        \\        ldi s3, #1
+        \\        alu s0, s0, s0, #0
+        \\        alu s5, s3, s3, #14
+        \\        x17.halt
+    , &an, &st);
+    defer gpa.free(words);
+    const fs = try an.findings(gpa, words);
+    defer gpa.free(fs);
+    var ok = false;
+    for (fs) |f| if (f.kind == .nop and f.q == 1) {
+        ok = f.saved == 0 and f.block != null and f.block.?.why == .spacing and f.block.?.reg == 3;
+    };
+    try testing.expect(ok);
 }
 
 test "slots: a probe undoes its stores" {

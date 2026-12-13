@@ -855,7 +855,7 @@ fn writeFinding(w: *std.Io.Writer, an: *const slots.Analyzer, f: slots.Finding, 
     try writeWhere(w, f.q, prog, sites, blocks);
     try w.writeAll("\n                     ");
     switch (f.kind) {
-        .nop => try w.writeAll("drop: no delay slot needs it"),
+        .nop => try w.writeAll(if (f.block == null) "drop: no delay slot needs it" else "not a delay slot"),
         .slot => try w.writeAll("empty delay slot; fill with "),
         .step => try w.print("step of {s} as the side write of ", .{slots.regName(&rb, f.reg)}),
         .pair => try w.writeAll("joins "),

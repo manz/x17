@@ -417,7 +417,9 @@ see where the loop ends. `x17 run --profile N` gives the bundle table for a sing
 again with every register perturbed in turn, which gives what the bundle reads and writes,
 and it counts which bundle follows which. It lists:
 
-- **measured rules**: nops outside delay slots (§659-§662, §666); empty delay slots that the
+- **measured rules**: nops outside delay slots (§659-§662, §666), except a nop between a
+  bundle that writes a register and one that reads it, which may be spacing for a writer whose
+  latency is unmeasured; empty delay slots that the
   bundles just before the jump can fill, as long as each mover keeps its order and passes no
   bundle that reads, writes or overwrites what it touches (§83, §94, §661); and A or e steps
   that a neighbouring store, x17 load, x03 or x02 can carry as its side write (§345, §349,
