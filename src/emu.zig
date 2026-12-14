@@ -261,8 +261,16 @@ pub const State = struct {
     pub fn putX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         if (!self.xMapped(addr)) return;
         if (self.write_log) |l| l.add(.x, addr, self.x_mem.get(addr));
-        try self.x_mem.put(gpa, addr, v);
+        try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
         try self.sramStore(gpa, .x, addr, v);
+    }
+
+    /// What X:[addr] keeps of a stored v: a 2-byte cell (b set on an X entry) its low 16 bits,
+    /// read back zero-extended (fact 1192b).
+    fn xCellValue(self: *const State, addr: u32, v: u32) u32 {
+        const t = &(self.map orelse return v);
+        const c = memmap.cell(t, .x, addr) orelse return v;
+        return if (c.width == 2) v & 0xFFFF else v;
     }
 
     pub fn putY(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
@@ -275,7 +283,7 @@ pub const State = struct {
     /// The host writes X:[addr] (an x17i's data, a seed): kept whether or not the DSP maps the
     /// address, and through the SRAM where it does.
     pub fn hostPutX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
-        try self.x_mem.put(gpa, addr, v);
+        try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
         try self.sramStore(gpa, .x, addr, v);
     }
 
@@ -7582,7 +7590,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     var pbuf: [8]u32 = undefined;
     while (i < syllables.len) : (bundles_run += 1) {
         if (bundles_run >= max_bundles) return RunError.RunawayProgram;
-        // 1191c: leaving straight-line order refills the fetch-ahead window (unmeasured: a guess).
+        // 1191c, 1192a: a taken jump (any break from straight-line order) refills the fetch-ahead window.
         if (i != next_seq) state.p_flow +%= 1;
         const head = state.fetch(syllables, i);
         // Each syllable sits in lane (position mod 4) (fact 21).
@@ -10601,6 +10609,40 @@ test "lines over the same SRAM bytes see each other's stores (1186, 1191)" {
     try testing.expectEqual(@as(?u32, 0xEF3456), st.getX(0));
     try st.putY(gpa, 2, 0x7788);
     try testing.expectEqual(@as(?u32, 0x7788), st.getX(1).? & 0xFFFF);
+}
+
+test "a taken jump refetches: a rewrite 10 syllables on runs new when jumped to (1192a)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt"));
+    for ([_]bool{ false, true }) |jump| {
+        var prog: [0x110]u32 = @splat(0x40000005);
+        const store_end = 0x100 - 11; // 10 syllables between
+        prog[store_end - 1] = 0x2007C00F;
+        prog[store_end] = 0x20038000 | 5 << 21;
+        if (jump) prog[store_end + 1] = 0x4020000B | (0x100 - (store_end + 1)) << 5; // jmp q0x100, two delay nops
+        prog[0x100] = 0xCA6000AB; // ldi s3, #5
+        @memcpy(prog[0x101 .. 0x101 + halt.slice().len], halt.slice());
+        var t = memmap.presetTable(0).?;
+        t[13] = 0xC087C1E0;
+        var st: State = .{ .map = t };
+        defer st.deinit(gpa);
+        st.e[1] = 0xF000;
+        st.s[5] = 0x00EB;
+        _ = try runFrom(gpa, &st, &prog, 0, 10_000);
+        try testing.expectEqual(@as(u32, if (jump) 7 else 5), st.s[3]);
+    }
+}
+
+test "an X line with 2-byte cells keeps the low 16 bits, read zero-extended (1192b)" {
+    const gpa = testing.allocator;
+    var t = memmap.presetTable(0).?;
+    t[2] = 0xC4006E00; // X 0..0x1BFF, 2 bytes a cell at 0x10000
+    var st: State = .{ .map = t };
+    defer st.deinit(gpa);
+    try st.putX(gpa, 0, 0x123456);
+    try st.putX(gpa, 1, 0xFFFFFE);
+    try testing.expectEqual(@as(?u32, 0x3456), st.getX(0));
+    try testing.expectEqual(@as(?u32, 0xFFFE), st.getX(1));
 }
 
 test "a store over P is seen 21 syllables on, not 20 (1191c)" {
