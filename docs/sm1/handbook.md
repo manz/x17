@@ -658,7 +658,7 @@ Some limits belong to the silicon, and some are choices the host makes and could
 
 | Limit | Who sets it | Status |
 |---|---|---|
-| P, 16,384 syllables | the engine: 4 lanes x 0x1000 rows, all backed, no alias (§771). No table entry touches P. | measured |
+| P, 16,384 syllables | *inferred* the engine's: q0..0x3FFF are all backed with no alias (§771), and the host's P view 0x22020000..0x2202FFFF holds exactly that, with X right after it. Untested: an entry at q 0x4000 and up (runaway pcs reached 0xEDBB, §18), and whether descriptor entries 0, 1 or 4..9, 0 in every mode, can map more P. | floor measured, ceiling inferred |
 | X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table. | measured per table; a table of the host's own making is open (Q32) |
 | The SRAM behind X and Y | the engine: X's host view is 0x22030000..0x22037FFF (0x2000 cells), Y's 0x22038000..0x2203FFFF (0x4000 halfwords; Y:0xFD80 is halfword 0x3F80 of it, §2) | the ceiling any table can reach is *inferred* from these windows; mode 3's X past 0x1FFF (entry 3) lives somewhere not yet placed |
 | Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
@@ -761,7 +761,9 @@ Mode 5's words are decoded from the host's setup only, and its map is unmeasured
 
 - Whether a table the host writes itself takes effect, so that a codec could get a larger map
   than its mode's (sosumi Q32, Q41). The table is the host's to write, so if it does take effect the
-  ceiling is the SRAM behind X and Y (chapter 11, Fixed by the engine, chosen by the host). Probe: write mode 1 with entry 10's last block raised, store and
+  ceiling is the SRAM behind X and Y (chapter 11, Fixed by the engine, chosen by the host).
+- Whether P stops at q 0x3FFF (Q41). Probe: a store-and-halt block entered at q 0x4000 through
+  +0x988, as §771, then the same with entries 0, 1 and 4..9 set. Probe: write mode 1 with entry 10's last block raised, store and
   read back past 0x177F.
 - Flags a and c, and what +4 selects. Probe: one entry at a time, change a field and redo fact
   960's store and read-back.
