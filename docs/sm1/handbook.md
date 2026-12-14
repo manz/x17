@@ -658,8 +658,8 @@ Some limits belong to the silicon, and some are choices the host makes and could
 
 | Limit | Who sets it | Status |
 |---|---|---|
-| P, 16,384 syllables | *inferred* the engine's: q0..0x3FFF are all backed with no alias (§771), and the host's P view 0x22020000..0x2202FFFF holds exactly that, with X right after it. Untested: an entry at q 0x4000 and up (runaway pcs reached 0xEDBB, §18), and whether descriptor entries 0, 1 or 4..9, 0 in every mode, can map more P. | floor measured, ceiling inferred |
-| X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table. | measured per table; a table of the host's own making is open (Q32) |
+| P, 16,384 syllables | the engine's: q0..0x3FFF are all backed with no alias (§771). +0x988 keeps 15 bits; an entry at q 0x4000..0x7FFF is taken but runs away without halting, is no alias of q0..0x3FFF, and the host has no window that loads it (fact 1184). | measured |
+| X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table, and a table the host writes itself takes effect (fact 1185). | measured |
 | The SRAM behind X and Y | the engine: X's host view is 0x22030000..0x22037FFF (0x2000 cells), Y's 0x22038000..0x2203FFFF (0x4000 halfwords; Y:0xFD80 is halfword 0x3F80 of it, §2) | the ceiling any table can reach is *inferred* from these windows; mode 3's X past 0x1FFF (entry 3) lives somewhere not yet placed |
 | Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
 | Ring layout | the program: slots, slot size and the entry words (chapter 11, Output) are the program's to declare; the rate does not change them | measured (§785, fact 788) |
@@ -732,6 +732,13 @@ were read off the engine after the host configured it, and mode 3's table was re
 (fact 960). The maps of modes 0, 1 and 3 are measured by store and read-back (facts 960, 961).
 Mode 5's words are decoded from the host's setup only, and its map is unmeasured.
 
+### Tables of the host's own
+
+The modes are conventions, not engine states. Fact 1185: after a mode-0 configure, the host wrote
+entry 10 = C600DE00 (16-bit Y blocks 0..0x6F) and entry 11 = 0, then armed. Stores to Y:0x2F00 and
+Y:0x2F10, which mode 0 drops, landed. A codec can therefore be given the map it needs, up to the
+SRAM behind X and Y (chapter 11), if its host writes that table before the arm.
+
 ### What a program sees
 
 - **Outside the map, a store is dropped and a load reads 0**, on X and Y alike (facts 960, 961). In
@@ -759,11 +766,8 @@ Mode 5's words are decoded from the host's setup only, and its map is unmeasured
 
 ### Open
 
-- Whether a table the host writes itself takes effect, so that a codec could get a larger map
-  than its mode's (sosumi Q32, Q41). The table is the host's to write, so if it does take effect the
-  ceiling is the SRAM behind X and Y (chapter 11, Fixed by the engine, chosen by the host).
-- Whether P stops at q 0x3FFF (Q41). Probe: a store-and-halt block entered at q 0x4000 through
-  +0x988, as §771, then the same with entries 0, 1 and 4..9 set. Probe: write mode 1 with entry 10's last block raised, store and
+- How far a table can reach: Y past 0x3F7F (where the parameter block's halfwords sit) and X past
+  0x20FF. Probe: fact 1185's run with entry 10 or 2 raised further. Probe: write mode 1 with entry 10's last block raised, store and
   read back past 0x177F.
 - Flags a and c, and what +4 selects. Probe: one entry at a time, change a field and redo fact
   960's store and read-back.
