@@ -660,7 +660,7 @@ Some limits belong to the silicon, and some are choices the host makes and could
 |---|---|---|
 | P, 16,384 syllables | the engine's: q0..0x3FFF are all backed with no alias (§771). +0x988 keeps 15 bits; an entry at q 0x4000..0x7FFF is taken but runs away without halting, is no alias of q0..0x3FFF, and the host has no window that loads it (fact 1184). | measured |
 | X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table, and a table the host writes itself takes effect (fact 1185). | measured |
-| The SRAM behind X and Y | the engine: X's host view is 0x22030000..0x22037FFF (0x2000 cells), Y's 0x22038000..0x2203FFFF (0x4000 halfwords; Y:0xFD80 is halfword 0x3F80 of it, §2) | the ceiling any table can reach is *inferred* from these windows; mode 3's X past 0x1FFF (entry 3) lives somewhere not yet placed |
+| The SRAM behind P, X and Y | the engine: one 128 KB SRAM at 0x22020000. P is its first 64 KB, X the next 32 KB (4 bytes a word), Y the last 32 KB (2 bytes a word). A table reaching past a space's own 32 KB wraps onto the others mod 128 KB (fact 1186) | measured |
 | Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
 | Ring layout | the program: slots, slot size and the entry words (chapter 11, Output) are the program's to declare; the rate does not change them | measured (§785, fact 788) |
 
@@ -739,6 +739,26 @@ entry 10 = C600DE00 (16-bit Y blocks 0..0x6F) and entry 11 = 0, then armed. Stor
 Y:0x2F10, which mode 0 drops, landed. A codec can therefore be given the map it needs, up to the
 SRAM behind X and Y (chapter 11), if its host writes that table before the arm.
 
+### How far a table reaches
+
+One 128 KB SRAM holds P, X and Y (fact 1186):
+
+    host address of X:a = 0x22020000 + ((0x10000 + 4a) mod 0x20000)
+    host address of Y:a = 0x22020000 + ((0x18000 + 2a) mod 0x20000)
+
+The last-block field reaches block 0x1FF (address 0xFFFF), and the table only decides which addresses
+a program may touch. With entry 10 = C600FE00 (blocks 0..0x7E) Y runs to 0x3F7F, the top below the
+parameter block's halfwords. With blocks 0..0x1FF, Y:0x4000..0xBFFF are P's lanes (Y:0x4000 is lane 0,
+row 0, so a store there overwrites q0) and Y:0xC000..0xFFFF are X's cells, low half first. X past
+0x1FFF reaches Y's cells (X:0x2000 is Y:0 and Y:1), then P, then wraps (X:0x8100 is X:0x100).
+
+- **Spare P is data.** A program shorter than 16K syllables leaves the top rows of each lane unused.
+  Lane n's rows R and up are Y:0x4000 + 0x2000n + 2R .. 0x4000 + 0x2000n + 0x1FFF, so a wide table turns
+  them into Y. The program must keep its stores off its own rows.
+- **Y:0xFD80..0xFDFF is the exception.** Entry 12 places it at 0x2203FF00, where the formula would
+  put 0xFD80 at 0x22037B00. Which one wins when entry 10 also covers that block is unmeasured: keep
+  wide tables below block 0x1FB.
+
 ### What a program sees
 
 - **Outside the map, a store is dropped and a load reads 0**, on X and Y alike (facts 960, 961). In
@@ -766,8 +786,9 @@ SRAM behind X and Y (chapter 11), if its host writes that table before the arm.
 
 ### Open
 
-- How far a table can reach: Y past 0x3F7F (where the parameter block's halfwords sit) and X past
-  0x20FF. Probe: fact 1185's run with entry 10 or 2 raised further. Probe: write mode 1 with entry 10's last block raised, store and
+- Entry 12 against a wide entry 10 over block 0x1FB. Probe: fact 1186's run with a store to
+  Y:0xFD90 under entry 10 = 0..0x1FF.
+- Where mode 3's entry 3 (X 0x2000..0x20FF) lands: its +4 field differs from entry 2's. Probe: write mode 1 with entry 10's last block raised, store and
   read back past 0x177F.
 - Flags a and c, and what +4 selects. Probe: one entry at a time, change a field and redo fact
   960's store and read-back.
