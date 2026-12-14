@@ -44,7 +44,7 @@ pub const Options = struct {
     p_entry: u16 = 0,
     /// The q whose x00 ctl 0x0F park ends a packet (990); null resumes every park.
     packet_end_at: ?usize = null,
-    /// The configure mode whose Y map the DSP sees (fact 960); null takes the image's `.mode`,
+    /// The configure mode whose Y map the DSP sees (fact 960); null takes the x17i's `.mode`,
     /// and with neither Y stays flat.
     mode: ?u8 = null,
     /// When set, start from a dirty engine (State.poisonWith); a nonzero p_entry still sets p.
@@ -61,7 +61,7 @@ pub const Options = struct {
     warm_regs: []const RegSet = &.{},
     /// Play the image this many times on one engine: each later track reconfigures the host
     /// and reruns the init passes on the state the last track left (silicon resets only P,
-    /// the image's X / Y sections and the stream enable, fact 958).
+    /// the x17i's X / Y sections and the stream enable, fact 958).
     chain: usize = 1,
     /// When set, X / Y reads of words nothing stored (by the image, the host or a store) are
     /// counted here.
@@ -1167,7 +1167,7 @@ test "play --chain reruns the init passes and packets on the state the last trac
     try testing.expectEqual(@as(?u32, 0x40), unset.first_y);
 }
 
-test "an image's .mode sets the Y map play runs with (960)" {
+test "an x17i's .mode sets the Y map play runs with (960)" {
     const gpa = testing.allocator;
     var img = try imageOf(gpa,
         \\.mode 3

@@ -87,7 +87,7 @@ fn randomCodeN(rnd: std.Random, out: []HCode, n: usize) []HCode {
     return out[0..n];
 }
 
-/// sosumi ref/dsp/aac/huffman.zig's table layout: leaf (v << 5) + len, pointer
+/// The reference decoder's Huffman table layout: leaf (v << 5) + len, pointer
 /// (base << 5) + 16 + width.
 fn buildTables(t: []u16, n: *usize, syms: []const HCode, depth: u5, width: u4) usize {
     const base = n.*;
@@ -211,7 +211,7 @@ test "an e0 address after a bundle no measurement covers is refused" {
 }
 
 // ---------------------------------------------------------------------------
-// AAC inverse quantisation: sosumi ref/dsp/aac/dequant.zig, plain integers.
+// AAC inverse quantisation: the reference dequantiser, plain integers.
 
 fn rshr(a: i64, n: u6) i64 {
     if (n == 0) return a;
@@ -742,7 +742,7 @@ test "x18 class 111 slots read every source before any write" {
     try testing.expectEqual(@as(?u32, 0x5505), state.getY(0x740));
 }
 
-// --- IMDCT: a twin of sosumi's ref/dsp/aac/imdct.zig, every operation as the model has it ---
+// --- IMDCT: a twin of the reference IMDCT, every operation as the model has it ---
 
 fn imMul(a: i64, b: i64) i64 {
     return (a * b + (1 << 22)) >> 23;
@@ -1118,7 +1118,7 @@ fn stSpectral(b: i64) bool {
     return b >= 1 and b <= 11;
 }
 
-/// sosumi ref/dsp/aac/stereo.zig `applyPair` over the same Y lists the routine reads.
+/// The reference stereo `applyPair` over the same Y lists the routine reads.
 const StPair = struct {
     groups: usize,
     max_sfb: usize,
@@ -1361,7 +1361,7 @@ test "the 0x03 R slot's Y read, and the mux-2 e source by w1[8]" {
     try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x00000003, 0x100, 0, 0x08000000, 0x00001028, 0x20000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
 }
 
-/// sosumi ref/dsp/aac/tns.zig over the same parsed fields the routine reads.
+/// The reference TNS over the same parsed fields the routine reads.
 const TnsCase = struct {
     nwin: usize,
     wlen: usize,
@@ -1514,7 +1514,7 @@ fn pnSeed(i: usize) i64 {
     return @intFromFloat(@round(0x1p23 / (4.0 * @sqrt((@as(f64, @floatFromInt(i)) + 2.5) / 8.0))));
 }
 
-/// sosumi ref/dsp/aac/pns.zig noiseBand.
+/// The reference PNS noiseBand.
 fn pnNoise(x: *i64, out: []i64, nrg: i64) ?i64 {
     var s: i64 = 0;
     var cap: i64 = 4;

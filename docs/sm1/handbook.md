@@ -654,7 +654,7 @@ Offsets are from the sm1 block's MMIO base.
 ### Fixed by the engine, chosen by the host
 
 Some limits belong to the silicon, and some are choices the host makes and could make differently
-(sosumi Q39, Q40, Q41).
+(Q39, Q40, Q41).
 
 | Limit | Who sets it | Status |
 |---|---|---|
@@ -679,8 +679,7 @@ Some limits belong to the silicon, and some are choices the host makes and could
   Other modes write +0x988 = 0x100 once per track. How a program reads +0x9A8, or whether the stream
   port stops at that bound, is unmeasured (Q40).
 
-The codec-side contract (parameter block, input stream, output ring) is in `src/host.zig` and
-sosumi's `specs/questions.md`.
+The codec-side contract (parameter block, input stream, output ring) is in `src/host.zig`.
 
 ## 12. Memory modes
 

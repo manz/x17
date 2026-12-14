@@ -1,7 +1,6 @@
 //! The host side of an sm1 run: what the ARM does around a codec program.
 //!
-//! Facts come from sosumi's specs/aac.md (input and output contracts) and the
-//! answers in sosumi specs/questions.md.  What is still unknown is a named
+//! Facts are the codec's input and output contracts, as measured.  What is still unknown is a named
 //! stub, so a program written against this model shows what it assumed:
 //!
 //!   Q1 entry       `Config.entry`: syllable 0 of the program window
