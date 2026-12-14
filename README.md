@@ -77,7 +77,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
 - `x17 fmt`: canonical layout for .sm sources; `--check` in CI.
 - `src/host.zig`: the host around a codec program, one packet per run:
   parameter block, packet staging, the output ring drain and its owned-buffer
-  rule.  Interface facts from sosumi's specs/questions.md; packet reads and
+  rule.  Interface facts are measured; packet reads and
   clobbered regions are still named stubs.
 - `x17 run --profile N`: the hottest bundles with their source lines, from the
   emulator's per-syllable profile (`State.profile`). Rate: one bundle of any form takes about 37.4 ns on silicon (26.7 M/s;
