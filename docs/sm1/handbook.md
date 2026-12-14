@@ -651,6 +651,34 @@ Offsets are from the sm1 block's MMIO base.
   stalls are undefined (§18, §35, §73).
 - **Do not touch +0x1004.** It is a driver scratch flag; poking it dropped the unit off USB (§331).
 
+### Fixed by the engine, chosen by the host
+
+Some limits belong to the silicon, and some are choices the host makes and could make differently
+(sosumi Q39, Q40, Q41).
+
+| Limit | Who sets it | Status |
+|---|---|---|
+| P, 16,384 syllables | the engine: 4 lanes x 0x1000 rows, all backed, no alias (§771). No table entry touches P. | measured |
+| X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table. | measured per table; a table of the host's own making is open (Q32) |
+| The SRAM behind X and Y | the engine: X's host view is 0x22030000..0x22037FFF (0x2000 cells), Y's 0x22038000..0x2203FFFF (0x4000 halfwords; Y:0xFD80 is halfword 0x3F80 of it, §2) | the ceiling any table can reach is *inferred* from these windows; mode 3's X past 0x1FFF (entry 3) lives somewhere not yet placed |
+| Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
+| Ring layout | the program: slots, slot size and the entry words (chapter 11, Output) are the program's to declare; the rate does not change them | measured (§785, fact 788) |
+
+- **48 kHz.** A program writes 16-bit samples to its ring the same way at any rate. The host picks
+  the transmitter and DAC rate from the stream's header, not from the engine. A 20 ms mono frame at
+  48 kHz is 960 units, inside one 2048-unit slot (§785).
+- **Host stores into Y between packets land.** The host already writes Y once per packet: it hands
+  a slot back by writing 0 to the slot's owned word before the next arm, and without that write the
+  program stalls once the ring is full (§785, §797). So a host can also leave a per-packet value in
+  Y before each arm. Y:0xFD80..0xFDFF is mapped in every mode (chapter 12). *Inferred* for
+  Y:0xFD86 and up: no run has written that range per packet. A convention such as "the host stores
+  the packet length in bytes at Y:0xFD86 before each arm" is a host choice, not a silicon rule.
+- **The engine's own per-packet bit count.** In mode 3 the host writes, before every arm, the
+  packet's length in bits to +0x9A8 and sets bit 16 of +0x9A0, in that order: the mode word +0x988 =
+  0x801, a ready flag, then the block at +0x99C..+0x9B8 read, changed and written back (fact 806).
+  Other modes write +0x988 = 0x100 once per track. How a program reads +0x9A8, or whether the stream
+  port stops at that bound, is unmeasured (Q40).
+
 The codec-side contract (parameter block, input stream, output ring) is in `src/host.zig` and
 sosumi's `specs/questions.md`.
 
@@ -732,7 +760,8 @@ Mode 5's words are decoded from the host's setup only, and its map is unmeasured
 ### Open
 
 - Whether a table the host writes itself takes effect, so that a codec could get a larger map
-  than its mode's (sosumi Q32). Probe: write mode 1 with entry 10's last block raised, store and
+  than its mode's (sosumi Q32, Q41). The table is the host's to write, so if it does take effect the
+  ceiling is the SRAM behind X and Y (chapter 11, Fixed by the engine, chosen by the host). Probe: write mode 1 with entry 10's last block raised, store and
   read back past 0x177F.
 - Flags a and c, and what +4 selects. Probe: one entry at a time, change a field and redo fact
   960's store and read-back.
