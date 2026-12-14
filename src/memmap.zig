@@ -23,9 +23,10 @@
 //! the line in free SRAM.  `cells` is 4 for X and 2 for Y unless given; `entry` is the next free
 //! one of the line's space unless given.
 //!
-//! x17 keeps X and Y as separate word stores, so `compile` refuses any map in which two lines,
-//! or a line and the program's rows, share SRAM bytes: on silicon those would overwrite each
-//! other (fact 1186).
+//! P, X and Y share one 128 KB SRAM (fact 1186), and x17 models it byte by byte under a table
+//! (emu.Sram): a store writes its cell's bytes (fact 1191: 24 bits into a 4-byte cell, byte 3
+//! kept; 16 bits into a 2-byte cell), and every line over those bytes sees them.  Lines that share
+//! SRAM bytes, or land on the program's rows, are legal: `compile` warns and keeps them.
 
 const std = @import("std");
 
@@ -121,15 +122,7 @@ pub fn spaceOf(i: usize) ?Space {
 
 /// The SRAM offset where `space`:`addr` lives, or null where no live entry covers it or two do.
 pub fn resolve(t: *const Table, space: Space, addr: u32) ?u32 {
-    if (addr > 0xFFFF) return null;
-    var hit: ?u32 = null;
-    for (space.firstEntry()..@as(usize, space.lastEntry()) + 1) |i| {
-        const e = decode(t[i]);
-        if (!e.live or addr < e.lo or addr > e.hi) continue;
-        if (hit != null) return null;
-        hit = e.at(addr);
-    }
-    return hit;
+    return if (cell(t, space, addr)) |c| c.off else null;
 }
 
 /// A descriptor in entry 0 or 1: the program never runs (fact 1188, words C003E1F0 and
@@ -181,6 +174,27 @@ const mode5 = [_]Region{
     .{ .space = .y, .lo = 0x2000, .hi = 0x20FF, .base = 0x1AC00, .cells = 4, .entry = 11 },
     param,
 };
+
+/// Where `space`:`addr` lives: its cell's SRAM offset and width, or null where no live entry
+/// covers it or two do.
+pub const Cell = struct { off: u32, width: u32 };
+
+pub fn cell(t: *const Table, space: Space, addr: u32) ?Cell {
+    if (addr > 0xFFFF) return null;
+    var hit: ?Cell = null;
+    for (space.firstEntry()..@as(usize, space.lastEntry()) + 1) |i| {
+        const e = decode(t[i]);
+        if (!e.live or addr < e.lo or addr > e.hi) continue;
+        if (hit != null) return null;
+        hit = .{ .off = e.at(addr), .width = e.width };
+    }
+    return hit;
+}
+
+/// Bytes a store writes into a cell (fact 1191): 3 of a 4-byte cell, both of a 2-byte cell.
+pub fn storeBytes(width: u32) u32 {
+    return if (width == 4) 3 else 2;
+}
 
 /// A configure mode's lines, or null for a mode the host has no table for.
 pub fn preset(mode: u8) ?[]const Region {
@@ -279,6 +293,20 @@ pub const Map = struct {
     n: usize = 0,
     /// Whether the parameter block line was added by compile.
     added_param: bool = false,
+    /// Legal maps silicon runs, but whose lines overwrite each other or the program.
+    warnings: [max_lines]Problem = undefined,
+    n_warnings: usize = 0,
+
+    pub fn warned(m: *const Map) []const Problem {
+        return m.warnings[0..m.n_warnings];
+    }
+
+    fn warn(m: *Map, p: Problem) void {
+        if (m.n_warnings < max_lines) {
+            m.warnings[m.n_warnings] = p;
+            m.n_warnings += 1;
+        }
+    }
 
     pub fn slice(m: *const Map) []const Region {
         return m.lines[0..m.n];
@@ -361,12 +389,12 @@ pub fn compile(regs: []const Region, p_rows: u32, out: *Map) ?Problem {
     };
 
     // Placement: given bases first, then the host ring's, then first fit.
-    for (out.slice(), 0..) |r, i| if (r.base) |b| if (collision(out, i, b, r.bytes(), p_rows, true)) |pr| return pr;
+    for (out.slice(), 0..) |r, i| if (r.base) |b| if (collision(out, i, b, r.bytes(), p_rows, true)) |pr| out.warn(pr);
     for (out.lines[0..out.n], 0..) |*r, i| if (r.base == null and r.space == .y and r.lo == 0) {
         if (collision(out, i, host_y_base, r.bytes(), p_rows, false)) |pr| {
             var q = pr;
             q.hint = "a Y line from address 0 holds the host's ring at SRAM 0x18000; give it a base";
-            return q;
+            out.warn(q);
         }
         r.base = host_y_base;
     };
@@ -412,12 +440,12 @@ fn collision(m: *const Map, i: usize, start: u32, n: u32, p_rows: u32, before: b
     for (0..lanes) |l| {
         const p = programSpan(@intCast(l), p_rows);
         if (overlapping(start, n, p[0], p[1]))
-            return .{ .line = idx(m, i), .msg = "line lands on the program's P rows", .hint = "a store there overwrites code; move its base past the program's rows", .p_row = p_rows -| 1 };
+            return .{ .line = idx(m, i), .msg = "line lands on the program's P rows", .hint = "a store there rewrites code, seen 21 syllables on (fact 1191); move its base past the program's rows if that is not meant", .p_row = p_rows -| 1 };
     }
     for (m.slice(), 0..) |o, j| {
         if (j == i or (before and j > i)) continue;
         if (o.base) |b| if (overlapping(start, n, b, o.bytes()))
-            return .{ .line = idx(m, i), .other = idx(m, j), .msg = "two lines share SRAM bytes", .hint = "on silicon one would overwrite the other (fact 1186); move a base" };
+            return .{ .line = idx(m, i), .other = idx(m, j), .msg = "two lines share SRAM bytes", .hint = "a store through one changes what the other reads (facts 1186, 1191); move a base if that is not meant" };
     }
     return null;
 }
@@ -511,12 +539,24 @@ test "compile places a line without a base in free SRAM, past the program" {
     try testing.expectEqual(@as(?u32, 0xC800), resolve(&m.table, .x, 0));
 }
 
-test "compile refuses what silicon would mangle" {
+test "compile warns about lines sharing SRAM or the program's rows, and keeps them (1191)" {
+    var m: Map = .{};
+    const warns = [_]struct { regs: []const Region, msg: []const u8 }{
+        .{ .regs = &.{ parseLine("x address=0000-247f base=0x10000").ok, parseLine("y address=0000-00ff").ok }, .msg = "two lines share SRAM bytes" },
+        .{ .regs = &.{parseLine("y address=0000-0fff base=0x400").ok}, .msg = "line lands on the program's P rows" },
+    };
+    for (warns) |c| {
+        try testing.expectEqual(@as(?Problem, null), compile(c.regs, 0x1000, &m));
+        try testing.expectEqual(@as(usize, 1), m.warned().len);
+        try testing.expectEqualStrings(c.msg, m.warned()[0].msg);
+    }
+    try testing.expectEqual(@as(?u32, 0x400), resolve(&m.table, .y, 0));
+}
+
+test "compile refuses what no table can say" {
     var m: Map = .{};
     const cases = [_]struct { regs: []const Region, msg: []const u8 }{
-        .{ .regs = &.{ parseLine("x address=0000-247f base=0x10000").ok, parseLine("y address=0000-00ff").ok }, .msg = "two lines share SRAM bytes" },
         .{ .regs = &.{ parseLine("y address=0000-0fff").ok, parseLine("y address=0f80-10ff").ok }, .msg = "two lines map the same addresses" },
-        .{ .regs = &.{parseLine("y address=0000-0fff base=0x400").ok}, .msg = "line lands on the program's P rows" },
         .{ .regs = &.{parseLine("y address=0010-00ff").ok}, .msg = "range does not cover whole blocks" },
         .{ .regs = &.{parseLine("x address=0000-007f entry=10").ok}, .msg = "X lines take entries 2..9" },
         .{ .regs = &.{parseLine("x address=0000-007f base=0x1ff00").ok}, .msg = "line runs past the 128 KB SRAM" },

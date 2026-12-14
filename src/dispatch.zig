@@ -162,6 +162,11 @@ fn renderFileError(fe: asm_mod.FileError, path: []const u8, out: *Writer) !void 
     }
 }
 
+/// `.map` lines silicon takes but that overwrite each other or the program (fact 1191).
+fn printMapWarnings(prog: *const asm_mod.Program, path: []const u8, out: *Writer) !void {
+    for (prog.map_warnings) |w| try out.print("{s}:{d}: warning: {s}\n   = hint: {s}\n", .{ path, w.line, w.msg, w.hint });
+}
+
 fn loadInclude(ctx: ?*anyopaque, gpa: std.mem.Allocator, path: []const u8) anyerror!?[]u8 {
     _ = ctx;
     return readSource(gpa, path) catch |e| switch (e) {
@@ -272,6 +277,7 @@ fn cmdImage(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !voi
         },
     };
     defer prog.deinit();
+    try printMapWarnings(&prog, path, out);
     const bytes = try image_mod.write(gpa, &prog);
     defer gpa.free(bytes);
     try writeFile(gpa, out_path, bytes);
@@ -344,6 +350,7 @@ fn cmdMap(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void 
         },
     };
     defer prog.deinit();
+    try printMapWarnings(&prog, path, out);
     const t = prog.table orelse {
         try out.print("map: '{s}' gives no map: X and Y run flat\n", .{path});
         return;

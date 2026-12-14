@@ -1518,6 +1518,9 @@ pub const BundleSite = struct {
 };
 
 /// An assembled source: init passes in load order, then at most one decoder.
+/// A `.map` line silicon takes but that overwrites another line or the program's rows.
+pub const MapWarning = struct { line: usize, msg: []const u8, hint: []const u8 };
+
 pub const Program = struct {
     arena: std.heap.ArenaAllocator,
     passes: []const Pass = &.{},
@@ -1529,6 +1532,8 @@ pub const Program = struct {
     table: ?memmap.Table = null,
     /// Whether `table` came from `.map` lines (an image then carries it).
     custom_map: bool = false,
+    /// `.map` lines silicon takes but that overwrite each other or the program (fact 1191).
+    map_warnings: []const MapWarning = &.{},
 
     pub fn deinit(self: *Program) void {
         self.arena.deinit();
@@ -1595,6 +1600,7 @@ fn assembleProgramWith(gpa: std.mem.Allocator, source: []const u8, opts: FileOpt
             if (b.map_lines.items.len > 0) {
                 prog.table = b.map.table;
                 prog.custom_map = true;
+                prog.map_warnings = b.map_warnings.items;
             }
         }
     }
@@ -1625,6 +1631,7 @@ const Builder = struct {
     map_at: std.ArrayList(struct { i: usize, span: Span }) = .empty,
     /// The table compiled from `map_lines` once the program's rows are known.
     map: memmap.Map = .{},
+    map_warnings: std.ArrayList(MapWarning) = .empty,
 
     fn fail(self: *Builder, at: usize, d: Diagnostic) FileError {
         return FileError.from(self.lines[at], d);
@@ -1714,18 +1721,29 @@ const Builder = struct {
         for (self.passes.items) |*pass| if (pass.syllables.len > 0) {
             p_rows = @max(p_rows, pass.endRow() + 1);
         };
-        const pr = memmap.compile(self.map_lines.items, p_rows, &self.map) orelse return null;
-        const at = self.map_at.items[pr.line orelse pr.other orelse 0];
-        var buf: [128]u8 = undefined;
-        const msg = if (pr.line != null and pr.other != null)
-            std.fmt.bufPrint(&buf, "{s} with line {d}", .{ pr.msg, self.lines[self.map_at.items[pr.other.?].i].site.line }) catch pr.msg
+        if (memmap.compile(self.map_lines.items, p_rows, &self.map)) |pr| {
+            var buf: [128]u8 = undefined;
+            const at = self.map_at.items[pr.line orelse pr.other orelse 0];
+            return self.fail(at.i, diagAt(.e0032_bad_map, at.span, self.mapMsg(pr, &buf), pr.hint).err);
+        }
+        for (self.map.warned()) |pr| {
+            var buf: [128]u8 = undefined;
+            const at = self.map_at.items[pr.line orelse pr.other orelse 0];
+            const msg = self.pa.dupe(u8, self.mapMsg(pr, &buf)) catch return null;
+            self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = pr.hint }) catch return null;
+        }
+        return null;
+    }
+
+    fn mapMsg(self: *const Builder, pr: memmap.Problem, buf: []u8) []const u8 {
+        return if (pr.line != null and pr.other != null)
+            std.fmt.bufPrint(buf, "{s} with line {d}", .{ pr.msg, self.lines[self.map_at.items[pr.other.?].i].site.line }) catch pr.msg
         else if (pr.line == null)
-            std.fmt.bufPrint(&buf, "{s} with the parameter block (Y:0xFD80..0xFDFF at 0x1FF00)", .{pr.msg}) catch pr.msg
+            std.fmt.bufPrint(buf, "{s} with the parameter block (Y:0xFD80..0xFDFF at 0x1FF00)", .{pr.msg}) catch pr.msg
         else if (std.mem.eql(u8, pr.msg, "line lands on the program's P rows"))
-            std.fmt.bufPrint(&buf, "{s} (rows 0..0x{X} in every lane)", .{ pr.msg, pr.p_row }) catch pr.msg
+            std.fmt.bufPrint(buf, "{s} (rows 0..0x{X} in every lane)", .{ pr.msg, pr.p_row }) catch pr.msg
         else
             pr.msg;
-        return self.fail(at.i, diagAt(.e0032_bad_map, at.span, msg, pr.hint).err);
     }
 
     /// `.pass kind`: close the open pass, start the next at its base row.
