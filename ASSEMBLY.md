@@ -122,6 +122,9 @@ data directives.
 
 ```
 .mode 3                         # optional: the configure mode, before any pass (fact 960)
+                                # or, instead of .mode, the map's own lines:
+.map x address=0000-1fff base=0x10000
+.map y address=0000-25ff        # no base: x17 places it
 .pass init                      # an init pass: loads at row 0 (q0), arms in turn
 .xdata 0x100, 0x123456, -1      # host-written X for this pass (24-bit words)
 .ydata 0x40, 0xBEEF             # host-written Y for this pass (16-bit words)
@@ -141,6 +144,24 @@ data directives.
   (mode 0 0..0x1BFF, 1 0..0x11FF, 3 0..0x20FF, 5 0..0x37F) and `.ydata` in its
   16-bit Y range (mode 0 0..0x2E7F, 1 0..0x177F, 3 0..0x227F, 5 0..0x15FF),
   and `x17 play` runs with those maps (a different `--mode` is refused).
+  A mode is a preset map: `x17 map --mode N` prints its lines.
+- `.map SPACE address=LO-HI [base=B] [cells=2|4] [entry=E]` (optional, before
+  the first `.pass`, never with `.mode`): one line of the descriptor table the
+  host writes before the arm (fact 1188), in byuu's board format (bsnes's
+  `boards.bml`, a816.toml's `[map.N]`).  SPACE is `x` or `y`; LO and HI are
+  hex and cover whole 0x80-address blocks; `base` is the SRAM byte offset
+  (from 0x22020000) where LO lands, a multiple of 0x100; `cells` is the bytes
+  per address (X 4, Y 2 unless given); `entry` is 2..9 for X and 10..17 for Y
+  (the next free one unless given).  A line without a base is placed: a Y
+  line from address 0 at 0x18000, where the host keeps its ring, the rest in
+  the first free SRAM from 0x10000 up, then from 0 (spare P rows count).
+  Y:0xFD80..0xFDFF, the parameter block, is added at 0x1FF00 unless a line
+  maps it.  The map is refused (E0032) when two lines map the same address
+  (silicon drops those stores), when two lines or a line and the program's
+  rows share SRAM bytes (one would overwrite the other; x17 keeps X and Y
+  apart and does not model it), or when a space runs out of entries.
+  `.xdata` must then sit in the X lines and `.ydata` in the 2-byte Y lines,
+  `x17 image` prints the table, and the image carries it.
 - `.pass init` / `.pass decoder`: init passes come first, in load order;
   at most one decoder, last.  A source with no `.pass` is one init pass.
   Every pass needs at least one bundle.  Labels are q values, so a decoder
@@ -165,7 +186,7 @@ data directives.
 4   u16 version = 1
 6   u16 section count
 8   sections, back to back:
-      u8  kind     1 P, 2 X, 3 Y, 4 param, 5 mode
+      u8  kind     1 P, 2 X, 3 Y, 4 param, 5 mode, 6 map
       u8  pass     init passes 0..N-1 in load order, 0xFF the decoder
       u16 0
       u32 addr     P: first row; X, Y, param: first word address
@@ -175,7 +196,9 @@ data directives.
 ```
 
 A mode section (from `.mode N`) comes first: pass 0xFF, addr = the mode,
-count 0, no payload.  Images without `.mode` have none.
+count 0, no payload.  Images without `.mode` have none.  A map section (from
+`.map` lines) comes first instead: pass 0xFF, addr 0, count 18, the
+descriptor table's words, entry 0 first.  `x17 map file.x17i` prints it.
 
 Sections come pass by pass: each pass's P, then its data blocks in source
 order.  A P section runs from the pass's base row through its two zero
