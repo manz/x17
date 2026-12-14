@@ -7590,7 +7590,8 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     var pbuf: [8]u32 = undefined;
     while (i < syllables.len) : (bundles_run += 1) {
         if (bundles_run >= max_bundles) return RunError.RunawayProgram;
-        // 1191c, 1192a: a taken jump (any break from straight-line order) refills the fetch-ahead window.
+        // 1191c, 1192a, 1193: a taken jump (any break from straight-line order) refills the fetch-ahead
+        // window; a jump not taken keeps it.
         if (i != next_seq) state.p_flow +%= 1;
         const head = state.fetch(syllables, i);
         // Each syllable sits in lane (position mod 4) (fact 21).
@@ -10611,15 +10612,18 @@ test "lines over the same SRAM bytes see each other's stores (1186, 1191)" {
     try testing.expectEqual(@as(?u32, 0x7788), st.getX(1).? & 0xFFFF);
 }
 
-test "a taken jump refetches: a rewrite 10 syllables on runs new when jumped to (1192a)" {
+test "only a taken jump refetches: a rewrite 10 syllables on runs new when jumped to (1192a, 1193)" {
     const gpa = testing.allocator;
     const halt = (try asm_mod.assembleOne("x17.halt"));
-    for ([_]bool{ false, true }) |jump| {
+    // p0 reads 1: mode 1 always jumps, mode 3 on p0 jumps, mode 2 on p0 never does (94).
+    for ([_]struct { mode: ?u32, s3: u32 }{
+        .{ .mode = null, .s3 = 5 }, .{ .mode = 1, .s3 = 7 }, .{ .mode = 3, .s3 = 7 }, .{ .mode = 2, .s3 = 5 },
+    }) |c| {
         var prog: [0x110]u32 = @splat(0x40000005);
         const store_end = 0x100 - 11; // 10 syllables between
         prog[store_end - 1] = 0x2007C00F;
         prog[store_end] = 0x20038000 | 5 << 21;
-        if (jump) prog[store_end + 1] = 0x4020000B | (0x100 - (store_end + 1)) << 5; // jmp q0x100, two delay nops
+        if (c.mode) |m| prog[store_end + 1] = 0x4000000B | m << 21 | (0x100 - (store_end + 1)) << 5; // jmp q0x100 on p0
         prog[0x100] = 0xCA6000AB; // ldi s3, #5
         @memcpy(prog[0x101 .. 0x101 + halt.slice().len], halt.slice());
         var t = memmap.presetTable(0).?;
@@ -10629,7 +10633,7 @@ test "a taken jump refetches: a rewrite 10 syllables on runs new when jumped to 
         st.e[1] = 0xF000;
         st.s[5] = 0x00EB;
         _ = try runFrom(gpa, &st, &prog, 0, 10_000);
-        try testing.expectEqual(@as(u32, if (jump) 7 else 5), st.s[3]);
+        try testing.expectEqual(c.s3, st.s[3]);
     }
 }
 

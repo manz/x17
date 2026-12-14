@@ -784,8 +784,9 @@ on runs new. The window counts syllables, not bundles (seven 3-syllable bundles,
 the rewrite; six, 18, do not). Nothing measured makes such stores illegal; they are only late.
 
 A taken jump refetches (§1192): a rewrite 10 syllables past the store runs new when a jump lands on
-it, and so does one 9 syllables on reached by a jump back. A jump not taken is unmeasured; x17
-treats only a taken jump, or any other break from straight-line order, as a refetch.
+it, and so does one 9 syllables on reached by a jump back. A conditional jump not taken keeps the
+fetched syllables, even one whose target lies elsewhere (§1193): the refetch follows the jump being
+taken, not the jump bundle.
 
 ### What a program sees
 
@@ -837,7 +838,6 @@ treats only a taken jump, or any other break from straight-line order, as a refe
 ### Open
 
 - What entries 0 and 1 take: a live word there stops the program (§1188).
-- Whether a conditional jump not taken refetches after a store over code (§1192).
 - How the host sees modes 1, 3 and 5's windows; mode 5's map is table-only.
 - Mode numbers other than 0, 1, 3 and 5: the host leaves the table as its template, with no X
   entry and no parameter block. Undefined.
