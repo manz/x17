@@ -761,18 +761,19 @@ row 0, so a store there overwrites q0) and Y:0xC000..0xFFFF are X's cells, low h
 
 ### Bytes and cells
 
-A store writes only part of a 4-byte cell (§1191):
+A store writes min(cell, 3) bytes of its value, little-endian, and never byte 3 (§1191, §1192).
+A Y read is 16 bits, sign-extended; an X read takes its cell's bytes.
 
-| Cell | A store writes | Reads |
+| Cell | A store writes | A read gives |
 |---|---|---|
-| X, 4 bytes | bytes 0..2, the 24-bit value little-endian; byte 3 is never written | bytes 0..2 |
-| Y, 4 bytes (a window) | the same 24 bits, byte 3 kept | 16 bits, as every Y read (§700) |
-| Y, 2 bytes | exactly its 2 bytes; the neighbours are untouched | its 2 bytes |
+| X, 4 bytes | bytes 0..2, the 24-bit value; byte 3 is never written | bytes 0..2 |
+| X, 2 bytes (b set on an X entry) | bytes 0..1, the low 16 bits | the 2 bytes, zero-extended (0x8011 reads 0x008011) |
+| Y, 4 bytes (a window) | bytes 0..2, byte 3 kept | bytes 0..1, sign-extended; bytes 2 and 3 are ignored |
+| Y, 2 bytes | exactly its 2 bytes; the neighbours are untouched | the 2 bytes, sign-extended (0x8011 reads 0xFF8011) |
 
 So where two lines share SRAM, a store through one shows through the other a byte at a time: an
 X store of 0x123456 under a 2-byte Y line over the same bytes reads back through Y as 0x3456 and,
-at the next address, 0x12 under whatever byte 3 held. An X line with 2-byte cells
-(b set on entries 2..9) is unmeasured.
+at the next address, 0x12 under whatever byte 3 held.
 
 ### Stores over code
 
@@ -782,8 +783,9 @@ the store's last syllable: a rewrite that close runs as the old code, and one 21
 on runs new. The window counts syllables, not bundles (seven 3-syllable bundles, 21 syllables, see
 the rewrite; six, 18, do not). Nothing measured makes such stores illegal; they are only late.
 
-What a jump or a loop back does to the fetched syllables is unmeasured. x17 assumes any break from
-straight-line order refetches, so a rewrite behind a taken jump is seen.
+A taken jump refetches (§1192): a rewrite 10 syllables past the store runs new when a jump lands on
+it, and so does one 9 syllables on reached by a jump back. A jump not taken is unmeasured; x17
+treats only a taken jump, or any other break from straight-line order, as a refetch.
 
 ### What a program sees
 
@@ -810,7 +812,7 @@ straight-line order refetches, so a rewrite behind a taken jump is seen.
 - Under a table whose lines share SRAM, with each other or with P, x17 keeps the 128 KB SRAM byte
   by byte. A store writes its cell's bytes as above, and every other X / Y address and P syllable
   over those bytes sees them; a P rewrite runs once 21 syllables lie between it and the store, or
-  the run has jumped. A table with no shared bytes keeps each address's word on its own, which
+  a taken jump has refetched. A table with no shared bytes keeps each address's word on its own, which
   gives the same results faster.
 - `.mode N` (N = 0, 1, 3 or 5) in an image source picks a preset; the image carries it as a
   kind-5 section. `.map` lines give a table of the source's own, in byuu's board format:
@@ -835,8 +837,7 @@ straight-line order refetches, so a rewrite behind a taken jump is seen.
 ### Open
 
 - What entries 0 and 1 take: a live word there stops the program (§1188).
-- An X line with 2-byte cells; the top byte a Y read of a 4-byte cell sees.
-- What a taken jump does to the 20 fetched syllables after a store over code (§1191).
+- Whether a conditional jump not taken refetches after a store over code (§1192).
 - How the host sees modes 1, 3 and 5's windows; mode 5's map is table-only.
 - Mode numbers other than 0, 1, 3 and 5: the host leaves the table as its template, with no X
   entry and no parameter block. Undefined.
