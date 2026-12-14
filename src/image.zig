@@ -7,7 +7,7 @@
 //!   4   u16 version (1)
 //!   6   u16 section count
 //!   8   sections, back to back:
-//!         u8  kind      1 P, 2 X, 3 Y, 4 param, 5 mode
+//!         u8  kind      1 P, 2 X, 3 Y, 4 param, 5 mode, 6 map
 //!         u8  pass      init passes 0..N-1 in load order, 0xFF the decoder
 //!         u16 0
 //!         u32 addr      P: first row; X, Y, param: first word address
@@ -17,7 +17,9 @@
 //!                       X: count u32 (24-bit); Y, param: count u32 (16-bit)
 //!
 //! A mode section (`.mode N`, fact 960) has pass 0xFF, addr = the configure mode and count 0;
-//! when present it is the first section.
+//! when present it is the first section.  A map section (`.map` lines, fact 1188) has pass 0xFF,
+//! addr 0 and count 18: the descriptor table the host writes before the arm, entry 0 first.  An
+//! image has one or the other, or neither.
 //!
 //! Sections come pass by pass in load order: each pass's P, then its X, Y and
 //! param blocks in source order.  A P section runs from the pass's base row
@@ -30,12 +32,13 @@ const std = @import("std");
 const asm_mod = @import("asm");
 
 const layout = asm_mod.layout;
+const memmap = asm_mod.memmap;
 
 pub const magic = "X17I";
 pub const version: u16 = 1;
 pub const decoder_pass: u8 = 0xFF;
 
-pub const SectionKind = enum(u8) { p = 1, x = 2, y = 3, param = 4, mode = 5 };
+pub const SectionKind = enum(u8) { p = 1, x = 2, y = 3, param = 4, mode = 5, map = 6 };
 
 pub const Section = struct {
     kind: SectionKind,
@@ -83,6 +86,11 @@ pub fn write(gpa: std.mem.Allocator, prog: *const asm_mod.Program) ![]u8 {
         try putSection(gpa, &out, .{ .kind = .mode, .pass = decoder_pass, .addr = m, .count = 0, .words = &.{} });
         count += 1;
     }
+    if (prog.custom_map) {
+        const t = prog.table.?;
+        try putSection(gpa, &out, .{ .kind = .map, .pass = decoder_pass, .addr = 0, .count = memmap.entries, .words = &t });
+        count += 1;
+    }
     for (prog.passes, 0..) |*pass, i| {
         const p_rows = try rows(gpa, pass);
         defer gpa.free(p_rows);
@@ -128,6 +136,18 @@ pub const Image = struct {
     pub fn mode(self: *const Image) ?u8 {
         for (self.sections) |s| if (s.kind == .mode) return std.math.cast(u8, s.addr);
         return null;
+    }
+
+    /// Whether the image carries its own descriptor table (`.map` lines).
+    pub fn hasMap(self: *const Image) bool {
+        for (self.sections) |s| if (s.kind == .map) return true;
+        return false;
+    }
+
+    /// The descriptor table the image runs under: its map section, else its mode's preset.
+    pub fn table(self: *const Image) ?memmap.Table {
+        for (self.sections) |s| if (s.kind == .map and s.words.len == memmap.entries) return s.words[0..memmap.entries].*;
+        return memmap.presetTable(self.mode() orelse return null);
     }
 };
 

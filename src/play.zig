@@ -44,8 +44,8 @@ pub const Options = struct {
     p_entry: u16 = 0,
     /// The q whose x00 ctl 0x0F park ends a packet (990); null resumes every park.
     packet_end_at: ?usize = null,
-    /// The configure mode whose Y map the DSP sees (fact 960); null takes the x17i's `.mode`,
-    /// and with neither Y stays flat.
+    /// The configure mode whose map the DSP sees (fact 960); null takes the x17i's table (its
+    /// `.map` lines or `.mode`), and with neither X and Y stay flat.
     mode: ?u8 = null,
     /// When set, start from a dirty engine (State.poisonWith); a nonzero p_entry still sets p.
     poison: ?u64 = null,
@@ -372,7 +372,7 @@ fn loadData(gpa: std.mem.Allocator, state: *emu.State, prog: []u32, img: *const 
         .p => image.placeRows(prog, sec),
         .x => for (sec.words, 0..) |w, k| try state.x_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
         .y, .param => for (sec.words, 0..) |w, k| try state.y_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
-        .mode => {},
+        .mode, .map => {},
     };
 }
 
@@ -421,10 +421,9 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;
-    if (opts.mode orelse img.mode()) |m| {
-        h.state.y_map = host_mod.yMap(m) orelse return error.UnknownMode;
-        h.state.x_map = host_mod.xMap(m) orelse return error.UnknownMode;
-    }
+    if (opts.mode) |m| {
+        h.state.map = host_mod.modeTable(m) orelse return error.UnknownMode;
+    } else h.state.map = img.table();
     if (opts.poison) |seed| h.state.poisonWith(seed);
     if (opts.poison == null or opts.p_entry != 0) for (1..16) |k| {
         h.state.p[k] = @intCast((opts.p_entry >> @intCast(k)) & 1);
@@ -1188,6 +1187,37 @@ test "an x17i's .mode sets the Y map play runs with (960)" {
     defer r.deinit(gpa);
     try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x2da3]=0x0") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "s3 ") == null);
+}
+
+test "an x17i's .map lines carry its table, and play runs under it (1188, 1190)" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.map x address=0000-1fff base=0x10000
+        \\.map x address=2000-247f base=0x1d000
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        lde e8, #0x2600
+        \\        x19.ld s4, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    try testing.expect(img.hasMap());
+    try testing.expectEqual(@as(?u8, null), img.mode());
+    const t = img.table().?;
+    try testing.expectEqual(@as(u32, 0x85409040), t[3]);
+    try testing.expectEqual(@as(u32, 0xC6009600), t[10]);
+    // The host writes both; the DSP sees Y:0x25FF and reads Y:0x2600, past the map, as 0.
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{ .{ .addr = 0x25FF, .value = 0x1234 }, .{ .addr = 0x2600, .value = 0x5678 } }, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x2600]=0x0") != null);
 }
 
 test "play --stop-at stops before the first decoder bundle at q and dumps the state" {

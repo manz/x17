@@ -102,10 +102,8 @@ pub const Error = emu.RunError || error{
     OverwroteOwnedBuffer,
 };
 
-/// The DSP's Y map per configure mode (fact 960); see asm.layout.yMap.
-pub const yMap = asm_mod.layout.yMap;
-/// The DSP's X map per configure mode (fact 961); see asm.layout.xMap.
-pub const xMap = asm_mod.layout.xMap;
+/// A configure mode's descriptor table (facts 960, 961, 1188); see asm.memmap.
+pub const modeTable = asm_mod.memmap.presetTable;
 
 pub const Host = struct {
     gpa: std.mem.Allocator,
@@ -321,7 +319,7 @@ test "reconfigure drops the stream enable and the unread stream, and keeps regis
 }
 
 test "the mode maps drop stores outside them and read them as 0 (960, 961)" {
-    var st: emu.State = .{ .y_map = yMap(3).? };
+    var st: emu.State = .{ .map = modeTable(3).? };
     defer st.deinit(testing.allocator);
     const in_map = [_]u32{ 0x0100, 0x2200, 0x227F, 0x2400, 0x2402, 0x267F, 0xFD90 };
     const out_map = [_]u32{ 0x2280, 0x23FF, 0x2680, 0x2D00, 0x2DA3, 0x2E00, 0x2E80 };
@@ -329,18 +327,16 @@ test "the mode maps drop stores outside them and read them as 0 (960, 961)" {
     for (in_map, 0..) |a, k| try testing.expectEqual(@as(?u32, 0x1100 + @as(u32, @intCast(k))), st.getY(a));
     for (out_map) |a| try testing.expectEqual(@as(?u32, 0), st.getY(a));
     // X (961): mode 3 is entries 2 and 3, 0..0x20FF; mode 1 stops at 0x11FF.
-    st.x_map = xMap(3).?;
     try st.putX(testing.allocator, 0x20FF, 7);
     try st.putX(testing.allocator, 0x2100, 8);
     try testing.expectEqual(@as(?u32, 7), st.getX(0x20FF));
     try testing.expectEqual(@as(?u32, 0), st.getX(0x2100));
-    st.x_map = xMap(1).?;
+    st.map = modeTable(1).?;
     try testing.expect(st.xMapped(0x11FF) and !st.xMapped(0x1200));
-    st.x_map = xMap(0).?;
+    st.map = modeTable(0).?;
     try testing.expect(st.xMapped(0x1BFF) and !st.xMapped(0x1C00));
     // Mode 0 is 760's flat Y below 0x2F00.
-    try testing.expectEqual(@as(?[]const [2]u32, null), yMap(2));
-    st.y_map = yMap(0).?;
+    try testing.expectEqual(@as(?asm_mod.memmap.Table, null), modeTable(2));
     try testing.expect(st.yMapped(0x2EFF) and !st.yMapped(0x2F00) and st.yMapped(0xFDFF));
 }
 

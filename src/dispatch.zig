@@ -33,6 +33,7 @@ pub const top = [_]Verb{
     .{ .name = "asm", .help = "assemble a .sm file; prints hex syllables", .run = &cmdAsm },
     .{ .name = "image", .help = "assemble passes + host data into an x17 image (+ debug sidecar)", .run = &cmdImage },
     .{ .name = "run", .help = "assemble + execute a .sm file; prints s/Y state", .run = &cmdRun },
+    .{ .name = "map", .help = "print the descriptor table an image, a source or a mode runs under, as map lines", .run = &cmdMap },
     .{ .name = "patch", .help = "copy an x17 image with a halt + 2 nops at a decoder q", .run = &cmdPatch },
     .{ .name = "play", .help = "run an x17 image over a packet file through the host model; writes PCM", .run = &cmdPlay },
     .{ .name = "fmt", .help = "format .sm files in place (--check: report only)", .run = &cmdFmt },
@@ -282,6 +283,73 @@ fn cmdImage(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !voi
     for (prog.passes, 0..) |*pass, i| {
         try out.print("pass {d} {s}: rows 0x{x}..0x{x}, {d} syllables, {d} data blocks\n", .{ i, @tagName(pass.kind), pass.base_row, pass.endRow(), pass.syllables.len, pass.data.len });
     }
+    if (prog.custom_map) {
+        try out.writeAll("map:\n");
+        try asm_mod.memmap.render(out, &prog.table.?);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Verb: map
+// ---------------------------------------------------------------------------
+
+const map_params = clap.parseParamsComptime(
+    \\-h, --help               show help for `x17 map`
+    \\    --mode <usize>       a configure mode's preset (0, 1, 3 or 5) instead of a file
+    \\<str>                    an image (.x17i) or a source (.sm)
+    \\
+);
+
+fn cmdMap(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
+    var iter: SliceIter = .{};
+    var parsed = try parseVerb(&map_params, gpa, args, "map", out, &iter);
+    defer parsed.deinit();
+    if (parsed.args.help != 0 or (parsed.args.mode == null and parsed.positionals[0] == null)) {
+        try out.writeAll("usage: x17 map (--mode N | <file.x17i> | <file.sm>)\n");
+        return;
+    }
+    const memmap = asm_mod.memmap;
+    if (parsed.args.mode) |m| {
+        const t = memmap.presetTable(std.math.cast(u8, m) orelse 0xFF) orelse {
+            try out.print("map: no map for mode {d}; known modes are 0, 1, 3 and 5\n", .{m});
+            return error.InvalidArgument;
+        };
+        try out.print("map: mode{d}\n", .{m});
+        return memmap.render(out, &t);
+    }
+    const path = parsed.positionals[0].?;
+    const bytes = readFileMax(gpa, path, 64 * 1024 * 1024) catch |e| {
+        try out.print("map: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
+        return e;
+    };
+    defer gpa.free(bytes);
+    if (std.mem.startsWith(u8, bytes, image_mod.magic)) {
+        var img = image_mod.parse(gpa, bytes) catch |e| {
+            try out.print("map: '{s}' is not an x17 image: {s}\n", .{ path, @errorName(e) });
+            return e;
+        };
+        defer img.deinit(gpa);
+        const t = img.table() orelse {
+            try out.print("map: '{s}' gives no map: X and Y run flat\n", .{path});
+            return;
+        };
+        try out.print("map: {s}\n", .{path});
+        return memmap.render(out, &t);
+    }
+    var prog = switch (try asm_mod.assembleProgram(gpa, bytes, .{ .path = path, .loader = .{ .load = loadInclude } })) {
+        .ok => |p| p,
+        .err => |fe| {
+            try renderFileError(fe, path, out);
+            return error.AssemblyFailed;
+        },
+    };
+    defer prog.deinit();
+    const t = prog.table orelse {
+        try out.print("map: '{s}' gives no map: X and Y run flat\n", .{path});
+        return;
+    };
+    try out.print("map: {s}\n", .{path});
+    try memmap.render(out, &t);
 }
 
 // ---------------------------------------------------------------------------
@@ -355,7 +423,7 @@ const play_params = clap.parseParamsComptime(
     \\    --poison <usize>     start dirty: registers, p and unstored X / Y words read as junk from this seed
     \\    --chain <usize>      play the image N times on one engine, each track reconfigured over the last one's state
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each
-    \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: .mode from the x17i, else 0); outside it stores drop and loads read 0
+    \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: the x17i's .map lines or .mode, else 0); outside it stores drop and loads read 0
     \\    --configure-arm      945's arming: one run at configure, packet 1 only queued, then one run per packet
     \\    --restart-each       every packet's run enters at the arm entry on its own packet; the --packet-end-at wait ends it
     \\    --warm-host <str>    a 64 KiB mode-0 host view of X and Y (0x22030000..) written before the first packet, before -x / -y
@@ -531,15 +599,21 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     defer gpa.free(pkts);
 
     const img_mode = img.mode();
-    const mode: u8 = if (parsed.args.mode) |m| std.math.cast(u8, m) orelse 0xFF else img_mode orelse 0;
-    if (host_mod.yMap(mode) == null) {
-        try out.print("play: no Y map for mode {d}; known modes are 0, 1, 3 and 5\n", .{parsed.args.mode orelse mode});
+    if (img.hasMap() and parsed.args.mode != null) {
+        try out.print("play: --mode {d} but the image carries its own map ('.map' lines)\n", .{parsed.args.mode.?});
         return error.InvalidArgument;
     }
-    if (img_mode) |im| if (im != mode) {
-        try out.print("play: --mode {d} but the image is built for mode {d}\n", .{ mode, im });
-        return error.InvalidArgument;
-    };
+    const mode: ?u8 = if (img.hasMap()) null else if (parsed.args.mode) |m| std.math.cast(u8, m) orelse 0xFF else img_mode orelse 0;
+    if (mode) |md| {
+        if (host_mod.modeTable(md) == null) {
+            try out.print("play: no map for mode {d}; known modes are 0, 1, 3 and 5\n", .{parsed.args.mode orelse md});
+            return error.InvalidArgument;
+        }
+        if (img_mode) |im| if (im != md) {
+            try out.print("play: --mode {d} but the image is built for mode {d}\n", .{ md, im });
+            return error.InvalidArgument;
+        };
+    }
     var tl: play_mod.TrapList = .{ .gpa = gpa };
     defer tl.deinit();
     var tracer: play_mod.Tracer = .{ .gpa = gpa, .out = out, .left = parsed.args.trace orelse 0, .from = parsed.args.@"trace-from" };
