@@ -15,8 +15,8 @@
 //!
 //! Entries 0 and 1 are P windows, the same word (fact 1195): with neither live the engine fetches
 //! all of q0..0x7FFF; a live one fetches its blocks' q from q + 0x40 * base (mod 0x8000), b
-//! ignored.  Outside every window, or under two, the fetch is undefined, and a = 1 with c = 1
-//! stops the pc a few syllables past the arm.
+//! ignored.  Outside every window, or under two, the fetch is undefined, and under a = 1 with
+//! c = 1 nothing stores and the run never completes.
 //!
 //! Map lines take byuu's board format (bsnes's boards.bml, as a816.toml's `[map.N]`):
 //!
@@ -164,7 +164,8 @@ pub const PFetch = union(enum) {
     outside,
     /// Two windows cover q: the address drops and the program runs away.
     doubled,
-    /// An entry with a = 1 and c = 1: the pc stops a few syllables past the arm.
+    /// An entry with a = 1 and c = 1: fetch delivers nothing usable, nothing stores, the run never
+    /// completes (the pc creeps some 18 syllables on).
     stopped,
 };
 
@@ -400,9 +401,11 @@ fn overlapping(a_lo: u32, a_n: u32, b_lo: u32, b_n: u32) bool {
     return a_lo < b_lo + b_n and b_lo < a_lo + a_n;
 }
 
-/// Bytes of lane `l` the program holds: rows 0..p_rows-1, 4 bytes a row.
+/// Bytes of lane `l % 4` the program holds, in the SRAM's first half for l < 4 and its second
+/// for l >= 4 (fact 1195): rows 0..p_rows-1, 4 bytes a row, rows 0x1000 on in the second half.
 fn programSpan(l: u32, p_rows: u32) [2]u32 {
-    return .{ l * lane_bytes, 4 * p_rows };
+    const rows_in: u32 = if (l < lanes) @min(p_rows, 0x1000) else p_rows -| 0x1000;
+    return .{ (l / lanes) * 0x10000 + (l % lanes) * lane_bytes, 4 * rows_in };
 }
 
 /// Build a table from map lines.  `p_rows` is how many P rows the program holds (0..p_rows-1 in
@@ -510,9 +513,9 @@ fn idx(m: *const Map, i: usize) ?usize {
 
 fn sramFreeAll(m: *const Map, self_i: usize, start: u32, n: u32, p_rows: u32) bool {
     if (start + n > sram_bytes) return false;
-    for (0..lanes) |l| {
+    for (0..2 * lanes) |l| {
         const p = programSpan(@intCast(l), p_rows);
-        if (overlapping(start, n, p[0], p[1])) return false;
+        if (p[1] != 0 and overlapping(start, n, p[0], p[1])) return false;
     }
     for (m.slice(), 0..) |o, j| {
         if (j == self_i or o.space == .p) continue;
@@ -524,9 +527,9 @@ fn sramFreeAll(m: *const Map, self_i: usize, start: u32, n: u32, p_rows: u32) bo
 /// Whether line i at [start, start+n) hits the program or another placed line.  `before`: only
 /// lines ahead of it (the given-base pass, so each pair is reported once, from the later line).
 fn collision(m: *const Map, i: usize, start: u32, n: u32, p_rows: u32, before: bool) ?Problem {
-    for (0..lanes) |l| {
+    for (0..2 * lanes) |l| {
         const p = programSpan(@intCast(l), p_rows);
-        if (overlapping(start, n, p[0], p[1]))
+        if (p[1] != 0 and overlapping(start, n, p[0], p[1]))
             return .{ .line = idx(m, i), .msg = "line lands on the program's P rows", .hint = "a store there rewrites code, seen 21 syllables on (fact 1191); move its base past the program's rows if that is not meant", .p_row = p_rows -| 1 };
     }
     for (m.slice(), 0..) |o, j| {
@@ -553,7 +556,7 @@ pub fn render(w_: *std.Io.Writer, t: *const Table) !void {
         });
     }
     for (t[0..2], 0..) |w, i| if (w >> 31 == 1 and (w >> 29) & 1 == 1)
-        try w_.print("; entry {d} = {X:0>8}: a and c set, the pc stops past the arm (fact 1195)\n", .{ i, w });
+        try w_.print("; entry {d} = {X:0>8}: a and c set, nothing stores and the run never completes (fact 1195)\n", .{ i, w });
 }
 
 // ---------------------------------------------------------------------------

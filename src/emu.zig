@@ -389,7 +389,8 @@ pub const State = struct {
 
     /// Logical syllable q of a run over `prog` (runFrom's pc): through the table's P windows
     /// (fact 1195), then `fetch` within the program and `sramSyllable` past it.  Null past the
-    /// program where nothing was loaded or stored: x17 ends the run there.
+    /// program where nothing was loaded or stored below q0x4000 (a short program array): x17
+    /// ends the run there; above, such zeros run away (fact 1184).
     pub fn syllableAt(self: *const State, prog: []const u32, q: usize) RunError!?u32 {
         const t = &(self.map orelse return if (q < prog.len) self.fetch(prog, q) else null);
         const pq: usize = if (memmap.pStock(t)) blk: {
@@ -401,7 +402,8 @@ pub const State = struct {
             .doubled => return RunError.RunawayProgram,
         };
         if (pq < prog.len) return self.fetch(prog, pq);
-        return self.sramSyllable(@intCast(pq));
+        // 1184, 1195: past q0x3FFF, bytes nothing wrote are zeros, and silicon runs away on them.
+        return self.sramSyllable(@intCast(pq)) orelse if (pq >= 0x4000) RunError.RunawayProgram else null;
     }
 
     /// Physical syllable q past the program (fact 1195: P runs on into X / Y SRAM): its bytes as
@@ -7664,7 +7666,8 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     const p_len = pLen(state, syllables);
     const stock = if (state.map) |*t| memmap.pStock(t) else true;
     if (state.map) |*t| if (memmap.pFetch(t, 0) == .stopped) {
-        // a = 1 with c = 1 in entry 0 or 1: the pc stops a few syllables past the arm, no completion.
+        // a = 1 with c = 1 in entry 0 or 1: fetch delivers nothing usable; the pc creeps some
+        // 18 syllables on, nothing stores and the run never completes.
         state.silent_stop = true;
         return 0;
     };
@@ -10776,14 +10779,24 @@ fn pWindow(base: u32, first: u32, last: u32) u32 {
 
 test "under the stock table P runs on into X: an arm at q0x4040 runs what the host wrote there (1195)" {
     const gpa = testing.allocator;
-    var code: [8]u32 = @splat(0x40000005);
+    // The halt's shadow fetches past it: nops there, not zeros (which run away, 1184).
+    var code: [16]u32 = @splat(0x40000005);
     try putLdiHalt(&code, 0, 5);
     var prog: [0x4000]u32 = @splat(0x40000005);
     var st: State = .{ .map = memmap.presetTable(0).? };
     defer st.deinit(gpa);
     st.cur_prog = &prog;
     // Mode 0's X:a is SRAM 0x10000 + 4a, P's second half: q0x4040 is X:0x10, q0x4042 X:0x1010.
-    for (code, 0..) |w, k| try st.hostPutX(gpa, (memmap.pSramByte(0x4040 + @as(u32, @intCast(k))) - 0x10000) / 4, w);
+    // Lanes 0 and 1 of that half are X's cells, lanes 2 and 3 Y's halfwords (Y:a at 0x18000 + 2a).
+    for (code, 0..) |w, k| {
+        const b = memmap.pSramByte(0x4040 + @as(u32, @intCast(k)));
+        if (b < 0x18000) {
+            try st.hostPutX(gpa, (b - 0x10000) / 4, w);
+        } else {
+            try st.hostPutY(gpa, (b - 0x18000) / 2, w & 0xFFFF);
+            try st.hostPutY(gpa, (b - 0x18000) / 2 + 1, w >> 16);
+        }
+    }
     try testing.expectEqual(@as(?u32, 0xCA6000AB), st.getX(0x10));
     _ = try runFrom(gpa, &st, &prog, 0x4040, 1000);
     try testing.expectEqual(@as(u32, 5), st.s[3]);
