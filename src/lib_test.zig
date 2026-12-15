@@ -5906,6 +5906,7 @@ test "the ISA sources quote no image provenance" {
         .{ .path = "PROBES.md", .text = @embedFile("PROBES.md") },
         .{ .path = "src/host.zig", .text = @embedFile("host.zig") },
         .{ .path = "src/asm.zig", .text = @embedFile("asm.zig") },
+        .{ .path = "src/memmap.zig", .text = @embedFile("memmap.zig") },
         .{ .path = "src/disasm.zig", .text = @embedFile("disasm.zig") },
         .{ .path = "src/image.zig", .text = @embedFile("image.zig") },
         .{ .path = "src/doc.zig", .text = @embedFile("doc.zig") },
@@ -9016,7 +9017,7 @@ test "image: init pass then decode arm from one x17 image" {
             .p => image.placeRows(p, sec),
             .x => for (sec.words, 0..) |w, k| try state.x_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w),
             .y, .param => for (sec.words, 0..) |w, k| try state.y_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w),
-            .mode => {},
+            .mode, .map => {},
         }
     }
     try runImagePass(gpa, &state, p, pass.?);

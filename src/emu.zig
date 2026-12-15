@@ -117,11 +117,10 @@ pub const State = struct {
     on_bundle: ?BundleHook = null,
     /// When set, X / Y reads are logged here (`x17 play --trace`).
     read_log: ?*ReadLog = null,
-    /// When set (`x17 play --mode`), the DSP's Y map as inclusive [lo, hi] ranges (fact 960):
-    /// outside it a store is dropped and a load reads 0.  Null: flat Y.
-    y_map: ?[]const [2]u32 = null,
-    /// The DSP's X map the same way (fact 961).  Null: flat X.
-    x_map: ?[]const [2]u32 = null,
+    /// When set (an x17i's map, or `x17 play --mode`), the descriptor table the DSP's X and Y
+    /// go through (fact 1188): where no live entry, or two of them, cover an address a store is
+    /// dropped and a load reads 0.  Null: flat X and Y.
+    map: ?asm_mod.memmap.Table = null,
     /// When set (`x17 play --poison`), X / Y words nothing stored read as junk from this seed.
     poison: ?u64 = null,
     /// When set, X / Y stores are logged here with the word they replace (`x17 play --trace`).
@@ -190,18 +189,16 @@ pub const State = struct {
         return if (v) |w| w & 0xFFFF else null;
     }
 
-    /// Whether the DSP sees X:[addr] under the current map (fact 961).
+    /// Whether the DSP sees X:[addr] under the current map (facts 961, 1188).
     pub fn xMapped(self: *const State, addr: u32) bool {
-        const m = self.x_map orelse return true;
-        for (m) |r| if (addr >= r[0] and addr <= r[1]) return true;
-        return false;
+        const t = &(self.map orelse return true);
+        return asm_mod.memmap.resolve(t, .x, addr) != null;
     }
 
-    /// Whether the DSP sees Y:[addr] under the current map (fact 960).
+    /// Whether the DSP sees Y:[addr] under the current map (facts 960, 1188).
     pub fn yMapped(self: *const State, addr: u32) bool {
-        const m = self.y_map orelse return true;
-        for (m) |r| if (addr >= r[0] and addr <= r[1]) return true;
-        return false;
+        const t = &(self.map orelse return true);
+        return asm_mod.memmap.resolve(t, .y, addr) != null;
     }
 
     /// The host's view of Y: what was stored, never logged or poisoned (the host protocol

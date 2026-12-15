@@ -777,11 +777,21 @@ row 0, so a store there overwrites q0) and Y:0xC000..0xFFFF are X's cells, low h
 
 ### In x17
 
-- `.mode N` (N = 0, 1, 3 or 5) in an image source records the mode; the image carries it as a
-  kind-5 section. With it, `.xdata` must sit in that mode's X map and `.ydata` in its 16-bit Y
-  range (ASSEMBLY.md).
-- `x17 play` runs with the mode the x17i records, or `--mode N` (default 0). Its X and Y maps drop
-  stores and read 0 outside the table's entries 2 and 3 (X) and 10, 11 and 12 (Y).
+- x17 models the table, not the modes: X and Y go through the descriptor words with this
+  chapter's rules (an address no live entry covers, or two entries cover, stores nowhere and
+  reads 0). The four modes are presets of that table, and `x17 map --mode N` prints their lines.
+- `.mode N` (N = 0, 1, 3 or 5) in an image source picks a preset; the image carries it as a
+  kind-5 section. `.map` lines give a table of the source's own, in byuu's board format:
+
+      .map x address=0000-1fff base=0x10000
+      .map x address=2000-247f base=0x1d000
+      .map y address=0000-25ff
+
+  x17 numbers the entries, places a line without a base (a Y line from 0 at 0x18000, the
+  rest in free SRAM past the program's rows), adds the parameter block, and refuses a map
+  silicon would mangle (ASSEMBLY.md). The image carries the 18 words as a kind-6 section.
+- `.xdata` and `.ydata` must sit in the map. `x17 play` runs under the x17i's table, or
+  `--mode N` (default 0) for an image without one.
 
 ### Open
 

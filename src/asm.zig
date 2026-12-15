@@ -29,6 +29,8 @@
 const std = @import("std");
 const isa = @import("isa");
 const expand = @import("expand.zig");
+/// Memory maps: the descriptor table, map lines and the mode presets (chapter 12).
+pub const memmap = @import("memmap.zig");
 
 pub const AsmError = error{
     AssemblyFailed,
@@ -82,6 +84,7 @@ pub const ErrorCode = enum {
     e0029_form_collision,
     e0030_bad_placement,
     e0031_data_range,
+    e0032_bad_map,
 
     pub fn text(c: ErrorCode) []const u8 {
         return switch (c) {
@@ -116,6 +119,7 @@ pub const ErrorCode = enum {
             .e0029_form_collision => "E0029",
             .e0030_bad_placement => "E0030",
             .e0031_data_range => "E0031",
+            .e0032_bad_map => "E0032",
         };
     }
 };
@@ -652,8 +656,9 @@ pub const Env = struct {
     sizing: bool = false,
     /// An image build: `.pass`, `.xdata`, `.ydata` and `.param` are allowed.
     image: bool = false,
-    /// `.mode N` when given: `.ydata` must sit in that mode's 16-bit Y range (fact 960).
-    mode: ?u8 = null,
+    /// The map's lines (`.mode N`'s preset or the `.map` lines so far): `.xdata` and `.ydata`
+    /// must sit in them (facts 960, 961, 1188).
+    map: ?[]const memmap.Region = null,
 };
 
 const Value = struct {
@@ -1449,48 +1454,6 @@ pub const layout = struct {
     pub const param_lo: u32 = 0xFD80;
     pub const param_hi: u32 = 0xFD94;
 
-    /// The DSP's Y map per configure mode (fact 960): the descriptor table's 16-bit Y entry and
-    /// its window entry, in 0x80-word blocks, plus the parameter block every mode maps.  Modes
-    /// without a table are null.
-    pub fn yMap(mode: u8) ?[]const [2]u32 {
-        const param_block = [2]u32{ 0xFD80, 0xFDFF };
-        const S = struct {
-            const m0 = [_][2]u32{ .{ 0, 0x2E7F }, .{ 0x2E80, 0x2EFF }, param_block };
-            const m1 = [_][2]u32{ .{ 0, 0x177F }, .{ 0x1780, 0x187F }, param_block };
-            const m3 = [_][2]u32{ .{ 0, 0x227F }, .{ 0x2400, 0x267F }, param_block };
-            const m5 = [_][2]u32{ .{ 0, 0x15FF }, .{ 0x2000, 0x20FF }, param_block };
-        };
-        return switch (mode) {
-            0 => &S.m0,
-            1 => &S.m1,
-            3 => &S.m3,
-            5 => &S.m5,
-            else => null,
-        };
-    }
-
-    /// The DSP's X map per configure mode (fact 961): the descriptor table's entries 2 and 3.
-    pub fn xMap(mode: u8) ?[]const [2]u32 {
-        const S = struct {
-            const m0 = [_][2]u32{.{ 0, 0x1BFF }};
-            const m1 = [_][2]u32{.{ 0, 0x11FF }};
-            const m3 = [_][2]u32{ .{ 0, 0x1FFF }, .{ 0x2000, 0x20FF } };
-            const m5 = [_][2]u32{.{ 0, 0x37F }};
-        };
-        return switch (mode) {
-            0 => &S.m0,
-            1 => &S.m1,
-            3 => &S.m3,
-            5 => &S.m5,
-            else => null,
-        };
-    }
-
-    pub fn yMapped(map: []const [2]u32, addr: u32) bool {
-        for (map) |r| if (addr >= r[0] and addr <= r[1]) return true;
-        return false;
-    }
-
     /// q order runs column-major over row pairs (fact 45).
     pub fn qOf(row: u32, lane: u32) u32 {
         return 8 * (row / 2) + 2 * lane + row % 2;
@@ -1561,6 +1524,11 @@ pub const Program = struct {
     labels: []const Label = &.{},
     /// `.mode N`: the configure mode the image is built for (fact 960), if given.
     mode: ?u8 = null,
+    /// The descriptor table the host writes before the arm: `.mode`'s preset, or compiled from
+    /// the `.map` lines (fact 1188).  Null when the source gives neither.
+    table: ?memmap.Table = null,
+    /// Whether `table` came from `.map` lines (an image then carries it).
+    custom_map: bool = false,
 
     pub fn deinit(self: *Program) void {
         self.arena.deinit();
@@ -1623,6 +1591,11 @@ fn assembleProgramWith(gpa: std.mem.Allocator, source: []const u8, opts: FileOpt
             prog.passes = b.passes.items;
             prog.labels = b.labels.items;
             prog.mode = b.mode;
+            if (b.mode) |m| prog.table = memmap.presetTable(m);
+            if (b.map_lines.items.len > 0) {
+                prog.table = b.map.table;
+                prog.custom_map = true;
+            }
         }
     }
     return .{ .ok = prog };
@@ -1647,6 +1620,11 @@ const Builder = struct {
     init_overlap: ?usize = null,
     /// `.mode N`, which must come before any pass, bundle or data.
     mode: ?u8 = null,
+    /// `.map` lines, before any pass, bundle or data, and never with `.mode`.
+    map_lines: std.ArrayList(memmap.Region) = .empty,
+    map_at: std.ArrayList(struct { i: usize, span: Span }) = .empty,
+    /// The table compiled from `map_lines` once the program's rows are known.
+    map: memmap.Map = .{},
 
     fn fail(self: *Builder, at: usize, d: Diagnostic) FileError {
         return FileError.from(self.lines[at], d);
@@ -1654,7 +1632,7 @@ const Builder = struct {
 
     fn run(self: *Builder, symbols: *SymbolTable, image: bool) !?FileError {
         for (self.lines, 0..) |l, i| {
-            const env: Env = .{ .symbols = symbols, .pc = self.pc, .sizing = self.sizing, .image = image, .mode = self.mode };
+            const env: Env = .{ .symbols = symbols, .pc = self.pc, .sizing = self.sizing, .image = image, .map = self.coverage() };
             var label: ?[]const u8 = null;
             const r = try fileLine(self.gpa, l.text, symbols, env, &label);
             if (label) |name| {
@@ -1667,11 +1645,13 @@ const Builder = struct {
                 .pass => |p| try self.open(i, p.kind, p.span),
                 .org => |o| try self.org(i, o.row, o.span),
                 .mode => |m| self.setMode(i, m.mode, m.span),
+                .map_line => |m| try self.addMapLine(i, m.region, m.span),
                 .data => |blk| try self.addData(l, i, blk),
             };
             if (fe != null) return fe;
         }
         if (try self.close()) |fe| return fe;
+        if (!self.sizing and self.map_lines.items.len > 0) if (self.compileMap()) |fe| return fe;
         if (self.has_decoder) {
             if (self.init_overlap) |at| return self.fail(at, passDiag(.{ .start = 0, .end = 0 }, "an init pass reaches row 0x40 with its two zero rows", "init passes stay below the decoder's row 0x40"));
         }
@@ -1705,8 +1685,47 @@ const Builder = struct {
     fn setMode(self: *Builder, i: usize, mode: u8, span: Span) ?FileError {
         if (self.mode != null or self.explicit or self.implicit_used)
             return self.fail(i, passDiag(span, "'.mode' after a pass, code, data or another '.mode'", "give '.mode' once, before the first '.pass'"));
+        if (self.map_lines.items.len > 0)
+            return self.fail(i, passDiag(span, "'.mode' with '.map' lines", "a mode is a preset map: give '.mode' or '.map' lines, not both"));
         self.mode = mode;
         return null;
+    }
+
+    /// The lines data must sit in: `.mode`'s preset or the `.map` lines so far.
+    fn coverage(self: *const Builder) ?[]const memmap.Region {
+        if (self.mode) |m| return memmap.preset(m);
+        return if (self.map_lines.items.len > 0) self.map_lines.items else null;
+    }
+
+    fn addMapLine(self: *Builder, i: usize, region: memmap.Region, span: Span) !?FileError {
+        if (self.explicit or self.implicit_used)
+            return self.fail(i, passDiag(span, "'.map' after a pass, code or data", "give the map first, before the first '.pass'"));
+        if (self.mode != null)
+            return self.fail(i, passDiag(span, "'.map' with '.mode'", "a mode is a preset map: give '.mode' or '.map' lines, not both"));
+        try self.map_lines.append(self.pa, region);
+        try self.map_at.append(self.pa, .{ .i = i, .span = span });
+        return null;
+    }
+
+    /// Build the table from the `.map` lines around the program's rows (every pass's, zero rows
+    /// included).  A problem is reported at its line, naming the line it collides with.
+    fn compileMap(self: *Builder) ?FileError {
+        var p_rows: u32 = 0;
+        for (self.passes.items) |*pass| if (pass.syllables.len > 0) {
+            p_rows = @max(p_rows, pass.endRow() + 1);
+        };
+        const pr = memmap.compile(self.map_lines.items, p_rows, &self.map) orelse return null;
+        const at = self.map_at.items[pr.line orelse pr.other orelse 0];
+        var buf: [128]u8 = undefined;
+        const msg = if (pr.line != null and pr.other != null)
+            std.fmt.bufPrint(&buf, "{s} with line {d}", .{ pr.msg, self.lines[self.map_at.items[pr.other.?].i].site.line }) catch pr.msg
+        else if (pr.line == null)
+            std.fmt.bufPrint(&buf, "{s} with the parameter block (Y:0xFD80..0xFDFF at 0x1FF00)", .{pr.msg}) catch pr.msg
+        else if (std.mem.eql(u8, pr.msg, "line lands on the program's P rows"))
+            std.fmt.bufPrint(&buf, "{s} (rows 0..0x{X} in every lane)", .{ pr.msg, pr.p_row }) catch pr.msg
+        else
+            pr.msg;
+        return self.fail(at.i, diagAt(.e0032_bad_map, at.span, msg, pr.hint).err);
     }
 
     /// `.pass kind`: close the open pass, start the next at its base row.
@@ -1788,6 +1807,7 @@ const LineResult = union(enum) {
     pass: struct { kind: PassKind, span: Span },
     org: struct { row: u32, span: Span },
     mode: struct { mode: u8, span: Span },
+    map_line: struct { region: memmap.Region, span: Span },
     /// `words` is gpa-allocated; the builder frees it.
     data: DataLine,
 };
@@ -1908,7 +1928,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
         if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0xFFF"));
         return .{ .org = .{ .row = @intCast(val.v), .span = val.span } };
     }
-    const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode" };
+    const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode", ".map" };
     for (image_only) |name| if (std.mem.eql(u8, dir.text, name) and !env.image) {
         var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(dir) };
         var buf: [96]u8 = undefined;
@@ -1923,18 +1943,34 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
             .err => |r| return lineErr(r),
         };
         if (expectEnd(lex)) |d| return .{ .err = d };
-        if (val.v < 0 or val.v > 0xFF or layout.yMap(@intCast(val.v)) == null)
-            return lineErr(diagAt(.e0023_bad_directive, val.span, "no Y map for this mode", "known modes are 0, 1, 3 and 5 (fact 960)"));
+        if (val.v < 0 or val.v > 0xFF or memmap.preset(@intCast(val.v)) == null)
+            return lineErr(diagAt(.e0023_bad_directive, val.span, "no map for this mode", "known modes are 0, 1, 3 and 5 (fact 960); write others with '.map'"));
         return .{ .mode = .{ .mode = @intCast(val.v), .span = val.span } };
     }
+    if (std.mem.eql(u8, dir.text, ".map")) return mapDirective(lex);
     if (std.mem.eql(u8, dir.text, ".xdata")) return dataDirective(gpa, lex, .x, env);
     if (std.mem.eql(u8, dir.text, ".ydata")) return dataDirective(gpa, lex, .y, env);
     if (std.mem.eql(u8, dir.text, ".param")) return dataDirective(gpa, lex, .param, env);
     var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(dir) };
     var buf: [96]u8 = undefined;
     d.setMsg(std.fmt.bufPrint(&buf, "unknown directive '{s}'", .{dir.text}) catch buf[0..0]);
-    d.setHint("directives: .const, .assert, .org, .mode, .pass, .xdata, .ydata, .param");
+    d.setHint("directives: .const, .assert, .org, .mode, .map, .pass, .xdata, .ydata, .param");
     return .{ .err = d };
+}
+
+/// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]`: one map line in byuu's board
+/// format (memmap.zig), the rest of the source line up to a comment.
+fn mapDirective(lex: *Lexer) LineResult {
+    lex.skipWs();
+    const start = lex.i;
+    var end = start;
+    while (end < lex.src.len and lex.src[end] != ';' and lex.src[end] != '\n') end += 1;
+    const text = std.mem.trimEnd(u8, lex.src[start..end], " \t\r");
+    lex.i = end;
+    return switch (memmap.parseLine(text)) {
+        .ok => |r| .{ .map_line = .{ .region = r, .span = .{ .start = start, .end = start + text.len } } },
+        .err => |e| lineErr(diagAt(.e0032_bad_map, .{ .start = start + e.at, .end = start + @min(e.at + e.len, text.len) }, e.msg, e.hint)),
+    };
 }
 
 fn passDirective(lex: *Lexer, dir: Token) LineResult {
@@ -2006,7 +2042,7 @@ fn dataDirective(gpa: std.mem.Allocator, lex: *Lexer, space: Space, env: *const 
         return lineErr(diagAt(.e0005_missing_operand, span, "no data words", "write the words after the address: .xdata addr, w0, w1"));
     }
     if (!env.sizing) {
-        if (dataAddrDiag(space, addr.v, words.items.len, span, env.mode)) |d| {
+        if (dataAddrDiag(space, addr.v, words.items.len, span, env.map)) |d| {
             words.deinit(gpa);
             return .{ .err = d };
         }
@@ -2021,24 +2057,27 @@ fn dataValueDiag(space: Space, v: Value) ?Diagnostic {
     return diagAt(.e0031_data_range, v.span, "data word out of range", hint).err;
 }
 
-fn dataAddrDiag(space: Space, addr: i64, n: usize, span: Span, mode: ?u8) ?Diagnostic {
-    // With a mode, host-written X fills that mode's X map (fact 961).
-    if (space == .x) if (mode) |m| {
-        const map = layout.xMap(m).?;
+fn dataAddrDiag(space: Space, addr: i64, n: usize, span: Span, map: ?[]const memmap.Region) ?Diagnostic {
+    // With a map, host-written X fills its X lines (fact 961).
+    if (space == .x) if (map) |m| {
         var k: i64 = 0;
         while (k < n) : (k += 1) {
             const a = addr + k;
-            if (a < 0 or a > 0xFFFF or !layout.yMapped(map, @intCast(a)))
-                return diagAt(.e0031_data_range, span, "X data outside the mode's X map", "outside its mode's map the DSP neither sees nor keeps X (fact 961)").err;
+            if (a < 0 or a > 0xFFFF or !mapCovers(m, .x, @intCast(a), false))
+                return diagAt(.e0031_data_range, span, "X data outside the map's X lines", "outside its map the DSP neither sees nor keeps X (facts 961, 1188)").err;
         }
         return null;
     };
-    // With a mode, host-written Y fills the mode's 16-bit range (its map's first entry); the
-    // window behind it is a 32-bit halfword mapping (653) and is not loaded as 16-bit words.
-    if (space == .y) if (mode) |m| {
-        const r = layout.yMap(m).?[0];
-        if (addr >= r[0] and addr + @as(i64, @intCast(n)) <= @as(i64, r[1]) + 1) return null;
-        return diagAt(.e0031_data_range, span, "Y data outside the mode's 16-bit Y range", "outside its mode's map the DSP neither sees nor keeps Y (fact 960)").err;
+    // With a map, host-written Y fills its 16-bit lines; a 4-byte-cell window is a 32-bit
+    // halfword mapping (653) and the parameter block takes '.param'.
+    if (space == .y) if (map) |m| {
+        var k: i64 = 0;
+        while (k < n) : (k += 1) {
+            const a = addr + k;
+            if (a < 0 or a > 0xFFFF or !mapCovers(m, .y, @intCast(a), true))
+                return diagAt(.e0031_data_range, span, "Y data outside the map's 16-bit Y lines", "outside its map the DSP neither sees nor keeps Y (facts 960, 1188)").err;
+        }
+        return null;
     };
     const lo: i64, const hi: i64, const hint: []const u8 = switch (space) {
         .x => .{ 0, layout.x_words, "host-written X stays below 0x1C00 (fact 653)" },
@@ -2047,6 +2086,15 @@ fn dataAddrDiag(space: Space, addr: i64, n: usize, span: Span, mode: ?u8) ?Diagn
     };
     if (addr >= lo and addr + @as(i64, @intCast(n)) <= hi) return null;
     return diagAt(.e0031_data_range, span, "data block outside its window", hint).err;
+}
+
+fn mapCovers(m: []const memmap.Region, space: memmap.Space, a: u32, halfwords: bool) bool {
+    for (m) |r| {
+        if (r.space != space or !r.covers(a)) continue;
+        if (halfwords and (r.width() != 2 or r.lo == memmap.param.lo)) continue;
+        return true;
+    }
+    return false;
 }
 
 /// Thin wrapper that drops diagnostics and returns the bundle.
@@ -2601,6 +2649,7 @@ test "file: an immediate out of range reports the value and the field" {
 
 test {
     _ = expand;
+    _ = memmap;
 }
 
 test "file: a macro assembles to the same bytes as its expansion" {
