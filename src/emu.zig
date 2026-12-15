@@ -2992,9 +2992,9 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     // x - r with r = R<w5[25:22]> (740, 741); other fns unmeasured. With w5[5] = 1 it is the
     // Y read Y:[e<w3[30:27]>].
     const acp_dest: u32 = (w2 >> 17) & 0x1F;
-    // 1206 (inferred): x03.acp An, A0, e6, #1 right after lde e6 differs on silicon (a nop
-    // between changes it); A0 as the immediate (649) or e6 read stale are both open: refused.
-    if (acp_dest != 0 and w3 & 0x1F == 0 and state.head_imm_last) return RunError.UnknownForm;
+    // 1206 (inferred): x03.acp from A0 right after a head immediate may read A0 as that
+    // immediate (649): refused. The #1 (Y read) form after lde matches x17 at 0, 1 and 2 nops.
+    if (acp_dest != 0 and (w5 >> 5) & 1 == 0 and w3 & 0x1F == 0 and state.head_imm_last) return RunError.UnknownForm;
     const acp_val: u32 = if ((w5 >> 5) & 1 == 1) (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF else switch (fn_op) {
         5 => x_val,
         0 => (x_val +% 1) & M24,
@@ -11118,7 +11118,10 @@ test "x03.acp's A0 base right after a head immediate refuses (1206)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     const lde = try asm_mod.assembleOne("lde e6, #0x120");
-    const acp = try asm_mod.assembleOne("x03.acp A5, A0, e6, #1");
+    const acp = try asm_mod.assembleOne("x03.acp A5, A0, e6, #0");
+    const acp_y = try asm_mod.assembleOne("x03.acp A5, A0, e6, #1");
+    try executeBundle(testing.allocator, &state, lde.slice());
+    try executeBundle(testing.allocator, &state, acp_y.slice());
     try executeBundle(testing.allocator, &state, lde.slice());
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, acp.slice()));
     try executeBundle(testing.allocator, &state, (try asm_mod.assembleOne("alu s0, s0, s0, #0")).slice());

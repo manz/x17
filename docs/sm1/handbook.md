@@ -58,8 +58,9 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 - **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result
   (§649). Via A31 it lands at X:0 after `lda A31` (§649) but at the pin after
   `x03.agu A31, A0, #imm, #0, A0` (§1201); whether lda sets A31 is open, so pin A31 with x03.agu.
-  `x03.acp An, A0, e6, #1` right after `lde e6, #imm` behaves differently on silicon than with a
-  nop between (§1206, inferred). x17 refuses an acp from A0 right after lde, ldi or rimm.
+  `x03.acp An, A0, ...` right after a head immediate may read A0 as that immediate (§1206,
+  inferred): x17 refuses its #0 form (A0 feeds it) right after lde, ldi or rimm. The #1 form
+  (a Y read) matches x17 after lde at 0, 1 and 2 nops.
 - **Mirrors and wrap** above the top of any space: undefined. Runaway pcs reached 0xEDBB (§18).
 
 ## 3. Registers
