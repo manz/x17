@@ -298,10 +298,33 @@ pub const State = struct {
         try self.sramWrite(gpa, .y, addr, v, true);
     }
 
-    /// The host loaded P rows: they replace whatever stores left in P's SRAM.
-    pub fn hostLoadedP(self: *State) void {
-        self.p_patches.clearRetainingCapacity();
-        if (self.sram) |sr| sr.written.setRangeValue(.{ .start = 0, .end = pSpan(self.cur_prog.len) }, false);
+    /// The host loaded P rows first_row.. : they replace whatever stores left in their SRAM bytes
+    /// (rows a sparse pass skips keep theirs).
+    pub fn hostLoadedP(self: *State, prog: []const u32, first_row: u32, n_rows: u32) void {
+        self.cur_prog = prog;
+        for (first_row..first_row + n_rows) |r| for (0..asm_mod.layout.lanes) |l| {
+            const q = asm_mod.layout.qOf(@intCast(r), @intCast(l));
+            _ = self.p_patches.remove(q);
+            const b = memmap.pSramByte(q);
+            if (self.sram) |sr| sr.written.setRangeValue(.{ .start = b, .end = b + 4 }, false);
+            // X / Y words over these bytes now read the program's (fact 1195: P past q0x3FFF is
+            // their SRAM).
+            if (self.map) |*t| for (0..4) |k| self.forgetCellAt(t, b + @as(u32, @intCast(k)));
+        };
+    }
+
+    /// Drop the kept X / Y word whose cell holds SRAM byte b: a read then sees the bytes under it.
+    fn forgetCellAt(self: *State, t: *const memmap.Table, b: u32) void {
+        for ([_]memmap.Space{ .x, .y }) |sp| {
+            for (sp.firstEntry()..@as(usize, sp.lastEntry()) + 1) |i| {
+                const e = memmap.decode(t[i]);
+                if (!e.live) continue;
+                const a = ((b + memmap.sram_bytes - e.origin) % memmap.sram_bytes) / e.width;
+                if (a < e.lo or a > e.hi) continue;
+                const m = if (sp == .x) &self.x_mem else &self.y_mem;
+                _ = m.remove(a);
+            }
+        }
     }
 
     /// A mapped store's bytes (fact 1191): 24 bits into a 4-byte cell (byte 3 kept), 16 into a

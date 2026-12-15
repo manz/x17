@@ -178,6 +178,13 @@ data directives.
   zero-filling.  **A zero syllable is not a no-op** (low5 0x00 heads a
   7-syllable bundle): code must jump over the gap or halt before it, never
   fall into it.  Backwards and odd rows are refused.
+- `.org row, skip`: the same move, but the row pairs between are not
+  loaded.  The code before keeps its two zero rows; the pass's P is written
+  as one section per loaded run, and the skipped rows keep what the host or
+  an earlier pass left there.  For code past q0x3FFF, whose rows are X and Y's
+  SRAM (fact 1195): `.org 0x1E80, skip` puts far code at q0x7A00 without
+  zeroing the X and Y staged in between.  A jump reaches it: the offset
+  field is 16 bits signed, so q256 to q0x7Axx and back fit.
 - `.xdata addr, w...` (X below 0x1C00, fact 653; 24-bit words),
   `.ydata addr, w...` (Y below 0x2E80, fact 760; 16-bit words, fact 758),
   `.param addr, w...` (decoder pass only, Y:0xFD80..0xFD93; Y:0xFD94 is the
