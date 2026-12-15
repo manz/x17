@@ -487,6 +487,7 @@ const play_params = clap.parseParamsComptime(
     \\    --preload-x <str>... BASE=FILE: FILE's u32 LE words to X:BASE.. (24-bit), before -x
     \\    --max-bundles <usize> bundle budget per packet, default 2^26
     \\    --trap-list          skip refused bundles as nops; rank them by hits (hints only)
+    \\    --trace-sat          list every q where an alu sub saturated, with its hits
     \\    --trace <usize>      print the first N bundles run: changes, X / Y reads and writes
     \\    --trace-from <usize> with --trace: start at this packet (init passes not traced)
     \\    --stop-at <usize>    stop before the first decoder bundle at this q
@@ -607,7 +608,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -701,6 +702,8 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     }
     var tl: play_mod.TrapList = .{ .gpa = gpa };
     defer tl.deinit();
+    var sl: play_mod.SatList = .{ .gpa = gpa };
+    defer sl.deinit();
     var tracer: play_mod.Tracer = .{ .gpa = gpa, .out = out, .left = parsed.args.trace orelse 0, .from = parsed.args.@"trace-from" };
     defer tracer.deinit();
     var dump: std.Io.Writer.Allocating = .init(gpa);
@@ -719,6 +722,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .dump_after_packet = parsed.args.@"dump-after-packet",
         .max_bundles_packet = parsed.args.@"max-bundles" orelse 1 << 26,
         .trap_list = if (parsed.args.@"trap-list" != 0) &tl else null,
+        .sat_list = if (parsed.args.@"trace-sat" != 0) &sl else null,
         .tracer = if (parsed.args.trace != null) &tracer else null,
         .stop_at = parsed.args.@"stop-at",
         .stop_skip = parsed.args.@"stop-skip" orelse 0,
@@ -751,6 +755,12 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
             for (e.syllables[0..e.n]) |w| try out.print(" {x:0>8}", .{w});
             try out.writeAll("\n");
         }
+    }
+    if (parsed.args.@"trace-sat" != 0) {
+        const qs = try sl.sorted(gpa);
+        defer gpa.free(qs);
+        try out.print("{d} q where an alu sub saturated{s}:\n", .{ qs.len, if (sl.oom) " (list incomplete: out of memory)" else "" });
+        for (qs) |e| try out.print("  q {d} (0x{x}): {d} hits\n", .{ e[0], e[0], e[1] });
     }
     if (parsed.args.profile != null or parsed.args.slots != null) {
         var sc = try readSidecar(gpa, out, img_path, parsed.args.debug);
