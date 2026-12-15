@@ -66,8 +66,13 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 | s | 16 | 24 | data; s0 reads 0 and drops writes (§438), but x17's `mv` reads the real s0 (§70) |
 | e | 16 | 16 | Y addresses, wrap at 16 bits (§59, §88); `rop` passes e and R to s sign-extended (§810) |
 | R | 16 | 16 | modifiers; R0 is hardwired 0 (§88) |
-| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown |
+| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown. x03.agu and lda pin A1..A30 and stx stores through them exactly (§1201, §1202); a call or return moves A26..A30 (§1202) |
 | p | 16 | 1 | predicates; p0 is hardwired true (§86) and writes to it are undefined (after §608) |
+
+- **A26..A30 do not survive a call (§1202).** After a call and its return, pins in A26..A30
+  hold other values (in the probe, other pins of the same block), while A16..A25 keep theirs.
+  Pin across calls in A1..A25, or re-pin A26..A30 after each call. x17 treats them as undefined
+  from a call or return until written, and refuses a bundle that reads one (`UndefinedA`).
 
 **Latches**, readable through slot muxes:
 
