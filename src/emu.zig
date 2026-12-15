@@ -10930,6 +10930,9 @@ test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {
         .{ .armer = &.{ 0x00000017, 0x31008000, 0x00000000 }, .yields = true }, // bare continuing x17
         .{ .armer = &.{ 0x00000018, 0x00000004, 0x0004AC00, 0x00040000 }, .yields = true }, // x18 w2[18]
         .{ .armer = &.{ 0x00000018, 0x00000004, 0x0006AC00, 0x00040000 }, .yields = false }, // cancelled
+        .{ .armer = &.{0xA0000026}, .yields = true }, // lde.arm
+        .{ .armer = &.{ 0x00000003, 0x0000A000, 0x454A1116, 0x00000002, 0x00040000, 0x00000100 }, .yields = true }, // x03 w2[30]
+        .{ .armer = &.{ 0x00000003, 0x0000A000, 0x054A1116, 0x00000002, 0x00040000, 0x00000100 }, .yields = false },
     }) |c| {
         var prog: [0x40]u32 = @splat(0x40000005);
         @memcpy(prog[2 .. 2 + c.armer.len], c.armer);
