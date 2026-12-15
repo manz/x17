@@ -7760,6 +7760,12 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             continue;
         }
         if (isHaltBundle(slice)) {
+            // 1196: a second halt 0 or 1 syllables after this one (an older program's, left in
+            // P) keeps completion from rising: the engine goes back to q0 / q1 and runs on.
+            if (state.jump_delay == 0 and (haltAt(state, syllables, i) or haltAt(state, syllables, i + 1))) {
+                state.silent_stop = true;
+                return bundles_run + 1;
+            }
             state.halted = true;
             if (state.jump_delay > 0) {
                 // A halt in a taken jump's delay slot (681): the target bundle runs once, then
@@ -7930,6 +7936,13 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     if (bundle.len == 1 and low5 == 0x06 and (bundle[0] >> 30) & 1 == 0) return true;
     if (bundle.len == 1 and low5 == 0x07 and bundle[0] >> 31 == 1) return true;
     return false;
+}
+
+/// Whether a halt bundle starts at logical syllable q (fact 1196).
+fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
+    var b: [3]u32 = undefined;
+    for (&b, 0..) |*w, k| w.* = (state.syllableAt(syllables, q + k) catch return false) orelse return false;
+    return isHaltBundle(&b);
 }
 
 fn isHaltBundle(bundle: []const u32) bool {
@@ -10843,4 +10856,25 @@ test "outside every P window, under two, or with a and c set, the program does n
     try testing.expectEqual(@as(usize, 0), try runFrom(gpa, &st, &prog, 0, 1000));
     try testing.expect(st.silent_stop and !st.halted);
     try testing.expectEqual(@as(u32, 0), st.s[3]);
+}
+
+test "a halt with a second halt 0 or 1 syllables after it never completes (1196)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    for ([_]struct { gap: usize, completes: bool }{
+        .{ .gap = 0, .completes = false }, .{ .gap = 1, .completes = false }, .{ .gap = 2, .completes = true }, .{ .gap = 24, .completes = true },
+    }) |c| {
+        var prog: [0x80]u32 = @splat(0);
+        @memset(prog[0..35], 0x40000005);
+        prog[0] = 0xCA6000AB; // the mark: ldi s3, #5
+        @memcpy(prog[35..38], &halt);
+        @memset(prog[38 .. 38 + c.gap], 0x40000005);
+        @memcpy(prog[38 + c.gap .. 41 + c.gap], &halt);
+        var st: State = .{};
+        defer st.deinit(gpa);
+        _ = try runFrom(gpa, &st, &prog, 0, 1000);
+        try testing.expectEqual(@as(u32, 5), st.s[3]);
+        try testing.expectEqual(c.completes, st.halted);
+        try testing.expectEqual(!c.completes, st.silent_stop);
+    }
 }
