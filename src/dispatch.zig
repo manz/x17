@@ -12,6 +12,7 @@ const disasm = @import("disasm.zig");
 const fmt_mod = @import("fmt.zig");
 const doc = @import("doc.zig");
 const play_mod = @import("play.zig");
+const export_mod = @import("export.zig");
 const check_mod = @import("check.zig");
 const host_mod = @import("host");
 
@@ -35,6 +36,7 @@ pub const top = [_]Verb{
     .{ .name = "run", .help = "assemble + execute a .sm file; prints s/Y state", .run = &cmdRun },
     .{ .name = "map", .help = "print the descriptor table an image, a source or a mode runs under, as map lines", .run = &cmdMap },
     .{ .name = "patch", .help = "copy an x17 image with a halt + 2 nops at a decoder q", .run = &cmdPatch },
+    .{ .name = "export", .help = "x17 images, one per mode, as a host's run-list blob (MODE=IMAGE...)", .run = &cmdExport },
     .{ .name = "play", .help = "run an x17 image over a packet file through the host model; writes PCM", .run = &cmdPlay },
     .{ .name = "fmt", .help = "format .sm files in place (--check: report only)", .run = &cmdFmt },
     .{ .name = "check", .help = "replay measured frames (JSON lines) through the emulator; report agreement", .run = &cmdCheck },
@@ -398,6 +400,68 @@ fn cmdPatch(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !voi
     try writeFile(gpa, out_path, new);
     try out.print("halt at q 0x{x}; replaced", .{q});
     for (old) |w| try out.print(" {x:0>8}", .{w});
+    try out.writeAll("\n");
+}
+
+const export_params = clap.parseParamsComptime(
+    \\-h, --help               show help for `x17 export`
+    \\-o, --out <str>          the blob to write (required)
+    \\<str>...                 MODE=IMAGE.x17i, one per configure mode (0..7)
+    \\
+);
+
+fn cmdExport(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
+    var iter: SliceIter = .{};
+    var parsed = try parseVerb(&export_params, gpa, args, "export", out, &iter);
+    defer parsed.deinit();
+    if (parsed.args.help != 0) {
+        try out.writeAll("usage: x17 export -o <out.bin> MODE=<image.x17i>...\n");
+        return;
+    }
+    const out_path = parsed.args.out orelse return missing(out, "export: missing -o <out.bin>\n");
+    if (parsed.positionals[0].len == 0) return missing(out, "export: missing MODE=<image.x17i>\n");
+    var lists: [export_mod.max_modes]?[]u8 = @splat(null);
+    defer for (lists) |l| if (l) |b| gpa.free(b);
+    var n_modes: usize = 0;
+    for (parsed.positionals[0]) |arg| {
+        const eq = std.mem.indexOfScalar(u8, arg, '=') orelse {
+            try out.print("export: '{s}': want MODE=<image.x17i>\n", .{arg});
+            return error.InvalidArgument;
+        };
+        const mode = std.fmt.parseInt(u8, arg[0..eq], 10) catch 0xFF;
+        if (mode >= export_mod.max_modes) {
+            try out.print("export: '{s}': MODE is 0..{d}\n", .{ arg, export_mod.max_modes - 1 });
+            return error.InvalidArgument;
+        }
+        if (lists[mode] != null) {
+            try out.print("export: mode {d} given twice\n", .{mode});
+            return error.InvalidArgument;
+        }
+        const path = arg[eq + 1 ..];
+        const bytes = readFileMax(gpa, path, 64 * 1024 * 1024) catch |e| {
+            try out.print("export: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
+            return e;
+        };
+        defer gpa.free(bytes);
+        var img = image_mod.parse(gpa, bytes) catch |e| {
+            try out.print("export: '{s}' is not an x17 image: {s}\n", .{ path, @errorName(e) });
+            return e;
+        };
+        defer img.deinit(gpa);
+        var d: export_mod.Diag = .{};
+        lists[mode] = export_mod.runList(gpa, &img, mode, &d) catch |e| {
+            if (e == error.Refused) try out.print("export: '{s}': {s}\n", .{ path, d.msg() });
+            return if (e == error.Refused) error.BadFormat else e;
+        };
+        n_modes = @max(n_modes, mode + 1);
+    }
+    var view: [export_mod.max_modes]?[]const u8 = undefined;
+    for (lists[0..n_modes], 0..) |l, k| view[k] = l;
+    const b = try export_mod.blob(gpa, view[0..n_modes]);
+    defer gpa.free(b);
+    try writeFile(gpa, out_path, b);
+    try out.print("{d} bytes, modes", .{b.len});
+    for (lists[0..n_modes], 0..) |l, k| if (l != null) try out.print(" {d}", .{k});
     try out.writeAll("\n");
 }
 

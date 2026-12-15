@@ -76,6 +76,11 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
   A run where packets went in, nothing came out and every run ended waiting
   on the stream fails with exit 2: the program likely wants a host word.
   `--p-entry BITS` sets p1..p15 before the first init pass (bit k = p<k>).
+- `x17 export -o OUT.bin MODE=IMAGE.x17i...`: a host's run-list blob, one
+  image per configure mode: per pass, the runs a host's CPU uploads into the
+  engine's SRAM (P lane by lane, X / Y / param through the x17i's map or the
+  mode's view), with the decoder's entry q when it sits below row 0x40. The
+  format and the rules it refuses are in `src/export.zig`.
 - `x17 patch --halt-at Q -o OUT.x17i IN.x17i`: copies an image with
   `x17.halt` and two nops over decoder q..q+4, for silicon halts that match a
   `play --stop-at Q` dump. Q should start a bundle.

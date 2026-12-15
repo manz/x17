@@ -42,6 +42,7 @@ test {
     _ = @import("doc.zig");
     _ = @import("fmt.zig");
     _ = @import("play.zig");
+    _ = @import("export.zig");
     _ = @import("lib_test.zig");
     _ = @import("silicon_gates.zig");
 }
