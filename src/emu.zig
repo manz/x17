@@ -130,6 +130,7 @@ pub const State = struct {
     /// The table `sram_shared` was worked out for, and whether its lines share SRAM bytes with
     /// each other or with P (else a store has nothing to propagate).
     sram_for: ?asm_mod.memmap.Table = null,
+    sram_for_plen: usize = 0,
     sram_shared: bool = false,
     /// P syllables a store rewrote, by q (fact 1191c).
     p_patches: std.AutoHashMapUnmanaged(u32, PPatch) = .{},
@@ -284,31 +285,37 @@ pub const State = struct {
     /// address, and through the SRAM where it does.
     pub fn hostPutX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
-        try self.sramStore(gpa, .x, addr, v);
+        try self.sramWrite(gpa, .x, addr, v, true);
     }
 
     /// The host writes Y:[addr], as hostPutX.
     pub fn hostPutY(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         try self.y_mem.put(gpa, addr, v);
-        try self.sramStore(gpa, .y, addr, v);
+        try self.sramWrite(gpa, .y, addr, v, true);
     }
 
     /// The host loaded P rows: they replace whatever stores left in P's SRAM.
     pub fn hostLoadedP(self: *State) void {
         self.p_patches.clearRetainingCapacity();
-        if (self.sram) |sr| sr.written.setRangeValue(.{ .start = 0, .end = p_sram_bytes }, false);
+        if (self.sram) |sr| sr.written.setRangeValue(.{ .start = 0, .end = pSpan(self.cur_prog.len) }, false);
     }
 
     /// A mapped store's bytes (fact 1191): 24 bits into a 4-byte cell (byte 3 kept), 16 into a
     /// 2-byte cell, then every other X / Y word and P syllable over those bytes follows.
     fn sramStore(self: *State, gpa: std.mem.Allocator, space: memmap.Space, addr: u32, v: u32) error{OutOfMemory}!void {
+        return self.sramWrite(gpa, space, addr, v, false);
+    }
+
+    /// A store's bytes into the SRAM: the DSP's per fact 1191, the host's the whole cell.
+    fn sramWrite(self: *State, gpa: std.mem.Allocator, space: memmap.Space, addr: u32, v: u32, host: bool) error{OutOfMemory}!void {
         if (!self.sram_track) return;
         const t = &(self.map orelse return);
         // A table whose lines share no bytes, with each other or P, has nothing to propagate:
         // each address's word in x_mem / y_mem is the whole story.
-        if (self.sram_for == null or !std.mem.eql(u32, &self.sram_for.?, t)) {
+        if (self.sram_for == null or !std.mem.eql(u32, &self.sram_for.?, t) or self.sram_for_plen != self.cur_prog.len) {
             self.sram_for = t.*;
-            self.sram_shared = sharesBytes(t);
+            self.sram_for_plen = self.cur_prog.len;
+            self.sram_shared = sharesBytes(t, pSpan(self.cur_prog.len));
         }
         if (!self.sram_shared) return;
         const c = memmap.cell(t, space, addr) orelse return;
@@ -318,7 +325,7 @@ pub const State = struct {
             self.sram = n;
             break :blk n;
         };
-        const n = memmap.storeBytes(c.width);
+        const n = if (host) c.width else memmap.storeBytes(c.width);
         for (0..n) |k| {
             const o = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
             sr.bytes[o] = @truncate(v >> @intCast(8 * k));
@@ -342,7 +349,6 @@ pub const State = struct {
         }
         for (0..n) |k| {
             const b = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
-            if (b >= p_sram_bytes) continue;
             const q = pQ(b);
             if (q >= self.cur_prog.len) continue;
             const old = if (self.p_patches.get(q)) |pp| pp.value else self.cur_prog[q];
@@ -381,6 +387,64 @@ pub const State = struct {
         return w;
     }
 
+    /// Logical syllable q of a run over `prog` (runFrom's pc): through the table's P windows
+    /// (fact 1195), then `fetch` within the program and `sramSyllable` past it.  Null past the
+    /// program where nothing was loaded or stored: x17 ends the run there.
+    pub fn syllableAt(self: *const State, prog: []const u32, q: usize) RunError!?u32 {
+        const t = &(self.map orelse return if (q < prog.len) self.fetch(prog, q) else null);
+        const pq: usize = if (memmap.pStock(t)) blk: {
+            if (q >= memmap.p_syllables) return null;
+            break :blk q;
+        } else switch (memmap.pFetch(t, @intCast(q % memmap.p_syllables))) {
+            .at => |a| a,
+            .outside, .stopped => return RunError.NoFetch,
+            .doubled => return RunError.RunawayProgram,
+        };
+        if (pq < prog.len) return self.fetch(prog, pq);
+        return self.sramSyllable(@intCast(pq));
+    }
+
+    /// Physical syllable q past the program (fact 1195: P runs on into X / Y SRAM): its bytes as
+    /// the X / Y words over them hold them, or null when no byte of it was ever written.
+    fn sramSyllable(self: *const State, q: u32) ?u32 {
+        const t = &(self.map orelse return null);
+        const at = memmap.pSramByte(q);
+        var w: u32 = 0;
+        var seen = false;
+        for (0..4) |k| {
+            const b = at + @as(u32, @intCast(k));
+            if (self.sram) |sr| if (sr.written.isSet(b)) {
+                w |= @as(u32, sr.bytes[b]) << @intCast(8 * k);
+                seen = true;
+                continue;
+            };
+            if (self.cellByte(t, b)) |v| {
+                w |= v << @intCast(8 * k);
+                seen = true;
+            }
+        }
+        return if (seen) w else null;
+    }
+
+    /// SRAM byte b as an X / Y word stored over it holds it, if one did.
+    fn cellByte(self: *const State, t: *const memmap.Table, b: u32) ?u32 {
+        for ([_]memmap.Space{ .x, .y }) |sp| {
+            for (sp.firstEntry()..@as(usize, sp.lastEntry()) + 1) |i| {
+                const e = memmap.decode(t[i]);
+                if (!e.live) continue;
+                const a = ((b + memmap.sram_bytes - e.origin) % memmap.sram_bytes) / e.width;
+                if (a < e.lo or a > e.hi) continue;
+                const c = memmap.cell(t, sp, a) orelse continue;
+                if (c.off != e.at(a)) continue;
+                const m = if (sp == .x) &self.x_mem else &self.y_mem;
+                const word = m.get(a) orelse continue;
+                const k = (b + memmap.sram_bytes - c.off) % memmap.sram_bytes;
+                return (word >> @intCast(8 * k)) & 0xFF;
+            }
+        }
+        return null;
+    }
+
     /// Syllable q as the next fetch sees it: a store's rewrite once it lies past the fetch-ahead
     /// window (fact 1191c: 21 syllables or more after the store, or after the run left straight-line
     /// order), else the old word.
@@ -414,18 +478,23 @@ pub const PPatch = struct { value: u32, store_end: usize, flow: u32 };
 /// between the old word runs, with 21 the new).
 pub const fetch_ahead: usize = 20;
 
-/// Bytes of SRAM under P: 4 lanes of 0x1000 rows, 4 bytes a row.
-const p_sram_bytes: u32 = memmap.lanes * memmap.lane_bytes;
-
 const memmap = asm_mod.memmap;
 
-/// The q of P's SRAM byte `b` (lane b / 0x4000, row (b mod 0x4000) / 4).
+/// SRAM bytes a program of `len` syllables can hold: P's first half, or all of it past q0x3FFF
+/// (fact 1195).
+fn pSpan(len: usize) u32 {
+    return if (len > 0x4000) memmap.sram_bytes else 0x10000;
+}
+
+/// The q of P's SRAM byte `b` (fact 1195: each 64 KB half, lane (b mod 0x10000) / 0x4000, row
+/// (b mod 0x4000) / 4).
 fn pQ(b: u32) u32 {
-    return asm_mod.layout.qOf((b % memmap.lane_bytes) / 4, b / memmap.lane_bytes);
+    const h = b % 0x10000;
+    return 0x4000 * (b / 0x10000) + asm_mod.layout.qOf((h % memmap.lane_bytes) / 4, h / memmap.lane_bytes);
 }
 
 /// Whether two live lines of a table, or a line and P's SRAM, cover a common byte.
-fn sharesBytes(t: *const memmap.Table) bool {
+fn sharesBytes(t: *const memmap.Table, p_bytes: u32) bool {
     var spans: [memmap.entries][2]u32 = undefined;
     var n: usize = 0;
     for (t, 0..) |w, i| {
@@ -434,7 +503,7 @@ fn sharesBytes(t: *const memmap.Table) bool {
         if (!e.live) continue;
         const lo = e.at(e.lo);
         const len = e.width * (e.hi - e.lo + 1);
-        if (lo + len > memmap.sram_bytes or lo < p_sram_bytes) return true; // wraps, or reaches P
+        if (lo + len > memmap.sram_bytes or lo < p_bytes) return true; // wraps, or reaches P
         for (spans[0..n]) |sp| if (lo < sp[0] + sp[1] and sp[0] < lo + len) return true;
         spans[n] = .{ lo, len };
         n += 1;
@@ -443,7 +512,6 @@ fn sharesBytes(t: *const memmap.Table) bool {
 }
 
 fn pByte(st: *const State, b: u32) ?u32 {
-    if (b >= p_sram_bytes) return null;
     const q = pQ(b);
     if (q >= st.cur_prog.len) return null;
     return (st.fetch(st.cur_prog, q) >> @intCast(8 * (b % 4))) & 0xFF;
@@ -529,6 +597,9 @@ pub const RunError = error{
     Parked,
     /// State.break_at or State.break_after reached; the bundle at state.pc has not run.
     Breakpoint,
+    /// The pc left the table's P windows (fact 1195): what silicon fetches is undefined (the run
+    /// ends or runs away).
+    NoFetch,
 };
 
 /// Execute one bundle (1..7 syllables) against `state`.  Dispatches by
@@ -7551,7 +7622,7 @@ pub fn arm(gpa: std.mem.Allocator, state: *State, syllables: []const u32, kind: 
         .pass1 => 0,
         .decode => |q| q,
     };
-    if (entry >= syllables.len) return RunError.UnknownBundleLength;
+    if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
     return runFrom(gpa, state, syllables, entry, max_bundles);
 }
@@ -7588,22 +7659,34 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     state.p_flow +%= 1;
     var next_seq: usize = start;
     var pbuf: [8]u32 = undefined;
-    while (i < syllables.len) : (bundles_run += 1) {
+    // 1195: under a table, P is q0..0x7FFF through entries 0 and 1; `direct` keeps the plain
+    // slice of the program where they leave fetch alone and nothing rewrote P.
+    const p_len = pLen(state, syllables);
+    const stock = if (state.map) |*t| memmap.pStock(t) else true;
+    if (state.map) |*t| if (memmap.pFetch(t, 0) == .stopped) {
+        // a = 1 with c = 1 in entry 0 or 1: the pc stops a few syllables past the arm, no completion.
+        state.silent_stop = true;
+        return 0;
+    };
+    while (i < p_len) : (bundles_run += 1) {
         if (bundles_run >= max_bundles) return RunError.RunawayProgram;
         // 1191c, 1192a, 1193: a taken jump (any break from straight-line order) refills the fetch-ahead
         // window; a jump not taken keeps it.
         if (i != next_seq) state.p_flow +%= 1;
-        const head = state.fetch(syllables, i);
+        const head = if (stock and i < syllables.len) state.fetch(syllables, i) else try state.syllableAt(syllables, i) orelse break;
         // Each syllable sits in lane (position mod 4) (fact 21).
         state.cur_lane = @intCast((lane0 + i) & 3);
         var len = bundleLen(head) orelse return RunError.UnknownBundleLength;
         // st pairs with a class-001 or (899) class-011 second; other words stay x17's own
         // one-word st, which silicon never runs (899: every st there has a second).
-        if (head & 0x1F == 0x0F and head >> 29 == 1 and len == 2 and
-            (i + 1 >= syllables.len or !stSecond(state.fetch(syllables, i + 1)))) len = 1;
-        if (i + len > syllables.len) return RunError.UnknownBundleLength;
-        const slice = if (state.p_patches.count() == 0) syllables[i .. i + len] else blk: {
-            for (0..len) |k| pbuf[k] = state.fetch(syllables, i + k);
+        if (head & 0x1F == 0x0F and head >> 29 == 1 and len == 2) {
+            const second = if (i + 1 < p_len) try state.syllableAt(syllables, i + 1) else null;
+            if (second == null or !stSecond(second.?)) len = 1;
+        }
+        if (i + len > p_len) return RunError.UnknownBundleLength;
+        const direct = stock and i + len <= syllables.len and state.p_patches.count() == 0;
+        const slice = if (direct) syllables[i .. i + len] else blk: {
+            for (0..len) |k| pbuf[k] = try state.syllableAt(syllables, i + k) orelse return RunError.UnknownBundleLength;
             break :blk pbuf[0..len];
         };
         next_seq = i + len;
@@ -7612,7 +7695,9 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         state.pc = i;
         if (atBreak(state, i)) return RunError.Breakpoint;
         state.bundles_total += 1;
-        if (state.profile) |p| p[i] += 1;
+        if (state.profile) |p| if (i < p.len) {
+            p[i] += 1;
+        };
         if (state.on_bundle) |hk| hk.f(hk.ctx, .before, i, slice);
         if (wedge_shadow) {
             var before = state.y_mem.clone(gpa) catch return RunError.OutOfMemory;
@@ -7677,7 +7762,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 // A halt in a taken jump's delay slot (681): the target bundle runs once, then
                 // the engine stops.  Measured with the halt in slot 1 (nothing after it) and
                 // with nop + halt; a working bundle in slot 2 after a slot-1 halt is unmeasured.
-                if (state.jump_delay == 2 and i < syllables.len and syllables[i] != 0x40000005) return RunError.UnknownForm;
+                if (state.jump_delay == 2 and i < p_len and (try state.syllableAt(syllables, i) orelse 0x40000005) != 0x40000005) return RunError.UnknownForm;
                 i = state.jump_target;
                 state.jump_delay = 0;
                 shadow = 0;
@@ -7726,7 +7811,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                     state.link = i;
                     state.call_pending = false;
                 }
-                if (state.jump_target > syllables.len) return RunError.UnknownBundleLength;
+                if (state.jump_target > p_len) return RunError.UnknownBundleLength;
                 i = state.jump_target;
             }
         }
@@ -7739,6 +7824,11 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         }
     }
     return bundles_run;
+}
+
+/// Syllables a run can reach: the program's, or under a table all of P (fact 1195).
+fn pLen(state: *const State, syllables: []const u32) usize {
+    return if (state.map != null) @max(syllables.len, memmap.p_syllables) else syllables.len;
 }
 
 pub fn bundleLen(head: u32) ?u8 {
@@ -10670,4 +10760,74 @@ test "a store over P is seen 21 syllables on, not 20 (1191c)" {
         try testing.expectEqual(c.s3, st.s[3]);
         try testing.expectEqual(@as(u32, 0xCA6000EB), st.p_patches.get(0x100).?.value);
     }
+}
+
+/// A ldi s3, #v + halt program at q (v < 8), for the P-window tests.
+fn putLdiHalt(prog: []u32, q: usize, v: u32) !void {
+    const halt = try asm_mod.assembleOne("x17.halt");
+    prog[q] = 0xCA60000B | v << 5;
+    @memcpy(prog[q + 1 .. q + 1 + halt.slice().len], halt.slice());
+}
+
+/// A P entry: live, `base` in 0x100-byte units, blocks first..last of 0x80 syllables.
+fn pWindow(base: u32, first: u32, last: u32) u32 {
+    return 0x8000_0000 | base << 18 | last << 9 | first;
+}
+
+test "under the stock table P runs on into X: an arm at q0x4040 runs what the host wrote there (1195)" {
+    const gpa = testing.allocator;
+    var code: [8]u32 = @splat(0x40000005);
+    try putLdiHalt(&code, 0, 5);
+    var prog: [0x4000]u32 = @splat(0x40000005);
+    var st: State = .{ .map = memmap.presetTable(0).? };
+    defer st.deinit(gpa);
+    st.cur_prog = &prog;
+    // Mode 0's X:a is SRAM 0x10000 + 4a, P's second half: q0x4040 is X:0x10, q0x4042 X:0x1010.
+    for (code, 0..) |w, k| try st.hostPutX(gpa, (memmap.pSramByte(0x4040 + @as(u32, @intCast(k))) - 0x10000) / 4, w);
+    try testing.expectEqual(@as(?u32, 0xCA6000AB), st.getX(0x10));
+    _ = try runFrom(gpa, &st, &prog, 0x4040, 1000);
+    try testing.expectEqual(@as(u32, 5), st.s[3]);
+    try testing.expect(st.halted);
+}
+
+test "entries 0 and 1 are P windows: fetch moves by 0x40 syllables a base unit, mod 0x8000 (1195)" {
+    const gpa = testing.allocator;
+    var prog: [0x4000]u32 = @splat(0x40000005);
+    try putLdiHalt(&prog, 0, 5);
+    try putLdiHalt(&prog, 0x2000, 7);
+    for ([_]struct { e: usize, w: u32, s3: u32 }{
+        .{ .e = 0, .w = 0, .s3 = 5 }, // stock: q0 is q0
+        .{ .e = 0, .w = pWindow(0x80, 0, 0x3F), .s3 = 7 }, // q0 fetches q0x2000
+        .{ .e = 1, .w = pWindow(0x80, 0, 0x3F), .s3 = 7 }, // e1 as e0
+        .{ .e = 0, .w = pWindow(0x200, 0, 0x3F), .s3 = 5 }, // base 0x200 wraps to q0
+        .{ .e = 0, .w = pWindow(0x80, 0, 0x3F) | 0x4000_0000, .s3 = 7 }, // b ignored
+    }) |c| {
+        var t = memmap.presetTable(0).?;
+        t[c.e] = c.w;
+        var st: State = .{ .map = t };
+        defer st.deinit(gpa);
+        _ = try runFrom(gpa, &st, &prog, 0, 1000);
+        try testing.expectEqual(c.s3, st.s[3]);
+        try testing.expect(st.halted);
+    }
+}
+
+test "outside every P window, under two, or with a and c set, the program does not run (1195)" {
+    const gpa = testing.allocator;
+    var prog: [0x4000]u32 = @splat(0x40000005);
+    try putLdiHalt(&prog, 0, 5);
+    var t = memmap.presetTable(0).?;
+    t[0] = pWindow(0, 1, 1); // q0x80..0xFF only
+    var st: State = .{ .map = t };
+    defer st.deinit(gpa);
+    try testing.expectError(RunError.NoFetch, runFrom(gpa, &st, &prog, 0, 1000));
+    st.map.?[1] = pWindow(0, 0, 1); // q0 now under e1 alone, q0x80 under both
+    _ = try runFrom(gpa, &st, &prog, 0, 1000);
+    try testing.expectEqual(@as(u32, 5), st.s[3]);
+    try testing.expectError(RunError.RunawayProgram, runFrom(gpa, &st, &prog, 0x80, 1000));
+    st.map.?[0] = 0xA000_0000;
+    st.s[3] = 0;
+    try testing.expectEqual(@as(usize, 0), try runFrom(gpa, &st, &prog, 0, 1000));
+    try testing.expect(st.silent_stop and !st.halted);
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
 }

@@ -10,9 +10,13 @@
 //!   [17:9]      last block, [8:0] first block; a block is 0x80 addresses
 //!
 //! Address `a` of a live entry lives at SRAM offset 0x100 * base + width * a (mod 128 KB).
-//! Entries 2..9 map X and 10..17 map Y; a descriptor in entry 0 or 1 stops the program (the P
-//! side; what they take is OPEN).  An address two live entries of its space cover stores
+//! Entries 2..9 map X and 10..17 map Y.  An address two live entries of its space cover stores
 //! nowhere and reads 0.
+//!
+//! Entries 0 and 1 are P windows, the same word (fact 1195): with neither live the engine fetches
+//! all of q0..0x7FFF; a live one fetches its blocks' q from q + 0x40 * base (mod 0x8000), b
+//! ignored.  Outside every window, or under two, the fetch is undefined, and a = 1 with c = 1
+//! stops the pc a few syllables past the arm.
 //!
 //! Map lines take byuu's board format (bsnes's boards.bml, as a816.toml's `[map.N]`):
 //!
@@ -41,6 +45,9 @@ pub const lanes: u32 = 4;
 /// The host's ring and entry words sit at Y:0.. = SRAM 0x18000 (the host's protocol, chapter 11): a Y line
 /// starting at address 0 with no base lands there.
 pub const host_y_base: u32 = 0x18000;
+/// Syllables P spans: q0..0x3FFF on SRAM 0..0xFFFF, q0x4000..0x7FFF on 0x10000..0x1FFFF, the same
+/// lane layout in each half (fact 1195).
+pub const p_syllables: u32 = 0x8000;
 /// Most lines one map holds: 8 X entries and 8 Y entries.
 pub const max_lines = 16;
 
@@ -125,10 +132,45 @@ pub fn resolve(t: *const Table, space: Space, addr: u32) ?u32 {
     return if (cell(t, space, addr)) |c| c.off else null;
 }
 
-/// A descriptor in entry 0 or 1: the program never runs (fact 1188, words C003E1F0 and
-/// 85808240; whether a word with a = 0 there is harmless is unmeasured).
-pub fn stopsProgram(t: *const Table) bool {
-    return t[0] != 0 or t[1] != 0;
+/// Where the engine fetches syllable q from under a table's P windows (fact 1195).
+pub const PFetch = union(enum) {
+    /// The physical q (its bytes per `pSramByte`).
+    at: u32,
+    /// Live windows exist and none covers q: undefined (silicon ends or runs away).
+    outside,
+    /// Two windows cover q: the address drops and the program runs away.
+    doubled,
+    /// An entry with a = 1 and c = 1: the pc stops a few syllables past the arm.
+    stopped,
+};
+
+pub fn pFetch(t: *const Table, q: u32) PFetch {
+    var hit: ?u32 = null;
+    var any = false;
+    for (t[0..2]) |w| {
+        if (w >> 31 == 1 and (w >> 29) & 1 == 1) return .stopped;
+        const e = decode(w);
+        if (!e.live) continue;
+        any = true;
+        if (q < e.lo or q > e.hi) continue;
+        if (hit != null) return .doubled;
+        hit = (q + e.origin / 4) % p_syllables;
+    }
+    return if (hit) |h| .{ .at = h } else if (any) .outside else .{ .at = q % p_syllables };
+}
+
+/// Whether entries 0 and 1 leave fetch as the stock table does: all of q0..0x7FFF, unmoved.
+pub fn pStock(t: *const Table) bool {
+    return t[0] >> 31 == 0 and t[1] >> 31 == 0;
+}
+
+/// The SRAM offset of physical syllable q's byte 0 (fact 1195; lane n of a half at +0x4000n,
+/// row 2(q/8) + q%2).
+pub fn pSramByte(q: u32) u32 {
+    const h = q % 0x4000;
+    const lane = (h / 2) % 4;
+    const row = 2 * (h / 8) + h % 2;
+    return 0x10000 * (q / 0x4000 % 2) + lane * lane_bytes + row * 4;
 }
 
 /// A table's live lines, in entry order (out must hold max_lines).
@@ -451,15 +493,23 @@ fn collision(m: *const Map, i: usize, start: u32, n: u32, p_rows: u32, before: b
 }
 
 /// Write a table as `.map` lines a source can take back, each with its word and host range.
-pub fn render(w: *std.Io.Writer, t: *const Table) !void {
+pub fn render(w_: *std.Io.Writer, t: *const Table) !void {
     var buf: [max_lines]Region = undefined;
     for (lines(t, &buf)) |r| {
         const host = 0x2202_0000 + r.base.?;
-        try w.print(".map {s} address={x:0>4}-{x:0>4} base=0x{x:0>5} cells={d} entry={d}  ; {X:0>8}, host 0x{x:0>8}..0x{x:0>8}\n", .{
+        try w_.print(".map {s} address={x:0>4}-{x:0>4} base=0x{x:0>5} cells={d} entry={d}  ; {X:0>8}, host 0x{x:0>8}..0x{x:0>8}\n", .{
             if (r.space == .x) "x" else "y", r.lo, r.hi, r.base.?, r.width(), r.entry.?, t[r.entry.?], host, host + r.bytes() - 1,
         });
     }
-    if (stopsProgram(t)) try w.writeAll("; entry 0 or 1 set: the program never runs (fact 1188)\n");
+    for (t[0..2], 0..) |w, i| {
+        if (w >> 31 == 0) continue;
+        const e = decode(w);
+        if (!e.live) {
+            try w_.print("; entry {d} = {X:0>8}: a and c set, the pc stops past the arm (fact 1195)\n", .{ i, w });
+            continue;
+        }
+        try w_.print("; entry {d} = {X:0>8}: P window q{x:0>4}..q{x:0>4} fetched from q{x:0>4} on (fact 1195)\n", .{ i, w, e.lo, e.hi, (e.lo + e.origin / 4) % p_syllables });
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -482,7 +532,7 @@ test "the presets compile to the tables the host writes (960, 961)" {
         try testing.expectEqual(c.w[2], t[10]);
         try testing.expectEqual(c.w[3], t[11]);
         try testing.expectEqual(@as(u32, 0xC013F7FB), t[12]);
-        try testing.expect(!stopsProgram(&t));
+        try testing.expect(pStock(&t));
     }
     try testing.expectEqual(@as(?Table, null), presetTable(2));
 }
@@ -577,4 +627,22 @@ test "parseLine points at the bad text" {
     try testing.expectEqualStrings("cells is 2 or 4", r.err.msg);
     try testing.expectEqualStrings("a map line starts with its space", parseLine("p address=0-1").err.msg);
     try testing.expectEqualStrings("unknown key", parseLine("x adress=0000-007f").err.msg);
+}
+
+test "P windows: entries 0 and 1 move fetch by base, cover whole blocks, union (1195)" {
+    var t: Table = @splat(0);
+    try testing.expectEqual(PFetch{ .at = 0x7FFF }, pFetch(&t, 0x7FFF));
+    t[0] = 0x8000_0000 | 0x80 << 18 | 0x3F << 9; // q0..0x1FFF from q0x2000
+    try testing.expectEqual(PFetch{ .at = 0x2000 }, pFetch(&t, 0));
+    try testing.expectEqual(PFetch{ .at = 0x3FFF }, pFetch(&t, 0x1FFF));
+    try testing.expectEqual(PFetch.outside, pFetch(&t, 0x2000));
+    t[1] = 0x8000_0000 | 0x200 << 18 | 0x40 << 9 | 0x3F; // q0x1F80..0x207F, base wraps to itself
+    try testing.expectEqual(PFetch{ .at = 0x2000 }, pFetch(&t, 0x2000));
+    try testing.expectEqual(PFetch.doubled, pFetch(&t, 0x1F80));
+    t[1] = 0xA000_0000;
+    try testing.expectEqual(PFetch.stopped, pFetch(&t, 0x2000));
+    // The upper half repeats the lane layout at 0x10000: q0x4040 is X:0x10 under mode 0.
+    try testing.expectEqual(@as(u32, 0x100), pSramByte(0x100));
+    try testing.expectEqual(@as(u32, 0x10040), pSramByte(0x4040));
+    try testing.expectEqual(@as(u32, 0x14040), pSramByte(0x4042));
 }
