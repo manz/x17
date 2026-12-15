@@ -346,6 +346,12 @@ unknown.
   deadline, and the per-form wedge bits in the reference (for example xld10 S1[18] = 0, §559).
   `x19.ld` never completes with 0, 1 or 2 bundles between it and an `st.wr` (§804); 7 between
   is measured clean, 3 to 6 are not, so keep 7 or more. `x17.sty` before it is harmless.
+- **Halt after halt.** A halt with a second halt 0 or 1 syllables after it never raises
+  completion: the engine goes back to q0 (gap 0) or q1 (gap 1) and runs on until a reset; a gap of
+  2..24 completes (§1196). The second halt is usually an older program's, left in P: clear P past
+  the program's end, at least the 20-syllable fetch window. x17 images end each pass with two zero
+  rows (8 syllables), which covers the rule; x17's probe generators zero six rows past their code.
+  x17 models the hang as a stop with no completion.
 
 ## 10. Writing fast code
 
