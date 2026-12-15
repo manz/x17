@@ -6,7 +6,9 @@ One run per lane."""
 import struct
 import sys
 
-PROG, LANE, ROWS, CODE_ROWS = 0x22020000, 0x4000, 12, 6
+# ROWS: six zero rows past the stop at row 9 clear an older program's
+# leftovers from the fetch window (fact 1196).
+PROG, LANE, ROWS, CODE_ROWS = 0x22020000, 0x4000, 16, 6
 # (row, lane, word): st.y Y:2, ldi s1 #0x123, x17, mv [a1] <- s5, stop.
 TAIL = [(6, 2, 0x2000004F), (6, 3, 0xCA20246B), (7, 3, 0x00000017),
         (8, 0, 0x35308000), (9, 0, 0xA0000002)]
