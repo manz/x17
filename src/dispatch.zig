@@ -107,6 +107,8 @@ fn parseVerb(
     out: *Writer,
     iter: *SliceIter,
 ) !clap.ResultEx(clap.Help, params, clap.parsers.default) {
+    // play's 37 flags pass clap's default comptime budget.
+    @setEvalBranchQuota(4000);
     iter.* = .{ .items = args };
     var diag = clap.Diagnostic{};
     const parsed = clap.parseEx(
@@ -415,6 +417,8 @@ const play_params = clap.parseParamsComptime(
     \\-r, --rate <usize>       sampling rate for the parameter block, default 44100
     \\-y, --y <str>...         ADDR=VALUE Y write after loading, before the first packet (hex ok)
     \\-x, --x <str>...         ADDR=VALUE X write (24-bit), as -y
+    \\    --len-y <usize>      before each packet, write its byte length to Y at this address
+    \\    --len-y-bits <usize> before each packet, write its length in bits to Y at this address
     \\    --preload-y <str>... BASE=FILE: FILE's u32 LE words to Y:BASE.. (16-bit), before -y
     \\    --preload-x <str>... BASE=FILE: FILE's u32 LE words to X:BASE.. (24-bit), before -x
     \\    --max-bundles <usize> bundle budget per packet, default 2^26
@@ -425,6 +429,7 @@ const play_params = clap.parseParamsComptime(
     \\    --stop-skip <usize>  with --stop-at: run through this many arrivals first
     \\    --stop-after <usize> stop once this many bundles have run (init passes included)
     \\    --dump <str>         on a stop or trap, write the state (registers, X, Y) as JSON
+    \\    --dump-after-packet <usize>  stop once packet N's run ended and its output was drained; --dump gets the state
     \\    --p-entry <usize>    p1..p15 at the start, bit k = p<k> (default 0; 0xFFFC = 803's state)
     \\    --packet-end-at <usize>  the q whose ctl 0x0F park (or 0x1F1C host request) ends a packet
     \\    --poison <usize>     start dirty: registers, p and unstored X / Y words read as junk from this seed
@@ -535,7 +540,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -636,6 +641,9 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .rate_hz = @intCast(parsed.args.rate orelse 44100),
         .y_writes = writes.items,
         .x_writes = xwrites.items,
+        .len_y = if (parsed.args.@"len-y") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
+        .len_y_bits = if (parsed.args.@"len-y-bits") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
+        .dump_after_packet = parsed.args.@"dump-after-packet",
         .max_bundles_packet = parsed.args.@"max-bundles" orelse 1 << 26,
         .trap_list = if (parsed.args.@"trap-list" != 0) &tl else null,
         .tracer = if (parsed.args.trace != null) &tracer else null,
@@ -682,7 +690,13 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         if (unset.first_y) |a| try out.print(" (first 0x{x})", .{a});
         try out.writeAll("\n");
     }
-    if (parsed.args.dump) |path| if (res.trap != null) try writeFile(gpa, path, dump.written());
+    if (parsed.args.dump) |path| if (res.trap != null or res.dumped) try writeFile(gpa, path, dump.written());
+    if (res.dumped) try out.print("stopped after packet {d}\n", .{parsed.args.@"dump-after-packet".?});
+    if (play_mod.starved(&res)) {
+        const fw = res.first_wait.?;
+        try out.print("error: no packet produced output; every run ended waiting on the stream (packet {d} at q {d} (0x{x})); the program may need a host word, see --len-y / -y\n", .{ fw.packet, fw.q, fw.q });
+        return error.NoOutput;
+    }
     const track_note: []const u8 = if ((parsed.args.chain orelse 1) > 1) "track " else "";
     if (res.trap) |t| if (t.err == error.Breakpoint) {
         if (track_note.len > 0) try out.print("{s}{d}: ", .{ track_note, t.track });

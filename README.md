@@ -69,6 +69,12 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
   `--stop-at Q` (first decoder arrival at q; `--stop-skip K` runs through K
   arrivals first) or `--stop-after N` (bundles) stops the run before that bundle; `--dump FILE` writes the state there, or
   at any trap, as JSON: registers, predicates and every X / Y word written.
+  `--dump-after-packet N` stops once packet N's run has ended and its output
+  was drained, before packet N + 1 goes in, and dumps there.
+  `--len-y ADDR` (`--len-y-bits ADDR`) writes each packet's length in bytes
+  (bits) to Y:ADDR before that packet, for a program whose host passes it.
+  A run where packets went in, nothing came out and every run ended waiting
+  on the stream fails with exit 2: the program likely wants a host word.
   `--p-entry BITS` sets p1..p15 before the first init pass (bit k = p<k>).
 - `x17 patch --halt-at Q -o OUT.x17i IN.x17i`: copies an image with
   `x17.halt` and two nops over decoder q..q+4, for silicon halts that match a
