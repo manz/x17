@@ -893,7 +893,9 @@ taken, not the jump bundle.
   in syllables, B the P byte offset (4 a syllable) LO is fetched from, 4*LO unless given. A pass
   whose entry no window covers, or two do, gets a warning.
 - A pass may run to row 0x1FFF: rows 0x1000 on load into the SRAM's second half, over X and Y, and
-  a map line there warns as it does over the first half's rows. Under a table, a never-written
+  a map line there warns as it does over the first half's rows. Loading rows over X or Y replaces
+  their words with the code's bytes; `.org ROW, skip` leaves the rows between unloaded, so far code
+  can sit past the data without wiping it. Under a table, a never-written
   syllable past q0x3FFF runs away, as zeros do on silicon (§1184).
 
 ### Open
