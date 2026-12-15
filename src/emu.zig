@@ -135,6 +135,10 @@ pub const State = struct {
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,
+    /// When set, called with each bundle whose alu sub saturated (1209; `x17 play --trace-sat`).
+    on_sat: ?UnknownHook = null,
+    /// Set by a saturating alu sub while on_sat is set; runFrom reports and clears it.
+    sat_now: bool = false,
     /// Bundles run since the latest st.wr bundle completed (fact 804 keys x19.ld on it).
     since_st_wr: u32 = std.math.maxInt(u32),
     /// When set, called before and after each bundle runs (`x17 play --trace`).
@@ -7552,6 +7556,12 @@ fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const b_val: u32 = if (b_f == 0) 0 else state.s[b_f];
 
     const result = (try aluWordOv(head, sx24(a_val), sx24(b_val), true)) orelse return RunError.UnknownForm;
+    // The plain form refuses exactly the overflows the alu saturates.
+    if (state.on_sat != null) {
+        _ = aluWord(head, sx24(a_val), sx24(b_val)) catch {
+            state.sat_now = true;
+        };
+    }
     state.s[dest] = result;
 }
 
@@ -7854,6 +7864,10 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             };
         }
         if (state.on_bundle) |hk| hk.f(hk.ctx, .after, i, slice);
+        if (state.sat_now) {
+            state.sat_now = false;
+            if (state.on_sat) |hk| hk.f(hk.ctx, i, slice);
+        }
         if (state.stream_starved) {
             // 784: the read waits for the next packet and nothing in its bundle ran; the
             // caller queues bytes and resumes with runFrom at state.pc.  Inside a jump's delay
@@ -11233,4 +11247,27 @@ test "x16.mul's -1 x -1 saturates to 0x7FFFFF (1210)" {
         try executeBundle(testing.allocator, &st, m.slice());
         try testing.expectEqual(@as(u32, 0x7FFFFF), st.s[3]);
     }
+}
+
+test "on_sat reports the bundle whose alu sub saturated (1209)" {
+    const Ctx = struct {
+        var hits: [4]usize = undefined;
+        var n: usize = 0;
+        fn f(_: *anyopaque, pc: usize, _: []const u32) void {
+            hits[n] = pc;
+            n += 1;
+        }
+    };
+    Ctx.n = 0;
+    var st = State{};
+    defer st.deinit(testing.allocator);
+    var dummy: u8 = 0;
+    st.on_sat = .{ .ctx = &dummy, .f = Ctx.f };
+    st.s[12] = 0x800000;
+    st.s[13] = 1;
+    // 0x800000 - 1 saturates at q 0 and again at q 1 (a s12, b s13 -> s1).
+    const prog = [_]u32{ 0x7400e205, 0x7400e205, 0x00000017, 0x31308000, 0xA0000000 };
+    _ = try runFrom(testing.allocator, &st, &prog, 0, 8);
+    try testing.expectEqual(@as(usize, 2), Ctx.n);
+    try testing.expectEqual(@as(usize, 0), Ctx.hits[0]);
 }

@@ -64,6 +64,8 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
   writes the drained s16 PCM. Packets are a u32 LE length plus bytes, repeated.
   An unmodelled form stops the run with its packet, pc and syllables;
   `--trap-list` skips them as nops instead and ranks them by hits.
+  `--trace-sat` lists every q where an alu sub saturated on signed overflow,
+  with its hits: the places code that counts on a wrap goes wrong.
   `--trace N` prints the first N bundles run, each with the registers and
   predicates it changed and its X / Y reads and writes.
   `--stop-at Q` (first decoder arrival at q; `--stop-skip K` runs through K

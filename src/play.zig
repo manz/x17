@@ -37,6 +37,8 @@ pub const Options = struct {
     max_bundles_packet: usize = 1 << 26,
     /// Skip refused bundles as nops and count them here instead of trapping.
     trap_list: ?*TrapList = null,
+    /// Count, by q, the bundles whose alu sub saturated (1209).
+    sat_list: ?*SatList = null,
     /// Print the first bundles run, with what each changed and read.
     tracer: ?*Tracer = null,
     /// Stop before the first decoder bundle at this q (`error.Breakpoint`).
@@ -283,6 +285,40 @@ pub const Tracer = struct {
 
 /// Refused bundles by form shape: head low5, length and each syllable's class bits [31:29].
 /// After a skip the state is a guess, so later entries are hints, not facts.
+/// Hits by q of the alu subs that saturated (1209): where code that wraps on overflow sits.
+pub const SatList = struct {
+    gpa: std.mem.Allocator,
+    map: std.AutoArrayHashMapUnmanaged(u32, u64) = .empty,
+    oom: bool = false,
+
+    pub fn deinit(self: *SatList) void {
+        self.map.deinit(self.gpa);
+    }
+
+    fn hook(ctx: *anyopaque, pc: usize, bundle: []const u32) void {
+        _ = bundle;
+        const self: *SatList = @ptrCast(@alignCast(ctx));
+        const gop = self.map.getOrPut(self.gpa, @intCast(pc)) catch {
+            self.oom = true;
+            return;
+        };
+        if (!gop.found_existing) gop.value_ptr.* = 0;
+        gop.value_ptr.* += 1;
+    }
+
+    /// (q, hits) by q (caller frees).
+    pub fn sorted(self: *const SatList, gpa: std.mem.Allocator) ![][2]u64 {
+        const out = try gpa.alloc([2]u64, self.map.count());
+        for (self.map.keys(), self.map.values(), out) |q, h, *o| o.* = .{ q, h };
+        std.mem.sort([2]u64, out, {}, struct {
+            fn lt(_: void, a: [2]u64, b: [2]u64) bool {
+                return a[0] < b[0];
+            }
+        }.lt);
+        return out;
+    }
+};
+
 pub const TrapList = struct {
     pub const Entry = struct {
         hits: u64 = 0,
@@ -442,6 +478,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     });
     defer h.deinit();
     if (opts.trap_list) |tl| h.state.on_unknown = .{ .ctx = tl, .f = TrapList.hook };
+    if (opts.sat_list) |sl| h.state.on_sat = .{ .ctx = sl, .f = SatList.hook };
     // 986: live runs past the decoder's S1[22:20] = 010 stops.
     h.state.resume_after_wait = true;
     h.state.packet_end_at = opts.packet_end_at;
