@@ -58,6 +58,13 @@ pub const Options = struct {
     mode: ?u8 = null,
     /// When set, start from a dirty engine (State.poisonWith); a nonzero p_entry still sets p.
     poison: ?u64 = null,
+    /// As poison for X and Y only: words nothing stored read as junk from this seed, the
+    /// registers start clean.
+    poison_mem: ?u64 = null,
+    /// X / Y words a previous image left in the SRAM: written before the first init pass loads,
+    /// so the x17i's own data and P rows replace them where they overlap.
+    leftover_y: []const host_mod.Param = &.{},
+    leftover_x: []const host_mod.Param = &.{},
     /// Fact 945's arming: configure arms one decoder run before any packet is queued, feed 1
     /// arms nothing (it queues its bytes and, 947, resumes that run if it parked on the
     /// stream), and feed N >= 2 arms one run.  Off: one run per packet.
@@ -446,6 +453,9 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
         h.state.map = host_mod.modeTable(m) orelse return error.UnknownMode;
     } else h.state.map = img.table();
     if (opts.poison) |seed| h.state.poisonWith(seed);
+    if (opts.poison_mem) |seed| h.state.poison = seed;
+    for (opts.leftover_y) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.leftover_x) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     if (opts.poison == null or opts.p_entry != 0) for (1..16) |k| {
         h.state.p[k] = @intCast((opts.p_entry >> @intCast(k)) & 1);
     };
@@ -1525,6 +1535,48 @@ test "a decoder based at row 6 loads over the init stub and play arms it at q24 
     defer full.deinit(gpa);
     try testing.expect(full.trap == null);
     try testing.expectEqual(@as(usize, 2), full.packets);
+}
+
+test "play's leftover words sit under the image: its data and loads replace them, the rest read through" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\.ydata 0x41, 0x3333
+        \\        lde e8, #0x40
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const left = [_]host_mod.Param{ .{ .addr = 0x40, .value = 0x1111 }, .{ .addr = 0x41, .value = 0x2222 } };
+    var r = try play(gpa, &img, &.{"a"}, .{ .leftover_y = &left, .stop_at = decode_entry + 5, .dump = &out.writer });
+    defer r.deinit(gpa);
+    const text = out.written();
+    try testing.expect(std.mem.indexOf(u8, text, "\"s\":[0,0,0,4369,") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "\"65\":13107") != null);
+}
+
+test "play --poison-mem reads unstored X / Y as junk and leaves the registers clean" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x40
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var r = try play(gpa, &img, &.{"a"}, .{ .poison_mem = 7, .stop_at = decode_entry + 5, .dump = &out.writer });
+    defer r.deinit(gpa);
+    const text = out.written();
+    try testing.expect(std.mem.indexOf(u8, text, "\"s\":[0,0,0,0,") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "\"e\":[0,0,0,0,0,0,0,0,65,0,0,0,0,0,0,0],\"R\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]") != null);
 }
 
 test "play --p-entry sets p1..p15 before the init passes" {

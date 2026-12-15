@@ -497,6 +497,9 @@ const play_params = clap.parseParamsComptime(
     \\    --p-entry <usize>    p1..p15 at the start, bit k = p<k> (default 0; 0xFFFC = 803's state)
     \\    --packet-end-at <usize>  the q whose ctl 0x0F park (or 0x1F1C host request) ends a packet
     \\    --poison <usize>     start dirty: registers, p and unstored X / Y words read as junk from this seed
+    \\    --poison-mem <usize> as --poison for X and Y only; the registers start clean
+    \\    --leftover-y <str>...  BASE=FILE: u32 LE words left in Y:BASE.. before the first init pass loads (16-bit)
+    \\    --leftover-x <str>...  BASE=FILE: as --leftover-y for X (24-bit)
     \\    --chain <usize>      play the image N times on one engine, each track reconfigured over the last one's state
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each
     \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: the x17i's .map lines or .mode, else 0); outside it stores drop and loads read 0
@@ -604,7 +607,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -647,6 +650,12 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         return error.InvalidArgument;
     });
 
+    var left_y: std.ArrayList(host_mod.Param) = .empty;
+    defer left_y.deinit(gpa);
+    var left_x: std.ArrayList(host_mod.Param) = .empty;
+    defer left_x.deinit(gpa);
+    for (parsed.args.@"leftover-y") |s| try appendPreload(gpa, &left_y, s, "--leftover-y", out);
+    for (parsed.args.@"leftover-x") |s| try appendPreload(gpa, &left_x, s, "--leftover-x", out);
     for (parsed.args.@"preload-x") |s| try appendPreload(gpa, &xwrites, s, "--preload-x", out);
     for (parsed.args.x) |s| try xwrites.append(gpa, parseYWrite(s) orelse {
         try out.print("play: bad -x '{s}', want ADDR=VALUE\n", .{s});
@@ -721,6 +730,9 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .mode = mode,
         .unset = if (parsed.args.@"unset-reads" != 0) &unset else null,
         .poison = if (parsed.args.poison) |v| @intCast(v) else null,
+        .poison_mem = if (parsed.args.@"poison-mem") |v| @intCast(v) else null,
+        .leftover_y = left_y.items,
+        .leftover_x = left_x.items,
         .configure_arm = parsed.args.@"configure-arm" != 0,
         .restart_each = parsed.args.@"restart-each" != 0,
         .warm_regs = regs.items,
