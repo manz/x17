@@ -3759,7 +3759,9 @@ fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const op: u32 = (s2 >> 16) & 0x1F;
     // 24-bit signed operands, 24-bit result (698).
     const prod: i64 = @as(i64, sx24(state.s[(s2 >> 1) & 0xF])) * sx24(state.s[(s2 >> 5) & 0xF]);
-    const v: u32 = if (op & 1 == 0) 0 else @truncate(@as(u64, @bitCast(if (op & 4 != 0) roundShr(prod, 23) else prod >> 23)) & M24);
+    // -1 x -1 saturates to 0x7FFFFF as in 402 (1210: #1 and #5 measured).
+    const q: i64 = @min(if (op & 4 != 0) roundShr(prod, 23) else prod >> 23, 0x7FFFFF);
+    const v: u32 = if (op & 1 == 0) 0 else @truncate(@as(u64, @bitCast(q)) & M24);
     if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
     state.s[mul_dest] = v;
     state.s[imm_dest] = (h >> 5) & 0xFFFF;
@@ -11218,5 +11220,17 @@ test "alu sub saturates on signed overflow, add wraps (1209)" {
         st.s[(c.w >> 26) & 0xF] = c.b;
         try executeBundle(testing.allocator, &st, &.{c.w});
         try testing.expectEqual(c.want, st.s[(c.w >> 15) & 0xF]);
+    }
+}
+
+test "x16.mul's -1 x -1 saturates to 0x7FFFFF (1210)" {
+    for ([_][]const u8{ "x16.mul s3, s1, s2, #5", "x16.mul s3, s1, s2, #1" }) |src| {
+        const m = try asm_mod.assembleOne(src);
+        var st = State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x800000;
+        st.s[2] = 0x800000;
+        try executeBundle(testing.allocator, &st, m.slice());
+        try testing.expectEqual(@as(u32, 0x7FFFFF), st.s[3]);
     }
 }

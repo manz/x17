@@ -218,7 +218,8 @@ measured a signed overflow. On signed overflow the class-05 `alu` sub (code 0x10
 while add wraps (§1209); x02's third slot wraps. Sub overflow elsewhere (other codes, other m,
 other units) is unmeasured and x17 refuses it. The other exceptions are listed below.
 
-- **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402); x02's
+- **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402; x16.mul
+  #1 and #5 too, §1210); x02's
   low product saturates with it, to 0xFFFFFF, not 0 (§1183). Its
   >>23 form is floor(x + 1/2) on both signs; its >>24 form (the MAC high part) is a true floor
   (§657).
