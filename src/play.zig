@@ -24,6 +24,14 @@ pub const Options = struct {
     y_writes: []const host_mod.Param = &.{},
     /// X words written with the Y words (24-bit).
     x_writes: []const host_mod.Param = &.{},
+    /// Y word the host sets to each packet's byte length before that packet goes in (a
+    /// program whose host contract passes the length per packet).
+    len_y: ?u32 = null,
+    /// As len_y, with the length in bits (bytes * 8).
+    len_y_bits: ?u32 = null,
+    /// Stop once this packet's run has ended and its output was drained, before the next
+    /// packet; the state goes to `dump` as at a stop.
+    dump_after_packet: ?usize = null,
     max_bundles_init: usize = 1 << 20,
     max_bundles_packet: usize = 1 << 26,
     /// Skip refused bundles as nops and count them here instead of trapping.
@@ -95,9 +103,13 @@ pub const Profile = struct {
 /// The state as one JSON object: where the run stopped, the register files, and every X and Y
 /// word written so far, by address.
 pub fn writeDump(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, t: Trap) !void {
-    try w.print("{{\"stop\":\"{s}\",\"pass\":{d},\"packet\":", .{ @errorName(t.err), t.pass });
-    if (t.packet) |i| try w.print("{d}", .{i}) else try w.writeAll("null");
-    try w.print(",\"q\":{d},\"bundles\":{d}", .{ t.pc, st.bundles_total });
+    try writeState(gpa, w, st, @errorName(t.err), t.pass, t.packet, t.pc);
+}
+
+fn writeState(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, stop: []const u8, pass: u8, packet: ?usize, q: usize) !void {
+    try w.print("{{\"stop\":\"{s}\",\"pass\":{d},\"packet\":", .{ stop, pass });
+    if (packet) |i| try w.print("{d}", .{i}) else try w.writeAll("null");
+    try w.print(",\"q\":{d},\"bundles\":{d}", .{ q, st.bundles_total });
     try jsonArray(w, "s", &st.s);
     try jsonArray(w, "e", &st.e);
     try jsonArray(w, "R", &st.r);
@@ -332,6 +344,10 @@ pub const Result = struct {
     bundles: u64,
     /// Packets whose run waited on the stream (784) and resumed with the next one.
     waits: usize,
+    /// The first such wait: its packet and the q the run waits at.
+    first_wait: ?struct { packet: usize, q: usize } = null,
+    /// The run stopped after Options.dump_after_packet's packet.
+    dumped: bool = false,
     trap: ?Trap,
 
     pub fn deinit(self: *Result, gpa: std.mem.Allocator) void {
@@ -439,7 +455,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     for (0..opts.chain) |k| {
         if (k > 0) try h.reconfigure();
         try runTrack(gpa, &h, prog, img, pkts, opts, &res, k);
-        if (res.trap != null) break;
+        if (res.trap != null or res.dumped) break;
     }
     res.pcm = try h.pcm.toOwnedSlice(gpa);
     return res;
@@ -487,6 +503,8 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
     }
     for (pkts, 0..) |pkt, i| {
         if (opts.tracer) |t| t.packet = i;
+        if (opts.len_y) |a| try h.state.hostPutY(gpa, a, @intCast(pkt.len & 0xFFFF));
+        if (opts.len_y_bits) |a| try h.state.hostPutY(gpa, a, @intCast((pkt.len * 8) & 0xFFFF));
         if (opts.configure_arm and i == 0 and h.resume_at == null) {
             try h.queue(pkt);
             res.packets += 1;
@@ -499,9 +517,23 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
         };
         res.packets += 1;
         res.bundles += r.bundles;
-        if (r.waiting) res.waits += 1;
+        if (r.waiting) {
+            res.waits += 1;
+            if (res.first_wait == null) res.first_wait = .{ .packet = i, .q = h.state.pc };
+        }
         if (opts.profile) |pf| try pf.per_packet.append(gpa, r.bundles);
+        if (opts.dump_after_packet == i) {
+            if (opts.dump) |w| try writeState(gpa, w, &h.state, "PacketEnd", image.decoder_pass, i, h.state.pc);
+            res.dumped = true;
+            return;
+        }
     }
+}
+
+/// A run in which packets went in, nothing came out and every run ended waiting on the stream:
+/// the program is likely waiting for a host word nobody wrote.
+pub fn starved(res: *const Result) bool {
+    return res.trap == null and !res.dumped and res.packets > 0 and res.pcm.len == 0 and res.waits >= res.packets;
 }
 
 // ---------------------------------------------------------------------------
@@ -1425,6 +1457,50 @@ test "play's configure run parked on the stream resumes with packet 1 (947)" {
     try testing.expectEqual(@as(usize, 1), parked.waits);
     try testing.expect(r.bundles > parked.bundles);
     try testing.expect(r.trap == null);
+}
+
+test "play --len-y writes each packet's length before its run; --dump-after-packet stops after it" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var r = try play(gpa, &img, &.{ "a", "bcd", "ef" }, .{ .len_y = 0x40, .len_y_bits = 0x41, .dump_after_packet = 1, .dump = &out.writer });
+    defer r.deinit(gpa);
+    try testing.expect(r.dumped and r.trap == null);
+    try testing.expectEqual(@as(usize, 2), r.packets);
+    const text = out.written();
+    try testing.expect(std.mem.startsWith(u8, text, "{\"stop\":\"PacketEnd\",\"pass\":255,\"packet\":1,"));
+    try testing.expect(std.mem.indexOf(u8, text, "\"64\":3,\"65\":24") != null);
+    try testing.expect(!starved(&r));
+}
+
+test "a run where every packet waits on the stream and nothing comes out is starved" {
+    const gpa = testing.allocator;
+    // 12 stream bits wanted; empty packets never bring them.
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        ldi s12, #1
+        \\        ldi s14, #4
+        \\        ld0e.sen #0, #0
+        \\        x16.getb #7, #11
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var r = try play(gpa, &img, &.{ "", "" }, .{});
+    defer r.deinit(gpa);
+    try testing.expect(starved(&r));
+    try testing.expectEqual(@as(usize, 0), r.first_wait.?.packet);
+    var fed = try play(gpa, &img, &.{ "\xDE\xAD", "\xDE\xAD" }, .{});
+    defer fed.deinit(gpa);
+    try testing.expect(!starved(&fed));
 }
 
 test "play --p-entry sets p1..p15 before the init passes" {
