@@ -103,6 +103,10 @@ pub const State = struct {
     end_pending: bool = false,
     /// Set by 0x00 control 0x08 / 0x0D (315, 768, 769): the next arm is abnormal (OPEN).
     next_arm_parks: bool = false,
+    /// Set by a yield, a halt within the deadline of a continuing x17 (fact 1196): the syllable
+    /// after that halt, where the next per-packet (+0x98C) arm resumes instead of +0x988's entry.
+    /// A plain halt clears it; so does an engine reset.
+    yield_at: ?usize = null,
     /// Set by an x17sty stop form (648, 667): the run ends after this bundle, no bundle after
     /// it runs and no completion rises.
     stop_now: bool = false,
@@ -599,6 +603,9 @@ pub const RunError = error{
     Parked,
     /// State.break_at or State.break_after reached; the bundle at state.pc has not run.
     Breakpoint,
+    /// A +0x984 arm after a yield (fact 1196): it stores nothing and never completes in most
+    /// layouts, with no rule known.
+    ArmAfterYield,
     /// The pc left the table's P windows (fact 1195): what silicon fetches is undefined (the run
     /// ends or runs away).
     NoFetch,
@@ -7620,10 +7627,13 @@ pub fn arm(gpa: std.mem.Allocator, state: *State, syllables: []const u32, kind: 
         state.next_arm_parks = false;
         return RunError.Parked;
     }
+    // 1196: a pass-1 (+0x984) arm after a yield wedges or completes by layout, no rule known.
+    if (kind == .pass1 and state.yield_at != null) return RunError.ArmAfterYield;
     const entry: usize = switch (kind) {
         .pass1 => 0,
-        .decode => |q| q,
+        .decode => |q| state.yield_at orelse q,
     };
+    state.yield_at = null;
     if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
     return runFrom(gpa, state, syllables, entry, max_bundles);
@@ -7739,11 +7749,15 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         }
         updateE0(state, slice);
         state.since_st_wr = if (isStWr(slice)) 0 else state.since_st_wr +| 1;
+        var yields = false;
         if (shadow == null) {
             if (isHaltBundle(slice)) {
-                if (since_armer) |g| if (!g.completes()) return RunError.HaltDeadline;
+                if (since_armer) |g| {
+                    if (!g.completes()) return RunError.HaltDeadline;
+                    yields = g.x17;
+                }
             } else if (deadlineLimit(slice)) |limit| {
-                since_armer = .{ .limit = limit };
+                since_armer = .{ .limit = limit, .x17 = slice[0] & 0x1F == 0x17 };
             } else if (since_armer) |*g| g.words += slice.len;
         }
         i += len;
@@ -7767,6 +7781,8 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 return bundles_run + 1;
             }
             state.halted = true;
+            // 1196: after a yield the next +0x98C arm resumes here; after a plain halt, at the entry.
+            state.yield_at = if (yields and state.jump_delay == 0) i else null;
             if (state.jump_delay > 0) {
                 // A halt in a taken jump's delay slot (681): the target bundle runs once, then
                 // the engine stops.  Measured with the halt in slot 1 (nothing after it) and
@@ -7903,6 +7919,8 @@ fn sameY(a: *const std.AutoHashMapUnmanaged(u32, u32), b: *const std.AutoHashMap
 const DeadlineGap = struct {
     limit: usize,
     words: usize = 0,
+    /// Armed by a continuing x17: a halt in time is a yield (fact 1196).
+    x17: bool = false,
 
     fn completes(g: DeadlineGap) bool {
         return g.words <= g.limit;
@@ -10877,4 +10895,31 @@ test "a halt with a second halt 0 or 1 syllables after it never completes (1196)
         try testing.expectEqual(c.completes, st.halted);
         try testing.expectEqual(!c.completes, st.silent_stop);
     }
+}
+
+test "a halt in a continuing x17's deadline yields: the next decode arm resumes after it (1196)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    var prog: [0x40]u32 = @splat(0x40000005);
+    @memcpy(prog[2..5], &[_]u32{ 0x00000017, 0x328E8000, 0xE4000000 }); // x17.alu s2, s2, s14, #0, #8: continuing
+    @memcpy(prog[5..8], &halt);
+    prog[8] = 0xCA8000AB; // ldi s4, #5
+    prog[9] = 0xCAA0002B; // ldi s5, #1: two syllables before the next halt (1196's gap)
+    @memcpy(prog[10..13], &halt);
+    prog[0x20] = 0xCA8000EB; // the entry: ldi s4, #7
+    @memcpy(prog[0x21..0x24], &halt);
+    var st: State = .{};
+    defer st.deinit(gpa);
+    _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
+    try testing.expect(st.halted);
+    try testing.expectEqual(@as(?usize, 8), st.yield_at);
+    st.s[4] = 0;
+    _ = try arm(gpa, &st, &prog, .{ .decode = 0x20 }, 1000);
+    try testing.expectEqual(@as(u32, 5), st.s[4]); // resumed at q8, not the entry
+    try testing.expectEqual(@as(?usize, null), st.yield_at); // q10's halt is plain
+    _ = try arm(gpa, &st, &prog, .{ .decode = 0x20 }, 1000);
+    try testing.expectEqual(@as(u32, 7), st.s[4]);
+    // A pass-1 arm after a yield: undefined.
+    _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
+    try testing.expectError(RunError.ArmAfterYield, arm(gpa, &st, &prog, .pass1, 1000));
 }
