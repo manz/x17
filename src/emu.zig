@@ -103,7 +103,7 @@ pub const State = struct {
     end_pending: bool = false,
     /// Set by 0x00 control 0x08 / 0x0D (315, 768, 769): the next arm is abnormal (OPEN).
     next_arm_parks: bool = false,
-    /// Set by a yield, a halt within the deadline of a continuing x17 (fact 1196): the syllable
+    /// Set by a yield, a halt within an armed halt deadline (fact 1196; every armer of 484): the syllable
     /// after that halt, where the next per-packet (+0x98C) arm resumes instead of +0x988's entry.
     /// A plain halt clears it; so does an engine reset.
     yield_at: ?usize = null,
@@ -7754,10 +7754,11 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             if (isHaltBundle(slice)) {
                 if (since_armer) |g| {
                     if (!g.completes()) return RunError.HaltDeadline;
-                    yields = g.x17;
+                    // 1196: any halt inside an armed deadline is a yield.
+                    yields = true;
                 }
             } else if (deadlineLimit(slice)) |limit| {
-                since_armer = .{ .limit = limit, .x17 = slice[0] & 0x1F == 0x17 };
+                since_armer = .{ .limit = limit };
             } else if (since_armer) |*g| g.words += slice.len;
         }
         i += len;
@@ -7919,8 +7920,6 @@ fn sameY(a: *const std.AutoHashMapUnmanaged(u32, u32), b: *const std.AutoHashMap
 const DeadlineGap = struct {
     limit: usize,
     words: usize = 0,
-    /// Armed by a continuing x17: a halt in time is a yield (fact 1196).
-    x17: bool = false,
 
     fn completes(g: DeadlineGap) bool {
         return g.words <= g.limit;
@@ -10922,4 +10921,23 @@ test "a halt in a continuing x17's deadline yields: the next decode arm resumes 
     // A pass-1 arm after a yield: undefined.
     _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
     try testing.expectError(RunError.ArmAfterYield, arm(gpa, &st, &prog, .pass1, 1000));
+}
+
+test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    for ([_]struct { armer: []const u32, yields: bool }{
+        .{ .armer = &.{ 0x00000017, 0x31008000, 0x00000000 }, .yields = true }, // bare continuing x17
+        .{ .armer = &.{ 0x00000018, 0x00000004, 0x0004AC00, 0x00040000 }, .yields = true }, // x18 w2[18]
+        .{ .armer = &.{ 0x00000018, 0x00000004, 0x0006AC00, 0x00040000 }, .yields = false }, // cancelled
+    }) |c| {
+        var prog: [0x40]u32 = @splat(0x40000005);
+        @memcpy(prog[2 .. 2 + c.armer.len], c.armer);
+        const h = 2 + c.armer.len;
+        @memcpy(prog[h .. h + 3], &halt);
+        var st: State = .{};
+        defer st.deinit(gpa);
+        _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
+        try testing.expectEqual(c.yields, st.yield_at != null);
+    }
 }
