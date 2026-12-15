@@ -106,10 +106,6 @@ pub const State = struct {
     /// Whether the running bundle, and the one before it, stored X from a register (1205).
     x_store_now: bool = false,
     x_store_last: bool = false,
-    /// The s register and value x18.macf's lo output last wrote: a low input still holding it
-    /// is chained (1208).
-    mac_lo_reg: u32 = 0,
-    mac_lo_val: u32 = 0,
     /// The Y read latch yagu loads (fact 100, 105, 110).
     yd: u32 = 0,
     /// Set when runLinear met a stop; a run without one is a wedge on silicon.
@@ -4645,15 +4641,15 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     };
     var acc: i64 = 0;
     const mode: u32 = (w3 >> 4) & 7;
+    // 1213: s0 as the accumulator's hi or lo input is not 0 on silicon: a macf from s0, s0
+    // added W * (2^24 + 1) with W = (b << 8) mod 2^24 (163 of 169 rows; the source of the bus
+    // value is open). Refused for every mode that reads the accumulator input. With a register
+    // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
+    // and 1211's offsets were this).
+    if ((hi_dest != 0 or lo_dest != 0) and mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
     // Mode 5 floor (w3[8] = 0): the 701 running MAC, 24-bit operands and a 48-bit acc.
     const mac48_on = mode == 5 and (w3 >> 8) & 1 == 0;
     if ((hi_dest != 0 or lo_dest != 0) and mac48_on) {
-        // 1208: with a low input set outside the MAC chain (an X load six bundles before), the
-        // high output also gets low << 8; a lo a previous macf wrote adds nothing (701, 705).
-        // Other writers and distances are unmeasured: refused when the shift would show.
-        const low_reg: u32 = w2 & 0xF;
-        const chained = low_reg == state.mac_lo_reg and state.s[low_reg] == state.mac_lo_val;
-        if (hi_dest != 0 and !chained and (state.s[low_reg] << 8) & M24 != 0) return RunError.UnknownForm;
         acc = mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
     } else if (hi_dest != 0 or lo_dest != 0) {
         // a and b are measured at 16-bit magnitudes only (665): wider values refused.
@@ -4699,10 +4695,6 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_e != 0) state.e[dest_e] = (state.e[(w3 >> 25) & 0xF] +% 1) & 0xFFFF;
     if (hi_dest != 0) state.s[hi_dest] = @truncate((hi_u >> 24) & (if (mac48_on) M24 else 0xFFFF));
     if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & (if (mode == 5) M24 else 0xFFFF));
-    if (lo_dest != 0 and mac48_on) {
-        state.mac_lo_reg = lo_dest;
-        state.mac_lo_val = state.s[lo_dest];
-    }
     if (alu_dest != 0) state.s[alu_dest] = alu_v;
     // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
     if (dest_a != 0) state.setA(dest_a, a_val);
@@ -11195,23 +11187,14 @@ test "an s0 store right after rimm or after an x02 store refuses (1205)" {
     try executeBundle(testing.allocator, &state, pks0.slice());
 }
 
-test "x18.macf refuses a low input from outside the MAC chain when its << 8 would show (1208)" {
-    const m = try asm_mod.assembleOne("x18.macf s4, #5, s1, s2, s4, s6, s6");
-    for ([_]struct { lo: u32, ok: bool }{ .{ .lo = 1, .ok = false }, .{ .lo = 0x800100, .ok = false }, .{ .lo = 0x900000, .ok = true } }) |c| {
-        var st = State{};
-        defer st.deinit(testing.allocator);
-        st.s[6] = c.lo;
-        const r = executeBundle(testing.allocator, &st, m.slice());
-        if (c.ok) try r else try testing.expectError(RunError.UnknownForm, r);
-    }
-    // a lo the previous macf wrote chains
+test "x18.macf takes an external low with a zeroed hi register as modelled (1214)" {
+    const m = try asm_mod.assembleOne("x18.macf s3, #5, s1, s2, s15, s5, s13");
     var st = State{};
     defer st.deinit(testing.allocator);
-    st.s[1] = 0x123;
-    st.s[2] = 0x45;
+    st.s[5] = 0x800000;
     try executeBundle(testing.allocator, &st, m.slice());
-    try testing.expect(st.s[6] & 0xFFFF != 0);
-    try executeBundle(testing.allocator, &st, m.slice());
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
+    try testing.expectEqual(@as(u32, 0x800000), st.s[13]);
 }
 
 test "alu sub saturates on signed overflow, add wraps (1209)" {
@@ -11270,4 +11253,15 @@ test "on_sat reports the bundle whose alu sub saturated (1209)" {
     _ = try runFrom(testing.allocator, &st, &prog, 0, 8);
     try testing.expectEqual(@as(usize, 2), Ctx.n);
     try testing.expectEqual(@as(usize, 0), Ctx.hits[0]);
+}
+
+test "x18.macf refuses s0 as its hi or lo input (1213)" {
+    for ([_][]const u8{ "x18.macf s3, #5, s1, s2, s0, s0, s13", "x18.macf s3, #5, s1, s2, s0, s6, s13", "x18.macf s3, #5, s1, s2, s4, s0, s13" }) |src| {
+        const m = try asm_mod.assembleOne(src);
+        var st = State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 3;
+        st.s[2] = 0x100;
+        try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &st, m.slice()));
+    }
 }

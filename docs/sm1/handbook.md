@@ -547,9 +547,11 @@ Measured idioms, cheapest first:
   §668) and x03 mode 5 with w1[15] = 0 (§670). Both take full 24-bit signed a and b into a
   48-bit acc (§701): hi and lo are 24 bits each, exact within [-2^47, 2^47 - 1] and saturating
   at both ends, to {0x7FFFFF, 0xFFFFFF} and {0x800000, 0} (§702).
-  A low input set outside the chain (an X load, then a few bundles) also adds lo << 8 to the
-  x18.macf hi output, mod 2^24 (§1208); a lo the previous macf wrote adds nothing. x17 refuses
-  the first case when the shift is nonzero: start a chain with lo = s0 or a lo with bits 15:0 clear.
+  s0 as the hi or lo input is not 0 there: `x18.macf … s0, s0, lo` added W * (2^24 + 1),
+  W = (b << 8) mod 2^24, on silicon (§1213; the bus value's source is open). x17 refuses s0 in
+  either input slot of every x18 MAC mode that reads them. With a register zeroed by `ldi #0`
+  instead, every kit matched x17, external lows included (§1214): 1208's and 1211's offsets
+  were s0 as the hi input. As an alu source s0 reads 0.
   x18 chains of 4 or more wedged after the program's stores, values intact; x03 did not, so
   prefer x03 for long sums. The one-bundle tap is written `x03.tap sL, #n, sB, sHi, sLo`:
   sL <- X:[An] after the multiply reads sL, An += 1, {sHi:sLo} += 2 sL sB. All five are free
