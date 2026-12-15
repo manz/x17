@@ -4054,6 +4054,21 @@ test "x00's 842 selector doubles ystm until the halt; rop runs once; the next ru
     try testing.expectEqual(e.e[2], d.e[2]);
 }
 
+test "x18.eagu and rop run once under x00's 842 selector (1218)" {
+    const gpa = testing.allocator;
+    const sel = [_]u32{ 0, 0, 1 << 14, 0, 2 << 1, 1 << 3, 0 };
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    const step = try asm_mod.assembleOne("x18.eagu e2, e2, #2");
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.e[2] = 0x1020;
+    st.r[1] = 0x3001;
+    const s4 = step.slice()[0..4].*;
+    _ = try emu.runFrom(gpa, &st, &(sel ++ s4 ++ [_]u32{0x405C2007} ++ halt), 0, 32);
+    try testing.expectEqual(@as(u32, 0x1021), st.e[2]);
+    try testing.expectEqual(@as(u32, 0x3002), st.r[1]);
+}
+
 test "x00 without the full 842 selector leaves the doubling off" {
     const gpa = testing.allocator;
     for ([_][3]u32{ .{ 1 << 14, 2 << 1, 1 << 3 }, .{ 3 << 14, 2 << 1, 1 << 3 }, .{ 1 << 14, 3 << 1, 1 << 3 }, .{ 1 << 14, 2 << 1, 0 } }, 0..) |f, k| {

@@ -69,7 +69,7 @@ pub const State = struct {
     /// lands outside [start, end) leaves it.  No count is known: frames never exit (unmeasured).
     zol: ?struct { start: usize, end: usize } = null,
     /// 842: set by an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3]; until the run halts the
-    /// x18 class-000 and ystm bundles execute twice.
+    /// x18 class-000 step + store and ystm bundles execute twice (not the plain step, 1218).
     x00_double: bool = false,
     /// 889: a persistent register no known form writes (0x920D after boot history, 0 in the
     /// decoder's run); read by the class-0A z move.
@@ -8029,10 +8029,12 @@ fn updateE0(state: *State, b: []const u32) void {
     state.e0_known = false;
 }
 
-/// The forms 842 measured running twice under the x00 selector: x18 class 000 and ystm.
+/// The forms 842 measured running twice under the x00 selector: ystm, and the x18 class-000
+/// step + store (its Y store on, w2[7] and w2[16]).  1218: the class-000 step without the store
+/// (x18.eagu) and rop run once under the same selector and 31 neighbours of it.
 fn doublesUnder842(b: []const u32) bool {
     const low5 = b[0] & 0x1F;
-    if (low5 == 0x18 and b.len == 4 and b[3] >> 29 == 0) return true;
+    if (low5 == 0x18 and b.len == 4 and b[3] >> 29 == 0) return (b[2] >> 7) & 1 == 1 and (b[2] >> 16) & 1 == 1;
     return low5 == 0x10 and b.len == 2 and b[1] >> 29 == 0b010;
 }
 

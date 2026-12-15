@@ -358,8 +358,9 @@ unknown.
 - **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load
   (§844, §845).
 - **x00 double:** an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3] makes the x18 class-000
-  step + store and ystm bundles execute twice until the run halts; rop and x17.styi run once,
-  other forms are unmeasured; the next run starts single (§841, §842).
+  step + store and ystm bundles execute twice until the run halts; rop, x17.styi and the
+  class-000 step without its store (x18.eagu, §1218, under the selector and 31 neighbours of it)
+  run once, other forms are unmeasured; the next run starts single (§841, §842).
 - **b16 A17:** x16 b16 loading xa from head[20:5] (head[31], S1[3]) writes A17 too (§840).
 - **Pair R load:** 0x10 with a class-011 second and S[19:16] = 6 loads R6 <- Y:[e<S[28:25]>]
   beside its e immediate (§828); the field naming R6 is open, and S[19:16] = 5 writes R6
