@@ -371,7 +371,7 @@ fn loadData(gpa: std.mem.Allocator, state: *emu.State, prog: []u32, img: *const 
     for (img.sections) |sec| if (sec.pass == pass) switch (sec.kind) {
         .p => {
             image.placeRows(prog, sec);
-            state.hostLoadedP();
+            state.hostLoadedP(prog, sec.addr, sec.count);
         },
         .x => for (sec.words, 0..) |w, k| try state.hostPutX(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
         .y, .param => for (sec.words, 0..) |w, k| try state.hostPutY(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
@@ -1284,6 +1284,50 @@ test "a pass past row 0xFFF loads into X and Y's SRAM and runs there; zeros past
     defer st.deinit(gpa);
     var prog: [0x4000]u32 = @splat(0x40000005);
     try testing.expectError(emu.RunError.RunawayProgram, emu.runFrom(gpa, &st, &prog, 0x4800, 100));
+}
+
+test ".org ROW, skip leaves rows unloaded: host Y staged under them survives the pass's load (1195)" {
+    const gpa = testing.allocator;
+    // Y:0x100 is SRAM 0x18200: lane 2, row 0x1080, inside the gap.  The far code at row 0x1E80
+    // jumps there from q256 and reads it.
+    const head =
+        \\.map y address=0000-1bff
+        \\.pass init
+        \\.ydata 0x100, 0x1234
+        \\        x17.halt
+        \\.pass decoder
+        \\        jmp #1, #0, far
+        \\        ldi s4, #1
+        \\        ldi s4, #1
+        \\
+    ;
+    const tail =
+        \\
+        \\far:    lde e8, #0x100
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    ;
+    for ([_]struct { org: []const u8, want: []const u8, sections: usize }{
+        .{ .org = ".org 0x1E80, skip", .want = "rY[0x100]=0x1234", .sections = 2 },
+        .{ .org = ".org 0x1E80", .want = "rY[0x100]=0x0", .sections = 1 },
+    }) |c| {
+        const src = try std.mem.concat(gpa, u8, &.{ head, c.org, tail });
+        defer gpa.free(src);
+        var img = try imageOf(gpa, src);
+        defer img.deinit(gpa);
+        var n: usize = 0;
+        for (img.sections) |sec| if (sec.kind == .p and sec.pass == image.decoder_pass) {
+            n += 1;
+            try testing.expect(sec.addr + sec.count <= 0x1080 or sec.addr > 0x1080 or c.sections == 1);
+        };
+        try testing.expectEqual(c.sections, n);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+        var r = try play(gpa, &img, &.{"a"}, .{ .tracer = &tr });
+        defer r.deinit(gpa);
+        try testing.expect(std.mem.indexOf(u8, out.written(), c.want) != null);
+    }
 }
 
 test "play --stop-at stops before the first decoder bundle at q and dumps the state" {

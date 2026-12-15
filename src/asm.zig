@@ -1495,11 +1495,19 @@ pub const Pass = struct {
     syllables: []const u32,
     data: []const DataBlock,
     sites: []const BundleSite,
+    /// Row ranges [lo, hi) `.org ..., skip` leaves unloaded (sparse P).
+    gaps: []const [2]u32 = &.{},
 
     pub fn baseQ(self: *const Pass) u32 {
         return layout.qOf(self.base_row, 0);
     }
     /// The last row the program writes, the two zero rows after it included.
+    /// Whether `.org ..., skip` left row r out of the pass's loaded rows.
+    pub fn skips(self: *const Pass, r: u32) bool {
+        for (self.gaps) |g| if (r >= g[0] and r < g[1]) return true;
+        return false;
+    }
+
     pub fn endRow(self: *const Pass) u32 {
         const b = self.baseQ();
         return layout.lastRow(b, b + @as(u32, @intCast(self.syllables.len))) + layout.tail_rows;
@@ -1557,6 +1565,7 @@ const PassBuild = struct {
     syllables: std.ArrayList(u32) = .empty,
     data: std.ArrayList(DataBlock) = .empty,
     sites: std.ArrayList(BundleSite) = .empty,
+    gaps: std.ArrayList([2]u32) = .empty,
     last_line: ?usize = null,
 
     fn finish(self: *PassBuild) Pass {
@@ -1566,6 +1575,7 @@ const PassBuild = struct {
             .syllables = self.syllables.items,
             .data = self.data.items,
             .sites = self.sites.items,
+            .gaps = self.gaps.items,
         };
     }
 };
@@ -1652,7 +1662,7 @@ const Builder = struct {
                 .none => null,
                 .bundle => |b| try self.bundle(l, i, b),
                 .pass => |p| try self.open(i, p.kind, p.span),
-                .org => |o| try self.org(i, o.row, o.span),
+                .org => |o| try self.org(i, o.row, o.span, o.skip),
                 .mode => |m| self.setMode(i, m.mode, m.span),
                 .map_line => |m| try self.addMapLine(i, m.region, m.span),
                 .data => |blk| try self.addData(l, i, blk),
@@ -1799,11 +1809,17 @@ const Builder = struct {
         return null;
     }
 
-    fn org(self: *Builder, i: usize, row: u32, span: Span) !?FileError {
+    fn org(self: *Builder, i: usize, row: u32, span: Span, skip: bool) !?FileError {
         if (row >= layout.p_rows) return self.fail(i, passDiag(span, "'.org' row past 0x1FFF", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
         if (row % 2 != 0) return self.fail(i, passDiag(span, "'.org' to an odd row", "q order runs over row pairs; an odd row starts mid-pair"));
         const q = layout.qOf(row, 0);
         if (q < self.pc) return self.fail(i, passDiag(span, "'.org' moves backwards", "'.org' only moves forward from the current q"));
+        // A skip leaves out the whole row pairs between, past the zero rows the code before it
+        // ends with (fact 72): rows that keep what the host or an earlier pass put there.
+        if (skip and !self.sizing) {
+            const first = 2 * ((self.pc + 7) / 8) + layout.tail_rows;
+            if (row > first) try self.cur.gaps.append(self.pa, .{ first, row });
+        }
         if (!self.sizing) try self.cur.syllables.appendNTimes(self.pa, 0, q - self.pc);
         self.pc = q;
         return null;
@@ -1840,7 +1856,7 @@ const LineResult = union(enum) {
     bundle: Bundle,
     err: Diagnostic,
     pass: struct { kind: PassKind, span: Span },
-    org: struct { row: u32, span: Span },
+    org: struct { row: u32, span: Span, skip: bool = false },
     mode: struct { mode: u8, span: Span },
     map_line: struct { region: memmap.Region, span: Span },
     /// `words` is gpa-allocated; the builder frees it.
@@ -1959,9 +1975,21 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
             .ok => |v| v,
             .err => |r| return lineErr(r),
         };
+        // `.org ROW, skip`: the rows between are not loaded (sparse P).
+        var skip = false;
+        if (peekKind(lex) == .comma) {
+            _ = lex.next();
+            const t = switch (lex.next()) {
+                .tok => |tok| tok,
+                .err => |e| return .{ .err = fromLexErr(e).err },
+            };
+            if (t.kind != .ident or !std.mem.eql(u8, t.text, "skip"))
+                return lineErr(diagAt(.e0030_bad_placement, tokSpan(t), "'.org' takes ROW or ROW, skip", "skip leaves the rows between unloaded; without it they load as zeros"));
+            skip = true;
+        }
         if (expectEnd(lex)) |d| return .{ .err = d };
         if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0x1FFF"));
-        return .{ .org = .{ .row = @intCast(val.v), .span = val.span } };
+        return .{ .org = .{ .row = @intCast(val.v), .span = val.span, .skip = skip } };
     }
     const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode", ".map" };
     for (image_only) |name| if (std.mem.eql(u8, dir.text, name) and !env.image) {
@@ -2777,4 +2805,18 @@ test "x02: the third slot and plo on one register are refused (fact 1165)" {
     }
     // The third slot on s10 beside plo on s11 is fine.
     _ = try assembleOne("x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #2, s5, s6, #3, #0, #31, #0, R0");
+}
+
+test "program: .org ROW, skip records the rows between as a gap past the zero rows" {
+    var p = switch (try assembleProgram(testing.allocator, ".pass decoder\nx17.halt\n.org 0x1E80, skip\nx17.halt", .{})) {
+        .ok => |p| p,
+        .err => return error.TestUnexpectedResult,
+    };
+    defer p.deinit();
+    const d = p.passes[p.passes.len - 1];
+    // The halt fills q256..258 (rows 0x40, 0x41); the zero rows 0x42, 0x43 stay loaded.
+    try testing.expectEqualSlices([2]u32, &.{.{ 0x44, 0x1E80 }}, d.gaps);
+    try testing.expect(d.skips(0x44) and d.skips(0x1E7F) and !d.skips(0x43) and !d.skips(0x1E80));
+    const fe = try progErr(".pass decoder\nx17.halt\n.org 0x80, sparse\nx17.halt");
+    try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
 }

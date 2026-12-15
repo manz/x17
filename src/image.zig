@@ -94,8 +94,20 @@ pub fn write(gpa: std.mem.Allocator, prog: *const asm_mod.Program) ![]u8 {
     for (prog.passes, 0..) |*pass, i| {
         const p_rows = try rows(gpa, pass);
         defer gpa.free(p_rows);
-        try putSection(gpa, &out, .{ .kind = .p, .pass = passId(prog, i), .addr = pass.base_row, .count = @intCast(p_rows.len / layout.lanes), .words = p_rows });
-        count += 1;
+        // One P section per run of loaded rows: `.org ..., skip` gaps are not written.
+        const n_rows: u32 = @intCast(p_rows.len / layout.lanes);
+        var r: u32 = 0;
+        while (r < n_rows) {
+            if (pass.skips(pass.base_row + r)) {
+                r += 1;
+                continue;
+            }
+            var e = r;
+            while (e < n_rows and !pass.skips(pass.base_row + e)) e += 1;
+            try putSection(gpa, &out, .{ .kind = .p, .pass = passId(prog, i), .addr = pass.base_row + r, .count = e - r, .words = p_rows[r * layout.lanes .. e * layout.lanes] });
+            count += 1;
+            r = e;
+        }
         for (pass.data) |blk| {
             try putSection(gpa, &out, .{ .kind = sectionKind(blk.space), .pass = passId(prog, i), .addr = blk.addr, .count = @intCast(blk.words.len), .words = blk.words });
             count += 1;
