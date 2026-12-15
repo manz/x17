@@ -301,9 +301,11 @@ write wraps the sum, then adds A unwrapped (§626).
 On x02 the wrap also needs the right function (§963): only fn 6..11 wrap. fn 0..5 and 12..15
 never do, whatever k says. fn 6..11 repeat fn 0..5's operations (x+1, x-1, x+r, x-r, -x, x), so
 fn 8 is x+r with the wrap and fn 2 is x+r without it. The same rule holds in the mode-5 bundle
-(x02.vc, §962, §964) and on x16alu's R slot (§964). fn 16..31 are unmeasured. The assembler
-refuses a `#k` on an x02 form whose fn never wraps. No bit-reversed mode has been
-measured.
+(x02.vc, §962, §964) and on x16alu's R slot (§964). On x02, fn 16..31 (§1219) are
+x for 16, 17 and 21, r + 1 for 18, r - 1 for 19, -r for 20, r for 22..27 and x - r for 28..31,
+none wrapping: the same table agu_xr has elsewhere. The assembler refuses a `#k` on an x02 form
+whose fn never wraps. No bit-reversed mode exists among x02's 32 functions (§1219), whatever
+the OptimoDE family offers elsewhere.
 
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
@@ -950,7 +952,7 @@ guessing.
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
-- Modulo or bit-reversed modes outside agu_xr's wrap-once.
+- Modulo or bit-reversed modes outside agu_xr's wrap-once (none among x02's fns, §1219).
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.

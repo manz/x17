@@ -6769,6 +6769,35 @@ test "x03 jumps: p0 reads 1; the tap row jumps on p3 with a nonzero offset, refu
     try testing.expectError(emu.RunError.RunawayProgram, emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop } ++ halt), 0, 50));
 }
 
+test "x02.aa fn 16..31 step A as agu_xr's upper table, never wrapping (1219)" {
+    const gpa = testing.allocator;
+    // agu-fn's runs: A3 after eight steps from (A, R5), R7 = 0x14 as the wrap register
+    const runs = [_][2]u32{ .{ 0, 0x100 }, .{ 0, 8 }, .{ 0x10, 3 }, .{ 1, 1 } };
+    for (16..32) |f| {
+        for (runs) |r| {
+            var st = emu.State{};
+            defer st.deinit(gpa);
+            st.a[3] = r[0];
+            st.r[5] = r[1];
+            st.r[7] = 0x14;
+            var b = try asm_mod.assembleOne("x02.aa A3, A3, R5, #8, A0, A0");
+            b.words[2] = (b.words[2] & ~@as(u32, 0x1F << 22)) | @as(u32, @intCast(f)) << 22;
+            b.words[3] = (b.words[3] & ~@as(u32, 0xF << 15)) | 7 << 15;
+            for (0..8) |_| try emu.executeBundle(gpa, &st, b.slice());
+            const x = r[0];
+            const want: u32 = switch (f) {
+                16, 17, 21 => x,
+                18 => r[1] + 1,
+                19 => r[1] - 1,
+                20 => (0 -% r[1]) & 0xFFFF,
+                28, 29, 30, 31 => (x -% 8 * r[1]) & 0xFFFF,
+                else => r[1],
+            };
+            try testing.expectEqual(want, st.a[3] & 0xFFFF);
+        }
+    }
+}
+
 test "the tap row's counter writes e <- 0 and p<w2[16:13]> <- 1 whatever e held (1216)" {
     const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
     const nop: u32 = 0x40000005;
