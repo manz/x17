@@ -6453,13 +6453,14 @@ test "x18.macf chains (hi, lo) exactly; x18.mac rounds hi only (665, 668)" {
         try testing.expectEqual(c.hi, st.s[4]);
         try testing.expectEqual(c.lo, st.s[6]);
     }
-    // X = {0, 0x900000}, P = 0 gave hi 0, lo 0x900000 (668), but a low from outside the
-    // chain shifts hi by its writer (1208, 1211): refused.
+    // X = {0, 0x900000}, P = 0: lo is unsigned, hi 0 (668)
     var st = emu.State{};
     defer st.deinit(gpa);
     st.s[6] = 0x900000;
     const m = try asm_mod.assembleOne("x18.macf s4, #5, s1, s2, s4, s6, s6");
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &st, &.{ m.slice()[0], m.slice()[1], m.slice()[2], m.slice()[3], 0x00000017, 0x31308000, 0xA0000000 }, 0, 8));
+    _ = try emu.runFrom(gpa, &st, &.{ m.slice()[0], m.slice()[1], m.slice()[2], m.slice()[3], 0x00000017, 0x31308000, 0xA0000000 }, 0, 8);
+    try testing.expectEqual(@as(u32, 0), st.s[4]);
+    try testing.expectEqual(@as(u32, 0x900000), st.s[6]);
     // the rounded form's word is 665's own word
     const r = try asm_mod.assembleOne("x18.mac s4, #5, s1, s2, s4, s6, s6");
     try testing.expectEqualSlices(u32, &.{ 0x1C000018, 0x42070007, 0x21326006, 0xE60701D4 }, r.slice()[0..4]);
