@@ -306,9 +306,11 @@ unknown.
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
   counted in words or cycles is undefined.
-- **Yield.** A halt within that deadline of a continuing x17 (S1[15] = 1) is a yield, not an end
-  (§1196). The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
-  that halt; a halt with no continuing x17 before it sends the next arm to the entry, and an engine
+- **Yield.** A halt inside an armed deadline is a yield, not an end (§1196): measured after a
+  continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
+  or x18 with the arm cleared or cancelled ends plainly. Other armers (lde.arm, rop, x03) are
+  untested, and x17 treats them as yielding too. The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
+  that halt; a halt with no armer before it sends the next arm to the entry, and an engine
   reset clears a yield. A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores
   nothing and never completes (fact 98's "next run wedges"). So a decoder that must restart at its
   entry each packet ends with a plain halt; one that yields continues where it stopped. x17
