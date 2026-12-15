@@ -20,7 +20,7 @@
 //! `.include` and macros expand before pass 1 (expand.zig).
 //!
 //! Placement and images (`assembleProgram`, image.zig): `.pass init` /
-//! `.pass decoder` open a program at row 0 / row 0x40, `.org row` moves
+//! `.pass decoder [, ROW]` open a program at row 0 / row 0x40 (or ROW), `.org row` moves
 //! forward to a row, and `.xdata` / `.ydata` / `.param` carry a pass's host
 //! data.  The flat entry (`assembleFile*`) takes `.org` but refuses the rest.
 //!
@@ -1661,7 +1661,7 @@ const Builder = struct {
                 .err => |d| self.fail(i, d),
                 .none => null,
                 .bundle => |b| try self.bundle(l, i, b),
-                .pass => |p| try self.open(i, p.kind, p.span),
+                .pass => |p| try self.open(i, p.kind, p.span, p.row),
                 .org => |o| try self.org(i, o.row, o.span, o.skip),
                 .mode => |m| self.setMode(i, m.mode, m.span),
                 .map_line => |m| try self.addMapLine(i, m.region, m.span),
@@ -1774,7 +1774,7 @@ const Builder = struct {
     }
 
     /// `.pass kind`: close the open pass, start the next at its base row.
-    fn open(self: *Builder, i: usize, kind: PassKind, span: Span) !?FileError {
+    fn open(self: *Builder, i: usize, kind: PassKind, span: Span, at_row: ?u32) !?FileError {
         if (self.implicit_used and !self.explicit)
             return self.fail(i, passDiag(span, "'.pass' after code or data outside any pass", "put every bundle and data line under a '.pass'"));
         if (self.has_decoder)
@@ -1784,7 +1784,7 @@ const Builder = struct {
         }
         self.explicit = true;
         if (kind == .decoder) self.has_decoder = true;
-        const row = if (kind == .decoder) layout.decoder_row else layout.init_row;
+        const row = if (kind == .decoder) at_row orelse layout.decoder_row else layout.init_row;
         self.cur = .{ .kind = kind, .base_row = row, .opened_at = i };
         self.pc = layout.qOf(row, 0);
         return null;
@@ -1855,7 +1855,7 @@ const LineResult = union(enum) {
     none,
     bundle: Bundle,
     err: Diagnostic,
-    pass: struct { kind: PassKind, span: Span },
+    pass: struct { kind: PassKind, span: Span, row: ?u32 = null },
     org: struct { row: u32, span: Span, skip: bool = false },
     mode: struct { mode: u8, span: Span },
     map_line: struct { region: memmap.Region, span: Span },
@@ -1999,7 +1999,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
         d.setHint("build passes and host data with `x17 image`");
         return .{ .err = d };
     };
-    if (std.mem.eql(u8, dir.text, ".pass")) return passDirective(lex, dir);
+    if (std.mem.eql(u8, dir.text, ".pass")) return passDirective(lex, dir, env);
     if (std.mem.eql(u8, dir.text, ".mode")) {
         const val = switch (parseExpr(lex, env)) {
             .ok => |v| v,
@@ -2036,7 +2036,7 @@ fn mapDirective(lex: *Lexer) LineResult {
     };
 }
 
-fn passDirective(lex: *Lexer, dir: Token) LineResult {
+fn passDirective(lex: *Lexer, dir: Token, env: *const Env) LineResult {
     const kind_tok = switch (nextTok(lex)) {
         .tok => |t| t,
         .err => |r| return lineErr(r),
@@ -2052,11 +2052,24 @@ fn passDirective(lex: *Lexer, dir: Token) LineResult {
     if (kind == null) {
         var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(kind_tok) };
         setExpected(&d, "'init' or 'decoder'", kind_tok);
-        d.setHint(".pass init | .pass decoder");
+        d.setHint(".pass init | .pass decoder [, ROW]");
         return .{ .err = d };
     }
+    const span: Span = .{ .start = dir.start, .end = kind_tok.start + kind_tok.text.len };
+    // `.pass decoder, ROW`: the decoder loads at ROW instead of 0x40 (the host arms at its q, 770).
+    var row: ?u32 = null;
+    if (kind.? == .decoder and peekKind(lex) == .comma) {
+        _ = lex.next();
+        const val = switch (parseExpr(lex, env)) {
+            .ok => |v| v,
+            .err => |r| return lineErr(r),
+        };
+        if (val.v < 0 or val.v >= layout.p_rows) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.pass decoder' row out of range", "rows are 0..0x1FFF (fact 1195)"));
+        if (@rem(val.v, 2) != 0) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.pass decoder' at an odd row", "q order runs over row pairs; an odd row starts mid-pair"));
+        row = @intCast(val.v);
+    }
     if (expectEnd(lex)) |d| return .{ .err = d };
-    return .{ .pass = .{ .kind = kind.?, .span = .{ .start = dir.start, .end = kind_tok.start + kind_tok.text.len } } };
+    return .{ .pass = .{ .kind = kind.?, .span = span, .row = row } };
 }
 
 /// `.xdata addr, w...` / `.ydata addr, w...` / `.param addr, w...`: range-checked in pass 2.
@@ -2632,6 +2645,25 @@ test "program: init passes at q0, the decoder at row 0x40 = q256" {
     try testing.expectEqual(@as(usize, 2), p.labels[1].pass);
     // 3 syllables at q256..258 sit in rows 0x40 and 0x41; two zero rows follow.
     try testing.expectEqual(@as(u32, 0x43), p.passes[2].endRow());
+}
+
+test "program: .pass decoder, ROW bases the decoder below row 0x40, over the init rows" {
+    var p = try progOk(
+        \\.pass init
+        \\x17.halt
+        \\.pass decoder, 6
+        \\top: x17.halt
+    );
+    defer p.deinit();
+    try testing.expectEqual(@as(u32, 6), p.passes[1].base_row);
+    try testing.expectEqual(@as(u32, 24), p.labels[0].q);
+    var z = try progOk(".pass init\nx17.halt\n.pass decoder, 0\nx17.halt");
+    defer z.deinit();
+    try testing.expectEqual(@as(u32, 0), z.passes[1].baseQ());
+    const odd = try progErr(".pass decoder, 7\nx17.halt");
+    try testing.expectEqualStrings("'.pass decoder' at an odd row", odd.diag.msg());
+    const far = try progErr(".pass decoder, 0x2000\nx17.halt");
+    try testing.expectEqualStrings("'.pass decoder' row out of range", far.diag.msg());
 }
 
 test "program: a source without .pass is one init pass" {

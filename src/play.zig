@@ -1,6 +1,6 @@
 //! `x17 play`: run an x17 image the way the host does on silicon.  Each init pass is loaded and
 //! armed at q0 in load order; then the decoder pass is loaded and every packet goes through
-//! host.zig with the decode entry at q256 (fact 770).  P memory persists across passes, as on
+//! host.zig with the decode entry at the decoder's first q, q256 by default (fact 770).  P memory persists across passes, as on
 //! silicon: a pass overwrites only its own rows.  An unmodelled form stops the run with its pc
 //! and syllables (`Trap`) instead of guessing.
 //!
@@ -14,7 +14,8 @@ const asm_mod = @import("asm");
 const disasm = @import("disasm.zig");
 pub const slots = @import("slots.zig");
 
-/// Decode-arm entry (fact 770).
+/// Decode-arm entry (fact 770) for a decoder at row 0x40; `.pass decoder, ROW` moves it
+/// (Image.decoderEntry).
 pub const decode_entry: usize = 256;
 
 pub const Options = struct {
@@ -428,7 +429,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     @memset(prog, 0);
 
     var h = try host_mod.Host.init(gpa, .{
-        .entry = decode_entry,
+        .entry = img.decoderEntry(),
         .rate_hz = opts.rate_hz,
         .max_bundles = opts.max_bundles_packet,
     });
@@ -1501,6 +1502,29 @@ test "a run where every packet waits on the stream and nothing comes out is star
     var fed = try play(gpa, &img, &.{ "\xDE\xAD", "\xDE\xAD" }, .{});
     defer fed.deinit(gpa);
     try testing.expect(!starved(&fed));
+}
+
+test "a decoder based at row 6 loads over the init stub and play arms it at q24 (770)" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        ldi s1, #1
+        \\        x17.halt
+        \\.pass decoder, 6
+        \\        ldi s2, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    try testing.expectEqual(@as(usize, 24), img.decoderEntry());
+    var r = try play(gpa, &img, &.{"a"}, .{ .stop_at = 24 });
+    defer r.deinit(gpa);
+    const t = r.trap orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(anyerror, error.Breakpoint), t.err);
+    try testing.expectEqual(@as(?usize, 0), t.packet);
+    var full = try play(gpa, &img, &.{ "a", "b" }, .{});
+    defer full.deinit(gpa);
+    try testing.expect(full.trap == null);
+    try testing.expectEqual(@as(usize, 2), full.packets);
 }
 
 test "play --p-entry sets p1..p15 before the init passes" {
