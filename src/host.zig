@@ -202,8 +202,10 @@ pub const Host = struct {
         self.state.cur_lane = 0;
         // 928: the decode arm's +0x988 entry is also its call base.
         self.state.call_base = self.cfg.entry;
-        const start = self.resume_at orelse self.cfg.entry;
+        // 1196: after a yield the arm resumes past that halt, not at +0x988's entry.
+        const start = self.resume_at orelse self.state.yield_at orelse self.cfg.entry;
         self.resume_at = null;
+        self.state.yield_at = null;
         const bundles = try emu.runFrom(self.gpa, &self.state, program, start, self.cfg.max_bundles);
         const ended = self.restart_each and self.state.stream_starved and self.state.packet_end_at == self.state.pc;
         if (self.state.stream_starved and !ended) self.resume_at = self.state.pc;

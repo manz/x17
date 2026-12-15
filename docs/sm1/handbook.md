@@ -306,6 +306,17 @@ unknown.
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
   counted in words or cycles is undefined.
+- **Yield.** A halt inside an armed deadline is a yield, not an end (§1196): measured after a
+  continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
+  or x18 with the arm cleared or cancelled ends plainly. lde.arm (A0000026), rop with h[31] = 1
+  (882000E7) and an x03 with w2[30] yield too, and the x03 with w2[30] cleared ends plainly: every
+  armer yields. After a rop with h[31] = 0 the later stores land nowhere in Y:0x600..0x7FF: dropped or
+  elsewhere (OPEN). The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
+  that halt; a halt with no armer before it sends the next arm to the entry, and an engine
+  reset clears a yield. A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores
+  nothing and never completes (fact 98's "next run wedges"). So a decoder that must restart at its
+  entry each packet ends with a plain halt; one that yields continues where it stopped. x17
+  models the resume, and refuses a +0x984 arm after a yield (ArmAfterYield).
 - **Jumps:** relative on a predicate (§83, §94), or absolute (mode 4, §310). Two delay slots.
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
@@ -907,6 +918,7 @@ guessing.
 - Head low5 0x1A-0x1F; ops 0-3 of the x16 ALU (they wedge).
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
+- A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
 - Modulo or bit-reversed modes outside agu_xr's wrap-once.
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
