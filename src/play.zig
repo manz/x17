@@ -406,7 +406,8 @@ pub fn mode0HostWrites(gpa: std.mem.Allocator, bytes: []const u8, ys: *std.Array
 
 /// Run `img` over `pkts`.  The PCM the host drained comes back even when a trap ends the run.
 pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []const u8, opts: Options) !Result {
-    const prog = try gpa.alloc(u32, asm_mod.layout.lanes * asm_mod.layout.p_rows);
+    // Past q0x3FFF P is X and Y's SRAM: the program reaches there only if the image loads it.
+    const prog = try gpa.alloc(u32, img.pLen());
     defer gpa.free(prog);
     @memset(prog, 0);
 
@@ -510,7 +511,7 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
 const Region = struct { name: []const u8, q: u32, end: u32, count: u64 = 0 };
 
 /// P memory use over every pass of `img`: distinct rows times the lanes, against the whole
-/// program memory (4 lanes x 4096 rows).
+/// program memory (4 lanes x 0x2000 rows, fact 1195).
 pub fn syllablesUsed(img: *const image.Image) struct { used: u32, top_row: u32 } {
     var seen: [asm_mod.layout.p_rows]bool = @splat(false);
     var top: u32 = 0;
@@ -1221,6 +1222,68 @@ test "an x17i's .map lines carry its table, and play runs under it (1188, 1190)"
     defer r.deinit(gpa);
     try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x2600]=0x0") != null);
+}
+
+test "an x17i's .map p lines carry P windows: play fetches through them, and an entry outside warns (1195)" {
+    const gpa = testing.allocator;
+    const body =
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    ;
+    var img = try imageOf(gpa, ".map p address=0000-01ff\n" ++ body);
+    defer img.deinit(gpa);
+    const t = img.table().?;
+    try testing.expectEqual(@as(u32, 0x80000600), t[0]); // blocks 0..3, base 0
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{.{ .addr = 0x25FF, .value = 0x1234 }}, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+    // A window over the decoder alone leaves the init pass's q0 unfetchable.
+    var prog = switch (try asm_mod.assembleProgram(gpa, ".map p address=0100-017f\n" ++ body, .{})) {
+        .ok => |p| p,
+        .err => return error.TestUnexpectedResult,
+    };
+    defer prog.deinit();
+    try testing.expectEqual(@as(usize, 1), prog.map_warnings.len);
+    try testing.expectEqualStrings("the init pass's entry q0x0 lies in no P window: its arm fetches nothing defined", prog.map_warnings[0].msg);
+}
+
+test "a pass past row 0xFFF loads into X and Y's SRAM and runs there; zeros past it run away (1184, 1195)" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        jmp #1, #0, far
+        \\        ldi s4, #1
+        \\        ldi s4, #1
+        \\.org 0x1400
+        \\far:    lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    try testing.expectEqual(@as(usize, 0x8000), img.pLen());
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{.{ .addr = 0x25FF, .value = 0x1234 }}, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+
+    // Under the stock table an arm past q0x3FFF where nothing was written fetches zeros.
+    var st: emu.State = .{ .map = asm_mod.memmap.presetTable(0).? };
+    defer st.deinit(gpa);
+    var prog: [0x4000]u32 = @splat(0x40000005);
+    try testing.expectError(emu.RunError.RunawayProgram, emu.runFrom(gpa, &st, &prog, 0x4800, 100));
 }
 
 test "play --stop-at stops before the first decoder bundle at q and dumps the state" {

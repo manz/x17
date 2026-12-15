@@ -359,8 +359,10 @@ unknown.
 - **The budget is per packet.** A host feeds one packet per decoder run, so the number that
   matters is the worst packet's bundle count, not the mean. Leave headroom: a packet that runs
   over its deadline is lost output.
-- **Program memory is its own limit:** 4 lanes x 4096 rows = 16,384 syllables, shared by every
-  pass (a pass overwrites only its own rows). Unrolling trades it for time.
+- **Program memory is its own limit:** 4 lanes x 0x2000 rows = 32,768 syllables, shared by every
+  pass (a pass overwrites only its own rows). Rows 0x1000 on (q0x4000 on) are the SRAM X and Y use
+  (§1195, chapter 12), so code can grow there only where data leaves room. Unrolling trades it for
+  time.
 - **Rank by dynamic cost.** A bundle's cost is its width-free count times how often it runs.
   Static size says nothing about time: one inner loop is usually most of a packet.
 
@@ -393,7 +395,7 @@ The rules, in order of what they save:
   into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
   with selects (§646, §497) for short conditionals.
 
-`x17 play --profile N` prints P use (syllables across every pass against 16,384); the x17i's
+`x17 play --profile N` prints P use (syllables across every pass against 32,768); the x17i's
 debug sidecar gives each bundle's width and source line, so sum syllables per macro to find
 what to cut.
 
@@ -404,7 +406,7 @@ and prints, for the decoder pass only (init passes are not counted):
 
 - total bundles, the configure run's share (945's arming), the mean and the worst packet, and
   the five heaviest packets;
-- P memory use: syllables placed across every pass against 16,384, and the highest row;
+- P memory use: syllables placed across every pass against 32,768, and the highest row;
 - bundles **by function** (each label not starting with `__`, up to the next one) and **by
   block** (every label, so assembler-made loop heads in macros count separately), hottest
   first;
@@ -658,9 +660,9 @@ Some limits belong to the silicon, and some are choices the host makes and could
 
 | Limit | Who sets it | Status |
 |---|---|---|
-| P, 16,384 syllables | the engine's: q0..0x3FFF are all backed with no alias (§771). +0x988 keeps 15 bits; an entry at q 0x4000..0x7FFF is taken but runs away without halting, is no alias of q0..0x3FFF, and the host has no window that loads it (fact 1184). | measured |
+| P, 32,768 syllables | the engine's: q0..0x3FFF are the SRAM's first 64 KB and q0x4000..0x7FFF its second, the same lane layout in each, so code past q0x3FFF shares the SRAM with X and Y (§1195). +0x988 keeps 15 bits. Fact 1184's runaway at q0x4000 was zeros there, not a missing window. Entries 0 and 1 of the table can move and restrict fetch (chapter 12). | measured |
 | X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table, and a table the host writes itself takes effect (fact 1185). | measured |
-| The SRAM behind P, X and Y | the engine: one 128 KB SRAM at 0x22020000. P is its first 64 KB, X the next 32 KB (4 bytes a word), Y the last 32 KB (2 bytes a word). A table reaching past a space's own 32 KB wraps onto the others mod 128 KB (fact 1186); where each line lands is the table's choice (fact 1188, chapter 12) | measured |
+| The SRAM behind P, X and Y | the engine: one 128 KB SRAM at 0x22020000. P's q0..0x3FFF are its first 64 KB, and the stock modes put X in the next 32 KB (4 bytes a word) and Y in the last 32 KB (2 bytes a word), where P's q0x4000..0x7FFF also lie (§1195). A table reaching past a space's own 32 KB wraps onto the others mod 128 KB (fact 1186); where each line lands is the table's choice (fact 1188, chapter 12) | measured |
 | Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
 | Ring layout | the program: slots, slot size and the entry words (chapter 11, Output) are the program's to declare; the rate does not change them | measured (§785, fact 788) |
 
@@ -678,7 +680,17 @@ Some limits belong to the silicon, and some are choices the host makes and could
   and writes the packet's length in bits to +0x428, in the 16-word block at +0x420..+0x45C (§1187,
   correcting §806's offsets; +0x988 is the entry syllable, §770). Neither value reaches the program:
   its registers and Y:0xFD80..0xFD8F read the same with and without them, and a 40-bit +0x428 does
-  not stop a 128-bit stream read (§1188). Whether the per-packet arm uses it is Q40.
+  not stop a 128-bit stream read (§1188). The per-packet arm does not use it either (§1194): with
+  +0x428 = 0, 40 or 128, all 16 one-byte reads of a 16-byte packet are served and the run
+  completes.
+- **A stream read past the queued bytes waits forever.** On a 5-byte packet the sixth one-byte read
+  stalls: the program stays running, with no completion and no feed bit 12, until an engine reset
+  (30 s measured, §1194). Nothing bounds a read but the bytes queued, so the program must learn the
+  packet's length from the host (Y:0xFD86 below, or in the stream itself) and never read past it.
+- **The +0x420 block is inert.** The host writes it only when +0x400 & 3 = 1. On silicon
+  +0x400..+0x45C read 0 and ignore writes when idle or after a reset; writing 1 to +0x400 mid-run
+  latches 2 there until reset and moves +0x404 from 0x100 to 0x140. +0x420 never reads back
+  non-zero (§1194).
 - **Host Y before the arm reaches the program.** A value the host writes to Y:0xFD86 before the arm
   is what the program's load of Y:0xFD86 reads (§1188).
 
@@ -708,7 +720,7 @@ follow that rule; entry 12's base of 4 is what puts Y:0xFD80 at 0x2203FF00.
 
 | Entries | Map | Status |
 |---|---|---|
-| 0, 1 | P | a live word there stops the program: it never stores or halts (§1188). What they take is unknown |
+| 0, 1 | P | windows on fetch, the same word (§1195, below) |
 | 2..9 | X | any of them maps X (§1188: entries 4..9 measured with one word) |
 | 10..17 | Y | any of them maps Y (§1188: entries 13..17 likewise) |
 
@@ -752,12 +764,32 @@ parameter block's halfwords. With blocks 0..0x1FF, Y:0x4000..0xBFFF are P's lane
 row 0, so a store there overwrites q0) and Y:0xC000..0xFFFF are X's cells, low half first. X past
 0x1FFF reaches Y's cells (X:0x2000 is Y:0 and Y:1), then P, then wraps (X:0x8100 is X:0x100).
 
-- **Spare P is data.** A program shorter than 16K syllables leaves the top rows of each lane unused.
+- **Spare P is data.** A program shorter than 16K syllables leaves the top rows of each lane's first half unused.
   Lane n's rows R and up are Y:0x4000 + 0x2000n + 2R .. 0x4000 + 0x2000n + 0x1FFF, so a wide table turns
   them into Y. The program must keep its stores off its own rows.
 - **Y:0xFD80..0xFDFF is entry 12's.** Entry 12 places it at 0x2203FF00, where entry 10's formula
   would put 0xFD80 at 0x22037B00. An entry 10 that also covers block 0x1FB makes those addresses
   doubly covered, and they store nowhere (§1188): keep wide tables below block 0x1FB.
+
+### P windows
+
+Entries 0 and 1 take the same descriptor word, read for fetch (§1195):
+
+- **Stock: no live P entry.** With e0 = e1 = 0, as every mode leaves them, the engine fetches all of
+  q0..0x7FFF where it lies.
+- **A live entry (a = 1, c = 0) moves its blocks.** Blocks are 0x80 syllables, first..last. A q in
+  them is fetched from q + 0x40 * base (0x100 * base P bytes at 4 a syllable), mod 0x8000; b is
+  ignored. Bases 0x80, 0x100 and 0x180 run q0 from q0x2000, 0x4000 and 0x6000; 0x200 wraps back to
+  q0. The base applies under the +0x98C and the +0x984 arm alike.
+- **Live entries restrict fetch.** e0 and e1 union. Outside every live entry the fetch is undefined:
+  the run sometimes ends and sometimes runs away. Under two of them the address drops and the
+  program runs away. Read by this rule, fact 1188's words C003E1F0 (first block past last) and
+  85808240 (blocks 0x40..0x41) stopped the program because q0 lay in no window.
+- **a = 1 with c = 1** delivers nothing usable: the pc creeps some 18 syllables past the arm
+  (0x40 to 0x49, 0x4B, 0x52), the block's stores never land, and the run never completes.
+- **Code in X and Y's SRAM.** q0x4000..0x7FFF lie at 0x22030000 + lane n at +0x4000n, row
+  2(q/8) + q%2, as q0..0x3FFF do at 0x22020000. Under the stock table an arm at q0x4040 runs code
+  the host wrote at 0x22030040.., mode 0's X:0x10 on. Data stores there rewrite code (§1191).
 
 ### Bytes and cells
 
@@ -834,10 +866,20 @@ taken, not the jump bundle.
   or mode's table as `.map` lines with their words and host ranges.
 - `.xdata` and `.ydata` must sit in the map. `x17 play` runs under the x17i's table, or
   `--mode N` (default 0) for an image without one.
+- Under a table, P is q0..0x7FFF through entries 0 and 1 as above. Past the x17i's program a run
+  fetches what X and Y stores or the host left in those bytes, at once (the 21-syllable window is
+  modelled for the program's own rows only). Where nothing was ever written it runs away past
+  q0x3FFF (§1184) and ends below it (a test's short program). Outside every
+  window the run fails with NoFetch, under two it runs away, and a = 1 with c = 1 ends it at the
+  arm with no store and no completion. `.map p address=LO-HI [base=B] [entry=0|1]` writes a window: LO..HI
+  in syllables, B the P byte offset (4 a syllable) LO is fetched from, 4*LO unless given. A pass
+  whose entry no window covers, or two do, gets a warning.
+- A pass may run to row 0x1FFF: rows 0x1000 on load into the SRAM's second half, over X and Y, and
+  a map line there warns as it does over the first half's rows. Under a table, a never-written
+  syllable past q0x3FFF runs away, as zeros do on silicon (§1184).
 
 ### Open
 
-- What entries 0 and 1 take: a live word there stops the program (§1188).
 - How the host sees modes 1, 3 and 5's windows; mode 5's map is table-only.
 - Mode numbers other than 0, 1, 3 and 5: the host leaves the table as its template, with no X
   entry and no parameter block. Undefined.

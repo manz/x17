@@ -1438,8 +1438,10 @@ pub fn assembleFileWith(gpa: std.mem.Allocator, source: []const u8, opts: FileOp
 
 /// The layout facts an image build checks (handbook §2, §11).
 pub const layout = struct {
-    /// Program memory rows (fact 771); a row holds 4 syllables, one per lane.
-    pub const p_rows: u32 = 0x1000;
+    /// Program memory rows; a row holds 4 syllables, one per lane.  Rows 0..0xFFF are the
+    /// SRAM's first 64 KB (fact 771), 0x1000..0x1FFF its second, where X and Y live too (fact
+    /// 1195): the q formula runs on across both.
+    pub const p_rows: u32 = 0x2000;
     pub const lanes: u32 = 4;
     /// Zero rows after a program's last row (fact 72).
     pub const tail_rows: u32 = 2;
@@ -1732,6 +1734,21 @@ const Builder = struct {
             const msg = self.pa.dupe(u8, self.mapMsg(pr, &buf)) catch return null;
             self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = pr.hint }) catch return null;
         }
+        // 1195: a pass whose entry no P window fetches, or two do, never runs.
+        const first_p = for (self.map_lines.items, 0..) |r, k| {
+            if (r.space == .p) break k;
+        } else return null;
+        for (self.passes.items) |*pass| if (pass.syllables.len > 0) {
+            const q = layout.qOf(pass.base_row, 0);
+            const why = switch (memmap.pFetch(&self.map.table, q)) {
+                .at => continue,
+                .outside => "lies in no P window: its arm fetches nothing defined",
+                .doubled, .stopped => "lies under two P windows: its arm runs away",
+            };
+            const msg = std.fmt.allocPrint(self.pa, "the {t} pass's entry q0x{X} {s}", .{ pass.kind, q, why }) catch return null;
+            const at = self.map_at.items[first_p];
+            self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = "cover the entry's block with one P line (fact 1195)" }) catch return null;
+        };
         return null;
     }
 
@@ -1776,14 +1793,14 @@ const Builder = struct {
         const last = self.cur.last_line.?;
         const end = layout.lastRow(layout.qOf(self.cur.base_row, 0), self.pc) + layout.tail_rows;
         if (end >= layout.p_rows)
-            return self.fail(last, passDiag(.{ .start = 0, .end = 0 }, "the program runs past row 0xFFF with its two zero rows", "program memory is rows 0..0xFFF (fact 771)"));
+            return self.fail(last, passDiag(.{ .start = 0, .end = 0 }, "the program runs past row 0x1FFF with its two zero rows", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
         if (self.cur.kind == .init and end >= layout.decoder_row and self.init_overlap == null) self.init_overlap = last;
         if (!self.sizing) try self.passes.append(self.pa, self.cur.finish());
         return null;
     }
 
     fn org(self: *Builder, i: usize, row: u32, span: Span) !?FileError {
-        if (row >= layout.p_rows) return self.fail(i, passDiag(span, "'.org' row past 0xFFF", "program memory is rows 0..0xFFF"));
+        if (row >= layout.p_rows) return self.fail(i, passDiag(span, "'.org' row past 0x1FFF", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
         if (row % 2 != 0) return self.fail(i, passDiag(span, "'.org' to an odd row", "q order runs over row pairs; an odd row starts mid-pair"));
         const q = layout.qOf(row, 0);
         if (q < self.pc) return self.fail(i, passDiag(span, "'.org' moves backwards", "'.org' only moves forward from the current q"));
@@ -1943,7 +1960,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
             .err => |r| return lineErr(r),
         };
         if (expectEnd(lex)) |d| return .{ .err = d };
-        if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0xFFF"));
+        if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0x1FFF"));
         return .{ .org = .{ .row = @intCast(val.v), .span = val.span } };
     }
     const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode", ".map" };
@@ -1976,7 +1993,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
     return .{ .err = d };
 }
 
-/// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]`: one map line in byuu's board
+/// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]` (or `p`, a P window): one map line in byuu's board
 /// format (memmap.zig), the rest of the source line up to a comment.
 fn mapDirective(lex: *Lexer) LineResult {
     lex.skipWs();
@@ -2552,7 +2569,7 @@ test "file: .org pads with zero syllables to the row's q" {
 }
 
 test "file: .org refuses backwards, odd and past-the-end rows" {
-    for ([_][]const u8{ "x17.halt\nx17.halt\nx17.halt\n.org 0", ".org 3", ".org 0x1000" }) |src| {
+    for ([_][]const u8{ "x17.halt\nx17.halt\nx17.halt\n.org 0", ".org 3", ".org 0x2000" }) |src| {
         const fe = try fileErr(src);
         try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
     }
@@ -2654,8 +2671,8 @@ test "program: init passes stay below the decoder's row 0x40" {
     ok.deinit();
 }
 
-test "program: a program's two zero rows stay inside row 0xFFF" {
-    const fe = try progErr(".pass decoder\n.org 0xFFE\nx17.halt");
+test "program: a program's two zero rows stay inside row 0x1FFF" {
+    const fe = try progErr(".pass decoder\n.org 0x1FFE\nx17.halt");
     try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
 }
 

@@ -8,7 +8,8 @@
 //!   Q2 packet in   the descriptor DMA feeds the input stream (fact 82); the
 //!                  program enables it with ld0e.sen and reads it with
 //!                  x16.getb (783).  A read past the queued bits waits for
-//!                  the next packet, and the bits run on across packets (784):
+//!                  the next packet, and the bits run on across packets (784;
+//!                  forever if none comes, the bit count bounding nothing, 1194):
 //!                  `feed` then reports `waiting` and the next `feed` resumes
 //!                  at that read.
 //!   Q3 hand-back   one packet per run; the run ends at the stop form

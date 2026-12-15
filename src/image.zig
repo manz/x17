@@ -149,6 +149,13 @@ pub const Image = struct {
         for (self.sections) |s| if (s.kind == .map and s.words.len == memmap.entries) return s.words[0..memmap.entries].*;
         return memmap.presetTable(self.mode() orelse return null);
     }
+
+    /// Syllables the x17i's P sections reach: the SRAM's first half, q0..0x3FFF, or all of P
+    /// when a pass runs past row 0xFFF into the second (fact 1195).
+    pub fn pLen(self: *const Image) usize {
+        for (self.sections) |s| if (s.kind == .p and s.addr + s.count > 0x1000) return layout.lanes * layout.p_rows;
+        return 0x4000;
+    }
 };
 
 pub fn parse(gpa: std.mem.Allocator, bytes: []const u8) ParseError!Image {
