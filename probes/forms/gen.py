@@ -83,7 +83,9 @@ class Prog:
         return at + len(words)
 
     def bin(self):
-        rows = 2 * (max(self.q) // 8) + 2
+        # Six zero rows past the program clear what an older one left in the
+        # fetch window: a halt 0..1 syllables after ours hangs (fact 1196).
+        rows = min(2 * (max(self.q) // 8) + 2 + 6, 0x1000)
         lanes = [[0] * rows for _ in range(4)]
         for q, w in self.q.items():
             lanes[(q % 8) // 2][2 * (q // 8) + q % 2] = w
