@@ -76,6 +76,11 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
   A run where packets went in, nothing came out and every run ended waiting
   on the stream fails with exit 2: the program likely wants a host word.
   `--p-entry BITS` sets p1..p15 before the first init pass (bit k = p<k>).
+  `--leftover-y BASE=FILE` / `--leftover-x BASE=FILE` put words a previous
+  image left in the SRAM before the first pass loads (the x17i's data and P
+  rows replace them where they overlap); `--poison-mem SEED` makes every word
+  nothing stored read as seeded junk, with the registers clean (`--poison`
+  dirties both).
 - `x17 export -o OUT.bin MODE=IMAGE.x17i...`: a host's run-list blob, one
   image per configure mode: per pass, the runs a host's CPU uploads into the
   engine's SRAM (P lane by lane, X / Y / param through the x17i's map or the
