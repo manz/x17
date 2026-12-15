@@ -23,7 +23,8 @@
 //!
 //! Sections come pass by pass in load order: each pass's P, then its X, Y and
 //! param blocks in source order.  A P section runs from the pass's base row
-//! (0 init, 0x40 decoder) through the two zero rows after its last row.
+//! (0 init, 0x40 decoder or its `.pass decoder, ROW`) through the two zero rows after its last
+//! row; the decoder's first P row gives the entry q the host arms at.
 //!
 //! The sidecar (`debugJson`) maps every bundle to its q, rows and lanes,
 //! file:line, source text and macro call, and lists labels per pass.
@@ -167,6 +168,16 @@ pub const Image = struct {
     pub fn pLen(self: *const Image) usize {
         for (self.sections) |s| if (s.kind == .p and s.addr + s.count > 0x1000) return layout.lanes * layout.p_rows;
         return 0x4000;
+    }
+
+    /// The decoder's entry q, the syllable the host writes to +0x988 (770): its pass's base
+    /// row, the lowest row of its P sections (0x40 = q256 unless `.pass decoder, ROW`).
+    pub fn decoderEntry(self: *const Image) usize {
+        var row: ?u32 = null;
+        for (self.sections) |s| if (s.kind == .p and s.pass == decoder_pass) {
+            row = @min(row orelse s.addr, s.addr);
+        };
+        return layout.qOf(row orelse layout.decoder_row, 0);
     }
 };
 

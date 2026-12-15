@@ -138,6 +138,11 @@ data directives.
 
 - Bundles pack in q order, `q = 8*(row/2) + 2*lane + row%2` (fact 45); a
   row holds 4 syllables, one per lane, and rows go in pairs.
+- `.pass decoder, ROW` loads the decoder at an even ROW instead of 0x40, and
+  `x17 play` arms it at that row's q: the host writes the entry syllable to
+  +0x988 (fact 770), and a call's base is that entry (fact 928). The decoder
+  loads after the init passes have run, so it may sit over their rows, as
+  low as row 0. A host for the image must write the same q.
 - `.mode N` (optional, once, before the first `.pass`): the configure mode the
   image is built for, 0, 1, 3 or 5.  Each mode maps its own DSP X and Y
   (facts 960, 961); with a mode, `.xdata` must sit in that mode's X map
@@ -192,7 +197,7 @@ data directives.
   as two's complement.  Blocks of one space must not overlap inside a pass.
 - Each pass is followed by two zero rows (fact 72), and those rows count:
   the program plus its zero rows must stay within row 0x1FFF (q0x7FFF), and
-  an init pass's must stay below the decoder's row 0x40.  Rows 0x1000 on
+  an init pass's must stay below row 0x40.  Rows 0x1000 on
   (q0x4000 on) are the SRAM's second half, where X and Y live too (fact
   1195): a map line over them warns, and a store there rewrites code.
 
