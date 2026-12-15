@@ -1732,6 +1732,21 @@ const Builder = struct {
             const msg = self.pa.dupe(u8, self.mapMsg(pr, &buf)) catch return null;
             self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = pr.hint }) catch return null;
         }
+        // 1195: a pass whose entry no P window fetches, or two do, never runs.
+        const first_p = for (self.map_lines.items, 0..) |r, k| {
+            if (r.space == .p) break k;
+        } else return null;
+        for (self.passes.items) |*pass| if (pass.syllables.len > 0) {
+            const q = layout.qOf(pass.base_row, 0);
+            const why = switch (memmap.pFetch(&self.map.table, q)) {
+                .at => continue,
+                .outside => "lies in no P window: its arm fetches nothing defined",
+                .doubled, .stopped => "lies under two P windows: its arm runs away",
+            };
+            const msg = std.fmt.allocPrint(self.pa, "the {t} pass's entry q0x{X} {s}", .{ pass.kind, q, why }) catch return null;
+            const at = self.map_at.items[first_p];
+            self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = "cover the entry's block with one P line (fact 1195)" }) catch return null;
+        };
         return null;
     }
 
@@ -1976,7 +1991,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
     return .{ .err = d };
 }
 
-/// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]`: one map line in byuu's board
+/// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]` (or `p`, a P window): one map line in byuu's board
 /// format (memmap.zig), the rest of the source line up to a comment.
 fn mapDirective(lex: *Lexer) LineResult {
     lex.skipWs();

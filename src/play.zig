@@ -1223,6 +1223,37 @@ test "an x17i's .map lines carry its table, and play runs under it (1188, 1190)"
     try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x2600]=0x0") != null);
 }
 
+test "an x17i's .map p lines carry P windows: play fetches through them, and an entry outside warns (1195)" {
+    const gpa = testing.allocator;
+    const body =
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    ;
+    var img = try imageOf(gpa, ".map p address=0000-01ff\n" ++ body);
+    defer img.deinit(gpa);
+    const t = img.table().?;
+    try testing.expectEqual(@as(u32, 0x80000600), t[0]); // blocks 0..3, base 0
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{.{ .addr = 0x25FF, .value = 0x1234 }}, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+    // A window over the decoder alone leaves the init pass's q0 unfetchable.
+    var prog = switch (try asm_mod.assembleProgram(gpa, ".map p address=0100-017f\n" ++ body, .{})) {
+        .ok => |p| p,
+        .err => return error.TestUnexpectedResult,
+    };
+    defer prog.deinit();
+    try testing.expectEqual(@as(usize, 1), prog.map_warnings.len);
+    try testing.expectEqualStrings("the init pass's entry q0x0 lies in no P window: its arm fetches nothing defined", prog.map_warnings[0].msg);
+}
+
 test "play --stop-at stops before the first decoder bundle at q and dumps the state" {
     const gpa = testing.allocator;
     var img = try imageOf(gpa,

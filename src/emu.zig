@@ -498,7 +498,7 @@ fn sharesBytes(t: *const memmap.Table, p_bytes: u32) bool {
     var spans: [memmap.entries][2]u32 = undefined;
     var n: usize = 0;
     for (t, 0..) |w, i| {
-        if (memmap.spaceOf(i) == null) continue;
+        if ((memmap.spaceOf(i) orelse .p) == .p) continue;
         const e = memmap.decode(w);
         if (!e.live) continue;
         const lo = e.at(e.lo);
