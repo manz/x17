@@ -369,9 +369,12 @@ fn trapAt(track: usize, err: anyerror, packet: ?usize, pass: u8, prog: []const u
 
 fn loadData(gpa: std.mem.Allocator, state: *emu.State, prog: []u32, img: *const image.Image, pass: u8) !void {
     for (img.sections) |sec| if (sec.pass == pass) switch (sec.kind) {
-        .p => image.placeRows(prog, sec),
-        .x => for (sec.words, 0..) |w, k| try state.x_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
-        .y, .param => for (sec.words, 0..) |w, k| try state.y_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
+        .p => {
+            image.placeRows(prog, sec);
+            state.hostLoadedP();
+        },
+        .x => for (sec.words, 0..) |w, k| try state.hostPutX(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
+        .y, .param => for (sec.words, 0..) |w, k| try state.hostPutY(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
         .mode, .map => {},
     };
 }
@@ -468,8 +471,8 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
     if (k == 0) if (opts.slots) |an| try an.attach(&h.state, prog.len);
     h.state.break_at = opts.stop_at;
     h.state.break_skip = opts.stop_skip;
-    for (opts.y_writes) |w| try h.state.y_mem.put(gpa, w.addr, w.value & 0xFFFF);
-    for (opts.x_writes) |w| try h.state.x_mem.put(gpa, w.addr, w.value & 0xFFFFFF);
+    for (opts.y_writes) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.x_writes) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     applyRegs(&h.state, opts.warm_regs);
 
     if (opts.configure_arm) {

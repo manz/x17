@@ -157,9 +157,11 @@ data directives.
   the first free SRAM from 0x10000 up, then from 0 (spare P rows count).
   Y:0xFD80..0xFDFF, the parameter block, is added at 0x1FF00 unless a line
   maps it.  The map is refused (E0032) when two lines map the same address
-  (silicon drops those stores), when two lines or a line and the program's
-  rows share SRAM bytes (one would overwrite the other; x17 keeps X and Y
-  apart and does not model it), or when a space runs out of entries.
+  (silicon drops those stores), when a range is off block edges or runs
+  past the SRAM, or when a space runs out of entries.  Two lines, or a line
+  and the program's rows, that share SRAM bytes are legal and get a warning:
+  a store through one shows through the other (fact 1191; x17 models the
+  shared bytes, and a store over code runs 21 syllables on).
   `.xdata` must then sit in the X lines and `.ydata` in the 2-byte Y lines,
   `x17 image` prints the table, and the image carries it.
 - `.pass init` / `.pass decoder`: init passes come first, in load order;

@@ -121,6 +121,24 @@ pub const State = struct {
     /// go through (fact 1188): where no live entry, or two of them, cover an address a store is
     /// dropped and a load reads 0.  Null: flat X and Y.
     map: ?asm_mod.memmap.Table = null,
+    /// The SRAM behind P, X and Y under a map (facts 1186, 1191), made at the first mapped store.
+    /// x_mem / y_mem keep each address's word; a store also rewrites the word of every other X / Y
+    /// address over the bytes it wrote, and the P syllables there (`p_patches`).
+    sram: ?*Sram = null,
+    /// Off while a probe runs a bundle and undoes it (slots.zig): stores touch x_mem / y_mem only.
+    sram_track: bool = true,
+    /// The table `sram_shared` was worked out for, and whether its lines share SRAM bytes with
+    /// each other or with P (else a store has nothing to propagate).
+    sram_for: ?asm_mod.memmap.Table = null,
+    sram_shared: bool = false,
+    /// P syllables a store rewrote, by q (fact 1191c).
+    p_patches: std.AutoHashMapUnmanaged(u32, PPatch) = .{},
+    /// Bumped whenever a run starts or leaves straight-line order: the fetch-ahead window refills.
+    p_flow: u32 = 0,
+    /// The running program (runFrom's syllables): the P bytes X / Y lines can reach.
+    cur_prog: []const u32 = &.{},
+    /// The last syllable of the running bundle.
+    bundle_end: usize = 0,
     /// When set (`x17 play --poison`), X / Y words nothing stored read as junk from this seed.
     poison: ?u64 = null,
     /// When set, X / Y stores are logged here with the word they replace (`x17 play --trace`).
@@ -165,6 +183,8 @@ pub const State = struct {
     pub fn deinit(self: *State, gpa: std.mem.Allocator) void {
         self.y_mem.deinit(gpa);
         self.x_mem.deinit(gpa);
+        self.p_patches.deinit(gpa);
+        if (self.sram) |sr| gpa.destroy(sr);
         self.stream.deinit(gpa);
     }
 
@@ -179,7 +199,7 @@ pub const State = struct {
             if (self.read_log) |l| l.add(.y, addr, 0);
             return 0;
         }
-        const v = self.y_mem.get(addr);
+        const v = self.y_mem.get(addr) orelse self.pWord(.y, addr);
         if (self.read_log) |l| l.add(.y, addr, v);
         if (v == null) if (self.unset_reads) |u| {
             u.y += 1;
@@ -212,7 +232,7 @@ pub const State = struct {
             if (self.read_log) |l| l.add(.x, addr, 0);
             return 0;
         }
-        const v = self.x_mem.get(addr);
+        const v = self.x_mem.get(addr) orelse self.pWord(.x, addr);
         if (self.read_log) |l| l.add(.x, addr, v);
         if (v == null) if (self.unset_reads) |u| {
             u.x += 1;
@@ -241,13 +261,134 @@ pub const State = struct {
     pub fn putX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         if (!self.xMapped(addr)) return;
         if (self.write_log) |l| l.add(.x, addr, self.x_mem.get(addr));
-        try self.x_mem.put(gpa, addr, v);
+        try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
+        try self.sramStore(gpa, .x, addr, v);
+    }
+
+    /// What X:[addr] keeps of a stored v: a 2-byte cell (b set on an X entry) its low 16 bits,
+    /// read back zero-extended (fact 1192b).
+    fn xCellValue(self: *const State, addr: u32, v: u32) u32 {
+        const t = &(self.map orelse return v);
+        const c = memmap.cell(t, .x, addr) orelse return v;
+        return if (c.width == 2) v & 0xFFFF else v;
     }
 
     pub fn putY(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         if (!self.yMapped(addr)) return;
         if (self.write_log) |l| l.add(.y, addr, self.y_mem.get(addr));
         try self.y_mem.put(gpa, addr, v);
+        try self.sramStore(gpa, .y, addr, v);
+    }
+
+    /// The host writes X:[addr] (an x17i's data, a seed): kept whether or not the DSP maps the
+    /// address, and through the SRAM where it does.
+    pub fn hostPutX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
+        try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
+        try self.sramStore(gpa, .x, addr, v);
+    }
+
+    /// The host writes Y:[addr], as hostPutX.
+    pub fn hostPutY(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
+        try self.y_mem.put(gpa, addr, v);
+        try self.sramStore(gpa, .y, addr, v);
+    }
+
+    /// The host loaded P rows: they replace whatever stores left in P's SRAM.
+    pub fn hostLoadedP(self: *State) void {
+        self.p_patches.clearRetainingCapacity();
+        if (self.sram) |sr| sr.written.setRangeValue(.{ .start = 0, .end = p_sram_bytes }, false);
+    }
+
+    /// A mapped store's bytes (fact 1191): 24 bits into a 4-byte cell (byte 3 kept), 16 into a
+    /// 2-byte cell, then every other X / Y word and P syllable over those bytes follows.
+    fn sramStore(self: *State, gpa: std.mem.Allocator, space: memmap.Space, addr: u32, v: u32) error{OutOfMemory}!void {
+        if (!self.sram_track) return;
+        const t = &(self.map orelse return);
+        // A table whose lines share no bytes, with each other or P, has nothing to propagate:
+        // each address's word in x_mem / y_mem is the whole story.
+        if (self.sram_for == null or !std.mem.eql(u32, &self.sram_for.?, t)) {
+            self.sram_for = t.*;
+            self.sram_shared = sharesBytes(t);
+        }
+        if (!self.sram_shared) return;
+        const c = memmap.cell(t, space, addr) orelse return;
+        const sr = self.sram orelse blk: {
+            const n = try gpa.create(Sram);
+            n.* = .{};
+            self.sram = n;
+            break :blk n;
+        };
+        const n = memmap.storeBytes(c.width);
+        for (0..n) |k| {
+            const o = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
+            sr.bytes[o] = @truncate(v >> @intCast(8 * k));
+            sr.written.set(o);
+        }
+        for ([_]memmap.Space{ .x, .y }) |sp| {
+            for (sp.firstEntry()..@as(usize, sp.lastEntry()) + 1) |i| {
+                const e = memmap.decode(t[i]);
+                if (!e.live) continue;
+                var last: ?u32 = null;
+                for (0..n) |k| {
+                    const b = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
+                    const a = ((b + memmap.sram_bytes - e.origin) % memmap.sram_bytes) / e.width;
+                    if (a < e.lo or a > e.hi or (sp == space and a == addr) or last == a) continue;
+                    last = a;
+                    const ac = memmap.cell(t, sp, a) orelse continue;
+                    if (ac.off != e.at(a)) continue;
+                    try self.refreshWord(gpa, sr, sp, a, ac);
+                }
+            }
+        }
+        for (0..n) |k| {
+            const b = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
+            if (b >= p_sram_bytes) continue;
+            const q = pQ(b);
+            if (q >= self.cur_prog.len) continue;
+            const old = if (self.p_patches.get(q)) |pp| pp.value else self.cur_prog[q];
+            const sh: u5 = @intCast(8 * (b % 4));
+            const new = (old & ~(@as(u32, 0xFF) << sh)) | @as(u32, sr.bytes[b]) << sh;
+            try self.p_patches.put(gpa, q, .{ .value = new, .store_end = self.bundle_end, .flow = self.p_flow });
+        }
+    }
+
+    /// Re-read `sp`:`a`'s word from the SRAM after a store through another line wrote some of its
+    /// bytes; bytes nothing stored keep the word's own.
+    fn refreshWord(self: *State, gpa: std.mem.Allocator, sr: *const Sram, sp: memmap.Space, a: u32, c: memmap.Cell) error{OutOfMemory}!void {
+        const m = if (sp == .x) &self.x_mem else &self.y_mem;
+        const old = m.get(a) orelse self.pWord(sp, a) orelse 0;
+        var w: u32 = 0;
+        for (0..memmap.storeBytes(c.width)) |k| {
+            const o = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
+            const byte: u32 = if (sr.written.isSet(o)) sr.bytes[o] else (old >> @intCast(8 * k)) & 0xFF;
+            w |= byte << @intCast(8 * k);
+        }
+        try m.put(gpa, a, w);
+    }
+
+    /// The word an X / Y read finds where its cell lies over the program's P rows and nothing
+    /// stored it (the program's own bytes, as rewritten).
+    fn pWord(self: *const State, sp: memmap.Space, a: u32) ?u32 {
+        const t = &(self.map orelse return null);
+        if (self.cur_prog.len == 0) return null;
+        const c = memmap.cell(t, sp, a) orelse return null;
+        var w: u32 = 0;
+        for (0..memmap.storeBytes(c.width)) |k| {
+            const o = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
+            const byte: u32 = if (self.sram) |sr| if (sr.written.isSet(o)) sr.bytes[o] else pByte(self, o) orelse return null else pByte(self, o) orelse return null;
+            w |= byte << @intCast(8 * k);
+        }
+        return w;
+    }
+
+    /// Syllable q as the next fetch sees it: a store's rewrite once it lies past the fetch-ahead
+    /// window (fact 1191c: 21 syllables or more after the store, or after the run left straight-line
+    /// order), else the old word.
+    pub fn fetch(self: *const State, prog: []const u32, q: usize) u32 {
+        if (self.p_patches.count() == 0) return prog[q];
+        const pp = self.p_patches.get(@intCast(q)) orelse return prog[q];
+        if (pp.flow == self.p_flow and q > pp.store_end and q - pp.store_end - 1 <= fetch_ahead) return prog[q];
+        return pp.value;
     }
 
     /// An executor's X read: also latches xd, the last X word read
@@ -259,6 +400,54 @@ pub const State = struct {
         return v;
     }
 };
+
+/// The SRAM P, X and Y share under a map (facts 1186, 1191).
+pub const Sram = struct {
+    bytes: [memmap.sram_bytes]u8 = @splat(0),
+    written: std.StaticBitSet(memmap.sram_bytes) = .empty,
+};
+
+/// A P syllable a store rewrote: its new word, and where and when the store ran.
+pub const PPatch = struct { value: u32, store_end: usize, flow: u32 };
+
+/// Syllables between a store and a P syllable it rewrote that still run old (fact 1191c: with 20
+/// between the old word runs, with 21 the new).
+pub const fetch_ahead: usize = 20;
+
+/// Bytes of SRAM under P: 4 lanes of 0x1000 rows, 4 bytes a row.
+const p_sram_bytes: u32 = memmap.lanes * memmap.lane_bytes;
+
+const memmap = asm_mod.memmap;
+
+/// The q of P's SRAM byte `b` (lane b / 0x4000, row (b mod 0x4000) / 4).
+fn pQ(b: u32) u32 {
+    return asm_mod.layout.qOf((b % memmap.lane_bytes) / 4, b / memmap.lane_bytes);
+}
+
+/// Whether two live lines of a table, or a line and P's SRAM, cover a common byte.
+fn sharesBytes(t: *const memmap.Table) bool {
+    var spans: [memmap.entries][2]u32 = undefined;
+    var n: usize = 0;
+    for (t, 0..) |w, i| {
+        if (memmap.spaceOf(i) == null) continue;
+        const e = memmap.decode(w);
+        if (!e.live) continue;
+        const lo = e.at(e.lo);
+        const len = e.width * (e.hi - e.lo + 1);
+        if (lo + len > memmap.sram_bytes or lo < p_sram_bytes) return true; // wraps, or reaches P
+        for (spans[0..n]) |sp| if (lo < sp[0] + sp[1] and sp[0] < lo + len) return true;
+        spans[n] = .{ lo, len };
+        n += 1;
+    }
+    return false;
+}
+
+fn pByte(st: *const State, b: u32) ?u32 {
+    if (b >= p_sram_bytes) return null;
+    const q = pQ(b);
+    if (q >= st.cur_prog.len) return null;
+    return (st.fetch(st.cur_prog, q) >> @intCast(8 * (b % 4))) & 0xFF;
+}
 
 const JunkKind = enum(u8) { x, y, s, e, r, a, p, v, misc };
 
@@ -7395,18 +7584,30 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     state.silent_stop = false;
     state.stop_now = false;
     state.stream_starved = false;
+    state.cur_prog = syllables;
+    state.p_flow +%= 1;
+    var next_seq: usize = start;
+    var pbuf: [8]u32 = undefined;
     while (i < syllables.len) : (bundles_run += 1) {
         if (bundles_run >= max_bundles) return RunError.RunawayProgram;
-        const head = syllables[i];
+        // 1191c, 1192a, 1193: a taken jump (any break from straight-line order) refills the fetch-ahead
+        // window; a jump not taken keeps it.
+        if (i != next_seq) state.p_flow +%= 1;
+        const head = state.fetch(syllables, i);
         // Each syllable sits in lane (position mod 4) (fact 21).
         state.cur_lane = @intCast((lane0 + i) & 3);
         var len = bundleLen(head) orelse return RunError.UnknownBundleLength;
         // st pairs with a class-001 or (899) class-011 second; other words stay x17's own
         // one-word st, which silicon never runs (899: every st there has a second).
         if (head & 0x1F == 0x0F and head >> 29 == 1 and len == 2 and
-            (i + 1 >= syllables.len or !stSecond(syllables[i + 1]))) len = 1;
+            (i + 1 >= syllables.len or !stSecond(state.fetch(syllables, i + 1)))) len = 1;
         if (i + len > syllables.len) return RunError.UnknownBundleLength;
-        const slice = syllables[i .. i + len];
+        const slice = if (state.p_patches.count() == 0) syllables[i .. i + len] else blk: {
+            for (0..len) |k| pbuf[k] = state.fetch(syllables, i + k);
+            break :blk pbuf[0..len];
+        };
+        next_seq = i + len;
+        state.bundle_end = i + len - 1;
         const pc_at_bundle = i;
         state.pc = i;
         if (atBreak(state, i)) return RunError.Breakpoint;
@@ -10360,4 +10561,113 @@ test "0x1E6B loads A15 from Y:[e1], 0xC4C's form (fact 1090)" {
     try executeBundle(testing.allocator, &state, &.{0x8017A02B});
     try testing.expectEqual(@as(u32, 0x0008), state.a[15]);
     try testing.expectEqual(@as(u32, 0), state.a[8]);
+}
+
+fn sramFilled(st: *State, gpa: std.mem.Allocator, fill: u8) !*Sram {
+    const sr = try gpa.create(Sram);
+    sr.* = .{};
+    @memset(&sr.bytes, fill);
+    sr.written.setRangeValue(.{ .start = 0, .end = memmap.sram_bytes }, true);
+    st.sram = sr;
+    return sr;
+}
+
+test "a store writes its cell's bytes: 24 bits of a 4-byte cell, byte 3 kept; 16 of a 2-byte cell (1191a, 1191b)" {
+    const gpa = testing.allocator;
+    // Mode 0 plus a 2-byte Y line over X's first cells, to read the bytes back as the host did.
+    var t = memmap.presetTable(0).?;
+    t[13] = memmap.encode(.{ .space = .y, .lo = 0x8000, .hi = 0x807F, .base = 0x10000 });
+    var st: State = .{ .map = t };
+    defer st.deinit(gpa);
+    const sr = try sramFilled(&st, gpa, 0xAA);
+    try st.putX(gpa, 0, 0x7FFF);
+    try testing.expectEqualSlices(u8, &.{ 0xFF, 0x7F, 0x00, 0xAA }, sr.bytes[0x10000..0x10004]);
+    try testing.expectEqual(@as(?u32, 0x7FFF), st.getY(0x8000));
+    try testing.expectEqual(@as(?u32, 0xAA00), st.getY(0x8001));
+    try st.putX(gpa, 1, 0xFFFFFE);
+    try testing.expectEqualSlices(u8, &.{ 0xFE, 0xFF, 0xFF, 0xAA }, sr.bytes[0x10004..0x10008]);
+    // Mode 0's 4-byte Y window.
+    try st.putY(gpa, 0x2E80, 0x7FFF);
+    try st.putY(gpa, 0x2E81, 0xFFFFFE);
+    try testing.expectEqualSlices(u8, &.{ 0xFF, 0x7F, 0x00, 0xAA, 0xFE, 0xFF, 0xFF, 0xAA }, sr.bytes[0x1DD00..0x1DD08]);
+    // A 2-byte Y cell: its 2 bytes, neighbours untouched.
+    try st.putY(gpa, 0x101, 0xFFFFFE);
+    try testing.expectEqualSlices(u8, &.{ 0xAA, 0xAA, 0xFE, 0xFF, 0xAA, 0xAA }, sr.bytes[0x18200..0x18206]);
+}
+
+test "lines over the same SRAM bytes see each other's stores (1186, 1191)" {
+    const gpa = testing.allocator;
+    var t: memmap.Table = @splat(0);
+    t[2] = memmap.encode(.{ .space = .x, .lo = 0, .hi = 0x7F, .base = 0x10000 });
+    t[10] = memmap.encode(.{ .space = .y, .lo = 0, .hi = 0xFF, .base = 0x10000 });
+    var st: State = .{ .map = t };
+    defer st.deinit(gpa);
+    try st.putX(gpa, 0, 0x123456);
+    try testing.expectEqual(@as(?u32, 0x3456), st.getY(0));
+    try testing.expectEqual(@as(?u32, 0x0012), st.getY(1));
+    try st.putY(gpa, 1, 0xBEEF);
+    // X:0 reads bytes 0..2: the Y store replaced byte 2 (and byte 3, which X never reads).
+    try testing.expectEqual(@as(?u32, 0xEF3456), st.getX(0));
+    try st.putY(gpa, 2, 0x7788);
+    try testing.expectEqual(@as(?u32, 0x7788), st.getX(1).? & 0xFFFF);
+}
+
+test "only a taken jump refetches: a rewrite 10 syllables on runs new when jumped to (1192a, 1193)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt"));
+    // p0 reads 1: mode 1 always jumps, mode 3 on p0 jumps, mode 2 on p0 never does (94).
+    for ([_]struct { mode: ?u32, s3: u32 }{
+        .{ .mode = null, .s3 = 5 }, .{ .mode = 1, .s3 = 7 }, .{ .mode = 3, .s3 = 7 }, .{ .mode = 2, .s3 = 5 },
+    }) |c| {
+        var prog: [0x110]u32 = @splat(0x40000005);
+        const store_end = 0x100 - 11; // 10 syllables between
+        prog[store_end - 1] = 0x2007C00F;
+        prog[store_end] = 0x20038000 | 5 << 21;
+        if (c.mode) |m| prog[store_end + 1] = 0x4000000B | m << 21 | (0x100 - (store_end + 1)) << 5; // jmp q0x100 on p0
+        prog[0x100] = 0xCA6000AB; // ldi s3, #5
+        @memcpy(prog[0x101 .. 0x101 + halt.slice().len], halt.slice());
+        var t = memmap.presetTable(0).?;
+        t[13] = 0xC087C1E0;
+        var st: State = .{ .map = t };
+        defer st.deinit(gpa);
+        st.e[1] = 0xF000;
+        st.s[5] = 0x00EB;
+        _ = try runFrom(gpa, &st, &prog, 0, 10_000);
+        try testing.expectEqual(c.s3, st.s[3]);
+    }
+}
+
+test "an X line with 2-byte cells keeps the low 16 bits, read zero-extended (1192b)" {
+    const gpa = testing.allocator;
+    var t = memmap.presetTable(0).?;
+    t[2] = 0xC4006E00; // X 0..0x1BFF, 2 bytes a cell at 0x10000
+    var st: State = .{ .map = t };
+    defer st.deinit(gpa);
+    try st.putX(gpa, 0, 0x123456);
+    try st.putX(gpa, 1, 0xFFFFFE);
+    try testing.expectEqual(@as(?u32, 0x3456), st.getX(0));
+    try testing.expectEqual(@as(?u32, 0xFFFE), st.getX(1));
+}
+
+test "a store over P is seen 21 syllables on, not 20 (1191c)" {
+    const gpa = testing.allocator;
+    // Y:[e1] <- s5: the st.y + wr pair (a two-syllable store).
+    const sy = [_]u32{ 0x2007C00F, 0x20038000 | 5 << 21 };
+    const halt = (try asm_mod.assembleOne("x17.halt"));
+    for ([_]struct { between: usize, s3: u32 }{ .{ .between = 20, .s3 = 5 }, .{ .between = 21, .s3 = 7 }, .{ .between = 60, .s3 = 7 } }) |c| {
+        var prog: [0x110]u32 = @splat(0x40000005);
+        const store_end = 0x100 - 1 - c.between;
+        @memcpy(prog[store_end + 1 - sy.len .. store_end + 1], &sy);
+        prog[0x100] = 0xCA6000AB; // ldi s3, #5
+        @memcpy(prog[0x101 .. 0x101 + halt.slice().len], halt.slice());
+        var t = memmap.presetTable(0).?;
+        t[13] = 0xC087C1E0; // Y:0xF000.. onto lane 0 row 0x40 = q 0x100
+        var st: State = .{ .map = t };
+        defer st.deinit(gpa);
+        st.e[1] = 0xF000;
+        st.s[5] = 0x00EB; // turns ldi s3, #5 into ldi s3, #7 (CA6000EB)
+        _ = try runFrom(gpa, &st, &prog, 0, 10_000);
+        try testing.expectEqual(c.s3, st.s[3]);
+        try testing.expectEqual(@as(u32, 0xCA6000EB), st.p_patches.get(0x100).?.value);
+    }
 }

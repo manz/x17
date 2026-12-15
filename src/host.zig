@@ -161,7 +161,7 @@ pub const Host = struct {
     }
 
     fn putY(self: *Host, addr: u32, v: u32) Error!void {
-        try self.state.y_mem.put(self.gpa, addr, v);
+        try self.state.hostPutY(self.gpa, addr, v);
     }
 
     fn orY(self: *Host, addr: u32, v: u32) Error!void {
