@@ -55,8 +55,9 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   Y:0x2E80..0x2EFF is one 32-bit host word per address: a store keeps s[23:0] in bytes 0..2 and
   leaves byte 3 untouched, so the host masks or sign-extends it (§656). 128 24-bit samples per
   fill.
-- **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result;
-  via A31 at X:0 (§649).
+- **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result
+  (§649). Via A31 it lands at X:0 after `lda A31` (§649) but at the pin after
+  `x03.agu A31, A0, #imm, #0, A0` (§1201); whether lda sets A31 is open, so pin A31 with x03.agu.
 - **Mirrors and wrap** above the top of any space: undefined. Runaway pcs reached 0xEDBB (§18).
 
 ## 3. Registers
@@ -66,8 +67,13 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 | s | 16 | 24 | data; s0 reads 0 and drops writes (§438), but x17's `mv` reads the real s0 (§70) |
 | e | 16 | 16 | Y addresses, wrap at 16 bits (§59, §88); `rop` passes e and R to s sign-extended (§810) |
 | R | 16 | 16 | modifiers; R0 is hardwired 0 (§88) |
-| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown |
+| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown. x03.agu and lda pin A1..A30 and stx stores through them exactly (§1201, §1202); a call or return moves A26..A30 (§1202) |
 | p | 16 | 1 | predicates; p0 is hardwired true (§86) and writes to it are undefined (after §608) |
+
+- **A26..A30 do not survive a call (§1202).** After a call and its return, pins in A26..A30
+  hold other values (in the probe, other pins of the same block), while A16..A25 keep theirs.
+  Pin across calls in A1..A25, or re-pin A26..A30 after each call. x17 treats them as undefined
+  from a call or return until written, and refuses a bundle that reads one (`UndefinedA`).
 
 **Latches**, readable through slot muxes:
 

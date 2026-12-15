@@ -82,6 +82,15 @@ pub const State = struct {
     /// 928: calls land at this base + their field; the arm sets it (decode: +0x988, pass-1: 0).
     call_base: usize = 0,
     link: ?usize = null,
+    /// 1202: a call or return moves A26..A30 to values not yet modelled.  Bit k set: A<k> has
+    /// not been written since; a bundle reading it refuses (UndefinedA).
+    a_undef: u32 = 0,
+    a_undef_read: ?u8 = null,
+    /// What last wrote A31: stx through it lands at that pin after x03.agu (1201) and at X:0
+    /// after lda (649); after any other write it stays refused.
+    a31_by: enum { other, agu, lda } = .other,
+    /// A call or return whose jump has not fired yet: A26..A30 move when it does (1202).
+    call_pending_moves: bool = false,
     /// The value the last X read left (fact 241).
     xd: u32 = 0,
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
@@ -199,6 +208,30 @@ pub const State = struct {
     }
 
     /// Y words are 16 bits (700): a store keeps s[15:0], so only those bits read back.
+    /// A<i> as a slot reads it; notes a read of an A a call or return left undefined (1202).
+    /// The note writes through a const pointer: every State lives in mutable memory.
+    pub inline fn readA(self: *const State, i: anytype) u32 {
+        const k: u5 = @intCast(i);
+        if (self.a_undef != 0) {
+            @branchHint(.cold);
+            if (self.a_undef >> k & 1 != 0) @constCast(self).a_undef_read = k;
+        }
+        return self.a[k];
+    }
+
+    pub inline fn setA(self: *State, i: anytype, v: u32) void {
+        const k: u5 = @intCast(i);
+        if (self.a_undef != 0) {
+            @branchHint(.cold);
+            self.a_undef &= ~(@as(u32, 1) << k);
+        }
+        if (k == 31) self.a31_by = .other;
+        self.a[k] = v;
+    }
+
+    /// 1202: the A registers a call or return moves.
+    pub const a_call_moved: u32 = 0x1F << 26;
+
     pub fn getY(self: *const State, addr: u32) ?u32 {
         if (!self.yMapped(addr)) {
             if (self.read_log) |l| l.add(.y, addr, 0);
@@ -616,6 +649,8 @@ pub const WriteLog = struct {
 
 pub const RunError = error{
     UnknownForm,
+    /// 1202: a read of A26..A30 after a call or return moved them, before a rewrite.
+    UndefinedA,
     LdiDestOpen, // ldi dest = 2..15 (marked OPEN in isa.toml)
     OutOfMemory,
     UnknownBundleLength,
@@ -686,14 +721,23 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
 pub const empty_link: usize = 0x2FB;
 
 pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    try executeSlots(gpa, state, bundle);
+    // 1202: a slot read an A that a call or return moved to a value not yet modelled.
+    if (state.a_undef_read != null) {
+        state.a_undef_read = null;
+        return RunError.UndefinedA;
+    }
+}
+
+fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     // s0 always reads 0 and a write to it is discarded (fact 438).
     state.s[0] = 0;
     defer state.s[0] = 0;
     if (bundle.len == 0) return;
     // A0 reads 0 and writes to it have no visible effect, like R0 (silicon probe
     // 2026-11-06: lda A0 then a readback gives 0; an x19mac A0 source reads 0).
-    state.a[0] = 0;
-    defer state.a[0] = 0;
+    state.setA(0, 0);
+    defer state.setA(0, 0);
     const head = bundle[0];
     state.xd_pre = state.xd;
     state.x_read_last = state.x_read_now;
@@ -730,11 +774,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // one, beside its form's s3 <- 8; the ctl 0x0F transfer still reads the old p3.  Where it
     // goes with p3 set is OPEN (1117: outside a kit's loaded P), so play keeps 987's park.
     const is_c5e = std.mem.eql(u32, bundle, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 });
-    const a7_c5e = (state.a[7] +% 1) & 0xFFFF;
+    const a7_c5e = (state.readA(7) +% 1) & 0xFFFF;
     defer if (is_c5e) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
         state.p[3] = @intFromBool(sx16(state.e[5]) > 0);
-        state.a[7] = a7_c5e;
+        state.setA(7, a7_c5e);
     };
     defer if (is_1559) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
@@ -790,7 +834,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 1132, 1133: 0x751 (e848e1ac), ragu0c with R dest 13 and slot 2: R13 <- A14 - R4 (fn 3)
     // and p2 <- 0; both measured results were negative, so a result >= 0 is refused.
     if (bundle.len == 1 and head == 0xE848E1AC) {
-        const v: u32 = aguXrEval(3, state.a[14], state.r[4]) & 0xFFFF;
+        const v: u32 = aguXrEval(3, state.readA(14), state.r[4]) & 0xFFFF;
         if (sx16(v) >= 0) return RunError.UnknownForm;
         state.r[13] = v;
         state.p[2] = 0;
@@ -821,7 +865,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.s[4] = 0;
         state.s[6] = 0;
         state.s[7] = 0;
-        state.a[4] = 0;
+        state.setA(4, 0);
         state.r[9] = 0;
         state.p[9] = 1;
         return;
@@ -897,7 +941,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             else => false,
         };
         if (dest == 0 or dest > 16 or (dest == 16 and src != 1) or !src_ok) return RunError.UnknownForm;
-        state.a[dest] = (state.getY(state.e[src]) orelse 0) & 0xFFFF;
+        state.setA(dest, (state.getY(state.e[src]) orelse 0) & 0xFFFF);
         return;
     }
     // 1101, 1104: 0x1D7B (00000010 a0064240) decrements e2 and writes p1 <- (new e2 > 0, signed
@@ -946,7 +990,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 1060: 0x1E04 (00400010 65660013), any p: e2 <- Y:[e2], s2 <- X:[A12].  Only that word.
         if (head == 0x00400010 and bundle[1] == 0x65660013) {
             const y: u32 = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
-            const x: u32 = (state.readX(state.a[12]) orelse 0) & M24;
+            const x: u32 = (state.readX(state.readA(12)) orelse 0) & M24;
             state.e[2] = y;
             state.s[2] = x;
             return;
@@ -992,7 +1036,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // 1081: 0x1F1F (9c406012 a0000003) A7 <- A7 + R3 (16 bits), not the x12 AGU rule's A6 <- 0.
     // Only that word.
     if (bundle.len == 2 and head == 0x9C406012 and bundle[1] == 0xA0000003) {
-        state.a[7] = (state.a[7] +% state.r[3]) & 0xFFFF;
+        state.setA(7, (state.a[7] +% state.r[3]) & 0xFFFF);
         return;
     }
     // 1082, 1087: 0x1D79 (0680000e 20156200) s2 <- s2 >> 1 (arithmetic: 0x8000 gives 0xC000
@@ -1088,7 +1132,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // 1041: 0x2B5 (44029536 00040052 e1a70019) writes A<2 * S1[2:0] + h[31]> = A4 <-
         // #h[20:5] = 0x14A9 and nothing else, in any p.  Only that word is admitted.
         if (head == 0x44029536 and bundle[1] == 0x00040052 and bundle[2] == 0xE1A70019) {
-            state.a[4] = (head >> 5) & 0xFFFF;
+            state.setA(4, (head >> 5) & 0xFFFF);
             return;
         }
         const s2_class: u32 = (bundle[2] >> 29) & 0x7;
@@ -1114,7 +1158,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             (bundle[0] == 0x00600016 and bundle[2] == 0x01FFFC18)))
         {
             if (state.p[1] != 0) return RunError.UnknownForm;
-            const v: u32 = (state.readX(state.a[(bundle[2] >> 4) & 0x1F]) orelse 0) & 0xFFFF;
+            const v: u32 = (state.readX(state.readA((bundle[2] >> 4) & 0x1F)) orelse 0) & 0xFFFF;
             const d: u32 = (bundle[0] >> 21) & 0x1F;
             if (d != 0 and d < 16) state.s[d] = v;
             return;
@@ -1171,10 +1215,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // A12 <- A13 + the new A15, s4 <- Y:[e6][7:0] << 8 (637's byte read; e6 kept).  Only that word.
         if (head == 0x80829DF8 and bundle[1] == 0x50243007 and bundle[2] == 0x0600018D and bundle[3] == 0x4CC78000) {
             const y: u32 = (state.getY(state.e[6]) orelse 0) & 0xFF;
-            const a15: u32 = (state.a[15] +% 1) & 0xFFFF;
+            const a15: u32 = (state.readA(15) +% 1) & 0xFFFF;
             state.e[2] = 0x14EF;
-            state.a[12] = (state.a[13] +% a15) & 0xFFFF;
-            state.a[15] = a15;
+            state.setA(12, (state.a[13] +% a15) & 0xFFFF);
+            state.setA(15, a15);
             state.s[4] = y << 8;
             return;
         }
@@ -1182,16 +1226,16 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // Only that word.
         if (head == 0x80A00018 and bundle[1] == 0x01430001 and bundle[2] == 0x00028000 and bundle[3] == 0x0C528000) {
             const e6: u32 = state.e[6];
-            const a5: u32 = state.a[5];
+            const a5: u32 = state.readA(5);
             state.s[5] = 0;
             state.e[5] = e6;
-            state.a[3] = a5;
+            state.setA(3, a5);
             return;
         }
         // 1075: 0x1F08 (1e200018 80005aa0 00500e2b c0742c39), any p: s7 <- s12, s10 <- s8 + s9,
         // s1 <- X:[A8] (A8 kept), operands read first.  Only that word.
         if (head == 0x1E200018 and bundle[1] == 0x80005AA0 and bundle[2] == 0x00500E2B and bundle[3] == 0xC0742C39) {
-            const x: u32 = (state.readX(state.a[8]) orelse 0) & M24;
+            const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
             const s12: u32 = state.s[12];
             const sum: u32 = (state.s[8] +% state.s[9]) & M24;
             state.s[7] = s12;
@@ -1213,20 +1257,20 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
             const s4: u32 = state.s[4];
             const e2: u32 = (state.e[6] +% 1) & 0xFFFF;
             const e6: u32 = (state.e[3] -% 1) & 0xFFFF;
-            const a3: u32 = (state.a[15] +% 1) & 0xFFFF;
+            const a3: u32 = (state.readA(15) +% 1) & 0xFFFF;
             state.s[2] = s4;
             state.s[8] = 0;
             state.e[2] = e2;
             state.e[6] = e6;
-            state.a[3] = a3;
+            state.setA(3, a3);
             return;
         }
         // 1040: 0xCF2 (80800018 80028024 0000a97b 00048100) loads s4 <- X:[A9 + e14] (old
         // values), A9 <- A9 + e14 + 1, e14 <- 0xFFFF and p2 <- 0; no p gate.  Only that word.
         if (head == 0x80800018 and bundle[1] == 0x80028024 and bundle[2] == 0x0000A97B and bundle[3] == 0x00048100) {
-            const addr: u32 = (state.a[9] +% state.e[14]) & 0xFFFF;
+            const addr: u32 = (state.readA(9) +% state.e[14]) & 0xFFFF;
             state.s[4] = (state.readX(addr) orelse 0) & M24;
-            state.a[9] = (addr +% 1) & 0xFFFF;
+            state.setA(9, (addr +% 1) & 0xFFFF);
             state.e[14] = 0xFFFF;
             state.p[2] = 0;
             return;
@@ -1264,12 +1308,12 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
                 // X:[A<w2[21:17]>] <- sx24 s<{w2[0], w1[31:29]}> (599); the old s, and only
                 // measured where nothing else in the bundle writes that s.
                 if (state.s[st_s] != st_old) return RunError.UnknownForm;
-                state.putX(gpa, state.a[(bundle[2] >> 17) & 0x1F], st_old & M24) catch return RunError.OutOfMemory;
+                state.putX(gpa, state.readA((bundle[2] >> 17) & 0x1F), st_old & M24) catch return RunError.OutOfMemory;
             }
             // 345: A<2*w1[3:0] + head[31]> <- #head[20:5]; A31 is not a plain register (649).
             const a110: u32 = 2 * (bundle[1] & 0xF) + (bundle[0] >> 31);
             if (a110 == 31) return RunError.UnknownForm;
-            if (a110 != 0) state.a[a110] = (bundle[0] >> 5) & 0xFFFF;
+            if (a110 != 0) state.setA(a110, (bundle[0] >> 5) & 0xFFFF);
             return;
         }
         // 485, 487: with w2[17], w2[18] and w3[7] all clear a class-000 bundle may stop two
@@ -1297,11 +1341,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (bundle.len >= 6 and head == 0x00000002 and bundle[1] == 0x40000110 and bundle[2] == 0x03060000 and bundle[3] == 0x100309A3 and bundle[4] == 0x000A1808 and bundle[5] == 0x00001E00) {
         const e2: u32 = state.e[2];
         const y: u32 = (state.getY(e2) orelse 0) & 0xFF;
-        const a3: u32 = (state.a[3] +% 1) & 0xFFFF;
+        const a3: u32 = (state.readA(3) +% 1) & 0xFFFF;
         state.s[1] = y << 8;
         state.e[2] = (e2 +% 1) & 0xFFFF;
-        state.a[2] = (a3 +% state.a[13]) & 0xFFFF;
-        state.a[3] = a3;
+        state.setA(2, (a3 +% state.a[13]) & 0xFFFF);
+        state.setA(3, a3);
         return;
     }
     // 1055: 0x1E1E (000000e2 00000110 04402001 13033da3 88d85843 00001e80), any p:
@@ -1310,13 +1354,13 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (bundle.len >= 6 and head == 0x000000E2 and bundle[1] == 0x00000110 and bundle[2] == 0x04402001 and bundle[3] == 0x13033DA3 and bundle[4] == 0x88D85843 and bundle[5] == 0x00001E80) {
         const e2: u32 = state.e[2];
         const y: u32 = (state.getY(e2) orelse 0) & 0xFF;
-        const a15: u32 = (state.a[3] +% state.a[13]) & 0xFFFF;
+        const a15: u32 = (state.readA(3) +% state.readA(13)) & 0xFFFF;
         state.s[8] = y << 8;
         state.e[2] = (e2 +% 1) & 0xFFFF;
         state.s[2] = 0;
         const e6: u32 = (state.e[6] -% 1) & 0xFFFF;
         state.e[6] = e6;
-        state.a[15] = a15;
+        state.setA(15, a15);
         state.p[1] = @intFromBool(sx16(e6) > 0);
         return;
     }
@@ -1325,11 +1369,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     // read first.  Only that word.
     if (bundle.len >= 6 and head == 0xC0000003 and bundle[1] == 0x00002003 and bundle[2] == 0x01400A42 and bundle[3] == 0x0000300C and bundle[4] == 0x00042A38 and bundle[5] == 0x00040102) {
         const prod: u64 = @as(u64, state.s[1] & M24) * @as(u64, state.s[2] & M24) * 2;
-        const x: u32 = (state.readX(state.a[15]) orelse 0) & M24;
+        const x: u32 = (state.readX(state.readA(15)) orelse 0) & M24;
         state.s[4] = @intCast(prod & 0xFFFF);
         state.s[7] = x;
         state.s[5] = 0;
-        state.a[12] = (state.a[12] +% 2) & 0xFFFF;
+        state.setA(12, (state.a[12] +% 2) & 0xFFFF);
         return;
     }
     // 1053: 0x1E14 (00000003 2000f300 01580270 10001401 00020818 20900d00), any p: s1 <- -s1,
@@ -1337,11 +1381,11 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (bundle.len >= 6 and head == 0x00000003 and bundle[1] == 0x2000F300 and bundle[2] == 0x01580270 and bundle[3] == 0x10001401 and bundle[4] == 0x00020818 and bundle[5] == 0x20900D00) {
         const s1: u32 = (0 -% state.s[1]) & M24;
         const s3: u32 = (state.e[2] +% state.r[2]) & M24;
-        const a1: u32 = state.a[1];
+        const a1: u32 = state.readA(1);
         state.s[1] = s1;
         state.s[3] = s3;
-        state.a[12] = a1;
-        state.a[5] = (a1 +% 1) & 0xFFFF;
+        state.setA(12, a1);
+        state.setA(5, (a1 +% 1) & 0xFFFF);
         return;
     }
     // 1124 (1120): 0x1A1F jumps to q - 0xE8A after two delay bundles in every clean frame;
@@ -1370,7 +1414,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     if (bundle.len == 6 and head == 0x40008003 and bundle[1] == 0x1FD8A348 and bundle[2] == 0x180C0424 and bundle[3] == 0x10000006 and bundle[4] == 0x00000000 and bundle[5] == 0x0195C008) {
         if (state.p[7] != 0) state.pending_jmp_offset = -10;
         state.e[9] = (state.e[2] +% state.r[6]) & 0xFFFF;
-        state.a[6] = (state.a[6] +% 1) & 0xFFFF;
+        state.setA(6, (state.a[6] +% 1) & 0xFFFF);
         state.s[2] = 0;
         return;
     }
@@ -1407,7 +1451,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
                 const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
                 if (fn_op > 3) return RunError.UnknownForm;
                 const ai = x03AIndex(bundle);
-                state.a[ai] = aguXrEval(fn_op, state.a[ai], state.r[(bundle[5] >> 22) & 0xF]);
+                state.setA(ai, aguXrEval(fn_op, state.a[ai], state.r[(bundle[5] >> 22) & 0xF]));
             }
             return;
         }
@@ -1456,12 +1500,12 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         // s5 <- X:[A8] (A8 kept), e5 <- R4, A3 <- A3 + 1, R5 <- the new A3, operands read
         // first.  Only that word is admitted.
         if (head == 0xA0000004 and bundle[1] == 0x00000582 and bundle[2] == 0x00060000 and bundle[3] == 0x00280003 and bundle[4] == 0x00102828 and bundle[5] == 0x09404000) {
-            const x: u32 = (state.readX(state.a[8]) orelse 0) & M24;
+            const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
             const r4: u32 = state.r[4];
-            const a3: u32 = (state.a[3] +% 1) & 0xFFFF;
+            const a3: u32 = (state.readA(3) +% 1) & 0xFFFF;
             state.s[5] = x;
             state.e[5] = r4;
-            state.a[3] = a3;
+            state.setA(3, a3);
             state.r[5] = a3;
             return;
         }
@@ -1674,7 +1718,7 @@ fn x02Common(state: *const State, bundle: []const u32) RunError!X02Common {
     var c: X02Common = .{};
     if ((w5 >> 9) & 3 == 3) {
         c.x_on = true;
-        c.x_addr = state.a[(w4 >> 17) & 0x1F];
+        c.x_addr = state.readA((w4 >> 17) & 0x1F);
         // From s0 it stores the xd latch << 8, as stx does (709, 1175).
         c.x_val = try stxValue(state, ((w2 & 1) << 3) | (w1 >> 29));
     }
@@ -1706,7 +1750,7 @@ fn x02Common(state: *const State, bundle: []const u32) RunError!X02Common {
                 break :blk if ((w5 >> 11) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10bEval(fn_op, x, y);
             },
             // The A slot's sum, wrapped by R<w3[18:15]> for fn 6..11 (566, 567, 963).
-            2 => wrapOnce(state, aguXrEval((w2 >> 22) & 0x1F, state.a[w3 & 0x1F], state.r[(w5 >> 22) & 0xF]), if (aguWraps((w2 >> 22) & 0x1F)) (w3 >> 15) & 0xF else 0),
+            2 => wrapOnce(state, aguXrEval((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), state.r[(w5 >> 22) & 0xF]), if (aguWraps((w2 >> 22) & 0x1F)) (w3 >> 15) & 0xF else 0),
             else => return RunError.UnknownForm,
         };
     }
@@ -1733,14 +1777,14 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const dest_b: u32 = (w3 >> 10) & 0x1F;
     // Wrapped once by R<w3[18:15]> for fn 6..11 only (567, 963); the second write adds to the
     // wrapped sum, unwrapped (626, 963).  Mode 5 (vc) wraps the same way (964).
-    const sum = wrapOnce(state, aguXrEval(fn_op, state.a[w3 & 0x1F], state.r[(w5 >> 22) & 0xF]), if (aguWraps(fn_op)) (w3 >> 15) & 0xF else 0);
-    if (dest_a != 0) state.a[dest_a] = if ((w5 >> 18) & 1 == 1) state.yd else sum;
+    const sum = wrapOnce(state, aguXrEval(fn_op, state.readA(w3 & 0x1F), state.r[(w5 >> 22) & 0xF]), if (aguWraps(fn_op)) (w3 >> 15) & 0xF else 0);
+    if (dest_a != 0) state.setA(dest_a, if ((w5 >> 18) & 1 == 1) state.yd else sum);
     if (dest_b != 0) {
         if ((w5 >> 21) & 1 == 1) {
-            state.a[dest_b] = sum;
+            state.setA(dest_b, sum);
         } else {
             if (fn_op >= 16) return RunError.UnknownForm;
-            state.a[dest_b] = (sum +% state.a[(w3 >> 5) & 0x1F]) & 0xFFFF;
+            state.setA(dest_b, (sum +% state.a[(w3 >> 5) & 0x1F]) & 0xFFFF);
         }
     }
 }
@@ -1760,7 +1804,7 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // (fact 158, 161 / own-x02c6).
     if ((bundle[5] >> 19) & 1 == 1) {
         const a_idx: u32 = (bundle[4] >> 17) & 0x1F;
-        if (dest_s != 0) state.s[dest_s] = state.readX(state.a[a_idx]) orelse 0;
+        if (dest_s != 0) state.s[dest_s] = state.readX(state.readA(a_idx)) orelse 0;
         return;
     }
     const b15: u32 = (w1 >> 15) & 1;
@@ -1825,7 +1869,7 @@ fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const y: u32 = state.r[(w3 >> 11) & 0xF];
     const dest_r: u32 = (w3 >> 7) & 0xF;
     const r_val: u32 = if ((h >> 30) & 1 == 1)
-        agu3Eval((w3 >> 20) & 0x1F, state.a[(w3 >> 15) & 0x1F], y, 0)
+        agu3Eval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), y, 0)
     else
         agu10bEval((w1 >> 28) & 0xF, xe_val, y);
     const st_val: u32 = state.s[(h >> 22) & 0xF] & 0xFFFF;
@@ -1920,7 +1964,7 @@ fn execX03Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // w5[6] = 1: the w2 slot reads X:[A<{w1[2:0], head[31:30]}>] instead
     // of multiplying (fact 192 / own-x03xw2).
     if ((bundle[5] >> 6) & 1 == 1) {
-        if (dest_s != 0) state.s[dest_s] = state.readX(state.a[x03AIndex(bundle)]) orelse 0;
+        if (dest_s != 0) state.s[dest_s] = state.readX(state.readA(x03AIndex(bundle))) orelse 0;
         return;
     }
     const mode: u32 = (w1 >> 11) & 0x7;
@@ -2106,7 +2150,7 @@ fn x03AIndex(bundle: []const u32) u32 {
 fn execX03XStore(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (((bundle[5] >> 18) & 0x3) != 0b11) return;
     const src_s: u32 = ((bundle[2] & 1) << 3) | ((bundle[1] >> 29) & 0x7);
-    try state.putX(gpa, state.a[x03AIndex(bundle)], state.s[src_s] & M24);
+    try state.putX(gpa, state.readA(x03AIndex(bundle)), state.s[src_s] & M24);
 }
 
 /// x03's R slot Y read (fact 519, own-x03ry): w5[21] = 1 with w5[27:26] = 00 gives
@@ -2221,7 +2265,7 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
     const dest_s: u32 = (w4 >> 3) & 0xF;
     const xst = (w5 >> 22) & 3 == 3;
-    const x_addr: u32 = state.a[(w4 >> 17) & 0x1F];
+    const x_addr: u32 = state.readA((w4 >> 17) & 0x1F);
     const x_val: u32 = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
     if (xst) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;
     if (dest_r != 0) state.r[dest_r] = r_val;
@@ -2453,7 +2497,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const x_on = (w5 >> xe) & 3 == 3;
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
     const y_val: u32 = state.s[(w4 >> 13) & 0xF] & 0xFFFF;
-    const x_addr: u32 = state.a[(w2 >> 18) & 0x1F];
+    const x_addr: u32 = state.readA((w2 >> 18) & 0x1F);
     const x_src: u32 = (w2 >> 10) & 0xF;
     const x_val: u32 = if (x01 and x_src == 0) (state.xd << 8) & M24 else state.s[x_src] & M24;
 
@@ -2494,7 +2538,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         // X:[A<w2[22:18]>] (408's address, read by the bundle itself) when w4[18] = 0, else
         // Y:[e<w4[8:5]>] with w5[4]; yd (w5[4] = 0) is unmeasured.
         if (!x01 and mode == 0 and (w4 >> 22) & 1 == 1) {
-            if ((w4 >> 18) & 1 == 0) break :blk state.readX(state.a[(w2 >> 18) & 0x1F]) orelse 0;
+            if ((w4 >> 18) & 1 == 0) break :blk state.readX(state.readA((w2 >> 18) & 0x1F)) orelse 0;
             if ((w5 >> 4) & 1 == 0) return RunError.UnknownForm;
             break :blk (state.getY(state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
         }
@@ -2556,6 +2600,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             if (state.call_pending) return RunError.UnknownForm;
             state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
             state.call_pending = true;
+            state.call_pending_moves = true;
         },
         // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  1103:
         // the return empties the link, and a return with the link empty lands at absolute
@@ -2566,6 +2611,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             const back: usize = state.link orelse empty_link;
             state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
             state.link = null;
+            state.call_pending_moves = true;
             // 938: with w4[5], w5[4] and w5[31] set (0x1FBB) the return clears p<w2[17:14]>;
             // moving any of them clears nothing visible (their roles OPEN).  Measured under a
             // call only.
@@ -2653,7 +2699,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 873: A<w3[23:20]> <- the immediate with w3[24] = 0, w4[21] = 1 and w5[26:25] = 11 (each
     // flip stopped it); unmeasured on 0x01.
     const dest_a: u32 = (w3 >> 20) & 0xF;
-    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0 and (w4 >> 21) & 1 == 1 and (w5 >> 25) & 3 == 3) state.a[dest_a] = imm;
+    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0 and (w4 >> 21) & 1 == 1 and (w5 >> 25) & 3 == 3) state.setA(dest_a, imm);
 }
 
 const AGU14_F = [16]?u8{ 0, 1, 2, null, 4, 5, 6, 7, 9, 9, 1, 1, 1, 6, 1, 1 };
@@ -2767,7 +2813,7 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // 897: A<h[25:21]> mirrors the e write (0x1FC7's A1 = e4), as lde's A slot (882).
     const dest_a: u32 = (h >> 21) & 0x1F;
     if (dest_a == 31) return RunError.UnknownForm;
-    if (dest_a != 0) state.a[dest_a] = e_val;
+    if (dest_a != 0) state.setA(dest_a, e_val);
 }
 
 /// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[29:26]> - #S[5:3]), the
@@ -2780,7 +2826,7 @@ fn execTst(state: *State, bundle: []const u32) RunError!void {
     const sel: u5 = @intCast((h >> 21) & 0x1F);
     if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
     const k: u32 = (bundle[1] >> 3) & 7;
-    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(state.a[hk] -% k)));
+    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(state.readA(hk) -% k)));
 }
 
 /// Fact 375's 32 conditions on a 16-bit signed v; the +1 / -1 forms wrap at 16 bits.
@@ -2820,7 +2866,7 @@ fn execX14A(state: *State, bundle: []const u32) RunError!void {
     } & 0xFFFF;
     const dest_a: u32 = (h >> 25) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
-    if (dest_a != 0) state.a[dest_a] = (h >> 5) & 0xFFFF;
+    if (dest_a != 0) state.setA(dest_a, (h >> 5) & 0xFFFF);
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
     if ((sw >> 11) & 1 == 1) state.p[1] = 1;
 }
@@ -2851,11 +2897,11 @@ fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_r: u32 = (head >> 22) & 0xF;
     if ((head >> 9) & 1 == 0 and (k != 16 or dest_r != 0)) return RunError.UnknownForm;
     const xv: u32 = try stxValue(state, (head >> 16) & 0xF);
-    // The X store through A0 lands at the previous bundle's immediate or result, through A31
-    // at X:0 (fact 649): refused.
+    // The X store through A0 lands at the previous bundle's immediate or result (649): refused.
+    // Through A31 as execStx (1201, 649).
     const xa: u32 = (head >> 11) & 0x1F;
-    if (xa == 0 or xa == 31) return RunError.UnknownForm;
-    state.putX(gpa, state.a[xa], xv) catch return RunError.OutOfMemory;
+    if (xa == 0) return RunError.UnknownForm;
+    state.putX(gpa, try stxAddr(state, xa), xv) catch return RunError.OutOfMemory;
     if ((head >> 9) & 1 == 0) return;
     if (k < 16) return RunError.UnknownForm;
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & 0xFFFF;
@@ -2886,7 +2932,7 @@ fn execMul13(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const prod: i64 = @as(i64, sx24(state.s[(sw >> 3) & 0xF])) * sx24(state.s[2 * (sw & 7) + (h >> 31)]);
     const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF])) orelse
         return RunError.UnknownForm;
-    if (store) state.putX(gpa, state.a[(h >> 26) & 0x1F], state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
+    if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
     state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
     if (alu_v) |v| state.s[alu_dest] = v;
 }
@@ -2928,7 +2974,7 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     const w5 = bundle[5];
     const fn_op: u32 = (w2 >> 22) & 0x1F;
     const dest_a: u32 = (w3 >> 10) & 0x1F;
-    const x_val: u32 = state.a[w3 & 0x1F];
+    const x_val: u32 = state.readA(w3 & 0x1F);
     const i_val: u32 = ((w5 & 1) << 15) | ((w4 >> 17) & 0x7FFF);
     // Second A dest (fact 193): A<w2[21:17]> <- fn(A<w3[4:0]>) by w2[26:22], fn 5 = x (670),
     // fn 0 = x + 1 (672, the one-bundle tap's pointer step), fns 1-3 agu_xr's x - 1, x + r,
@@ -2944,9 +2990,11 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     // AGU table "5" = x + i (fact 164).
     if (dest_a != 0) {
         if (fn_op != 5) return RunError.UnknownForm;
-        state.a[dest_a] = (x_val +% i_val) & M24;
+        state.setA(dest_a, (x_val +% i_val) & M24);
+        // 1201: an x03.agu pin of A31 is an address stx stores through.
+        if (dest_a == 31) state.a31_by = .agu;
     }
-    if (acp_dest != 0 and acp_dest != dest_a) state.a[acp_dest] = acp_val;
+    if (acp_dest != 0 and acp_dest != dest_a) state.setA(acp_dest, acp_val);
     // The e counter (fact 349): e<2 * w4[2:0] + w3[31]> <- e<w3[26:23]> - 1, the source read
     // before the bundle; e0 as the destination is off.  Measured on the mode-5 A copy.
     const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
@@ -2968,7 +3016,7 @@ fn execX03Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w5 = bundle[5];
     const fresh = (w5 >> 1) & 1 == 0 and (w5 >> 21) & 1 == 1;
     const v: u32 = if ((w5 >> 1) & 1 == 1)
-        state.readX(state.a[a_idx]) orelse 0
+        state.readX(state.readA(a_idx)) orelse 0
     else if (fresh)
         (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF
     else
@@ -3073,7 +3121,7 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         if ((w5 >> 14) & 1 == 1) {
             // 739: w5[10:9] gates the read: 01 reads X memory; 00 / 10 / 11 (the store, 730) give xd.
             if ((w5 >> 9) & 3 != 1) break :blk state.xd;
-            break :blk state.readX(state.a[(w4 >> 17) & 0x1F]) orelse 0;
+            break :blk state.readX(state.readA((w4 >> 17) & 0x1F)) orelse 0;
         }
         break :blk x02YSide(state, bundle);
     } else switch ((w5 >> 28) & 3) {
@@ -3084,7 +3132,7 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             2 => state.e[(w3 >> 23) & 0xF],
             else => return RunError.UnknownForm,
         },
-        1 => if (mode == 2) (state.a[w3 & 0x1F] +% 1) & M24 else return RunError.UnknownForm,
+        1 => if (mode == 2) (state.readA(w3 & 0x1F) +% 1) & M24 else return RunError.UnknownForm,
         // 863: a fresh Y read (w5[12]) lands sign-extended (mode 001); 734's stale yd does not.
         else => if ((w5 >> 12) & 1 == 1) sx16To24(x02YSide(state, bundle)) else x02YSide(state, bundle),
     };
@@ -3103,11 +3151,11 @@ fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if ((s >> 8) & 7 == 5) {
         const src_s: u32 = (s >> 4) & 0xF;
         if (src_s == 0) return RunError.UnknownForm;
-        const addr: u32 = state.a[(s >> 15) & 0x1F];
+        const addr: u32 = state.readA((s >> 15) & 0x1F);
         state.putX(gpa, addr, state.s[src_s] & M24) catch return RunError.OutOfMemory;
     }
     if (dest_a == 0) return;
-    state.a[dest_a] = if (src_r == 0) 0 else state.r[src_r];
+    state.setA(dest_a, if (src_r == 0) 0 else state.r[src_r]);
 }
 
 fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -3184,6 +3232,7 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         const target: usize = off_bits;
         state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
         state.call_pending = true;
+        state.call_pending_moves = true;
         return;
     }
     // p<{[29], [28:26]}> (fact 218).
@@ -3369,6 +3418,7 @@ fn x16Call(state: *State, bundle: []const u32) RunError!void {
     const target: usize = state.call_base + ((bundle[2] >> 9) & 0x1FFF);
     state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
     state.call_pending = true;
+    state.call_pending_moves = true;
 }
 
 /// 933, 934: S1 = 0 outside [23:16], S2 = 0xE037000x (S2[19] inert): Y:[e1] <- s<S2[3:0]>, e1 as
@@ -3401,7 +3451,7 @@ fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if ((s1 >> 13) & 1 == 0 and p_ok and off != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
     // S2[3:2] = 11: X:[A<S2[8:4]>] <- s<S1[25:22]> (fact 209).
     if ((s2 >> 2) & 3 == 3) {
-        try state.putX(gpa, state.a[(s2 >> 4) & 0x1F], state.s[(s1 >> 22) & 0xF] & M24);
+        try state.putX(gpa, state.readA((s2 >> 4) & 0x1F), state.s[(s1 >> 22) & 0xF] & M24);
     }
     if (dest_s == 0) return;
     // head[28] = 0: the multiply slot writes 0 (fact 121).
@@ -3522,7 +3572,7 @@ fn execX16Xld(state: *State, bundle: []const u32) RunError!void {
     if ((s2 >> 3) & 1 == 1) state.x16_xi = (s2 >> 4) & 0x1F;
     const xi = state.x16_xi orelse return RunError.UnknownForm;
     const dest: u32 = (s1 >> 28) & 0xF;
-    const addr: u32 = if (xi == 0) 0 else state.a[xi & 0x1F];
+    const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
     if (dest != 0) state.s[dest] = (state.readX(addr) orelse 0) & 0xFFFF;
 }
 
@@ -3534,7 +3584,7 @@ fn execX16St2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const s2 = bundle[2];
     const xv: u32 = state.s[(s1 >> 28) & 0xF] & M24;
     const yv: u32 = state.s[s2 & 0xF] & 0xFFFF;
-    if ((s2 >> 13) & 3 == 3) try state.putX(gpa, state.a[(s2 >> 8) & 0x1F], xv);
+    if ((s2 >> 13) & 3 == 3) try state.putX(gpa, state.readA((s2 >> 8) & 0x1F), xv);
     if ((s2 >> 16) & 1 == 1 and (s2 >> 18) & 1 == 1) {
         state.putY(gpa, state.e[(s2 >> 21) & 0xF], yv) catch return RunError.OutOfMemory;
     }
@@ -3549,7 +3599,7 @@ fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const s2 = bundle[2];
     // S1[24] picks agu_xr for R<S2[16:13]>, wrapped once by R<S2[5:2]> (568).
     const rd: u32 = if ((s1 >> 24) & 1 == 1) (s2 >> 13) & 0xF else 0;
-    const rv: u32 = if (rd == 0) 0 else wrapOnce(state, aguXrEval((s2 >> 6) & 0x1F, state.a[(s1 >> 25) & 0x1F], state.r[((s2 & 3) << 2) | (s1 >> 30)]), if (aguWraps((s2 >> 6) & 0x1F)) (s2 >> 2) & 0xF else 0);
+    const rv: u32 = if (rd == 0) 0 else wrapOnce(state, aguXrEval((s2 >> 6) & 0x1F, state.readA((s1 >> 25) & 0x1F), state.r[((s2 & 3) << 2) | (s1 >> 30)]), if (aguWraps((s2 >> 6) & 0x1F)) (s2 >> 2) & 0xF else 0);
     try x16Alu(state, s1, s2);
     if (rd != 0) state.r[rd] = rv;
     const dest: u32 = (h >> 21) & 0xF;
@@ -3573,14 +3623,14 @@ fn execX16XsA(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
-    const av: u32 = aguXrEval((s2 >> 6) & 0x1F, state.a[(s1 >> 25) & 0x1F], state.r[((s2 & 3) << 2) | (s1 >> 30)]);
+    const av: u32 = aguXrEval((s2 >> 6) & 0x1F, state.readA((s1 >> 25) & 0x1F), state.r[((s2 & 3) << 2) | (s1 >> 30)]);
     try x16Alu(state, s1, s2);
     // 119: head[24:21] bit b zeroes s<1 << b>.
     for (0..4) |b| if ((h >> @intCast(21 + b)) & 1 == 1) {
         state.s[@as(usize, 1) << @intCast(b)] = 0;
     };
     const ad: u32 = ((s1 & 7) << 1) | (h >> 31);
-    if (ad != 0) state.a[ad] = av & 0xFFFF;
+    if (ad != 0) state.setA(ad, av & 0xFFFF);
 }
 
 fn execX16Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -3746,7 +3796,7 @@ fn execX16Esa(state: *State, bundle: []const u32) RunError!void {
     const dest_e: u32 = (s1 >> 20) & 0xF;
     if (dest_e != 0) state.e[dest_e] = if ((s2 >> 20) & 1 == 1) v else 0;
     const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
-    if ((s1 >> 3) & 1 == 0 and dest_a != 0) state.a[dest_a] = v;
+    if ((s1 >> 3) & 1 == 0 and dest_a != 0) state.setA(dest_a, v);
 }
 
 /// S2 class 111: S2[13] latches xi <- S2[12:8]; source S1[14:12] = 101 with
@@ -3775,14 +3825,14 @@ fn execX16AluX(state: *State, bundle: []const u32) RunError!void {
         if (a_on and (imm != 0 or state.s[(s1 >> 8) & 0xF] & 0xFFFF != 0)) return RunError.UnknownForm;
         const dest_e: u32 = (s1 >> 20) & 0xF;
         if (dest_e != 0 and (s2 >> 20) & 1 == 1) state.e[dest_e] = imm;
-        if (a_on) state.a[dest_a] = 0;
+        if (a_on) state.setA(dest_a, 0);
         return;
     }
     if (src != 5 or (s2 >> 19) & 1 == 0) return RunError.UnknownForm;
     const xi = state.x16_xi orelse return RunError.UnknownForm;
     if (xi == 0) return RunError.UnknownForm;
     const dest: u32 = (bundle[0] >> 21) & 0xF;
-    if (dest != 0) state.s[dest] = (state.readX(state.a[xi & 0x1F]) orelse 0) & 0xFFFF;
+    if (dest != 0) state.s[dest] = (state.readX(state.readA(xi & 0x1F)) orelse 0) & 0xFFFF;
 }
 
 /// x16.getb, the stream read (fact 783): A<2*S1[3:0] + 1> <- the next S2[7:4] + 1 stream bits,
@@ -3806,10 +3856,10 @@ fn execStreamRead(state: *State, bundle: []const u32) RunError!void {
     // With the enable off (783, or dropped by a configure, 958) the read is unmeasured:
     // silicon's ~18 s packets hint at a wait, but x17 keeps A <- 0.
     if ((h >> 25) & 0x3F != 0x20 or !state.stream_on) {
-        state.a[dest] = 0;
+        state.setA(dest, 0);
         return;
     }
-    state.a[dest] = streamBits(state, count) orelse return;
+    state.setA(dest, streamBits(state, count) orelse return);
 }
 
 /// S1/S2 class 000 (fact 115, 122, 217): S2[3] latches xi <- S2[8:4];
@@ -3834,13 +3884,13 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
         if (d != 0) state.s[d] = (s2 >> 25) & 7;
     } else if (!imm_mux) try x16Alu(state, s1, s2);
     const dest: u32 = (h >> 21) & 0xF;
-    if (h >> 31 == 1 and (s1 >> 3) & 1 == 0) state.a[2 * (s1 & 7) + 1] = (h >> 5) & 0xFFFF;
+    if (h >> 31 == 1 and (s1 >> 3) & 1 == 0) state.setA(2 * (s1 & 7) + 1, (h >> 5) & 0xFFFF);
     if (dest == 0) return;
     const src: u32 = (s1 >> 12) & 7;
     const v: u32 = switch (src) {
         5 => blk: {
             const xi = state.x16_xi orelse return RunError.UnknownForm;
-            const addr: u32 = if (xi == 0) 0 else state.a[xi & 0x1F];
+            const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
             break :blk (state.readX(addr) orelse 0) & 0xFFFF;
         },
         7 => 0,
@@ -3848,7 +3898,7 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
         // S1[26:25] = 11 with mux 011: X:[A<xi>][7:0] << 8 (fact 217).
         3 => if (imm_mux) blk: {
             const xi = state.x16_xi orelse return RunError.UnknownForm;
-            const addr: u32 = if (xi == 0) 0 else state.a[xi & 0x1F];
+            const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
             break :blk ((state.readX(addr) orelse 0) & 0xFF) << 8;
         } else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
@@ -4144,7 +4194,7 @@ fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w2 = bundle[2];
     const dest_s: u32 = (head >> 21) & 0xF;
     const src_a: u32 = (w2 >> 17) & 0x1F;
-    const a_val: u32 = if (src_a == 0) 0 else state.a[src_a];
+    const a_val: u32 = if (src_a == 0) 0 else state.readA(src_a);
     // The X read returns all 24 bits (693, revising 692's 16-bit reading).
     const v: u32 = state.readX(a_val) orelse 0;
     if (dest_s != 0) state.s[dest_s] = v;
@@ -4480,12 +4530,12 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // before this bundle's writes; w2[23] is inert.  The A field is 4 bits: w2[22] is the enable.
     if ((w3 >> 4) & 3 == 3 and (w2 >> 22) & 1 == 0) {
         const st_a: u32 = (w2 >> 18) & 0xF;
-        state.putX(gpa, state.a[st_a], state.s[(w2 >> 10) & 0xF] & M24) catch return RunError.OutOfMemory;
+        state.putX(gpa, state.readA(st_a), state.s[(w2 >> 10) & 0xF] & M24) catch return RunError.OutOfMemory;
     }
     if (dest_s != 0) state.s[dest_s] = v;
     if (ld_dest != 0) state.s[ld_dest] = ld_val;
     if (dest_r != 0) state.r[dest_r] = r_val;
-    if (dest_a != 0) state.a[dest_a] = if (w3_imm) (h >> 5) & 0xFFFF else v;
+    if (dest_a != 0) state.setA(dest_a, if (w3_imm) (h >> 5) & 0xFFFF else v);
     if (cond) |bit| {
         const pd: u32 = (w2 >> 14) & 0xF;
         // p0 reads 1 (682): cond 0's true into p0 changes nothing; other p0 writes are unmeasured.
@@ -4621,13 +4671,13 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & (if (mode == 5) M24 else 0xFFFF));
     if (alu_dest != 0) state.s[alu_dest] = alu_v;
     // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
-    if (dest_a != 0) state.a[dest_a] = a_val;
+    if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
 /// The class 010/101 R slot (fact 194, 195):
 /// R<w3[10:7]> <- AGU3[w3[24:20]](x = A<w3[19:15]>, y = R<w3[14:11]>).
 fn x18RSlot(state: *const State, w3: u32) u32 {
-    return agu3Eval((w3 >> 20) & 0x1F, state.a[(w3 >> 15) & 0x1F], state.r[(w3 >> 11) & 0xF], 0);
+    return agu3Eval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), state.r[(w3 >> 11) & 0xF], 0);
 }
 
 /// Class 010 (fact 176, 194, 267): X slot s<head[24:21]> by mux
@@ -4667,7 +4717,7 @@ fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_r != 0) state.r[dest_r] = r_val;
     // 353: A<2*w1[3:0] + head[31]> <- #head[20:5] when w1[31] = 1, else the R slot sum.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    if (dest_a != 0) state.a[dest_a] = if (w1 >> 31 == 1) (h >> 5) & 0xFFFF else r_val;
+    if (dest_a != 0) state.setA(dest_a, if (w1 >> 31 == 1) (h >> 5) & 0xFFFF else r_val);
 }
 
 /// Class 101 (fact 195): the rimm e slot, class 010's R slot (its sum also lands
@@ -4697,7 +4747,7 @@ fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_r != 0) state.r[dest_r] = r_val;
     // 955: A<2*w1[3:0] + head[31]> also gets the R slot's sum; index 0 unmeasured.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    if (dest_a != 0) state.a[dest_a] = r_val;
+    if (dest_a != 0) state.setA(dest_a, r_val);
     if (dest_s != 0) state.s[dest_s] = r_val;
     if (alu_dest != 0) state.s[alu_dest] = alu_val orelse return RunError.UnknownForm;
     if ((w2 >> 29) & 3 == 0 and state.p[(((w3 & 7) << 1) | (w2 >> 31)) & 0xF] == 1) {
@@ -4748,7 +4798,7 @@ fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const src: u32 = if (dest_s == 0 and dest_s2 == 0) 0 else switch ((w1 >> 15) & 7) {
         0, 7 => 0,
         2 => eop,
-        5 => if ((w2 >> 13) & 3 == 1) state.readX(state.a[(w2 >> 8) & 0x1F]) orelse 0 else state.xd_pre,
+        5 => if ((w2 >> 13) & 3 == 1) state.readX(state.readA((w2 >> 8) & 0x1F)) orelse 0 else state.xd_pre,
         else => return RunError.UnknownForm,
     };
     const st_val: u32 = state.s[((w3 & 7) << 1) | (w2 >> 31)] & 0xFFFF;
@@ -4767,7 +4817,7 @@ fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_s != 0) state.s[dest_s] = src;
     if (dest_s2 != 0) state.s[dest_s2] = src;
     if (dest_e2 != 0) state.e[dest_e2] = (y2 -% 1) & 0xFFFF;
-    if (dest_a != 0) state.a[dest_a] = a_val;
+    if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
 /// Class 100 (fact 172, 196-198, 204), slots latched then written:
@@ -4863,11 +4913,11 @@ fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const ai: u32 = ((s1 & 7) << 2) | (h >> 30);
     // The store's A against the head's A write on one register: unmeasured.
     if (stores and dest_a != 0 and ai == dest_a) return RunError.UnknownForm;
-    if (stores) state.putX(gpa, state.a[ai], state.s[(s1 >> 4) & 0xF] & M24) catch return RunError.OutOfMemory;
+    if (stores) state.putX(gpa, state.readA(ai), state.s[(s1 >> 4) & 0xF] & M24) catch return RunError.OutOfMemory;
     const dest_s: u32 = (h >> 21) & 0xF;
     if (dest_s != 0) state.s[dest_s] = state.e[(s1 >> 21) & 0xF];
     // A0 skipped as in ldi2 (INFERRED).
-    if (dest_a != 0) state.a[dest_a] = (h >> 5) & 0xFFFF;
+    if (dest_a != 0) state.setA(dest_a, (h >> 5) & 0xFFFF);
     const p_dest: u32 = (s1 >> 11) & 0xF;
     const src_e: u32 = (s1 >> 21) & 0xF;
     const addr: u32 = state.e[src_e];
@@ -4895,7 +4945,7 @@ fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (p_dest != 0 and addr_e & 0x8000 != 0) return RunError.UnknownForm;
     if ((s1 >> 8) & 1 == 1 and (s1 >> 3) & 1 == 1) {
         const a_idx: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
-        try state.putX(gpa, state.a[a_idx], state.s[(s1 >> 4) & 0xF] & M24);
+        try state.putX(gpa, state.readA(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
     }
     if (dest_s != 0) state.s[dest_s] = s_val;
     if (p_dest != 0) state.p[p_dest] = @intFromBool((state.getY(addr_e) orelse 0) & 1 == 0);
@@ -4914,7 +4964,7 @@ fn execXld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const dest_s_x: u32 = (s1 >> 7) & 0xF;
     const a_low: u32 = s1 & 0x7;
     const a_idx: u32 = (4 * a_low + a_half) & 0x1F;
-    const addr: u32 = state.a[a_idx];
+    const addr: u32 = state.readA(a_idx);
     const v: u32 = state.readX(addr) orelse 0;
     if (dest_s_x != 0) state.s[dest_s_x] = v;
     if (dest_s2 != 0) state.s[dest_s2] = imm16;
@@ -5000,10 +5050,10 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const ld_dest: u32 = (s1 >> 7) & 0xF;
     if (ld_dest != 0 and (s1 >> 20) & 3 == 2 and (s1 >> 18) & 1 == 1) {
         const a_idx: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
-        state.s[ld_dest] = (state.readX(state.a[a_idx]) orelse 0) & M24;
+        state.s[ld_dest] = (state.readX(state.readA(a_idx)) orelse 0) & M24;
         // 900: head[25] = 1 steps that A down by one after the load (0x1FA2: A1 0x1496 ->
         // 0x1495); head[25] = 0 leaves it.
-        if ((head >> 25) & 1 == 1) state.a[a_idx] = (state.a[a_idx] -% 1) & 0xFFFF;
+        if ((head >> 25) & 1 == 1) state.setA(a_idx, (state.a[a_idx] -% 1) & 0xFFFF);
     }
     const imm: u32 = (head >> 5) & 0xFFFF;
     // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).
@@ -5046,7 +5096,7 @@ fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const dest_s: u32 = (head >> 21) & 0xF;
     const dest_a: u32 = (head >> 25) & 0x1F;
     if (dest_s != 0) state.s[dest_s] = sx16To24(imm);
-    if (dest_a != 0) state.a[dest_a] = imm;
+    if (dest_a != 0) state.setA(dest_a, imm);
 }
 
 fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -5116,7 +5166,7 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
     if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
         state.s[9] = (state.s[6] -% state.s[7]) & M24;
-        state.a[10] = (state.a[10] +% 1) & 0xFFFF;
+        state.setA(10, (state.a[10] +% 1) & 0xFFFF);
         if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
         return;
     }
@@ -5294,7 +5344,7 @@ fn execX19K00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_r: u32 = (w3 >> 7) & 0xF;
     if (dest_r != 0) state.r[dest_r] = r_val;
     const x_on = (w2 >> 22) & 3 == 3;
-    const x_ptr: u32 = state.a[(w2 >> 17) & 0x1F];
+    const x_ptr: u32 = state.readA((w2 >> 17) & 0x1F);
     if (x_on) state.putX(gpa, x_ptr, store_val) catch return RunError.OutOfMemory;
     if (y_store) state.putY(gpa, x, y_val) catch return RunError.OutOfMemory;
     // 859: e<w1[23:20]> <- #head[20:5], as b16's (855), written after the slots read e.
@@ -5305,7 +5355,7 @@ fn execX19K00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // + 1 with A10 kept, not the immediate; 885's word (X store on, no e dest, w2[25] = 1) took
     // the immediate.  Which of those two fields decides is unmeasured.
     const a_ptr = x_on and dest_e != 0 and (w2 >> 25) & 1 == 0;
-    if ((w1 >> 3) & 1 == 0 and dest_a != 0) state.a[dest_a] = if (a_ptr) (x_ptr + 1) & M24 else (head >> 5) & 0xFFFF;
+    if ((w1 >> 3) & 1 == 0 and dest_a != 0) state.setA(dest_a, if (a_ptr) (x_ptr + 1) & M24 else (head >> 5) & 0xFFFF);
     if (p_on) state.p[pd] = p_val;
 }
 
@@ -5363,7 +5413,7 @@ fn execX19A3St(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const r_val: u32 = if (r_dest == 0) 0 else try agu10Eval((w1 >> 7) & 0xF, state.e[addr_e], state.r[(w1 >> 18) & 0xF]);
     const s_val: u32 = if (dest_s == 0) 0 else switch ((w1 >> 15) & 7) {
         0 => 0,
-        2 => agu3Eval((w3 >> 20) & 0x1F, state.a[(w3 >> 15) & 0x1F], 0, 2 * (w3 & 0x7FFF)),
+        2 => agu3Eval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), 0, 2 * (w3 & 0x7FFF)),
         else => return RunError.UnknownForm,
     };
     state.putY(gpa, state.e[addr_e], v) catch return RunError.OutOfMemory;
@@ -5384,8 +5434,8 @@ fn execX19A3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // Every measured row sets w1[27]; clearing it wedges (559).
     if ((w1 >> 27) & 1 == 0) return RunError.UnknownForm;
     const y: u32 = state.r[(w1 >> 18) & 0xF];
-    const agu = agu3Eval((w3 >> 20) & 0x1F, state.a[(w3 >> 15) & 0x1F], y, 2 * (w3 & 0x7FFF));
-    const d: u32 = (state.readX(state.a[((w1 & 7) << 2) | (head >> 30)]) orelse 0) & 0xFFFF;
+    const agu = agu3Eval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), y, 2 * (w3 & 0x7FFF));
+    const d: u32 = (state.readX(state.readA(((w1 & 7) << 2) | (head >> 30))) orelse 0) & 0xFFFF;
     const s_val: u32 = switch ((w1 >> 15) & 7) {
         1, 2 => agu,
         0, 7 => 0,
@@ -5397,10 +5447,10 @@ fn execX19A3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // w2[13:9] = 01101 also stores X:[A<{w1[2:0], head[31:30]}>] <- sx24 s<w2[8:5]>, the A
     // read before the A write (613); other w2[13:9] values store nothing seen.
     const w2 = bundle[2];
-    const x_addr: u32 = state.a[((w1 & 7) << 2) | (head >> 30)];
+    const x_addr: u32 = state.readA(((w1 & 7) << 2) | (head >> 30));
     const x_st: ?u32 = if ((w2 >> 9) & 0x1F == 0b01101) state.s[(w2 >> 5) & 0xF] & M24 else null;
     const dest_a: u32 = (head >> 25) & 0x1F;
-    if (dest_a != 0) state.a[dest_a] = agu;
+    if (dest_a != 0) state.setA(dest_a, agu);
     state.s[(head >> 21) & 0xF] = s_val;
     if (x_st) |v| state.putX(gpa, x_addr, v) catch return RunError.OutOfMemory;
     const dest_r: u32 = (w1 >> 11) & 0xF;
@@ -5439,9 +5489,9 @@ fn execX19Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const fn3: u32 = (w3 >> 20) & 0x1F;
     if (dest_a != 0 and !(fn3 == 0 or fn3 == 5 or fn3 == 21)) return RunError.UnknownForm;
     if (dest_a == 31) return RunError.UnknownForm;
-    const v: u32 = state.readX(state.a[src_a]) orelse 0;
+    const v: u32 = state.readX(state.readA(src_a)) orelse 0;
     if (dest_s != 0) state.s[dest_s] = v;
-    if (dest_a != 0) state.a[dest_a] = agu3Eval(fn3, state.a[(w3 >> 15) & 0x1F], 0, (2 * (w3 & 0x7FFF)) | (bundle[2] >> 31));
+    if (dest_a != 0) state.setA(dest_a, agu3Eval(fn3, state.a[(w3 >> 15) & 0x1F], 0, (2 * (w3 & 0x7FFF)) | (bundle[2] >> 31)));
 }
 
 /// (w << 7)[15:0], the load muxes' scaled source (fact 116, 221, 532, 533).
@@ -5589,7 +5639,7 @@ fn x19AluX(state: *State, w2: u32, alu_dest: u32) RunError!struct { x: u32, muxe
     const d1: u32 = (w2 >> 4) & 0xF;
     const d2: u32 = (w2 >> 27) & 0xF;
     if ((d1 != 0 and (d1 == d2 or d1 == alu_dest)) or (d2 != 0 and d2 == alu_dest)) return RunError.UnknownForm;
-    const x: u32 = if (d1 == 0 and d2 == 0) 0 else state.readX(state.a[(w2 >> 22) & 0x1F]) orelse 0;
+    const x: u32 = if (d1 == 0 and d2 == 0) 0 else state.readX(state.readA((w2 >> 22) & 0x1F)) orelse 0;
     const muxed: u32 = switch ((w2 >> 1) & 7) {
         0 => 0,
         1 => state.yd,
@@ -5684,7 +5734,7 @@ fn x19AguS(state: *State, bundle: []const u32, agu: u32) RunError!u32 {
         return ((state.getY(state.e[(bundle[3] >> 25) & 0xF]) orelse 0) & 0xFF) << 8;
     }
     if (mux != 4 and mux != 5) return RunError.UnknownForm;
-    const x: u32 = if ((bundle[3] >> 1) & 1 == 0) state.yd else state.readX(state.a[(bundle[2] >> 17) & 0x1F]) orelse 0;
+    const x: u32 = if ((bundle[3] >> 1) & 1 == 0) state.yd else state.readX(state.readA((bundle[2] >> 17) & 0x1F)) orelse 0;
     return if (mux == 4) shl7(x) else x;
 }
 
@@ -5731,7 +5781,7 @@ fn execX19RAgua(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     _ = gpa;
     const w3 = bundle[3];
     const dest_r: u32 = (w3 >> 7) & 0xF;
-    const x_val: u32 = state.a[(w3 >> 15) & 0x1F];
+    const x_val: u32 = state.readA((w3 >> 15) & 0x1F);
     // Only fn 0 with w3[14:0] = 0 is measured: x + 1 (w2[31] is the class
     // bit here, not an i bit, per own-x19ragua's 0x346).
     if (((w3 >> 20) & 0x1F) != 0 or (w3 & 0x7F) != 0) return RunError.UnknownForm;
@@ -5762,7 +5812,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const x_on = (w2 >> 22) & 3 == 3;
     // 521: w2 = 0x80C80000 (store on, w2[31] = 1) wedged twice; w2[31] is necessary to it.
     if (x_on and w2 >> 31 == 1) return RunError.UnknownForm;
-    const x_addr: u32 = state.a[((w1 & 7) << 2) | (bundle[0] >> 30)];
+    const x_addr: u32 = state.readA(((w1 & 7) << 2) | (bundle[0] >> 30));
     const x_val: u32 = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
     const xs: u32 = (w2 >> 5) & 0xF;
     const ys: u32 = (w2 >> 1) & 0xF;
@@ -5781,7 +5831,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         hi = @as(u32, @truncate(@as(u64, @bitCast(h)))) & M24;
     }
     const a_dest: u32 = (w2 >> 17) & 0xF;
-    const a_val: u32 = aguXrEval((w3 >> 20) & 0x1F, state.a[(w3 >> 15) & 0x1F], state.r[(w3 >> 11) & 0xF]);
+    const a_val: u32 = aguXrEval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), state.r[(w3 >> 11) & 0xF]);
 
     const cls: u32 = w1 >> 29;
     // Classes 010, 011 and 101 run the head ALU (384, 807).
@@ -5791,7 +5841,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_r: u32 = (w3 >> 7) & 0xF;
     if (dest_r != 0) state.r[dest_r] = if ((w2 >> 28) & 1 == 1) 0 else p;
     if (hi_s != 0) state.s[hi_s] = hi;
-    if (a_dest != 0) state.a[a_dest] = a_val;
+    if (a_dest != 0) state.setA(a_dest, a_val);
     if (x_on) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;
 }
 
@@ -5814,7 +5864,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const w3 = bundle[3];
     if ((w1 >> 26) & 1 == 0) return RunError.UnknownForm;
     const fn_a: u32 = (w3 >> 20) & 0x1F;
-    const x: u32 = state.a[(w3 >> 15) & 0x1F];
+    const x: u32 = state.readA((w3 >> 15) & 0x1F);
     const ry: u32 = state.r[(h >> 27) & 0xF];
     const i: u32 = ((w3 & 0x7FFF) << 1) | (w2 >> 31);
     const t: u32 = aguXrEval(fn_a, x, ry);
@@ -5829,7 +5879,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
     const st_on = (w1 >> 8) & 1 == 1 and (w1 >> 10) & 1 == 1;
     if (!st_on and ((w1 >> 8) & 1 == 1 or (w1 >> 10) & 1 == 1)) return RunError.UnknownForm;
-    const st_addr: u32 = state.a[(w2 >> 22) & 0x1F];
+    const st_addr: u32 = state.readA((w2 >> 22) & 0x1F);
     const st_val: u32 = sx16To24(state.s[(w1 >> 21) & 0xF]);
 
     const fn_r: u32 = w1 >> 28;
@@ -5859,8 +5909,8 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     };
 
     if (st_on) state.putX(gpa, st_addr, st_val) catch return RunError.OutOfMemory;
-    if (main_dest != 0) state.a[main_dest] = main_val;
-    if (copy_dest != 0) state.a[copy_dest] = copy_val;
+    if (main_dest != 0) state.setA(main_dest, main_val);
+    if (copy_dest != 0) state.setA(copy_dest, copy_val);
     if (r_dest != 0) state.r[r_dest] = r_val;
     if (e1_dest != 0) state.e[e1_dest] = e1_val;
     if (e2_dest != 0) state.e[e2_dest] = s_src & 0xFFFF;
@@ -5999,8 +6049,8 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 1051: 0x1DFA (c0960017 100500a0 40000110), any p: A12 <- A12 + R8 and R8 <- the same sum,
     // 16 bits.  Only that word.
     if (bundle[0] == 0xC0960017 and bundle[1] == 0x100500A0 and bundle[2] == 0x40000110) {
-        const v: u32 = (state.a[12] +% state.r[8]) & 0xFFFF;
-        state.a[12] = v;
+        const v: u32 = (state.readA(12) +% state.r[8]) & 0xFFFF;
+        state.setA(12, v);
         state.r[8] = v;
         return;
     }
@@ -6025,9 +6075,9 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 1067: 0x1D81 (8c000017 7802a021 c0054540), any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1,
     // p2 <- (new e5 > 0, signed 16 bits).  Only that word.
     if (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540) {
-        const x: u32 = (state.readX(state.a[3]) orelse 0) & M24;
+        const x: u32 = (state.readX(state.readA(3)) orelse 0) & M24;
         const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.a[3] = (state.a[3] +% 1) & 0xFFFF;
+        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
         state.s[1] = x;
         state.e[5] = e5;
         state.p[2] = @intFromBool(sx16(e5) > 0);
@@ -6036,19 +6086,19 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 1057: 0x1E2A (8c000017 4002a001 c0004800), any p: s2 <- X:[A2] (A2 kept), A3 += 1.
     // Only that word.
     if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
-        const x: u32 = (state.readX(state.a[2]) orelse 0) & M24;
-        state.a[3] = (state.a[3] +% 1) & 0xFFFF;
+        const x: u32 = (state.readX(state.readA(2)) orelse 0) & M24;
+        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
         state.s[2] = x;
         return;
     }
     // 1046: 0x1EF3 (1c000017 d802a034 c0056d40), any p: s11 <- X:[A6], A8 <- A7 + 1,
     // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
     if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
-        const x: u32 = (state.readX(state.a[6]) orelse 0) & M24;
-        const a8: u32 = (state.a[7] +% 1) & 0xFFFF;
+        const x: u32 = (state.readX(state.readA(6)) orelse 0) & M24;
+        const a8: u32 = (state.readA(7) +% 1) & 0xFFFF;
         const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
         state.s[11] = x;
-        state.a[8] = a8;
+        state.setA(8, a8);
         state.e[5] = e5;
         state.p[3] = @intFromBool(sx16(e5) > 0);
         return;
@@ -6175,7 +6225,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // and -1 alike); the store still takes the old s.  Measured on 0x679's word only.
     if ((s2 >> 1) & 7 == 1) {
         const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
-        if (dest_a != 0) state.a[dest_a] = imm;
+        if (dest_a != 0) state.setA(dest_a, imm);
         const pd: u32 = (s1 >> 4) & 0xF;
         if (pd != 0) state.p[pd] = 1;
     }
@@ -6622,7 +6672,7 @@ fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 992 (inferred): the store address xa is A17 (0x172 lda A17 aims 0x173's store); read before the
     // bundle's writes, as 90 measured the latch.
     if ((s1 >> 18) & 1 == 1 and (s2 >> 13) & 3 == 3 and (s2 >> 11) & 1 == 0) {
-        state.putX(gpa, state.a[17], state.s[(s1 >> 28) & 0xF] & M24) catch return RunError.OutOfMemory;
+        state.putX(gpa, state.readA(17), state.s[(s1 >> 28) & 0xF] & M24) catch return RunError.OutOfMemory;
     }
     const imm: u32 = (h >> 5) & 0xFFFF;
     // 855: A<2*S1[3:0] + head[31]> <- head[20:5] (840's A17 is S1[3] with head[31]); A31 is
@@ -6634,8 +6684,8 @@ fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_e: u32 = (s1 >> 20) & 0xF;
     const e_ops: u32 = ((s2 >> 19) & 2) | ((s2 >> 17) & 1);
     if (dest_e != 0 and e_ops == 0) return RunError.UnknownForm;
-    if (h >> 31 == 1 and (s1 >> 3) & 1 == 1) state.a[17] = imm;
-    if (dest_a != 0) state.a[dest_a] = imm;
+    if (h >> 31 == 1 and (s1 >> 3) & 1 == 1) state.setA(17, imm);
+    if (dest_a != 0) state.setA(dest_a, imm);
     if (dest_e != 0) state.e[dest_e] = if (e_ops == 3) imm else 0;
     if (mv_dest != 0) state.s[mv_dest] = mv_val;
     const hd: u32 = (h >> 21) & 0xF;
@@ -6906,7 +6956,7 @@ fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
     const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse
         return RunError.UnknownForm;
     const a_idx: u32 = (8 * (s2 & 3) + (bundle[1] >> 29)) & 0x1F;
-    state.s[ld_dest] = state.readX(state.a[a_idx]) orelse 0;
+    state.s[ld_dest] = state.readX(state.readA(a_idx)) orelse 0;
     if (alu_v) |v| state.s[alu_dest] = v;
 }
 
@@ -6922,14 +6972,14 @@ fn execX17Xpm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const a_half: u32 = s2 & 0x3;
     const a_idx: u32 = (8 * a_half + 4) & 0x1F;
 
-    const addr: u32 = state.a[a_idx];
+    const addr: u32 = state.readA(a_idx);
     const loaded: u32 = state.readX(addr) orelse 0;
     const pd: u32 = (bundle[1] >> 4) & 0xF;
     if (pd != 0) {
         const count: u32 = (state.e[4] -% 1) & 0xFFFF;
         state.e[4] = count;
         state.p[pd] = @intFromBool(count != 0 and count & 0x8000 == 0);
-        state.a[a_idx] = (addr + 1) & M24;
+        state.setA(a_idx, (addr + 1) & M24);
     }
     state.s[dest_s] = loaded;
 }
@@ -6956,7 +7006,7 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         if (pd != 0 and (h >> 25) & 1 == 0) return RunError.UnknownForm;
         const p_val: u8 = @intFromBool(rCond((h >> 21) & 0xF, state.r[(s2 >> 1) & 0xF]));
         const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
-        if (dest_a != 0) state.a[dest_a] = imm;
+        if (dest_a != 0) state.setA(dest_a, imm);
         if (pd != 0) state.p[pd] = p_val;
         const r_dest: u32 = (s2 >> 5) & 0xF;
         if (r_dest != 0) state.r[r_dest] = imm;
@@ -6970,7 +7020,7 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         if ((s1 >> 3) & 1 == 1 or s2 >> 31 == 1 or (h >> 25) & 1 == 0 or (h >> 21) & 0xF != 13) return RunError.UnknownForm;
         const imm: u32 = (h >> 5) & 0xFFFF;
         const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
-        if (dest_a != 0) state.a[dest_a] = imm;
+        if (dest_a != 0) state.setA(dest_a, imm);
         const pd: u32 = (s1 >> 4) & 0xF;
         if (pd != 0) state.p[pd] = 0;
         const r_dest: u32 = (s2 >> 5) & 0xF;
@@ -7860,6 +7910,11 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                     state.link = i;
                     state.call_pending = false;
                 }
+                // 1202: a call or a return moves A26..A30.
+                if (state.call_pending_moves) {
+                    state.a_undef |= State.a_call_moved;
+                    state.call_pending_moves = false;
+                }
                 if (state.jump_target > p_len) return RunError.UnknownBundleLength;
                 i = state.jump_target;
             }
@@ -8123,7 +8178,7 @@ fn execDld(state: *State, head: u32) RunError!void {
     var xv: u32 = 0;
     if (xd != 0) {
         if ((head >> 20) & 1 == 0) return RunError.UnknownForm;
-        xv = (state.readX(state.a[(head >> 15) & 0x1F]) orelse 0) & M24;
+        xv = (state.readX(state.readA((head >> 15) & 0x1F)) orelse 0) & M24;
     }
     var yv: u32 = 0;
     var yraw: u32 = 0;
@@ -8162,11 +8217,23 @@ fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_idx: u32 = (head >> 11) & 0x1F;
     const src_s: u32 = (head >> 16) & 0xF;
-    // Through A0 the store lands at the previous bundle's immediate or result, through A31
-    // at X:0 (fact 649): neither is an address register here, so both are refused.
-    if (a_idx == 0 or a_idx == 31) return RunError.UnknownForm;
-    const addr: u32 = state.a[a_idx];
+    // Through A0 the store lands at the previous bundle's immediate or result (649): refused.
+    // Through A31 it lands at an x03.agu pin (1201) and at X:0 after lda A31 (649); A31 set
+    // any other way stays refused.
+    if (a_idx == 0) return RunError.UnknownForm;
+    const addr: u32 = try stxAddr(state, a_idx);
     try state.putX(gpa, addr, try stxValue(state, src_s));
+}
+
+/// The X address an stx through A<k> stores at: A<k>, or for A31 its x03.agu pin (1201), X:0
+/// after lda A31 (649), refused when anything else set it.
+fn stxAddr(state: *const State, k: u32) RunError!u32 {
+    if (k != 31) return state.readA(k);
+    return switch (state.a31_by) {
+        .agu => state.readA(31),
+        .lda => 0,
+        .other => RunError.UnknownForm,
+    };
 }
 
 /// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
@@ -8195,7 +8262,7 @@ fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const hd: u32 = (h >> 21) & 0xF;
     const d: u32 = if (mux >= 3 and mux <= 5) blk: {
         const xi = state.x16_xi orelse return RunError.UnknownForm;
-        break :blk state.readX(state.a[xi & 0x1F]) orelse 0;
+        break :blk state.readX(state.readA(xi & 0x1F)) orelse 0;
     } else 0;
     const hv: u32 = switch (mux) {
         0 => blk: {
@@ -8249,13 +8316,13 @@ fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // not modelled, refused.
     if (a_idx == 0) return RunError.UnknownForm;
     const v: u32 = state.s[(sw >> 25) & 0xF] & M24;
-    state.putX(gpa, state.a[a_idx], v) catch return RunError.OutOfMemory;
+    state.putX(gpa, state.readA(a_idx), v) catch return RunError.OutOfMemory;
     const e_dest: u32 = (sw >> 3) & 0xF;
     if (e_dest != 0) state.e[e_dest] = (bundle[0] >> 5) & 0xFFFF;
     rimmWrite(state, bundle);
     // 869: with head[29] = 0, A<head[28:25]> <- #head[20:5], after the store read its A.
     const dest_a: u32 = (bundle[0] >> 25) & 0xF;
-    if ((bundle[0] >> 29) & 1 == 0 and dest_a != 0) state.a[dest_a] = (bundle[0] >> 5) & 0xFFFF;
+    if ((bundle[0] >> 29) & 1 == 0 and dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// low5 0x08, [31:29] = 010, op[10:5] = 0x30 + k (fact 61, 101):
@@ -8356,7 +8423,7 @@ fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (dest_s != 0) state.s[dest_s] = hv;
     // op[0] = s1[0] adds 2 (fact 287): A<4n + 1 + 2*op[0]>.
     const a_idx: u32 = (4 * n + 1 + 2 * (s1 & 1)) & 0x1F;
-    state.a[a_idx] = addr;
+    state.setA(a_idx, addr);
 }
 
 /// 0x0B with head[31:30] = 10 (fact 258, 259, 324): v = Y:[e<[8:5]>]; s<[29:26]> ([29] = bit 3,
@@ -8377,7 +8444,7 @@ fn execAset0b(state: *State, head: u32) RunError!void {
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
     if (dest_r != 0) state.r[dest_r] = v;
-    if (a_on and dest_a != 0) state.a[dest_a] = a_val;
+    if (a_on and dest_a != 0) state.setA(dest_a, a_val);
     const dest_e: u32 = (head >> 9) & 0xF;
     if (dest_e != 0) state.e[dest_e] = v;
 }
@@ -8392,7 +8459,7 @@ fn execRagu0c(state: *State, head: u32) RunError!void {
     const dest: u32 = (head >> 27) & 0xF;
     const slot: u32 = (head >> 21) & 0xF;
     const fn_op: u32 = (head >> 7) & 0x1F;
-    const x: u32 = state.a[(head >> 12) & 0x1F];
+    const x: u32 = state.readA((head >> 12) & 0x1F);
     const r: u32 = state.r[(head >> 17) & 0xF];
     if (dest != 0) {
         if (slot != 0) return RunError.UnknownForm;
@@ -8497,16 +8564,19 @@ fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const k: u32 = (head >> 26) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     // k = 0 loads A<[25:21]> instead (fact 51, 829); with k = 1..7, [25:21] is ignored (59, 829).
-    // 1118: lda A16 leaves A16 as it was (stx A16 still stores through the old value).
+    // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
+    // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
     if (k == 0) {
         const dest: u32 = (head >> 21) & 0x1F;
-        if (dest != 16) state.a[dest] = imm;
+        state.setA(dest, imm);
+        // 649: after lda A31 an stx through A31 lands at X:0 (whether lda sets A31 is OPEN).
+        if (dest == 31) state.a31_by = .lda;
         return;
     }
     // 882: class 011 (k = 8..15 under h[31:30] = 01) writes A<[25:21]> as well; the other
     // classes with h[29] = 1 (lde.arm, 111) are unmeasured and keep the e write alone.
     const a_idx: u32 = (head >> 21) & 0x1F;
-    if (head >> 29 == 0b011 and a_idx != 0) state.a[a_idx] = imm;
+    if (head >> 29 == 0b011 and a_idx != 0) state.setA(a_idx, imm);
     state.e[k] = imm;
 }
 
@@ -9259,6 +9329,59 @@ test "jmp mode 4 calls base + imm; a bare x00 control 5 returns past its delay b
     _ = try runFrom(testing.allocator, &state, &prog, 0, 64);
     try testing.expectEqual(@as(u32, 0xA40), state.s[14]);
     try testing.expectEqual(@as(u32, 0xBAC), state.s[13]);
+}
+
+test "a call and its return move A26..A30: a read before a rewrite refuses, A25 survives (fact 1202)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[25] = 0x301;
+    state.a[27] = 0x302;
+    state.s[5] = 5;
+    // q0 call to 12, q1, q2 delay; back at q3: stx through A25, then through A27.  q12 returns.
+    var prog: [32]u32 = @splat(0);
+    prog[0] = 0x4080000B | 12 << 5;
+    prog[1] = 0x40000005;
+    prog[2] = 0x40000005;
+    prog[3] = 0x4030000A | 25 << 11 | 5 << 16; // stx A25, s5
+    prog[4] = 0x4030000A | 27 << 11 | 5 << 16; // stx A27, s5
+    @memcpy(prog[12..19], &[_]u32{ 0, 0, 0, 5, 0, 0, 0 });
+    prog[19] = 0x40000005;
+    prog[20] = 0x40000005;
+    try testing.expectError(RunError.UndefinedA, runFrom(testing.allocator, &state, &prog, 0, 64));
+    try testing.expectEqual(@as(usize, 4), state.pc);
+    try testing.expectEqual(@as(?u32, 5), state.readX(0x301));
+    // A rewrite after the return makes A27 a plain register again.
+    const agu = try asm_mod.assembleOne("x03.agu A27, A0, #0x302, #0, A0");
+    try executeBundle(testing.allocator, &state, agu.slice());
+    try executeBundle(testing.allocator, &state, &.{prog[4]});
+    try testing.expectEqual(@as(?u32, 5), state.readX(0x302));
+}
+
+test "stx through A31 lands at an x03.agu pin (1201), at X:0 after lda (649), else refuses" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x5A1F;
+    const stx31: u32 = 0x4030000A | 31 << 11 | 1 << 16;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{stx31}));
+    const agu = try asm_mod.assembleOne("x03.agu A31, A0, #0x31F, #0, A0");
+    try executeBundle(testing.allocator, &state, agu.slice());
+    try executeBundle(testing.allocator, &state, &.{stx31});
+    try testing.expectEqual(@as(?u32, 0x5A1F), state.readX(0x31F));
+    try executeBundle(testing.allocator, &state, &.{0x40000006 | 31 << 21 | 0x25F << 5}); // lda A31, #0x25F
+    state.s[1] = 0x1234;
+    try executeBundle(testing.allocator, &state, &.{stx31});
+    try testing.expectEqual(@as(?u32, 0x1234), state.readX(0));
+}
+
+test "lda sets A1..A30, A16 included (fact 1202)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for ([_]u32{ 5, 15, 16, 20, 26, 30 }) |n| {
+        state.a[n] = 0x111;
+        const w = 0x40000006 | n << 21 | 0x222 << 5;
+        try executeBundle(testing.allocator, &state, &.{w});
+        try testing.expectEqual(@as(u32, 0x222), state.a[n]);
+    }
 }
 
 test "x16ld head 7 op 5 writes #S2[27:25] (fact 431)" {
@@ -10280,13 +10403,11 @@ test "0x1A1F jumps back 0xE8A and 0xBBD sets e1, clears p6 (facts 1119, 1124)" {
     for (1..16) |k| try testing.expectEqual(@as(u8, if (k == 6) 0 else 1), b.p[k]);
 }
 
-test "A16 loads from Y:[e1] and lda does not reach it (fact 1118)" {
+test "A16 loads from Y:[e1] (fact 1118)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try state.putY(testing.allocator, 0x700, 0x0ABC);
     state.e[1] = 0x700;
-    try executeBundle(testing.allocator, &state, &.{0x42019BC6}); // lda A16, #0xCDE
-    try testing.expectEqual(@as(u32, 0), state.a[16]);
     try executeBundle(testing.allocator, &state, &.{0x8018202B});
     try testing.expectEqual(@as(u32, 0x0ABC), state.a[16]);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018204B}));
