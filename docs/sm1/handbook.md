@@ -55,8 +55,9 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   Y:0x2E80..0x2EFF is one 32-bit host word per address: a store keeps s[23:0] in bytes 0..2 and
   leaves byte 3 untouched, so the host masks or sign-extends it (§656). 128 24-bit samples per
   fill.
-- **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result;
-  via A31 at X:0 (§649).
+- **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result
+  (§649). Via A31 it lands at X:0 after `lda A31` (§649) but at the pin after
+  `x03.agu A31, A0, #imm, #0, A0` (§1201); whether lda sets A31 is open, so pin A31 with x03.agu.
 - **Mirrors and wrap** above the top of any space: undefined. Runaway pcs reached 0xEDBB (§18).
 
 ## 3. Registers

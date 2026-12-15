@@ -86,6 +86,9 @@ pub const State = struct {
     /// not been written since; a bundle reading it refuses (UndefinedA).
     a_undef: u32 = 0,
     a_undef_read: ?u8 = null,
+    /// What last wrote A31: stx through it lands at that pin after x03.agu (1201) and at X:0
+    /// after lda (649); after any other write it stays refused.
+    a31_by: enum { other, agu, lda } = .other,
     /// A call or return whose jump has not fired yet: A26..A30 move when it does (1202).
     call_pending_moves: bool = false,
     /// The value the last X read left (fact 241).
@@ -222,6 +225,7 @@ pub const State = struct {
             @branchHint(.cold);
             self.a_undef &= ~(@as(u32, 1) << k);
         }
+        if (k == 31) self.a31_by = .other;
         self.a[k] = v;
     }
 
@@ -2893,11 +2897,11 @@ fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_r: u32 = (head >> 22) & 0xF;
     if ((head >> 9) & 1 == 0 and (k != 16 or dest_r != 0)) return RunError.UnknownForm;
     const xv: u32 = try stxValue(state, (head >> 16) & 0xF);
-    // The X store through A0 lands at the previous bundle's immediate or result, through A31
-    // at X:0 (fact 649): refused.
+    // The X store through A0 lands at the previous bundle's immediate or result (649): refused.
+    // Through A31 as execStx (1201, 649).
     const xa: u32 = (head >> 11) & 0x1F;
-    if (xa == 0 or xa == 31) return RunError.UnknownForm;
-    state.putX(gpa, state.readA(xa), xv) catch return RunError.OutOfMemory;
+    if (xa == 0) return RunError.UnknownForm;
+    state.putX(gpa, try stxAddr(state, xa), xv) catch return RunError.OutOfMemory;
     if ((head >> 9) & 1 == 0) return;
     if (k < 16) return RunError.UnknownForm;
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & 0xFFFF;
@@ -2987,6 +2991,8 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     if (dest_a != 0) {
         if (fn_op != 5) return RunError.UnknownForm;
         state.setA(dest_a, (x_val +% i_val) & M24);
+        // 1201: an x03.agu pin of A31 is an address stx stores through.
+        if (dest_a == 31) state.a31_by = .agu;
     }
     if (acp_dest != 0 and acp_dest != dest_a) state.setA(acp_dest, acp_val);
     // The e counter (fact 349): e<2 * w4[2:0] + w3[31]> <- e<w3[26:23]> - 1, the source read
@@ -8211,11 +8217,23 @@ fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_idx: u32 = (head >> 11) & 0x1F;
     const src_s: u32 = (head >> 16) & 0xF;
-    // Through A0 the store lands at the previous bundle's immediate or result, through A31
-    // at X:0 (fact 649): neither is an address register here, so both are refused.
-    if (a_idx == 0 or a_idx == 31) return RunError.UnknownForm;
-    const addr: u32 = state.readA(a_idx);
+    // Through A0 the store lands at the previous bundle's immediate or result (649): refused.
+    // Through A31 it lands at an x03.agu pin (1201) and at X:0 after lda A31 (649); A31 set
+    // any other way stays refused.
+    if (a_idx == 0) return RunError.UnknownForm;
+    const addr: u32 = try stxAddr(state, a_idx);
     try state.putX(gpa, addr, try stxValue(state, src_s));
+}
+
+/// The X address an stx through A<k> stores at: A<k>, or for A31 its x03.agu pin (1201), X:0
+/// after lda A31 (649), refused when anything else set it.
+fn stxAddr(state: *const State, k: u32) RunError!u32 {
+    if (k != 31) return state.readA(k);
+    return switch (state.a31_by) {
+        .agu => state.readA(31),
+        .lda => 0,
+        .other => RunError.UnknownForm,
+    };
 }
 
 /// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
@@ -8551,6 +8569,8 @@ fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (k == 0) {
         const dest: u32 = (head >> 21) & 0x1F;
         state.setA(dest, imm);
+        // 649: after lda A31 an stx through A31 lands at X:0 (whether lda sets A31 is OPEN).
+        if (dest == 31) state.a31_by = .lda;
         return;
     }
     // 882: class 011 (k = 8..15 under h[31:30] = 01) writes A<[25:21]> as well; the other
@@ -9335,6 +9355,22 @@ test "a call and its return move A26..A30: a read before a rewrite refuses, A25 
     try executeBundle(testing.allocator, &state, agu.slice());
     try executeBundle(testing.allocator, &state, &.{prog[4]});
     try testing.expectEqual(@as(?u32, 5), state.readX(0x302));
+}
+
+test "stx through A31 lands at an x03.agu pin (1201), at X:0 after lda (649), else refuses" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x5A1F;
+    const stx31: u32 = 0x4030000A | 31 << 11 | 1 << 16;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{stx31}));
+    const agu = try asm_mod.assembleOne("x03.agu A31, A0, #0x31F, #0, A0");
+    try executeBundle(testing.allocator, &state, agu.slice());
+    try executeBundle(testing.allocator, &state, &.{stx31});
+    try testing.expectEqual(@as(?u32, 0x5A1F), state.readX(0x31F));
+    try executeBundle(testing.allocator, &state, &.{0x40000006 | 31 << 21 | 0x25F << 5}); // lda A31, #0x25F
+    state.s[1] = 0x1234;
+    try executeBundle(testing.allocator, &state, &.{stx31});
+    try testing.expectEqual(@as(?u32, 0x1234), state.readX(0));
 }
 
 test "lda sets A1..A30, A16 included (fact 1202)" {
