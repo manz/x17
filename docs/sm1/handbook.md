@@ -310,7 +310,8 @@ unknown.
   continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
   or x18 with the arm cleared or cancelled ends plainly. lde.arm (A0000026), rop with h[31] = 1
   (882000E7) and an x03 with w2[30] yield too, and the x03 with w2[30] cleared ends plainly: every
-  armer yields. A rop with h[31] = 0 moves the stores after it elsewhere (OPEN). The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
+  armer yields. After a rop with h[31] = 0 the later stores land nowhere in Y:0x600..0x7FF: dropped or
+  elsewhere (OPEN). The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
   that halt; a halt with no armer before it sends the next arm to the entry, and an engine
   reset clears a yield. A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores
   nothing and never completes (fact 98's "next run wedges"). So a decoder that must restart at its
