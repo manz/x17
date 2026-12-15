@@ -7413,6 +7413,19 @@ fn xorM(m: u8, a: u32, b: u32) ?u32 {
 /// modifiers), and `RunError.UnknownForm` for a (code, m, s) triple no rule
 /// in the Python model covers either.
 pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
+    return aluWordOv(h, a_s, b_s, false);
+}
+
+/// 1209: the class-05 alu's sub (code 0x10) saturates on signed 24-bit overflow at m 0 (four
+/// rows), m 1 and m 5 (one row each); add wraps. Sub overflow anywhere else, or on another
+/// unit (alu_sat false), is unmeasured: refused.
+fn subOverflow(code: u8, m: u8, r: i64, alu_sat: bool) RunError!?u32 {
+    if (r >= -0x800000 and r <= 0x7FFFFF) return null;
+    if (!alu_sat or code != 0x10 or !(m == 0 or m == 1 or m == 5)) return RunError.UnknownForm;
+    return if (r < 0) 0x800000 else 0x7FFFFF;
+}
+
+fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     const code: u8 = @intCast((h >> 5) & 0x3F);
     const m: u8 = @intCast((h >> 23) & 0x7);
     const s_mod: u8 = @intCast((h >> 19) & 0xF);
@@ -7422,6 +7435,9 @@ pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
 
     // m == 0 and s == 0: fall through to the base ALU05 eval.
     if (m == 0 and s_mod == 0) {
+        if (op == .sub) {
+            if (try subOverflow(code, m, @as(i64, a_s) - @as(i64, b_s), alu_sat)) |v| return v;
+        }
         return alu05Eval(op, a_s, b_s);
     }
     // 779: code 0x28 is a move, not a clear (0x29 INFERRED the same); a is inert, # is
@@ -7474,6 +7490,9 @@ pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
         if (op == .sub and m & 7 == 7) return RunError.UnknownForm;
         const t = adderM(m, x0, y0, c0);
         var r: i64 = t.x + t.y + t.c;
+        if (op == .sub) {
+            if (try subOverflow(code, m, r, alu_sat)) |v| return v;
+        }
         if (op == .add and code <= 2) {
             r = r << @as(u6, @intCast(s_mod & 0x3F));
         } else if (op == .add and code <= 5) {
@@ -7530,7 +7549,7 @@ fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_val: u32 = if (a_f == 0) 0 else state.s[a_f];
     const b_val: u32 = if (b_f == 0) 0 else state.s[b_f];
 
-    const result = (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm;
+    const result = (try aluWordOv(head, sx24(a_val), sx24(b_val), true)) orelse return RunError.UnknownForm;
     state.s[dest] = result;
 }
 
@@ -11177,4 +11196,27 @@ test "x18.macf refuses a low input from outside the MAC chain when its << 8 woul
     try executeBundle(testing.allocator, &st, m.slice());
     try testing.expect(st.s[6] & 0xFFFF != 0);
     try executeBundle(testing.allocator, &st, m.slice());
+}
+
+test "alu sub saturates on signed overflow, add wraps (1209)" {
+    const cases = [_]struct { w: u32, a: u32, b: u32, want: u32 }{
+        .{ .w = 0x7400e205, .a = 0x800000, .b = 1, .want = 0x800000 },
+        .{ .w = 0x7400e205, .a = 0xC7868C, .b = 0x7FFFFF, .want = 0x800000 },
+        .{ .w = 0x7400e205, .a = 0, .b = 0x800000, .want = 0x7FFFFF },
+        .{ .w = 0x7400e205, .a = 0x7FFFFF, .b = 0xFFFFFF, .want = 0x7FFFFF },
+        .{ .w = 0x7400e205, .a = 5, .b = 7, .want = 0xFFFFFE },
+        .{ .w = 0x7400e1c5, .a = 0x7FFFFF, .b = 1, .want = 0x800000 },
+        .{ .w = 0x7400e1c5, .a = 0x800000, .b = 0xFFFFFF, .want = 0x7FFFFF },
+        .{ .w = 0x7480e205, .a = 0xC7868C, .b = 0x800001, .want = 0x7FFFFF },
+        .{ .w = 0x7680e205, .a = 0xC7868C, .b = 0x800001, .want = 0x800000 },
+    };
+    for (cases) |c| {
+        var st = State{};
+        defer st.deinit(testing.allocator);
+        // a = s<[14:11]>, b = s<[29:26]>
+        st.s[(c.w >> 11) & 0xF] = c.a;
+        st.s[(c.w >> 26) & 0xF] = c.b;
+        try executeBundle(testing.allocator, &st, &.{c.w});
+        try testing.expectEqual(c.want, st.s[(c.w >> 15) & 0xF]);
+    }
 }
