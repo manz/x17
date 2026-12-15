@@ -148,7 +148,7 @@ data directives.
 - `.map SPACE address=LO-HI [base=B] [cells=2|4] [entry=E]` (optional, before
   the first `.pass`, never with `.mode`): one line of the descriptor table the
   host writes before the arm (fact 1188), in byuu's board format (bsnes's
-  `boards.bml`, a816.toml's `[map.N]`).  SPACE is `x` or `y`; LO and HI are
+  `boards.bml`, a816.toml's `[map.N]`).  SPACE is `x`, `y` or `p`; LO and HI are
   hex and cover whole 0x80-address blocks; `base` is the SRAM byte offset
   (from 0x22020000) where LO lands, a multiple of 0x100; `cells` is the bytes
   per address (X 4, Y 2 unless given); `entry` is 2..9 for X and 10..17 for Y
@@ -162,6 +162,12 @@ data directives.
   and the program's rows, that share SRAM bytes are legal and get a warning:
   a store through one shows through the other (fact 1191; x17 models the
   shared bytes, and a store over code runs 21 syllables on).
+  SPACE `p` is a P window, entry 0 or 1 (fact 1195): LO and HI are syllables
+  q (to 0x7FFF, whole 0x80-syllable blocks) and `base` the P byte offset,
+  4 a syllable, LO is fetched from (default 4*LO: unmoved), so
+  `.map p address=0000-1fff base=0x8000` runs q0x2000.. for q0..  With any
+  `p` line, fetch outside the windows is undefined: a pass whose entry no
+  window covers, or two do, gets a warning.  `p` lines take no `cells`.
   `.xdata` must then sit in the X lines and `.ydata` in the 2-byte Y lines,
   `x17 image` prints the table, and the image carries it.
 - `.pass init` / `.pass decoder`: init passes come first, in load order;

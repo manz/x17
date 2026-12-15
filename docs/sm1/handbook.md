@@ -869,7 +869,9 @@ taken, not the jump bundle.
   fetches what X and Y stores or the host left in those bytes, at once (the 21-syllable window is
   modelled for the program's own rows only), and ends where nothing was ever written. Outside every
   window the run fails with NoFetch, under two it runs away, and a = 1 with c = 1 ends it at the
-  arm with no completion. `.map` takes no P lines yet, and images load only q0..0x3FFF.
+  arm with no completion. `.map p address=LO-HI [base=B] [entry=0|1]` writes a window: LO..HI
+  in syllables, B the P byte offset (4 a syllable) LO is fetched from, 4*LO unless given. A pass
+  whose entry no window covers, or two do, gets a warning. Images load only q0..0x3FFF.
 
 ### Open
 
