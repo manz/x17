@@ -359,10 +359,10 @@ unknown.
 - **The budget is per packet.** A host feeds one packet per decoder run, so the number that
   matters is the worst packet's bundle count, not the mean. Leave headroom: a packet that runs
   over its deadline is lost output.
-- **Program memory is its own limit:** the image loads 4 lanes x 4096 rows = 16,384 syllables,
-  shared by every pass (a pass overwrites only its own rows). P runs on to q0x7FFF through the SRAM
-  X and Y use (§1195, chapter 12), so code can grow there only where data leaves room. Unrolling
-  trades it for time.
+- **Program memory is its own limit:** 4 lanes x 0x2000 rows = 32,768 syllables, shared by every
+  pass (a pass overwrites only its own rows). Rows 0x1000 on (q0x4000 on) are the SRAM X and Y use
+  (§1195, chapter 12), so code can grow there only where data leaves room. Unrolling trades it for
+  time.
 - **Rank by dynamic cost.** A bundle's cost is its width-free count times how often it runs.
   Static size says nothing about time: one inner loop is usually most of a packet.
 
@@ -395,7 +395,7 @@ The rules, in order of what they save:
   into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
   with selects (§646, §497) for short conditionals.
 
-`x17 play --profile N` prints P use (syllables across every pass against 16,384); the x17i's
+`x17 play --profile N` prints P use (syllables across every pass against 32,768); the x17i's
 debug sidecar gives each bundle's width and source line, so sum syllables per macro to find
 what to cut.
 
@@ -406,7 +406,7 @@ and prints, for the decoder pass only (init passes are not counted):
 
 - total bundles, the configure run's share (945's arming), the mean and the worst packet, and
   the five heaviest packets;
-- P memory use: syllables placed across every pass against 16,384, and the highest row;
+- P memory use: syllables placed across every pass against 32,768, and the highest row;
 - bundles **by function** (each label not starting with `__`, up to the next one) and **by
   block** (every label, so assembler-made loop heads in macros count separately), hottest
   first;
@@ -764,7 +764,7 @@ parameter block's halfwords. With blocks 0..0x1FF, Y:0x4000..0xBFFF are P's lane
 row 0, so a store there overwrites q0) and Y:0xC000..0xFFFF are X's cells, low half first. X past
 0x1FFF reaches Y's cells (X:0x2000 is Y:0 and Y:1), then P, then wraps (X:0x8100 is X:0x100).
 
-- **Spare P is data.** A program shorter than 16K syllables leaves the top rows of each lane unused.
+- **Spare P is data.** A program shorter than 16K syllables leaves the top rows of each lane's first half unused.
   Lane n's rows R and up are Y:0x4000 + 0x2000n + 2R .. 0x4000 + 0x2000n + 0x1FFF, so a wide table turns
   them into Y. The program must keep its stores off its own rows.
 - **Y:0xFD80..0xFDFF is entry 12's.** Entry 12 places it at 0x2203FF00, where entry 10's formula
@@ -785,7 +785,8 @@ Entries 0 and 1 take the same descriptor word, read for fetch (§1195):
   the run sometimes ends and sometimes runs away. Under two of them the address drops and the
   program runs away. Read by this rule, fact 1188's words C003E1F0 (first block past last) and
   85808240 (blocks 0x40..0x41) stopped the program because q0 lay in no window.
-- **a = 1 with c = 1** stops the pc a few syllables past the arm.
+- **a = 1 with c = 1** delivers nothing usable: the pc creeps some 18 syllables past the arm
+  (0x40 to 0x49, 0x4B, 0x52), the block's stores never land, and the run never completes.
 - **Code in X and Y's SRAM.** q0x4000..0x7FFF lie at 0x22030000 + lane n at +0x4000n, row
   2(q/8) + q%2, as q0..0x3FFF do at 0x22020000. Under the stock table an arm at q0x4040 runs code
   the host wrote at 0x22030040.., mode 0's X:0x10 on. Data stores there rewrite code (§1191).
@@ -867,11 +868,15 @@ taken, not the jump bundle.
   `--mode N` (default 0) for an image without one.
 - Under a table, P is q0..0x7FFF through entries 0 and 1 as above. Past the x17i's program a run
   fetches what X and Y stores or the host left in those bytes, at once (the 21-syllable window is
-  modelled for the program's own rows only), and ends where nothing was ever written. Outside every
+  modelled for the program's own rows only). Where nothing was ever written it runs away past
+  q0x3FFF (§1184) and ends below it (a test's short program). Outside every
   window the run fails with NoFetch, under two it runs away, and a = 1 with c = 1 ends it at the
-  arm with no completion. `.map p address=LO-HI [base=B] [entry=0|1]` writes a window: LO..HI
+  arm with no store and no completion. `.map p address=LO-HI [base=B] [entry=0|1]` writes a window: LO..HI
   in syllables, B the P byte offset (4 a syllable) LO is fetched from, 4*LO unless given. A pass
-  whose entry no window covers, or two do, gets a warning. Images load only q0..0x3FFF.
+  whose entry no window covers, or two do, gets a warning.
+- A pass may run to row 0x1FFF: rows 0x1000 on load into the SRAM's second half, over X and Y, and
+  a map line there warns as it does over the first half's rows. Under a table, a never-written
+  syllable past q0x3FFF runs away, as zeros do on silicon (§1184).
 
 ### Open
 

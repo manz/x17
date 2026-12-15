@@ -184,8 +184,10 @@ data directives.
   engine's status header).  Words are constant expressions; negatives store
   as two's complement.  Blocks of one space must not overlap inside a pass.
 - Each pass is followed by two zero rows (fact 72), and those rows count:
-  the program plus its zero rows must stay within row 0xFFF (fact 771), and
-  an init pass's must stay below the decoder's row 0x40.
+  the program plus its zero rows must stay within row 0x1FFF (q0x7FFF), and
+  an init pass's must stay below the decoder's row 0x40.  Rows 0x1000 on
+  (q0x4000 on) are the SRAM's second half, where X and Y live too (fact
+  1195): a map line over them warns, and a store there rewrites code.
 
 ### The image file (version 1, little-endian)
 
