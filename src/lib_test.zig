@@ -6760,13 +6760,38 @@ test "x03 jumps: p0 reads 1; the tap row jumps on p3 with a nonzero offset, refu
         _ = try emu.runFrom(testing.allocator, &st, &(c.w ++ [_]u32{ nop, nop, add } ++ halt), 0, 50);
         try testing.expectEqual(@as(u32, if (c.jumps) 0 else 1), st.s[5]);
     }
-    // the tap row's jump to itself never ends: refused
+    // the tap row's jump to itself never ends (682, 1216): its counter sets p, never clears it
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[3] = 1;
     var w = tap;
     w[1] &= ~@as(u32, 0x7FF << 18);
-    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop } ++ halt), 0, 50));
+    try testing.expectError(emu.RunError.RunawayProgram, emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop } ++ halt), 0, 50));
+}
+
+test "the tap row's counter writes e <- 0 and p<w2[16:13]> <- 1 whatever e held (1216)" {
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    const nop: u32 = 0x40000005;
+    // tap-count's t1..t5: x03.tap s3, #1, s7, s12, s11 with w2[28:27] = 11 on p15 (clear: no
+    // jump), offset 3, counter e5 <- e5 - 1, p index from w2[16:13].
+    for ([_]struct { pd: u32, e5: u32, p3: u32 }{
+        .{ .pd = 0, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 3, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 8, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 13, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 3, .e5 = 1, .p3 = 1 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[5] = c.e5;
+        st.p[3] = @intCast(c.p3);
+        st.a[1] = 0x210;
+        const w = [_]u32{ 0x40000003, 0x800c6800, 0x180218e7 | c.pd << 13, 0x82800001, 0x00002d9a, 0x0007d602 };
+        _ = try emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop, nop } ++ halt), 0, 50);
+        try testing.expectEqual(@as(u32, 0), st.e[5]);
+        for (1..16) |k| try testing.expectEqual(@as(u8, @intFromBool(k == c.pd)), st.p[k]);
+        try testing.expectEqual(@as(u32, 0x211), st.a[1]);
+    }
 }
 
 test "x18 class 011: w3[3] loads #head[20:5] into R; the load mux's 000 gives 0 (683, 688)" {

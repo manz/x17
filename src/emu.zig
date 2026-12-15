@@ -1947,9 +1947,9 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
     const p_set = k == 0 or state.p[k] != 0;
     const taken = p_set == sense;
     if (mode == 5) {
-        // The tap row (672) jumps like mode 0, both senses; its counter's p3 write is not
-        // seen, so a jump to itself never ends (682).
-        if (off == 0) return RunError.UnknownForm;
+        // The tap row (672) jumps like mode 0, both senses (682).  Its counter does not count
+        // (1216, execX03Agu): p<w2[16:13]> <- 1 and e <- 0, so a jump to itself never ends.
+        if (off == 0) return if (taken) RunError.RunawayProgram else RunError.UnknownForm;
         if (taken) state.pending_jmp_offset = off;
         return;
     }
@@ -3015,8 +3015,10 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     if (acp_dest != 0 and acp_dest != dest_a) state.setA(acp_dest, acp_val);
     // The e counter (fact 349): e<2 * w4[2:0] + w3[31]> <- e<w3[26:23]> - 1, the source read
     // before the bundle; e0 as the destination is off.  Measured on the mode-5 A copy.
+    // 1216: with the jump's w2[28] = 1 (the tap row) it writes 0 whatever e held (0x1050, 1).
     const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
-    if (ec_dest != 0) state.e[ec_dest] = (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
+    const jump_counter = (bundle[2] >> 28) & 1 == 1;
+    if (ec_dest != 0) state.e[ec_dest] = if (jump_counter) 0 else (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
 }
 
 fn execX03Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
