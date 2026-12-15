@@ -4650,10 +4650,11 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if ((hi_dest != 0 or lo_dest != 0) and mac48_on) {
         // 1208: with a low input set outside the MAC chain (an X load six bundles before), the
         // high output also gets low << 8; a lo a previous macf wrote adds nothing (701, 705).
-        // Other writers and distances are unmeasured: refused when the shift would show.
+        // 1211: an alu-written 0x800000 gives hi + 1 instead, so the offset depends on the
+        // writer: any nonzero low from outside the chain is refused.
         const low_reg: u32 = w2 & 0xF;
         const chained = low_reg == state.mac_lo_reg and state.s[low_reg] == state.mac_lo_val;
-        if (hi_dest != 0 and !chained and (state.s[low_reg] << 8) & M24 != 0) return RunError.UnknownForm;
+        if (hi_dest != 0 and !chained and state.s[low_reg] & M24 != 0) return RunError.UnknownForm;
         acc = mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
     } else if (hi_dest != 0 or lo_dest != 0) {
         // a and b are measured at 16-bit magnitudes only (665): wider values refused.
@@ -11195,9 +11196,9 @@ test "an s0 store right after rimm or after an x02 store refuses (1205)" {
     try executeBundle(testing.allocator, &state, pks0.slice());
 }
 
-test "x18.macf refuses a low input from outside the MAC chain when its << 8 would show (1208)" {
+test "x18.macf refuses a nonzero low input from outside the MAC chain (1208, 1211)" {
     const m = try asm_mod.assembleOne("x18.macf s4, #5, s1, s2, s4, s6, s6");
-    for ([_]struct { lo: u32, ok: bool }{ .{ .lo = 1, .ok = false }, .{ .lo = 0x800100, .ok = false }, .{ .lo = 0x900000, .ok = true } }) |c| {
+    for ([_]struct { lo: u32, ok: bool }{ .{ .lo = 1, .ok = false }, .{ .lo = 0x800100, .ok = false }, .{ .lo = 0x900000, .ok = false }, .{ .lo = 0x800000, .ok = false }, .{ .lo = 0, .ok = true } }) |c| {
         var st = State{};
         defer st.deinit(testing.allocator);
         st.s[6] = c.lo;
