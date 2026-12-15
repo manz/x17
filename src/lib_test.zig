@@ -6466,6 +6466,29 @@ test "x18.macf chains (hi, lo) exactly; x18.mac rounds hi only (665, 668)" {
     try testing.expectEqualSlices(u32, &.{ 0x1C000018, 0x42070007, 0x21326006, 0xE60701D4 }, r.slice()[0..4]);
 }
 
+test "x18.mac at 24-bit operands: macf's acc, hi rounded by 2^23 then saturated (1217)" {
+    const gpa = testing.allocator;
+    const m = try asm_mod.assembleOne("x18.mac s9, #5, s1, s2, s3, s4, s10");
+    // mac24's edge rows: a, b, hi_in, lo_in -> hi, lo
+    for ([_][6]u32{
+        .{ 0x7FFFFF, 0x7FFFFF, 0, 0, 0x7FFFFE, 0x000002 },
+        .{ 0x800000, 0x800000, 0, 0, 0x7FFFFF, 0xFFFFFF }, // saturated: the rounding does not wrap
+        .{ 0x400000, 0x400001, 0, 0, 0x200001, 0x800000 },
+        .{ 0xC00000, 0x400001, 0, 0, 0xE00000, 0x800000 },
+        .{ 0x7FFFFF, 0x7FFFFF, 0x3FFFFF, 0xFFFFFF, 0x7FFFFF, 0xFFFFFF },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.s[1] = c[0];
+        st.s[2] = c[1];
+        st.s[3] = c[2];
+        st.s[4] = c[3];
+        _ = try emu.runFrom(gpa, &st, &.{ m.slice()[0], m.slice()[1], m.slice()[2], m.slice()[3], 0x00000017, 0x31308000, 0xA0000000 }, 0, 8);
+        try testing.expectEqual(c[4], st.s[9]);
+        try testing.expectEqual(c[5], st.s[10]);
+    }
+}
+
 test "x17.styi steps its pointer in the store bundle (658)" {
     const gpa = testing.allocator;
     const prog = try assemble(gpa,

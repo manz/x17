@@ -4647,8 +4647,9 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
     // and 1211's offsets were this).
     if ((hi_dest != 0 or lo_dest != 0) and mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
-    // Mode 5 floor (w3[8] = 0): the 701 running MAC, 24-bit operands and a 48-bit acc.
-    const mac48_on = mode == 5 and (w3 >> 8) & 1 == 0;
+    // Mode 5: the 701 running MAC, 24-bit operands and a 48-bit acc, floored (w3[8] = 0) or
+    // rounded (w3[8] = 1, 1217: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands).
+    const mac48_on = mode == 5;
     if ((hi_dest != 0 or lo_dest != 0) and mac48_on) {
         acc = mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
     } else if (hi_dest != 0 or lo_dest != 0) {
@@ -4673,7 +4674,8 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     }
     // w3[8] rounds the high write half toward +inf on the final sum, every mode (601 and
     // after); the low write is the unrounded acc (665).
-    const acc_hi: i64 = if ((w3 >> 8) & 1 == 1) acc + (1 << 23) else acc;
+    // 1217: on the 48-bit acc the rounding saturates rather than wraps (7FFFFF FFFFFF stays).
+    const acc_hi: i64 = if ((w3 >> 8) & 1 == 0) acc else if (mac48_on) @min(acc + (1 << 23), (@as(i64, 1) << 47) - 1) else acc + (1 << 23);
     var alu_v: u32 = 0;
     if (alu_dest != 0) {
         const r = try x18SlotAlu((w1 >> 15) & 7, state.s[(w2 >> 16) & 0xF], state.s[(w1 >> 4) & 0xF]);
