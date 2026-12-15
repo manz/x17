@@ -58,6 +58,8 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 - **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result
   (§649). Via A31 it lands at X:0 after `lda A31` (§649) but at the pin after
   `x03.agu A31, A0, #imm, #0, A0` (§1201); whether lda sets A31 is open, so pin A31 with x03.agu.
+  `x03.acp An, A0, e6, #1` right after `lde e6, #imm` behaves differently on silicon than with a
+  nop between (§1206, inferred). x17 refuses an acp from A0 right after lde, ldi or rimm.
 - **Mirrors and wrap** above the top of any space: undefined. Runaway pcs reached 0xEDBB (§18).
 
 ## 3. Registers
@@ -596,6 +598,9 @@ Measured idioms, cheapest first:
   and `x17 play --slots` lists every such store that runs. To zero memory, store a register
   cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
   `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
+  Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
+  0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
+  would give 0x0ABC00) (§1205). x17 refuses both shapes.
 - **Free e load.** x19alu mode 8 with w1[2:0] != 0 writes #head[26:11] (or its negation, 0,
   1 or 0xFFFF by w1[10:7]) to e<2*w1[2:0] + head[31]> and sets p<w2[17:14]> <- !(Y:[e<w3[28:25]>] & 1)
   unless w2[0] = 1 (§851, §852, §858).

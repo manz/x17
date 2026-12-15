@@ -99,6 +99,13 @@ pub const State = struct {
     /// read stores 0 (fact 1175; xld10, x02 and x03.tap0 reads all measured).
     x_read_now: bool = false,
     x_read_last: bool = false,
+    /// Whether the running bundle, and the one before it, carried a head immediate (lde, lda,
+    /// ldi, rimm): the next bundle sees it as A0 or as an s0 store's value (1206, 1205).
+    head_imm_now: bool = false,
+    head_imm_last: bool = false,
+    /// Whether the running bundle, and the one before it, stored X from a register (1205).
+    x_store_now: bool = false,
+    x_store_last: bool = false,
     /// The Y read latch yagu loads (fact 100, 105, 110).
     yd: u32 = 0,
     /// Set when runLinear met a stop; a run without one is a wedge on silicon.
@@ -742,6 +749,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     state.xd_pre = state.xd;
     state.x_read_last = state.x_read_now;
     state.x_read_now = false;
+    state.head_imm_last = state.head_imm_now;
+    state.head_imm_now = false;
+    state.x_store_last = state.x_store_now;
+    state.x_store_now = false;
     // 1106: 0x1E0E's 6-syllable word sets e3 <- R1 and s4 <- 0 on top of what its form does.
     // s5 is OPEN (0 live, 0xF392 in a kit frame that stalled).  Only that word.
     const is_1e0e = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });
@@ -1708,7 +1719,7 @@ const X02Common = struct {
 /// #head[26:11], 00 the Y side, 10 the third slot's value (594), 01 refused; 01 (w5[11] ? AGU10 : AGU10B)[w1[10:7]](x =
 /// e<w3[30:27]>, y = R<w5[25:22]>); w5[27] = 1 OPEN (265's "R <- 1" holds only in fresh state).
 /// The Y side with w5[17] also writes e<w1[6:3]> (863).  All read before the bundle writes.
-fn x02Common(state: *const State, bundle: []const u32) RunError!X02Common {
+fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -2981,6 +2992,9 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     // x - r with r = R<w5[25:22]> (740, 741); other fns unmeasured. With w5[5] = 1 it is the
     // Y read Y:[e<w3[30:27]>].
     const acp_dest: u32 = (w2 >> 17) & 0x1F;
+    // 1206 (inferred): x03.acp An, A0, e6, #1 right after lde e6 differs on silicon (a nop
+    // between changes it); A0 as the immediate (649) or e6 read stale are both open: refused.
+    if (acp_dest != 0 and w3 & 0x1F == 0 and state.head_imm_last) return RunError.UnknownForm;
     const acp_val: u32 = if ((w5 >> 5) & 1 == 1) (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF else switch (fn_op) {
         5 => x_val,
         0 => (x_val +% 1) & M24,
@@ -8239,9 +8253,17 @@ fn stxAddr(state: *const State, k: u32) RunError!u32 {
 /// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
 /// << 8, not 0 (709: 0x011100 after reading 0x111; 1175, 1176), and 0 when the bundle before
 /// read X (1175, x03.tap0 included: 709's 0x022200 was the latch a previous run left).
-fn stxValue(state: *const State, src: u32) RunError!u32 {
+fn stxValue(state: *State, src: u32) RunError!u32 {
+    const after_store = state.x_store_last;
+    state.x_store_now = true;
     if (src != 0) return state.s[src] & M24;
+    // 1205: right after an x02.vs store of s5 (latch 0xABC) it stores 0x000ABC, not 0x0ABC00
+    // (one point): refused.
+    if (after_store) return RunError.UnknownForm;
     if (state.x_read_last) return 0;
+    // 1205: right after rimm R5, #0x1234 it stores 0x003400 (one point; the slice, and the value
+    // after lde / ldi, OPEN): refused.
+    if (state.head_imm_last) return RunError.UnknownForm;
     return (state.xd & 0xFFFF) << 8;
 }
 
@@ -8289,6 +8311,7 @@ fn execX0E(state: *State, bundle: []const u32) RunError!void {
 /// a bundle that also writes s<head[24:21]> is refused (488).
 fn execRimm(state: *State, bundle: []const u32) RunError!void {
     try checkRimm(bundle);
+    state.head_imm_now = true;
     rimmWrite(state, bundle);
 }
 
@@ -8563,6 +8586,7 @@ fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
     const k: u32 = (head >> 26) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
+    state.head_imm_now = true;
     // k = 0 loads A<[25:21]> instead (fact 51, 829); with k = 1..7, [25:21] is ignored (59, 829).
     // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
     // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
@@ -8635,6 +8659,7 @@ fn execLdi(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
     const dest_k: u32 = (head >> 21) & 0x1F;
     const imm: u32 = (head >> 5) & 0xFFFF;
+    state.head_imm_now = true;
     if (dest_k < 16) {
         // isa.toml: "16..31 = source k-16 (32 of 32), 0 = address entry 0,
         // 1 = source 1; 2..15 OPEN".  The model only commits to 16..31 so
@@ -11087,4 +11112,33 @@ test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {
         _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
         try testing.expectEqual(c.yields, st.yield_at != null);
     }
+}
+
+test "x03.acp's A0 base right after a head immediate refuses (1206)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const lde = try asm_mod.assembleOne("lde e6, #0x120");
+    const acp = try asm_mod.assembleOne("x03.acp A5, A0, e6, #1");
+    try executeBundle(testing.allocator, &state, lde.slice());
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, acp.slice()));
+    try executeBundle(testing.allocator, &state, (try asm_mod.assembleOne("alu s0, s0, s0, #0")).slice());
+    try executeBundle(testing.allocator, &state, acp.slice());
+}
+
+test "an s0 store right after rimm or after an x02 store refuses (1205)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[2] = 0x300;
+    state.s[5] = 0x7ABCDE;
+    const stx0: u32 = 0x4030000A | 2 << 11;
+    const rimm = try asm_mod.assembleOne("rimm R5, #0x1234");
+    try executeBundle(testing.allocator, &state, rimm.slice());
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{stx0}));
+    const pks5 = try asm_mod.assembleOne("x02.vs s0, A2, A2, A0, A2, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #5, #0, #0, R0");
+    const pks0 = try asm_mod.assembleOne("x02.vs s0, A2, A2, A0, A2, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0");
+    try executeBundle(testing.allocator, &state, pks5.slice());
+    try testing.expectEqual(@as(?u32, 0x7ABCDE), state.readX(0x300));
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, pks0.slice()));
+    try executeBundle(testing.allocator, &state, (try asm_mod.assembleOne("alu s0, s0, s0, #0")).slice());
+    try executeBundle(testing.allocator, &state, pks0.slice());
 }
