@@ -197,7 +197,11 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
   per packet). The rate came partly from those runs, and identical code moved 4.5% between two
   builds (9.27 vs 9.71 ns per bundle), so the working rule is **count × ~9.8 ns, ±3%**: rank
   builds by bundle count, and run any change predicted under 3% on silicon.
-- Memory stalls are not characterised.
+- **Stalls (§1215).** At playback's divider (9.26 ns a bundle), with code below q 0x4000, every
+  kind timed costs exactly one bundle: a Y load then its use, back-to-back x18.mpy, stx, taken
+  and not-taken jumps, and a range-decoder loop. Code fetched from X and Y's SRAM rows
+  (q 0x4000 on, chapter 12) is slower: +0.06 bundle a bundle, +0.57 a Y load, +0.49 an X store.
+  Calls and returns and dld are not timed yet.
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
 
@@ -208,7 +212,8 @@ the time. Its stream-read code (the bit-read macro, the refill and their padding
 15% of the bundles but about 26% of the time. Its load/store/pack macros came out about even
 (30% and 31%). The streams differ, and spectral content moves the work between stages, so
 only the gross mismatch is safe: tight arithmetic loops cost less than their count, and
-stream-read code costs more. Which stalls cause it is not characterised. Rank hot spots on
+stream-read code costs more. §1215 rules out Y-load use, multiply chains, stores and jumps in
+low P; what does cost more is open. Rank hot spots on
 silicon before trusting them (chapter 10, Measuring).
 
 ## 7. Arithmetic
@@ -507,8 +512,9 @@ Measured idioms, cheapest first:
   counted loop of three bundles (the x03 and its two slots): preset e = N - 1 and p3 = 1 for N
   passes (N >= 2), leaving p3 = 0 and e = -1. The x03's X store steps its A every pass, ending
   at A + N. Measured on mode-0 store rows. On the x03 tap row the jump works with a nonzero
-  offset, all three forms, but its counter's p3 write is not seen, so a jump to itself there never ends (§682):
-  a counted tap loop must be a jump over a longer body, or unrolled. A halt in
+  offset, all three forms, but its counter does not count (§682, §1216): it writes p<w2[16:13]> <- 1
+  and e <- 0 every pass, so a jump to itself there never ends. A counted tap loop must be a jump
+  over a longer body, or unrolled. A halt in
   a taken jump's delay slot still lets the target bundle run once before the stop (§681).
 - **Loops.** The counted loop above is the only zero-overhead loop, three bundles long. For
   longer bodies, a pcond on A against R plus a jmp whose two slots do work (§662) costs about
@@ -571,8 +577,10 @@ Measured idioms, cheapest first:
   keep each one an exact, independent running sum, and a pair no tap names is untouched
   (§798). So one loaded operand in sB can feed several sums, one tap each: four sums sharing
   x[k] cost 1.25 bundles a product with an x02 load into sB every four taps (§798).
-  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). The rounded forms (w1[15] = 1, `x18.mac`) are still measured at
-  16-bit operands only.
+  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). `x18.mac` (w3[8] = 1) is macf's 48-bit
+  sum with 2^23 added for hi, then saturated: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands
+  (§1217), so a rounded chain needs no rounding bundle. The x03 rounded row (w1[15] = 1) is still
+  measured at 16-bit operands only.
 - **No computed jumps.** Every measured jump takes an immediate target: x00/x01 control
   relative and absolute (§230, §575), 0x04 (§304), §301/§302, and jmp/jmp-if (§661). None takes
   its target from a register or memory. Share code through absolute-jump dispatch, counted
