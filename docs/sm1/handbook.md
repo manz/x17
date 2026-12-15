@@ -550,7 +550,11 @@ Measured idioms, cheapest first:
   A low input set outside the chain shifts the x18.macf hi output by an amount that depends on
   its writer: lo << 8 after an X load (§1208), + 1 for an alu-written 0x800000 (§1211). A lo
   the previous macf wrote adds nothing. x17 refuses any nonzero low from outside the chain:
-  start a chain with lo = s0, and round with `x18.mac` (w3[8] = 1) or after the chain.
+  start a chain from a register holding 0 and round after the chain.
+  s0 as the hi or lo input is not 0 there: `x18.macf … s0, s0, lo` added W * (2^24 + 1),
+  W = (b << 8) mod 2^24, on silicon (§1213; the bus value's source is open). x17 refuses s0 in
+  either input slot of every x18 MAC mode that reads them. A register zeroed on purpose is what
+  x17 runs there, but silicon has not been measured with one yet.
   x18 chains of 4 or more wedged after the program's stores, values intact; x03 did not, so
   prefer x03 for long sums. The one-bundle tap is written `x03.tap sL, #n, sB, sHi, sLo`:
   sL <- X:[An] after the multiply reads sL, An += 1, {sHi:sLo} += 2 sL sB. All five are free

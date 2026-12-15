@@ -4645,6 +4645,10 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     };
     var acc: i64 = 0;
     const mode: u32 = (w3 >> 4) & 7;
+    // 1213: s0 as the accumulator's hi or lo input is not 0 on silicon: a macf from s0, s0
+    // added W * (2^24 + 1) with W = (b << 8) mod 2^24 (163 of 169 rows; the source of the bus
+    // value is open). Refused for every mode that reads the accumulator input.
+    if ((hi_dest != 0 or lo_dest != 0) and mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
     // Mode 5 floor (w3[8] = 0): the 701 running MAC, 24-bit operands and a 48-bit acc.
     const mac48_on = mode == 5 and (w3 >> 8) & 1 == 0;
     if ((hi_dest != 0 or lo_dest != 0) and mac48_on) {
@@ -11271,4 +11275,15 @@ test "on_sat reports the bundle whose alu sub saturated (1209)" {
     _ = try runFrom(testing.allocator, &st, &prog, 0, 8);
     try testing.expectEqual(@as(usize, 2), Ctx.n);
     try testing.expectEqual(@as(usize, 0), Ctx.hits[0]);
+}
+
+test "x18.macf refuses s0 as its hi or lo input (1213)" {
+    for ([_][]const u8{ "x18.macf s3, #5, s1, s2, s0, s0, s13", "x18.macf s3, #5, s1, s2, s0, s6, s13", "x18.macf s3, #5, s1, s2, s4, s0, s13" }) |src| {
+        const m = try asm_mod.assembleOne(src);
+        var st = State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 3;
+        st.s[2] = 0x100;
+        try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &st, m.slice()));
+    }
 }
