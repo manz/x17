@@ -197,7 +197,11 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
   per packet). The rate came partly from those runs, and identical code moved 4.5% between two
   builds (9.27 vs 9.71 ns per bundle), so the working rule is **count × ~9.8 ns, ±3%**: rank
   builds by bundle count, and run any change predicted under 3% on silicon.
-- Memory stalls are not characterised.
+- **Stalls (§1215).** At playback's divider (9.26 ns a bundle), with code below q 0x4000, every
+  kind timed costs exactly one bundle: a Y load then its use, back-to-back x18.mpy, stx, taken
+  and not-taken jumps, and a range-decoder loop. Code fetched from X and Y's SRAM rows
+  (q 0x4000 on, chapter 12) is slower: +0.06 bundle a bundle, +0.57 a Y load, +0.49 an X store.
+  Calls and returns and dld are not timed yet.
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
 
@@ -208,7 +212,8 @@ the time. Its stream-read code (the bit-read macro, the refill and their padding
 15% of the bundles but about 26% of the time. Its load/store/pack macros came out about even
 (30% and 31%). The streams differ, and spectral content moves the work between stages, so
 only the gross mismatch is safe: tight arithmetic loops cost less than their count, and
-stream-read code costs more. Which stalls cause it is not characterised. Rank hot spots on
+stream-read code costs more. §1215 rules out Y-load use, multiply chains, stores and jumps in
+low P; what does cost more is open. Rank hot spots on
 silicon before trusting them (chapter 10, Measuring).
 
 ## 7. Arithmetic
@@ -296,9 +301,11 @@ write wraps the sum, then adds A unwrapped (§626).
 On x02 the wrap also needs the right function (§963): only fn 6..11 wrap. fn 0..5 and 12..15
 never do, whatever k says. fn 6..11 repeat fn 0..5's operations (x+1, x-1, x+r, x-r, -x, x), so
 fn 8 is x+r with the wrap and fn 2 is x+r without it. The same rule holds in the mode-5 bundle
-(x02.vc, §962, §964) and on x16alu's R slot (§964). fn 16..31 are unmeasured. The assembler
-refuses a `#k` on an x02 form whose fn never wraps. No bit-reversed mode has been
-measured.
+(x02.vc, §962, §964) and on x16alu's R slot (§964). On x02, fn 16..31 (§1219) are
+x for 16, 17 and 21, r + 1 for 18, r - 1 for 19, -r for 20, r for 22..27 and x - r for 28..31,
+none wrapping: the same table agu_xr has elsewhere. The assembler refuses a `#k` on an x02 form
+whose fn never wraps. No bit-reversed mode exists among x02's 32 functions (§1219), whatever
+the OptimoDE family offers elsewhere.
 
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
@@ -351,8 +358,9 @@ unknown.
 - **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load
   (§844, §845).
 - **x00 double:** an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3] makes the x18 class-000
-  step + store and ystm bundles execute twice until the run halts; rop and x17.styi run once,
-  other forms are unmeasured; the next run starts single (§841, §842).
+  step + store and ystm bundles execute twice until the run halts; rop, x17.styi and the
+  class-000 step without its store (x18.eagu, §1218, under the selector and 31 neighbours of it)
+  run once, other forms are unmeasured; the next run starts single (§841, §842).
 - **b16 A17:** x16 b16 loading xa from head[20:5] (head[31], S1[3]) writes A17 too (§840).
 - **Pair R load:** 0x10 with a class-011 second and S[19:16] = 6 loads R6 <- Y:[e<S[28:25]>]
   beside its e immediate (§828); the field naming R6 is open, and S[19:16] = 5 writes R6
@@ -507,8 +515,9 @@ Measured idioms, cheapest first:
   counted loop of three bundles (the x03 and its two slots): preset e = N - 1 and p3 = 1 for N
   passes (N >= 2), leaving p3 = 0 and e = -1. The x03's X store steps its A every pass, ending
   at A + N. Measured on mode-0 store rows. On the x03 tap row the jump works with a nonzero
-  offset, all three forms, but its counter's p3 write is not seen, so a jump to itself there never ends (§682):
-  a counted tap loop must be a jump over a longer body, or unrolled. A halt in
+  offset, all three forms, but its counter does not count (§682, §1216): it writes p<w2[16:13]> <- 1
+  and e <- 0 every pass, so a jump to itself there never ends. A counted tap loop must be a jump
+  over a longer body, or unrolled. A halt in
   a taken jump's delay slot still lets the target bundle run once before the stop (§681).
 - **Loops.** The counted loop above is the only zero-overhead loop, three bundles long. For
   longer bodies, a pcond on A against R plus a jmp whose two slots do work (§662) costs about
@@ -571,8 +580,10 @@ Measured idioms, cheapest first:
   keep each one an exact, independent running sum, and a pair no tap names is untouched
   (§798). So one loaded operand in sB can feed several sums, one tap each: four sums sharing
   x[k] cost 1.25 bundles a product with an x02 load into sB every four taps (§798).
-  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). The rounded forms (w1[15] = 1, `x18.mac`) are still measured at
-  16-bit operands only.
+  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). `x18.mac` (w3[8] = 1) is macf's 48-bit
+  sum with 2^23 added for hi, then saturated: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands
+  (§1217), so a rounded chain needs no rounding bundle. The x03 rounded row (w1[15] = 1) is still
+  measured at 16-bit operands only.
 - **No computed jumps.** Every measured jump takes an immediate target: x00/x01 control
   relative and absolute (§230, §575), 0x04 (§304), §301/§302, and jmp/jmp-if (§661). None takes
   its target from a register or memory. Share code through absolute-jump dispatch, counted
@@ -942,7 +953,7 @@ guessing.
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
-- Modulo or bit-reversed modes outside agu_xr's wrap-once.
+- Modulo or bit-reversed modes outside agu_xr's wrap-once (none among x02's fns, §1219).
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.

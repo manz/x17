@@ -69,7 +69,7 @@ pub const State = struct {
     /// lands outside [start, end) leaves it.  No count is known: frames never exit (unmeasured).
     zol: ?struct { start: usize, end: usize } = null,
     /// 842: set by an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3]; until the run halts the
-    /// x18 class-000 and ystm bundles execute twice.
+    /// x18 class-000 step + store and ystm bundles execute twice (not the plain step, 1218).
     x00_double: bool = false,
     /// 889: a persistent register no known form writes (0x920D after boot history, 0 in the
     /// decoder's run); read by the class-0A z move.
@@ -1947,9 +1947,9 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
     const p_set = k == 0 or state.p[k] != 0;
     const taken = p_set == sense;
     if (mode == 5) {
-        // The tap row (672) jumps like mode 0, both senses; its counter's p3 write is not
-        // seen, so a jump to itself never ends (682).
-        if (off == 0) return RunError.UnknownForm;
+        // The tap row (672) jumps like mode 0, both senses (682).  Its counter does not count
+        // (1216, execX03Agu): p<w2[16:13]> <- 1 and e <- 0, so a jump to itself never ends.
+        if (off == 0) return if (taken) RunError.RunawayProgram else RunError.UnknownForm;
         if (taken) state.pending_jmp_offset = off;
         return;
     }
@@ -3015,8 +3015,10 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     if (acp_dest != 0 and acp_dest != dest_a) state.setA(acp_dest, acp_val);
     // The e counter (fact 349): e<2 * w4[2:0] + w3[31]> <- e<w3[26:23]> - 1, the source read
     // before the bundle; e0 as the destination is off.  Measured on the mode-5 A copy.
+    // 1216: with the jump's w2[28] = 1 (the tap row) it writes 0 whatever e held (0x1050, 1).
     const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
-    if (ec_dest != 0) state.e[ec_dest] = (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
+    const jump_counter = (bundle[2] >> 28) & 1 == 1;
+    if (ec_dest != 0) state.e[ec_dest] = if (jump_counter) 0 else (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
 }
 
 fn execX03Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -4647,8 +4649,9 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
     // and 1211's offsets were this).
     if ((hi_dest != 0 or lo_dest != 0) and mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
-    // Mode 5 floor (w3[8] = 0): the 701 running MAC, 24-bit operands and a 48-bit acc.
-    const mac48_on = mode == 5 and (w3 >> 8) & 1 == 0;
+    // Mode 5: the 701 running MAC, 24-bit operands and a 48-bit acc, floored (w3[8] = 0) or
+    // rounded (w3[8] = 1, 1217: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands).
+    const mac48_on = mode == 5;
     if ((hi_dest != 0 or lo_dest != 0) and mac48_on) {
         acc = mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
     } else if (hi_dest != 0 or lo_dest != 0) {
@@ -4673,7 +4676,8 @@ fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     }
     // w3[8] rounds the high write half toward +inf on the final sum, every mode (601 and
     // after); the low write is the unrounded acc (665).
-    const acc_hi: i64 = if ((w3 >> 8) & 1 == 1) acc + (1 << 23) else acc;
+    // 1217: on the 48-bit acc the rounding saturates rather than wraps (7FFFFF FFFFFF stays).
+    const acc_hi: i64 = if ((w3 >> 8) & 1 == 0) acc else if (mac48_on) @min(acc + (1 << 23), (@as(i64, 1) << 47) - 1) else acc + (1 << 23);
     var alu_v: u32 = 0;
     if (alu_dest != 0) {
         const r = try x18SlotAlu((w1 >> 15) & 7, state.s[(w2 >> 16) & 0xF], state.s[(w1 >> 4) & 0xF]);
@@ -8025,10 +8029,12 @@ fn updateE0(state: *State, b: []const u32) void {
     state.e0_known = false;
 }
 
-/// The forms 842 measured running twice under the x00 selector: x18 class 000 and ystm.
+/// The forms 842 measured running twice under the x00 selector: ystm, and the x18 class-000
+/// step + store (its Y store on, w2[7] and w2[16]).  1218: the class-000 step without the store
+/// (x18.eagu) and rop run once under the same selector and 31 neighbours of it.
 fn doublesUnder842(b: []const u32) bool {
     const low5 = b[0] & 0x1F;
-    if (low5 == 0x18 and b.len == 4 and b[3] >> 29 == 0) return true;
+    if (low5 == 0x18 and b.len == 4 and b[3] >> 29 == 0) return (b[2] >> 7) & 1 == 1 and (b[2] >> 16) & 1 == 1;
     return low5 == 0x10 and b.len == 2 and b[1] >> 29 == 0b010;
 }
 

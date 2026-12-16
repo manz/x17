@@ -4054,6 +4054,21 @@ test "x00's 842 selector doubles ystm until the halt; rop runs once; the next ru
     try testing.expectEqual(e.e[2], d.e[2]);
 }
 
+test "x18.eagu and rop run once under x00's 842 selector (1218)" {
+    const gpa = testing.allocator;
+    const sel = [_]u32{ 0, 0, 1 << 14, 0, 2 << 1, 1 << 3, 0 };
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    const step = try asm_mod.assembleOne("x18.eagu e2, e2, #2");
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.e[2] = 0x1020;
+    st.r[1] = 0x3001;
+    const s4 = step.slice()[0..4].*;
+    _ = try emu.runFrom(gpa, &st, &(sel ++ s4 ++ [_]u32{0x405C2007} ++ halt), 0, 32);
+    try testing.expectEqual(@as(u32, 0x1021), st.e[2]);
+    try testing.expectEqual(@as(u32, 0x3002), st.r[1]);
+}
+
 test "x00 without the full 842 selector leaves the doubling off" {
     const gpa = testing.allocator;
     for ([_][3]u32{ .{ 1 << 14, 2 << 1, 1 << 3 }, .{ 3 << 14, 2 << 1, 1 << 3 }, .{ 1 << 14, 3 << 1, 1 << 3 }, .{ 1 << 14, 2 << 1, 0 } }, 0..) |f, k| {
@@ -6466,6 +6481,29 @@ test "x18.macf chains (hi, lo) exactly; x18.mac rounds hi only (665, 668)" {
     try testing.expectEqualSlices(u32, &.{ 0x1C000018, 0x42070007, 0x21326006, 0xE60701D4 }, r.slice()[0..4]);
 }
 
+test "x18.mac at 24-bit operands: macf's acc, hi rounded by 2^23 then saturated (1217)" {
+    const gpa = testing.allocator;
+    const m = try asm_mod.assembleOne("x18.mac s9, #5, s1, s2, s3, s4, s10");
+    // mac24's edge rows: a, b, hi_in, lo_in -> hi, lo
+    for ([_][6]u32{
+        .{ 0x7FFFFF, 0x7FFFFF, 0, 0, 0x7FFFFE, 0x000002 },
+        .{ 0x800000, 0x800000, 0, 0, 0x7FFFFF, 0xFFFFFF }, // saturated: the rounding does not wrap
+        .{ 0x400000, 0x400001, 0, 0, 0x200001, 0x800000 },
+        .{ 0xC00000, 0x400001, 0, 0, 0xE00000, 0x800000 },
+        .{ 0x7FFFFF, 0x7FFFFF, 0x3FFFFF, 0xFFFFFF, 0x7FFFFF, 0xFFFFFF },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.s[1] = c[0];
+        st.s[2] = c[1];
+        st.s[3] = c[2];
+        st.s[4] = c[3];
+        _ = try emu.runFrom(gpa, &st, &.{ m.slice()[0], m.slice()[1], m.slice()[2], m.slice()[3], 0x00000017, 0x31308000, 0xA0000000 }, 0, 8);
+        try testing.expectEqual(c[4], st.s[9]);
+        try testing.expectEqual(c[5], st.s[10]);
+    }
+}
+
 test "x17.styi steps its pointer in the store bundle (658)" {
     const gpa = testing.allocator;
     const prog = try assemble(gpa,
@@ -6737,13 +6775,67 @@ test "x03 jumps: p0 reads 1; the tap row jumps on p3 with a nonzero offset, refu
         _ = try emu.runFrom(testing.allocator, &st, &(c.w ++ [_]u32{ nop, nop, add } ++ halt), 0, 50);
         try testing.expectEqual(@as(u32, if (c.jumps) 0 else 1), st.s[5]);
     }
-    // the tap row's jump to itself never ends: refused
+    // the tap row's jump to itself never ends (682, 1216): its counter sets p, never clears it
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[3] = 1;
     var w = tap;
     w[1] &= ~@as(u32, 0x7FF << 18);
-    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop } ++ halt), 0, 50));
+    try testing.expectError(emu.RunError.RunawayProgram, emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop } ++ halt), 0, 50));
+}
+
+test "x02.aa fn 16..31 step A as agu_xr's upper table, never wrapping (1219)" {
+    const gpa = testing.allocator;
+    // agu-fn's runs: A3 after eight steps from (A, R5), R7 = 0x14 as the wrap register
+    const runs = [_][2]u32{ .{ 0, 0x100 }, .{ 0, 8 }, .{ 0x10, 3 }, .{ 1, 1 } };
+    for (16..32) |f| {
+        for (runs) |r| {
+            var st = emu.State{};
+            defer st.deinit(gpa);
+            st.a[3] = r[0];
+            st.r[5] = r[1];
+            st.r[7] = 0x14;
+            var b = try asm_mod.assembleOne("x02.aa A3, A3, R5, #8, A0, A0");
+            b.words[2] = (b.words[2] & ~@as(u32, 0x1F << 22)) | @as(u32, @intCast(f)) << 22;
+            b.words[3] = (b.words[3] & ~@as(u32, 0xF << 15)) | 7 << 15;
+            for (0..8) |_| try emu.executeBundle(gpa, &st, b.slice());
+            const x = r[0];
+            const want: u32 = switch (f) {
+                16, 17, 21 => x,
+                18 => r[1] + 1,
+                19 => r[1] - 1,
+                20 => (0 -% r[1]) & 0xFFFF,
+                28, 29, 30, 31 => (x -% 8 * r[1]) & 0xFFFF,
+                else => r[1],
+            };
+            try testing.expectEqual(want, st.a[3] & 0xFFFF);
+        }
+    }
+}
+
+test "the tap row's counter writes e <- 0 and p<w2[16:13]> <- 1 whatever e held (1216)" {
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    const nop: u32 = 0x40000005;
+    // tap-count's t1..t5: x03.tap s3, #1, s7, s12, s11 with w2[28:27] = 11 on p15 (clear: no
+    // jump), offset 3, counter e5 <- e5 - 1, p index from w2[16:13].
+    for ([_]struct { pd: u32, e5: u32, p3: u32 }{
+        .{ .pd = 0, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 3, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 8, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 13, .e5 = 0x1050, .p3 = 0 },
+        .{ .pd = 3, .e5 = 1, .p3 = 1 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[5] = c.e5;
+        st.p[3] = @intCast(c.p3);
+        st.a[1] = 0x210;
+        const w = [_]u32{ 0x40000003, 0x800c6800, 0x180218e7 | c.pd << 13, 0x82800001, 0x00002d9a, 0x0007d602 };
+        _ = try emu.runFrom(testing.allocator, &st, &(w ++ [_]u32{ nop, nop, nop } ++ halt), 0, 50);
+        try testing.expectEqual(@as(u32, 0), st.e[5]);
+        for (1..16) |k| try testing.expectEqual(@as(u8, @intFromBool(k == c.pd)), st.p[k]);
+        try testing.expectEqual(@as(u32, 0x211), st.a[1]);
+    }
 }
 
 test "x18 class 011: w3[3] loads #head[20:5] into R; the load mux's 000 gives 0 (683, 688)" {
