@@ -955,7 +955,9 @@ reference.
 Programs must avoid all of these. The emulator refuses each one (`UnknownForm`) rather than
 guessing.
 
-- Head low5 0x1A-0x1F; ops 0-3 of the x16 ALU (they wedge).
+- Head low5 0x1A-0x1F: the engine stops before the head issues, whatever bits 29-31 hold, so
+  no length is observable (§1224).
+- Ops 0-3 of the x16 ALU (they wedge).
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
