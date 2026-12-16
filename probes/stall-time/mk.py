@@ -21,6 +21,10 @@ Kinds (X/Y data at e2 = 0x1020, A17 = 0x280, both in mode 0's map):
   d0  as d but the eagu steps e4 (no dependence)
   e   stx x16                            f1  (jmp taken to q+3, 2 nops) x5 + nop
   f2  as f1, not taken                   hot the range-decoder shape: ldy, eagu, 2 mpy, 4 alu ...
+  a   (call to a subroutine at q 0x1000, 2 slots; there a return, 2 slots) x2 + 4 nops:
+      x00.ctl #sub, #4 / x00.ctl #0, #5, 16 bundles run
+  dl  dld s6, A2, s0, e15 (the 1-syllable X + Y read) x14 after re-pinning A2 and e15
+  pin (lda A3, #0x290; stx A3, s6) x8
   i0 / ib0 / ie  g0 / b0 / e with the whole program at q 0x4040 (code fetched from X/Y's SRAM,
       chapter 12): if code fetch shares the SRAM with data, ib0 and ie slow down against b0 and e.
 Not here: (a) calls and returns, (j) the stream read: they need the decoder's own call macros and
@@ -67,6 +71,11 @@ KINDS = {
              "alu s12, s12, s7, #14", "alu s14, s14, s13, #14", "ptst p14, s7, #6, #0x0B",
              "jmp #3, #14, h0", NOP, NOP, "h0: " + NOP, NOP, NOP], []),
 }
+CALL = ["x00.ctl #sub, #4", NOP, NOP, "x00.ctl #sub, #4", NOP, NOP] + [NOP] * 4
+KINDS["a"] = (CALL, [])
+KINDS["dl"] = (["lda A2, #0x280", "lde e15, #0x10f0"] + ["dld s6, A2, s0, e15"] * 14, [])
+KINDS["pin"] = (["lda A3, #0x290", "stx A3, s6"] * 8, [])
+SUB = [".org 0x400", "sub: x00.ctl #0, #5", NOP, NOP]
 FAR = {"i0": "g0", "ib0": "b0", "ie": "e"}
 
 
@@ -78,7 +87,7 @@ def source(kind, outer):
     lines += ["outer: x16.aset #0, #0", "inner: " + body[0]] + body[1:]
     lines += ["x02.mpy s3, s1, s2", NOP, "pcond p1, R5, A1, #30", NOP, "jmp #3, #1, inner", NOP, NOP]
     lines += ["ptst p2, s5, #6, #0x0B", "jmp #2, #2, outer", "alu s5, s5, s2, #14", NOP]
-    return lines + ["x17.halt"]
+    return lines + ["x17.halt"] + (SUB if kind == "a" else [])
 
 
 def count(lines):
@@ -102,12 +111,14 @@ def main(out):
         src = FAR.get(kind, kind)
         for n in (500, 1000):
             text = source(src, n)
-            words = K.asm(*text)
-            if kind in FAR:
+            if kind == "a":
+                q = K.image_q(text)
+            elif kind in FAR:
+                words = K.asm(*text)
                 q = {0: 0x4020000B | (0x4040 & 0xFFFF) << 5, 1: K.NOP, 2: K.NOP}
                 q.update({0x4040 + i: w for i, w in enumerate(words)})
             else:
-                q = dict(enumerate(words))
+                q = dict(enumerate(K.asm(*text)))
             with open(os.path.join(out, "%s_%d.bin" % (kind, n)), "wb") as f:
                 f.write(K.lanes_bin(q))
             lines.append("%-4s O=%d bundles %d" % (kind, n, small[src] + (n - 2) * 23005))

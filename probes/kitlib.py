@@ -30,6 +30,33 @@ def asm(*lines):
     return [int(w, 16) for w in out.split()]
 
 
+def image_q(lines):
+    """Assemble through `x17 image` (keeps .org rows) -> {q: word} of the nonzero syllables."""
+    d = tempfile.mkdtemp()
+    src, img = os.path.join(d, "k.sm"), os.path.join(d, "k.x17i")
+    try:
+        with open(src, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        subprocess.run([X17, "image", "-o", img, src], check=True, capture_output=True, text=True)
+        b = open(img, "rb").read()
+    finally:
+        for f in (src, img):
+            if os.path.exists(f):
+                os.unlink(f)
+        os.rmdir(d)
+    assert b[:4] == b"X17I"
+    kind, pas, _, addr, rows = struct.unpack_from("<BBHII", b, 8)
+    assert (kind, pas, addr) == (1, 0, 0), (kind, pas, addr)
+    words = struct.unpack_from("<%dI" % (rows * 4), b, 20)
+    q = {}
+    for r in range(rows):
+        for lane in range(4):
+            w = words[4 * r + lane]
+            if w:
+                q[8 * (r // 2) + 2 * lane + r % 2] = w
+    return q
+
+
 def seeds():
     """forms/gen.py's seeds, one asm call."""
     lines = []
