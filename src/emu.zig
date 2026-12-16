@@ -1802,8 +1802,15 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         if ((w5 >> 21) & 1 == 1) {
             state.setA(dest_b, sum);
         } else {
-            if (fn_op >= 16) return RunError.UnknownForm;
-            state.setA(dest_b, (sum +% state.a[(w3 >> 5) & 0x1F]) & 0xFFFF);
+            // 1232: fns 16-31 add y too, except 16 = (x >> 1) + y and 21 = x.
+            const y = state.a[(w3 >> 5) & 0x1F];
+            const x = state.readA(w3 & 0x1F) & 0xFFFF;
+            const v: u32 = switch (fn_op) {
+                16 => (x >> 1) +% y,
+                21 => x,
+                else => sum +% y,
+            };
+            state.setA(dest_b, v & 0xFFFF);
         }
     }
 }
@@ -4469,15 +4476,35 @@ fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
     const op = (w1 >> 15) & 7;
     const n = (w2 >> 6) & 0xF;
     // 1227: op 7 with b = 0, whatever n (0, 1, 3, 7 measured): |a|, 0 or a by code.
-    if (op == 7 and b & M24 == 0) switch ((h >> 25) & 0x3F) {
-        0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F => return @as(u32, @intCast(@abs(sx24(a)))) & M24,
-        0x17, 0x19, 0x1E, 0x20, 0x21, 0x22, 0x26, 0x2A, 0x2C, 0x2D, 0x3B => return 0,
-        0x36...0x39 => return a & M24,
-        // 1228: with a < 0 these rows disagree with 642-644 (0x03-0x05 and 0x35 shift in zeros,
-        // 0x0A / 0x0C / 0x0F saturate, 0x16 / 0x18 pass a): refused until modelled.
-        0x03, 0x04, 0x05, 0x0A, 0x0C, 0x0F, 0x16, 0x18, 0x35 => if (sx24(a) < 0) return RunError.UnknownForm,
-        else => {},
-    };
+    // 1231: by sign and n (0, 1, 4, 9): |a| shifted, saturated |a|, min(a, 0), #n and the
+    // right shifts, measured at a = +-0x123456, 0x800000, 0x7FFFFF, +-1.
+    if (op == 7 and b & M24 == 0) {
+        const sa: i64 = sx24(a);
+        const mag: i64 = @intCast(@abs(sa));
+        const sat_mag: i64 = @min(mag, (1 << 23) - 1);
+        const nn: u6 = @intCast(n);
+        const half: i64 = if (n == 0) 0 else @as(i64, 1) << @intCast(n - 1);
+        const v: ?i64 = switch ((h >> 25) & 0x3F) {
+            0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F => mag,
+            0x17, 0x19, 0x1E, 0x20, 0x21, 0x22, 0x26, 0x2A, 0x2C, 0x2D, 0x3B => 0,
+            0x36...0x39 => sa,
+            0x00, 0x02 => mag << nn,
+            0x01 => @min(mag << nn, (1 << 23) - 1),
+            0x03 => mag >> nn,
+            0x04 => (sat_mag + half) >> nn,
+            0x07, 0x0A, 0x0C, 0x0F, 0x3C => sat_mag,
+            0x1D, 0x1F, 0x27, 0x2B => @min(sa, 0),
+            0x28 => n,
+            0x33, 0x3A => sa >> nn,
+            0x34 => (sa + half) >> nn,
+            0x35 => @as(i64, a & M24) >> nn,
+            // 1228 / 1231: with a < 0 these disagree with 641-644 (0x10 at a = 0x800000, n = 9
+            // gave 0x7FFFFF) and fit no rule yet: refused.
+            0x05, 0x10, 0x11, 0x16, 0x18 => if (sa < 0) return RunError.UnknownForm else null,
+            else => null,
+        };
+        if (v) |x| return @truncate(@as(u64, @bitCast(x)) & M24);
+    }
     return switch ((h >> 25) & 0x3F) {
         // 777: 0x0E op 0 is a + b at every n; n only picks 776's p write.
         0x0E => if (op == 0) x18C3SlotAlu(op, a, b) else if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b),
@@ -5623,7 +5650,7 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             0xA => if (code == 31) a_val | b_val else x19ModeOp(code, a_val, 0, true),
             9 => null,
             // 883: mode 0xE op 2 writes 0 (0x2CE, s9 <- 0); 1226 the rest of the table.
-            0xE => try x19ModeE(code, a_val, b_val),
+            0xE => try x19ModeE(code, a_val, b_val, (w1 >> 20) & 0xF),
             else => return RunError.UnknownForm,
         };
     };
@@ -5643,7 +5670,8 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         };
         return;
     }
-    if (r != null and dest_s != 0) {
+    // 1229: in mode 0xE w1[23:20] is the shift amount; the write ignores p1.
+    if (r != null and dest_s != 0 and mode != 0xE) {
         const p1 = state.p[1] == 1;
         const writes = switch ((w1 >> 20) & 0xF) {
             0, 1, 3 => !p1,
@@ -5720,13 +5748,32 @@ fn x19AluX(state: *State, w2: u32, alu_dest: u32) RunError!struct { x: u32, muxe
     return .{ .x = x, .muxed = muxed };
 }
 
-/// x19alu mode 0xE (1226), a = s<w2[21:18]>, b = s<w1[19:16]>, 24 bits.  Ops reading the
-/// unplaced constant 6 (8, 12-14, 16-21, 26, 30) and ops 22, 23, 31 are OPEN, refused.  Shifts
-/// by b go left for b < 0; magnitudes past 23 and rotations outside -23..23 are refused, except
-/// that b >= 24 empties the logical shifts (b = 0xA23 measured).
-fn x19ModeE(code: u32, a: i64, b: i64) RunError!i64 {
+/// x19alu mode 0xE (1226), a = s<w2[21:18]>, b = s<w1[19:16]>, 24 bits; k = w1[23:20] is the
+/// shift amount and select constant of ops 8, 12-14, 16-21, 26, 30 (1229; 1226 had k = 6).
+/// Ops 22, 23, 31 are OPEN, refused.  Shifts by b go left for b < 0; magnitudes past 23 and
+/// rotations outside -23..23 are refused, except that b >= 24 empties the logical shifts
+/// (b = 0xA23 measured).
+fn x19ModeE(code: u32, a: i64, b: i64, k: u32) RunError!i64 {
     const ua: i64 = a & M24;
+    const kk: u6 = @intCast(k);
+    const half: i64 = if (k == 0) 0 else @as(i64, 1) << @intCast(k - 1);
+    const sel: i64 = if (a < 0) b else a;
+    const lo: i64 = -(@as(i64, 1) << 23);
+    const hi: i64 = (@as(i64, 1) << 23) - 1;
     return switch (code) {
+        8 => if (a < 0) @as(i64, k) else a,
+        12 => @max(lo, @min(hi, sel << kk)),
+        13 => (sel + half) >> kk,
+        14 => blk: {
+            const v: i64 = if (a < 0) @as(i64, k) else a;
+            break :blk if (b >= 24) 0 else if (b >= 0) v >> @intCast(b) else if (b > -24) v << @intCast(-b) else RunError.UnknownForm;
+        },
+        16, 18 => a << kk,
+        17 => @max(lo, @min(hi, a << kk)),
+        19 => a >> kk,
+        20 => (a + half) >> kk,
+        21, 26 => ua >> kk,
+        30 => (ua + half) >> kk,
         0, 1, 2, 27 => 0,
         3 => -a,
         4, 28 => @max(-(@as(i64, 1) << 23), @min((@as(i64, 1) << 23) - 1, -a)),
@@ -5734,8 +5781,8 @@ fn x19ModeE(code: u32, a: i64, b: i64) RunError!i64 {
         6, 10 => if (a < 0) b else a,
         15, 25 => if (b >= 24) 0 else if (b >= 0) ua >> @intCast(b) else if (code == 25) 0 else if (b > -24) (ua << @intCast(-b)) & M24 else RunError.UnknownForm,
         24 => if (b > -24 and b < 24) blk: {
-            const k: u5 = @intCast(@mod(b, 24));
-            break :blk if (k == 0) ua else ((ua << k) | (ua >> @intCast(24 - @as(u6, k)))) & M24;
+            const rot: u5 = @intCast(@mod(b, 24));
+            break :blk if (rot == 0) ua else ((ua << rot) | (ua >> @intCast(24 - @as(u6, rot)))) & M24;
         } else RunError.UnknownForm,
         29 => if (a >= 0) -a else -(@as(i64, 1) << 23),
         else => RunError.UnknownForm,
@@ -8584,7 +8631,7 @@ fn execAset0b(state: *State, head: u32) RunError!void {
 /// R<[30:27]> <- agu_xr(fn = [11:7], x = A<[16:12]>, r = R<[20:17]>), and with
 /// R dest 0 the pcond rows: p<[24:21]> <- c22-27 R >0 >=0 <=0 <0 !=0 ==0,
 /// c28-31 R<A R>=A R!=A R==A (signed).  [5] = 1 required (without it, wedge
-/// per 306).  OPEN: p with R dest != 0, p0 with slot 0, pcond c0-21.
+/// per 306).  c0-21 (1230) agu_xr > 0, c16 A even.  OPEN: p with R dest != 0, p0 with slot 0.
 fn execRagu0c(state: *State, head: u32) RunError!void {
     if ((head >> 5) & 1 == 0) return RunError.UnknownForm;
     const dest: u32 = (head >> 27) & 0xF;
@@ -8611,6 +8658,10 @@ fn execRagu0c(state: *State, head: u32) RunError!void {
         29 => rs >= as,
         30 => rs != as,
         31 => rs == as,
+        // 1230: fn 16 tests the bit 1225's x >> 1 shifts out; fns 0-21 otherwise test
+        // agu_xr's result > 0 (signed 16).
+        16 => x & 1 == 0,
+        0...15, 17...21 => sx16(aguXrEval(fn_op, x, r)) > 0,
         else => return RunError.UnknownForm,
     };
     state.p[slot] = @intFromBool(t);
