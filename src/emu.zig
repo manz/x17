@@ -2540,6 +2540,9 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const mac_dest: u32 = (w6 >> 8) & 0xF;
     const mac_val: u32 = if (mac_dest == 0) 0 else blk: {
         if ((w4 >> 23) & 1 == 1) {
+            // 1234: a zero head over 0xB5B5B5B5 syllables (paint in a halt's shadow, 1233)
+            // lands here and in other unmeasured slots; its register writes are only partly
+            // fitted, so it stays refused.
             if ((w4 >> 17) & 1 == 0) return RunError.UnknownForm;
             break :blk state.xd & 0xFFFF;
         }
