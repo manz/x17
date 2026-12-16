@@ -7,7 +7,7 @@ Hypothesis: at 24 bits too, mac.hi = (acc + 2^23) >> 24 and mac.lo = macf.lo.
 
 Each pair runs mac (mac_*.bin) or macf (macf_*.bin): s1 = a, s2 = b, s3 = hi_in, s4 = lo_in
 (ldi-built, never s0: 1213), then `x18.mac(f) s9, #5, s1, s2, s3, s4, s10`.
-Results at X:0x280 + 2i (hi) and + 2i + 1 (lo); 20 pairs a file.
+Results in slot 2i (hi) and 2i + 1 (lo) (kitlib: Y:0x700 + 2 slot, 0x701 + 2 slot); 20 pairs a file.
 
     python3 -I mk.py OUTDIR
 """
@@ -58,7 +58,7 @@ def main(out):
         sets["rand%d" % n] = [(rng.randrange(-0x800000, 0x800000), rng.randrange(-0x800000, 0x800000),
                                rng.choice([0, 0, rng.randrange(-0x800000, 0x800000)]), rng.randrange(0, 0x1000000))
                               for _ in range(20)]
-    lines = ["# P5 mac24: X:0x280 + 2i = hi, + 2i + 1 = lo, i = 0..19; read 160 bytes",
+    lines = ["# P5 mac24: slot 2i = hi, 2i + 1 = lo, i = 0..19; read 160 bytes",
              "# columns: pair a b hi_in lo_in | macf hi lo (measured model) | mac hi lo (hypothesis: +2^23 on hi only)",
              "# mac differs from the hypothesis -> say how: rounded lo, a 16-bit path, saturation, or a hang"]
     for name, pairs in sets.items():

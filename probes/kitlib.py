@@ -1,7 +1,8 @@
 """Shared pieces for the straight-line silicon kits: seeds, result stores to X, replay lists.
 
-Each kit stores its results as 24-bit words at X:0x280 + i and halts; the host reads them back
-with `sm1run -r 0x22030A00 <4 * n>` (X is one word per 32-bit cell at 0x22030000 + 4a).
+Each kit stores result i as two Y halfwords and halts: Y:0x700 + 2i = bits 15:0, Y:0x701 + 2i =
+bits 23:8, through the st.y + wr pair memory-limits read back.  The host reads them with
+`sm1run -r 0x22038E00 <4 * n>` (Y:a at 0x22038000 + 2a); value = hi << 8 | lo & 0xFF.
 Seeds (gen.seeds): s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k, A_k = 0x200 + 0x10k, R_k = 0x3000 + k.
 """
 import os
@@ -12,8 +13,8 @@ import tempfile
 X17 = os.environ.get("X17", os.path.join(os.path.dirname(os.path.abspath(__file__)), "../zig-out/bin/x17"))
 PROG, LANE = 0x22020000, 0x4000
 NOP = 0x40000005
-XOUT = 0x280
-XREAD = 0x22030000 + 4 * XOUT
+YOUT = 0x700
+YREAD = 0x22038000 + 2 * YOUT
 M24 = 0xFFFFFF
 
 
@@ -72,9 +73,22 @@ def lanes_bin(q):
     return struct.pack("<I", len(runs)) + b"".join(runs)
 
 
+def store(k, addr):
+    """Y:[e1 = addr] <- s_k: lde e1, then the measured st.y + wr pair (forms/gen.py's)."""
+    return [0x44000006 | addr << 5, NOP, 0x2007C00F, 0x20038000 | k << 21]
+
+
 def out_s(k, slot):
-    """X:[0x280 + slot] <- s_k (A17 is the pointer)."""
-    return asm("lda A17, #%#x" % (XOUT + slot), "stx A17, s%d" % k) + [NOP]
+    """Result slot <- s_k: bits 15:0 at Y:0x700 + 2 slot, bits 23:8 (s14 <- s_k >> 8, s13 as the
+    count) at Y:0x701 + 2 slot.  k must not be 13 or 14; e1 is overwritten."""
+    w = store(k, YOUT + 2 * slot) + [NOP]
+    w += asm("ldi s13, #8", "alu s14, s13, s%d, #6" % k) + [NOP]
+    return w + store(14, YOUT + 2 * slot + 1) + [NOP]
+
+
+def value(lo, hi):
+    """The 24-bit result from its two halfwords."""
+    return (hi & 0xFFFF) << 8 | (lo & 0xFF)
 
 
 def out_e(k, slot):

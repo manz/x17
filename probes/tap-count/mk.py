@@ -7,7 +7,7 @@ index 0 writes nothing on mode 0.  Hypothesis: the tap row writes p<w2[16:13]> l
 
 Every variant: the tap (sL = s3 from X:[A1], A1 += 1, {s12:s11} += 2 s3 s7) with the counter
 e5 <- e5 - 1, jumping (sense set) to q + 3 on p<w5[17:14]>, the same q as the fall-through.
-Results at X:0x280 + i: 0 e5, 1..15 p1..p15, 16 A1, 17 s11, 18 s12.
+Results in slot i (kitlib: Y:0x700 + 2i, 0x701 + 2i): 0 e5, 1..15 p1..p15, 16 A1, 17 s11, 18 s12.
 
     python3 -I mk.py OUTDIR
 """
@@ -51,7 +51,7 @@ def main(out):
         "t5_pd3_zero": (clr + ["x18.pset p3", "lde e5, #1"], counted(3),
                         "e5 1 -> 0: p3 1 -> 0 (e > 0 false), e5 = 0"),
     }
-    lines = ["# P1 tap-count: X:0x280 + i: 0 e5, 1..15 p1..p15, 16 A1, 17 s11, 18 s12; read 76 bytes",
+    lines = ["# P1 tap-count: slot i: 0 e5, 1..15 p1..p15, 16 A1, 17 s11, 18 s12; read 76 bytes",
              "# 'expect' is the hypothesis (tap row = mode 0's counter); the alternatives say what else means"]
     for name, (pre, word, note) in v.items():
         K.write(out, name, body(pre, word))

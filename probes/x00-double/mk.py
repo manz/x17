@@ -8,7 +8,7 @@ Each file: seeds, the x00 (all other bits 0, as x17's 842 test), then the counte
   x18.eagu e2, e2, #2 once      (class 000, +1 a run: e2 1020 -> 1021 single, 1022 doubled)
   x18.eagu e3, e3, #2 three times (1030 -> 1033 single, 1036 doubled, 1039 tripled ...)
   rop s0, R1, e0, R1, #0xe once (R1 3001 -> 3002; measured single under 842)
-then X:0x280 e2, 0x281 e3, 0x282 R1.  A repeat count n shows as e2 = 1020 + n, e3 = 1030 + 3n.
+then slots 0 e2, 1 e3, 2 R1 (kitlib: Y:0x700 + 2 slot, 0x701 + 2 slot).  A repeat count n shows as e2 = 1020 + n, e3 = 1030 + 3n.
 
     python3 -I mk.py OUTDIR
 """
@@ -39,7 +39,7 @@ def main(out):
         if f != 1:
             v["w2_%02d" % f] = (f, 2, 1)
     v["w5_0"] = (1, 2, 0)
-    lines = ["# P3 x00-double: X:0x280 e2, 0x281 e3, 0x282 R1; read 12 bytes",
+    lines = ["# P3 x00-double: slots 0 e2, 1 e3, 2 R1; read 12 bytes",
              "# x17 (842): only w2[17:14] = 1, w4[4:1] = 2, w5[3] = 1 doubles; every other file runs single",
              "# a field that sets a count n: e2 = 1020 + n, e3 = 1030 + 3n; R1 = 3002 always (rop single)"]
     for name, f in v.items():

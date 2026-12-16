@@ -5,7 +5,7 @@ fn 0..15 are measured (x+1, x-1, x+r, x-r, -x, x; 6..11 the same with agu_xr's w
 modulo, 963); fn 16..31 never were.  The OptimoDE audio engine claims single-cycle bit-reverse
 and modulo addressing on every mode; none is known on sm1.
 
-Each file: one fn, eight x02.aa steps, A3 stored after each (X:0x280 + i, i = 0..7).
+Each file: one fn, eight x02.aa steps, A3 stored after each (slot i, i = 0..7; kitlib: Y:0x700 + 2i, 0x701 + 2i).
 Runs:  r1  A3 = 0,    R5 = 0x100, k = 0        reverse-carry add over 9 bits: 0 100 80 180 40 140 c0 1c0
        r2  A3 = 0,    R5 = 8,     k = 0        reverse-carry over 4 bits: 0 8 4 c 2 a 6 e
        r3  A3 = 0x10, R5 = 3,     k = 7, R7 = 0x14   (a modulo or clamp other than wrap-once)
@@ -46,7 +46,7 @@ def seq(f, a0, r):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    lines = ["# P6 agu-fn: X:0x280 + i = A3 after step i (i = 0..7); read 32 bytes",
+    lines = ["# P6 agu-fn: slot i = A3 after step i (i = 0..7); read 32 bytes",
              "# hypotheses per run (A3 after each step):"]
     for name, (a0, r, k) in RUNS.items():
         lines.append("#  %s x+r:       %s" % (name, seq(lambda a, r: a + r, a0, r)))
