@@ -1508,7 +1508,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 0x01's head[31] is inert and head[30:27] is its R slot's y index (fact 320).
     if ((low5 == 0x00 or low5 == 0x01) and bundle.len == 7) {
-        return execX00(gpa, state, bundle);
+        try execX00(gpa, state, bundle);
+        // 1223: the x01 words with w3 = 0x000280A0, w4 = 0x00040002 (norm, selneg) also step
+        // A5 by 2 (0x7FFE -> 0x8000, no wrap).  Which syllable does it is not isolated.
+        if (low5 == 0x01 and bundle[3] == 0x000280A0 and bundle[4] == 0x00040002) state.setA(5, state.readA(5) +% 2);
+        return;
     }
     if (low5 == 0x04 and bundle.len >= 6) {
         // 1044: 0x1EE9 (a0000004 00000582 00060000 00280003 00102828 09404000), any p:
@@ -4522,7 +4526,7 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // immediate head[20:5]; 011, 100, 111 are OPEN, and so is e1 under 010/101.
     const ld_dest: u32 = (h >> 21) & 0xF;
     const p_and = (w2 >> 28) == 0 or state.p[w2 >> 28] != 0;
-    const cond = try x18C3Cond(h, w1, w2, v, if (state.unset_reads) |u| &u.open_p else null, p_and);
+    const cond = try x18C3Cond(h, w1, w2, v, b, if (state.unset_reads) |u| &u.open_p else null, p_and);
     var ld_val: u32 = 0;
     if (ld_dest != 0) {
         switch ((w1 >> 12) & 7) {
@@ -4570,8 +4574,9 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 /// at n = 0 with b = s0, 2 / 5 / 8 v >= 0, 11 / 12 v <= 0, 13 v == 0, the rest 1.  With n != 0
 /// or b != s0 b enters the compare (OPEN): p is left alone, as 743 left the unmeasured conds,
 /// so the measured value rows (641-644) keep running.  Codes 0x10 up keep 743: cond 0 true,
-/// 11 v <= 0, 13 v == 0, others leave p alone.  null: no write.
-fn x18C3Cond(h: u32, w1: u32, w2: u32, v: u32, open_p: ?*u64, p_and: bool) RunError!?bool {
+/// 11 v <= 0, 13 v == 0, others leave p alone; 13 with b != s0 writes 1 while b != 0, whatever
+/// v (1221: and / or, code 0x1D); b = 0 there is OPEN.  null: no write.
+fn x18C3Cond(h: u32, w1: u32, w2: u32, v: u32, b: u32, open_p: ?*u64, p_and: bool) RunError!?bool {
     const code: u32 = (h >> 25) & 0x3F;
     const cond: u32 = code & 0xF;
     const n: u32 = (w2 >> 6) & 0xF;
@@ -4592,6 +4597,11 @@ fn x18C3Cond(h: u32, w1: u32, w2: u32, v: u32, open_p: ?*u64, p_and: bool) RunEr
             13 => sv == 0,
             else => true,
         };
+    }
+    if (cond == 13 and (w1 >> 4) & 0xF != 0) {
+        if (b & M24 != 0) return true;
+        if (open_p) |c| c.* += 1;
+        return null;
     }
     return switch (cond) {
         0 => true,
@@ -5615,10 +5625,10 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         if (!writes) return;
     }
     if (r) |x| state.s[dest_s] = @truncate(@as(u64, @bitCast(x)) & M24);
-    // 647: with w3[23:20] = 0xE the bundle sets p<w2[17:14]> <- 1, whatever the result; 15
-    // touches no predicate.  Other w3[23:20] values leave p alone here (OPEN).
+    // 647: with w3[23:20] = 0xE the bundle sets p<w2[17:14]> <- 1, whatever the result; p15
+    // too (1222, op 23 under presets 0 and 1).  Other w3[23:20] values leave p alone (OPEN).
     const pk = (w2 >> 14) & 0xF;
-    if ((bundle[3] >> 20) & 0xF == 0xE and pk != 15) state.p[pk] = 1;
+    if ((bundle[3] >> 20) & 0xF == 0xE) state.p[pk] = 1;
 }
 
 /// x19alu's e slot (fact 851), mode 8 with w1[2:0] != 0: e<2*w1[2:0] + head[31]> <-

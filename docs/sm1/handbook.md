@@ -155,6 +155,7 @@ write is meant:
 | x02.asrc An, x02.esrc | A1 <- An + 1, or A1 + 1 (§157, §795): read A1 before them |
 | x01 (R slot) | R<{w4[0], w3[31:29]}> <- R5 - 2 in the norm word (§669) |
 | x01 | e<w4[12:9]> <- value unknown (§669): the emulator refuses a nonzero field |
+| x01 with w3 = 000280a0, w4 = 00040002 | A5 <- A5 + 2, past 0x7FFF (§1223; which syllable is not isolated) |
 | x18 class 111 MAC templates | A14 <- A14 + 1 (§668; field unknown, not modelled) |
 | x03 A copy | A<w2[21:17]> <- A<w3[4:0]> (fn w2[26:22] = 5) or + 1 (fn 0) (§670, §672) |
 
@@ -341,6 +342,10 @@ unknown.
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
+- **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
+  index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
+  x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
+  (§1221, and / or); with b = 0 it is unmeasured.
 - **Unconditional relative jump:** jr2 runs a head ALU word and jumps to q + 2·sx14(w1[18:5])
   (§617).
 - **Predicate dest:** ptst writes p0..p15; h[29] is the dest's bit 3, so p8..p15 are the
@@ -546,7 +551,8 @@ Measured idioms, cheapest first:
   s <- norm(b), the redundant sign bits at 24 bits: norm(0x100) = 14, norm(-0x100) = 15,
   norm(0x7FFF) = 8, norm(0) = 24, norm(-1) = 23, norm(-2) = 22 (§502, §666, §669). A run of
   k >= 1 leading ones gives norm = k - 1; test the sign first for k = 0. The result is ready for
-  the next bundle. Use the clean word with both side writes cleared (§669):
+  the next bundle. Use the clean word with both of §669's side writes cleared; it still steps A5
+  by 2 (§1223):
   `28001381 00000580 280000e0 000280a0 00040002 28200900 00300090` = s9 <- norm(s8), written
   `x01.norm s9, s8`. Its m = 7 sibling is `x01.selneg sD, sB, #i` = b < 0 ? b : i.
 - **Running MAC.** Mode 5 computes acc = hi * 2^24 + lo + 2ab with lo taken unsigned 24 bits,

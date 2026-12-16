@@ -6566,10 +6566,44 @@ test "x19alu sets p<w2[17:14]> under w3[23:20] = 0xE (647)" {
         _ = try emu.runFrom(testing.allocator, &st, &.{ 0x000006f9, 0x04625808, w2, 0x81e18008, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(@as(u8, @intFromBool(c.pk == 2)), st.p[2]);
         try testing.expectEqual(@as(u8, @intFromBool(c.pk == 3)), st.p[3]);
+        try testing.expectEqual(@as(u8, @intFromBool(c.pk == 15)), st.p[15]); // 1222
     }
-    // the assembler's x19.alu touches no predicate
+    // the assembler's x19.alu names p15, which it sets (1222)
     const w = try asm_mod.assembleOne("x19.alu s4, s4, s2, #23");
     try testing.expectEqual(@as(u32, 15), (w.slice()[2] >> 14) & 0xF);
+}
+
+test "x18 and, cond 13 with b != s0: p1 <- 1 while b != 0, whatever v (1221)" {
+    const and_ = [_]u32{ 0x3A000018, 0x000181C0, 0x00004004, 0x61D53805 }; // x18.and s1, s1, s12 -> p1
+    for ([_]struct { a: u32, b: u32, v: u32 }{ .{ .a = 0x123, .b = 0xC23, .v = 0x23 }, .{ .a = 0x100, .b = 0x23, .v = 0 }, .{ .a = 0xFFFFFF, .b = 0x800000, .v = 0x800000 } }) |c| {
+        for ([_]u8{ 0, 1 }) |pre| {
+            var st = emu.State{};
+            defer st.deinit(testing.allocator);
+            st.s[1] = c.a;
+            st.s[12] = c.b;
+            st.p[1] = pre;
+            try emu.executeBundle(testing.allocator, &st, &and_);
+            try testing.expectEqual(c.v, st.s[1]);
+            try testing.expectEqual(@as(u8, 1), st.p[1]);
+        }
+    }
+    // b = 0 is unmeasured: p1 is left as it was
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[1] = 0x123;
+    try emu.executeBundle(testing.allocator, &st, &and_);
+    try testing.expectEqual(@as(u8, 0), st.p[1]);
+}
+
+test "the x01 norm / selneg words step A5 by 2, past 0x7FFF (1223)" {
+    const norm = [_]u32{ 0x28001381, 0x00000580, 0x280000FC, 0x000280A0, 0x00040002, 0x28200900, 0x00300030 };
+    for ([_]struct { a: u32, n: u32, want: u32 }{ .{ .a = 0x250, .n = 3, .want = 0x256 }, .{ .a = 0x7FFE, .n = 2, .want = 0x8002 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(5, c.a);
+        for (0..c.n) |_| try emu.executeBundle(testing.allocator, &st, &norm);
+        try testing.expectEqual(c.want, st.readA(5));
+    }
 }
 
 test "x01 norm: the clean word leaves R5 and e alone; e<w4[12:9]> is refused (669)" {
