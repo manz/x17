@@ -49,7 +49,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
       handbook.md           programmer's handbook
       reference.md          instruction reference (x17 doc)
 
-## Status (2026-11-06)
+## Status
 
 - `x17 asm`: two-pass assembler, labels, `.const`, constant expressions,
   branch targets, `.assert`, `.include`, macros (ASSEMBLY.md).
@@ -118,7 +118,7 @@ Two patterns:
 - **Opcode-derived**: `x17` and `x19` from their low5 values (0x17,
   0x19), because each one is a family of VLIWs rather than one op.
 
-Every form row in `data/isa.toml` cites the fact number (`fact N`) of the
+Every form row in `src/isa.toml` cites the fact number (`fact N`) of the
 silicon measurement it was recovered from.  If a Samsung datasheet ever surfaces, mnemonics are
 fair game to rename.
 
