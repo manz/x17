@@ -9595,3 +9595,70 @@ test "ptst h[18:15] = 12 sets p when s12 is even (824)" {
     // Row 101 with 12 is unmeasured.
     try testing.expectError(error.UnknownForm, ptstP13(0x76E0116D | 12 << 15, 5, 0));
 }
+
+test "x03.agu's A<w3[14:10]>: T[fn](x, r) + i over 16 bits (1225)" {
+    const base = [_]u32{ 0x00000003, 0x00000002, 0x0140E000, 0x0400280E, 0x00006838, 0x00140102 | 5 << 22 };
+    // (fn, x, i, r, want): x = A14, r = R5, A10 written
+    for ([_][5]u32{
+        .{ 0, 0xFFFF, 2, 1, 0x0002 },          .{ 4, 0x1234, 0x10, 0x100, 0xEDDC }, .{ 16, 0x2E0, 3, 0x10, 0x173 },
+        .{ 16, 0x8000, 1, 0xFFFF, 0x4001 },    .{ 20, 0x2E0, 3, 0x10, 0xFFF3 },     .{ 21, 0x1234, 0x10, 0x100, 0x1224 },
+        .{ 23, 0x5555, 0x0AAA, 0xF0, 0x5F0F }, .{ 25, 0x2E0, 3, 0x10, 3 },          .{ 31, 0x7FFF, 0x7FFF, 0x7FFF, 0 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        var b = base;
+        b[2] = (b[2] & ~@as(u32, 0x1F << 22)) | c[0] << 22;
+        b[4] = (b[4] & ~@as(u32, 0x7FFF << 17)) | c[2] << 17;
+        st.setA(14, c[1]);
+        st.r[5] = c[3];
+        try emu.executeBundle(testing.allocator, &st, &b);
+        try testing.expectEqual(c[4], st.readA(10));
+    }
+}
+
+test "x19alu mode 0xE: negate, select, logical shift and rotate by b (1226)" {
+    const base = [_]u32{ 0x000006F9, (0x0C6A5808 & ~@as(u32, 0xF << 11)) | 0xE << 11, 0x003BC101, 0x81E18008 };
+    // (op, a = s14, b = s10, want s12)
+    for ([_][4]u32{
+        .{ 3, 0x800000, 7, 0x800000 },  .{ 4, 0x800000, 7, 0x7FFFFF },  .{ 6, 0xEDCBAA, 3, 3 },
+        .{ 15, 0xEDCBAA, 3, 0x1DB975 }, .{ 15, 5, 0xFFFFFE, 0x14 },     .{ 25, 5, 0xFFFFFE, 0 },
+        .{ 24, 0xEDCBAA, 3, 0x6E5D57 }, .{ 24, 5, 0xFFFFFE, 0x400001 }, .{ 29, 0xFFFFFF, 0, 0x800000 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        var b = base;
+        b[0] = (b[0] & ~@as(u32, 0x1F << 5)) | c[0] << 5;
+        st.s[14] = c[1];
+        st.s[10] = c[2];
+        try emu.executeBundle(testing.allocator, &st, &b);
+        try testing.expectEqual(c[3], st.s[12]);
+    }
+    // the constant-6 ops are OPEN
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    var b = base;
+    b[0] = (b[0] & ~@as(u32, 0x1F << 5)) | 16 << 5;
+    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &b));
+}
+
+test "x18 class 011 op 7 with b = 0: |a|, 0 and a rows; negative a refused where 642-644 disagree (1227)" {
+    const base = [_]u32{ 0x1C000018, 0x00038A00, 0x00004028, 0x61D53E85 }; // x18.una s10, s10
+    for ([_][4]u32{ .{ 0x06, 0xEDCBAA, 3, 0x123456 }, .{ 0x3F, 0x800000, 1, 0x800000 }, .{ 0x2A, 0x123456, 7, 0 }, .{ 0x37, 0xEDCBAA, 0, 0xEDCBAA } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        var b = base;
+        b[0] = (b[0] & ~@as(u32, 0x3F << 25)) | c[0] << 25;
+        b[2] = (b[2] & ~@as(u32, 0xF << 6)) | c[2] << 6;
+        st.s[10] = c[1];
+        try emu.executeBundle(testing.allocator, &st, &b);
+        try testing.expectEqual(c[3], st.s[10]);
+        try testing.expectEqual(c[3] & 0xFFFF, st.r[13]);
+    }
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    var b = base;
+    b[0] = (b[0] & ~@as(u32, 0x3F << 25)) | 0x03 << 25;
+    b[2] |= 1 << 6;
+    st.s[10] = 0x800000;
+    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &b));
+}

@@ -3009,10 +3009,10 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
         1, 2, 3 => aguXrEval(fn_op, x_val, state.r[(w5 >> 22) & 0xF]),
         else => if (acp_dest != 0) return RunError.UnknownForm else 0,
     };
-    // AGU table "5" = x + i (fact 164).
+    // AGU table "5" = x + i (fact 164); 1225: every fn, measured with w3[18:15] = 0.
     if (dest_a != 0) {
-        if (fn_op != 5) return RunError.UnknownForm;
-        state.setA(dest_a, (x_val +% i_val) & M24);
+        if (fn_op != 5 and (w3 >> 15) & 0xF != 0) return RunError.UnknownForm;
+        state.setA(dest_a, x03AguSecond(fn_op, x_val, state.r[(w5 >> 22) & 0xF], i_val));
         // 1201: an x03.agu pin of A31 is an address stx stores through.
         if (dest_a == 31) state.a31_by = .agu;
     }
@@ -3023,6 +3023,25 @@ fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre:
     const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
     const jump_counter = (bundle[2] >> 28) & 1 == 1;
     if (ec_dest != 0) state.e[ec_dest] = if (jump_counter) 0 else (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
+}
+
+/// x03.agu's A<w3[14:10]> (1225): T[fn](x, r) + i over 16 bits.  fns 0-15 are agu_xr's
+/// period-6 table; 16 is x >> 1, 17 x, 18 r + 1, 19 r - 1, 20 -r, 22 r, 23 / 24 x - r, 25 0,
+/// and 21 / 26-31 subtract i from x instead of adding it.
+fn x03AguSecond(fn_op: u32, x: u32, r: u32, i: u32) u32 {
+    const v: u32 = switch (fn_op & 0x1F) {
+        16 => ((x & 0xFFFF) >> 1) +% i,
+        17 => x +% i,
+        18 => r +% 1 +% i,
+        19 => r -% 1 +% i,
+        20 => (0 -% r) +% i,
+        21, 26, 27, 28, 29, 30, 31 => x -% i,
+        22 => r +% i,
+        23, 24 => x -% r +% i,
+        25 => i,
+        else => |f| aguXrEval(f, x, r) +% i,
+    };
+    return v & 0xFFFF;
 }
 
 fn execX03Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -4449,6 +4468,16 @@ fn x18C3Rnd(a: u32, n: u32) RunError!u32 {
 fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
     const op = (w1 >> 15) & 7;
     const n = (w2 >> 6) & 0xF;
+    // 1227: op 7 with b = 0, whatever n (0, 1, 3, 7 measured): |a|, 0 or a by code.
+    if (op == 7 and b & M24 == 0) switch ((h >> 25) & 0x3F) {
+        0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F => return @as(u32, @intCast(@abs(sx24(a)))) & M24,
+        0x17, 0x19, 0x1E, 0x20, 0x21, 0x22, 0x26, 0x2A, 0x2C, 0x2D, 0x3B => return 0,
+        0x36...0x39 => return a & M24,
+        // 1227: with a < 0 these rows disagree with 642-644 (0x03-0x05 and 0x35 shift in zeros,
+        // 0x0A / 0x0C / 0x0F saturate, 0x16 / 0x18 pass a): refused until modelled.
+        0x03, 0x04, 0x05, 0x0A, 0x0C, 0x0F, 0x16, 0x18, 0x35 => if (sx24(a) < 0) return RunError.UnknownForm,
+        else => {},
+    };
     return switch ((h >> 25) & 0x3F) {
         // 777: 0x0E op 0 is a + b at every n; n only picks 776's p write.
         0x0E => if (op == 0) x18C3SlotAlu(op, a, b) else if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b),
@@ -5593,8 +5622,8 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             // 857: op 31 here is a | b (b = s<w1[19:16]>), not a.
             0xA => if (code == 31) a_val | b_val else x19ModeOp(code, a_val, 0, true),
             9 => null,
-            // 883: mode 0xE op 2 writes 0 (0x2CE, s9 <- 0); its other ops are unmeasured.
-            0xE => if (code == 2) 0 else return RunError.UnknownForm,
+            // 883: mode 0xE op 2 writes 0 (0x2CE, s9 <- 0); 1226 the rest of the table.
+            0xE => try x19ModeE(code, a_val, b_val),
             else => return RunError.UnknownForm,
         };
     };
@@ -5689,6 +5718,28 @@ fn x19AluX(state: *State, w2: u32, alu_dest: u32) RunError!struct { x: u32, muxe
         else => return RunError.UnknownForm,
     };
     return .{ .x = x, .muxed = muxed };
+}
+
+/// x19alu mode 0xE (1226), a = s<w2[21:18]>, b = s<w1[19:16]>, 24 bits.  Ops reading the
+/// unplaced constant 6 (8, 12-14, 16-21, 26, 30) and ops 22, 23, 31 are OPEN, refused.  Shifts
+/// by b go left for b < 0; magnitudes past 23 and rotations outside -23..23 are refused, except
+/// that b >= 24 empties the logical shifts (b = 0xA23 measured).
+fn x19ModeE(code: u32, a: i64, b: i64) RunError!i64 {
+    const ua: i64 = a & M24;
+    return switch (code) {
+        0, 1, 2, 27 => 0,
+        3 => -a,
+        4, 28 => @max(-(@as(i64, 1) << 23), @min((@as(i64, 1) << 23) - 1, -a)),
+        5, 7, 9, 11 => a,
+        6, 10 => if (a < 0) b else a,
+        15, 25 => if (b >= 24) 0 else if (b >= 0) ua >> @intCast(b) else if (code == 25) 0 else if (b > -24) (ua << @intCast(-b)) & M24 else RunError.UnknownForm,
+        24 => if (b > -24 and b < 24) blk: {
+            const k: u5 = @intCast(@mod(b, 24));
+            break :blk if (k == 0) ua else ((ua << k) | (ua >> @intCast(24 - @as(u6, k)))) & M24;
+        } else RunError.UnknownForm,
+        29 => if (a >= 0) -a else -(@as(i64, 1) << 23),
+        else => RunError.UnknownForm,
+    };
 }
 
 /// The x19alu ops in modes 8 and 0xA (fact 454, one operand pair): mode 0xA is mode 8

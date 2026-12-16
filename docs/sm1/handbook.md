@@ -224,6 +224,17 @@ measured a signed overflow. On signed overflow the class-05 `alu` sub (code 0x10
 while add wraps (§1209); x02's third slot wraps. Sub overflow elsewhere (other codes, other m,
 other units) is unmeasured and x17 refuses it. The other exceptions are listed below.
 
+- **x19alu mode 0xE (§1226)** is a 24-bit negate / select / shift / rotate table over a =
+  s<w2[21:18]>, b = s<w1[19:16]>, op head[9:5]: 0-2, 27 give 0; 3 -a (wraps); 4, 28 -a
+  saturated; 5, 7, 9, 11 a; 6, 10 a < 0 ? b : a; 15 a >> b logical (b < 0 shifts left), 25 the
+  same with b < 0 giving 0; 24 rotates left by b (right for b < 0); 29 a >= 0 ? -a : 0x800000.
+  Ops 8, 12-14, 16-21, 26 and 30 shift or select with a constant 6 from an unplaced bundle field,
+  and 22, 23, 31 are not understood: x17 refuses them.
+- **Absolute value (§1227).** x18 class 011 under op 7 with b = s0 gives |a| for codes 0x06,
+  0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F (n ignored); 0x17, 0x19, 0x1E, 0x20-0x22, 0x26, 0x2A,
+  0x2C, 0x2D, 0x3B give 0 and 0x36-0x39 a. R<w3[10:7]> takes the result's low 16 bits. With a < 0,
+  codes 0x03-0x05, 0x0A, 0x0C, 0x0F, 0x16, 0x18 and 0x35 under op 7 differ from §642-§644 and are
+  refused.
 - **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402; x16.mul
   #1 and #5 too, §1210); x02's
   low product saturates with it, to 0xFFFFFF, not 0 (§1183). Its
@@ -287,6 +298,11 @@ q = e<k>: q, q+1, y-q, q-y, y-q±1 (§636); AGU10B is AGU10Q with q = 0. They ho
 negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §149). agu_xr is the
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
 (§100, §157).
+
+**x03.agu's second A write (§1225).** A<w3[14:10]> <- T[fn](x = A<w3[4:0]>, r = R<w5[25:22]>)
++ i over 16 bits, all 32 fns w2[26:22] measured (with w3[18:15] = 0): fns 0-15 are agu_xr's
+period-6 table (x+1, x-1, x+r, x-r, -x, x); 16 is x >> 1 (a halving step), 17 x, 18 r+1, 19 r-1,
+20 -r, 22 r, 23 / 24 x-r, 25 0; 21 and 26-31 give x - i, the immediate subtracted.
 
 **Wrap-once modulo (§566-§568).** agu_xr's result can wrap once by a modulus register:
 `M = R<k>`, with k taken from a 4-bit field in the bundle (k = 0 means no wrap).
