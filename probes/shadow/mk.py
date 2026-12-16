@@ -5,7 +5,7 @@ slot files (the sweep's dump, ../sweep/mk.py layout): the zero x00 with only par
   p_sN     syllable N painted (N = 1..6)
   p_sNsM   syllables N and M painted
   p_sNbK   byte K of syllable N painted
-carry and count files, run with two arms (sm1run -n 2), read 512 bytes (to Y:0x7FF):
+carry and count files, run with a second arm (sm1run -2 0; -n reloads the blob each run), read 512 bytes (to Y:0x7FF):
   Every arm first adds 1 to Y:0x7F2 (s12, s13 as scratch), so 0x7F2 counts the arms that
   entered at q 0 without the replay list being reloaded in between.
   cnt: no flag; each arm counts, then runs the dump (no seeds) and halts.
