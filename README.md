@@ -122,6 +122,11 @@ Every form row in `src/isa.toml` cites the fact number (`fact N`) of the
 silicon measurement it was recovered from.  If a Samsung datasheet ever surfaces, mnemonics are
 fair game to rename.
 
+## Used by
+
+- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3 and ALAC decoders written in
+  x17 assembly, built and checked with `x17 image` and `x17 play`.
+
 ## Origin
 
 The ISA is measured on silicon with probe programs of our own; the numbered
