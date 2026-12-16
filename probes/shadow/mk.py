@@ -5,7 +5,10 @@ slot files (the sweep's dump, ../sweep/mk.py layout): the zero x00 with only par
   p_sN     syllable N painted (N = 1..6)
   p_sNsM   syllables N and M painted
   p_sNbK   byte K of syllable N painted
-carry files, run with two arms (sm1run -n 2):
+carry and count files, run with two arms (sm1run -n 2), read 512 bytes (to Y:0x7FF):
+  Every arm first adds 1 to Y:0x7F2 (s12, s13 as scratch), so 0x7F2 counts the arms that
+  entered at q 0 without the replay list being reloaded in between.
+  cnt: no flag; each arm counts, then runs the dump (no seeds) and halts.
   carry_paint / carry_zero: arm 1 sets the flag Y:0x7F0 to 1, seeds, then halts at q = 5 mod 8
   with the painted (or a zero) x00 as shadow bundle 1 and a zero x00 as bundle 2.  Arm 2 enters
   at q 0 again, reads the flag, and jumps to the sweep dump at q 0x800 without seeding: the dump
@@ -32,6 +35,7 @@ _spec.loader.exec_module(SW)
 PAINT = 0xB5B5B5B5
 HALT = [0x00000017, 0x31308000, 0xA0000000]
 FLAG = 0x7F0
+COUNT = 0x7F2
 ARM2 = 0x800
 PTST_S12 = 0x40000000 | 14 << 26 | 15 << 21 | 10 << 15 | 12 << 11 | 0x1E << 5 | 0x0D  # p14 <- s12 != 0
 
@@ -57,10 +61,29 @@ def slot_list():
     return out
 
 
+def count():
+    """Y:COUNT += 1 (lde e15 / ldy into s12, + s13 = 1, the st.y pair back)."""
+    w = K.asm("lde e15, #%#x" % COUNT) + [K.NOP] + K.asm("ldy s12, e15") + [K.NOP, K.NOP]
+    return w + K.asm("ldi s13, #1", "alu s12, s12, s13, #14") + [K.NOP] + K.store(12, COUNT) + [K.NOP]
+
+
+def zero_runs(body, addrs):
+    """The replay list body with a 4-byte zero run in front for each Y address (even)."""
+    n = struct.unpack_from("<I", body)[0]
+    runs = b"".join(struct.pack("<III", 0x22038000 + 2 * a, 4 | 4 << 28, 0) for a in addrs)
+    return struct.pack("<I", n + len(addrs)) + runs + body[4:]
+
+
+def counted(index):
+    w = count() + SW.mark(SW.INDEX, index) + SW.dump() + K.asm("x17.halt")
+    return zero_runs(K.lanes_bin(dict(enumerate(w))), [COUNT])
+
+
 def carry(shadow1, index):
     q = {}
-    entry = K.asm("lde e15, #%#x" % FLAG) + [K.NOP] + K.asm("ldy s12, e15") + [K.NOP, K.NOP, PTST_S12]
-    entry += K.asm("jmp #3, #14, %d" % (ARM2 - len(entry))) + [K.NOP, K.NOP]
+    entry = count() + K.asm("lde e15, #%#x" % FLAG) + [K.NOP] + K.asm("ldy s12, e15") + [K.NOP, K.NOP, PTST_S12]
+    entry += K.asm("jmp #3, #14, %d" % (ARM2 - len(entry)))
+    entry += [K.NOP, K.NOP]
     arm1 = SW.mark(SW.INDEX, index) + SW.mark(SW.MARK, 0xBAD) + K.asm("ldi s15, #1")
     arm1 += K.store(15, FLAG) + K.seeds() + [K.NOP, K.NOP]
     w = entry + arm1
@@ -71,10 +94,7 @@ def carry(shadow1, index):
         q[i] = x
     for i, x in enumerate(SW.dump() + K.asm("x17.halt")):
         q[ARM2 + i] = x
-    body = K.lanes_bin(q)
-    n = struct.unpack_from("<I", body)[0]
-    flag_run = struct.pack("<II", 0x22038000 + 2 * FLAG, 4 | 4 << 28) + struct.pack("<I", 0)
-    return struct.pack("<I", n + 1) + flag_run + body[4:]
+    return zero_runs(K.lanes_bin(q), [FLAG, COUNT])
 
 
 def main(out):
@@ -90,6 +110,10 @@ def main(out):
             with open(os.path.join(out, name + ".bin"), "wb") as g:
                 g.write(carry(sh, i))
             f.write("%d %s %s\n" % (i, name, " ".join("%08x" % x for x in sh)))
+        i += 1
+        with open(os.path.join(out, "cnt.bin"), "wb") as g:
+            g.write(counted(i))
+        f.write("%d cnt\n" % i)
 
 
 if __name__ == "__main__":
