@@ -1,7 +1,8 @@
 """Calibration: where do X stores land for the host under sm1run -H?
 
 The first kits stored results with stx through lda A17 and read X back at 0x22030000 + 4a
-(chapter 2's map): every readback was 0 although the runs halted.  This file stores markers
+(chapter 2's map): every readback was 0 although the runs halted.  Answer: X lands as mapped;
+the host's post-run restore zero-fills X before a separate -r read (read it with sm1run -w).  This file stores markers
 through each path and halts; dump 0x22020000..0x2203FFFF and look for them.
 
   X:[A17 = 0x280] <- 0xC1A280   (lda A17, stx)           map says 0x22030A00
