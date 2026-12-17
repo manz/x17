@@ -10172,6 +10172,7 @@ test "a k = 1 stop under p1 followed by 1259's four words stores four times and 
         try testing.expectEqual(@as(u32, 0xA), st.s[10]);
         try testing.expect(st.halted);
         try testing.expectEqual(@as(?usize, null), st.spin_at);
+        try testing.expectEqual(@as(u8, 0), st.p[1]); // 1284
     }
 }
 
@@ -10345,7 +10346,7 @@ test "be0411d6 140504a0 d3400200 writes s4 <- s9 | s10 (1282)" {
     }
 }
 
-test "00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 (mk36)" {
+test "00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 (1285)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[3] = 0x323;
@@ -10353,4 +10354,16 @@ test "00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 (mk36)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00800036, 0x36006000, 0x00004638 });
     try testing.expectEqual(@as(u32, 0), st.s[3]);
     try testing.expectEqual(@as(u32, 1), st.s[4]);
+}
+
+test "3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- 0x1791 (1286)" {
+    for ([_][3]u32{ .{ 0x823, 0x123, 0x923 }, .{ 0xFFFA88, 0xFFE351, 0xFFFBD9 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[8] = c[0];
+        st.s[1] = c[1];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x3E02F230, 0xE02014C3 });
+        try testing.expectEqual(c[2], st.s[8]);
+        try testing.expectEqual(@as(u32, 0x1791), st.e[6]);
+    }
 }
