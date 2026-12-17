@@ -381,9 +381,11 @@ unknown.
   nothing and never completes (fact 98's "next run wedges"). So a decoder that must restart at its
   entry each packet ends with a plain halt; one that yields continues where it stopped. x17
   models the resume, and refuses a +0x984 arm after a yield (ArmAfterYield).
-- **Jumps:** relative on a predicate (§83, §94), or absolute (mode 4, §310). Two delay slots.
-  `call LABEL` is jmp mode 4: one syllable, the label's absolute q, opening the link an x00
-  control 5 returns through (§967, §1042), against seven for `x00.ctl #(L - entry), #4`.
+- **Jumps:** relative on a predicate (§83, §94), or a call (mode 4, §310). Two delay slots.
+  `call LABEL` is jmp mode 4: one syllable, landing at the arm's base (the +0x988 entry, 0 under
+  pass 1) + its field, like x00 control 4 (§888, §1257; §1042's absolute reading is retracted).
+  The assembler writes LABEL minus the pass's entry. It opens the link an x00 control 5 returns
+  through (§967), against seven syllables for `x00.ctl #(L - entry), #4`.
 - **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
   opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
   17 always jumps to q + imm; 19 and 23 jump on p set; 14 jumps on p set and, on p clear, falls

@@ -3383,12 +3383,13 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         @as(i32, @intCast(off_bits));
     const mode: u32 = (head >> 21) & 0x1F;
     // 310, 967: mode 4 calls imm[20:5] whatever p holds, after two delay bundles; an x00
-    // control 5 returns past them.  1042: absolute, not the arm's base + imm (live runs 0x1EE1
-    // from 0x2BC's imm 0x1EE1 in the decode arm; 967's frame had base 0).  An open link is
+    // control 5 returns past them.  1257 (retracting 1042's absolute reading): the target is
+    // the arm's base (+0x988 entry, 0 under pass 1) + imm, like x00 control 4 (888); a decode
+    // arm entered at 0x18 calling imm 0x200 / 0x400 landed at 0x218 / 0x418.  An open link is
     // replaced.
     if (mode == 4) {
         if (state.call_pending) return RunError.UnknownForm;
-        const target: usize = off_bits;
+        const target: usize = state.call_base + off_bits;
         state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
         state.call_pending = true;
         state.call_pending_moves = true;
@@ -10344,7 +10345,7 @@ test "0x2B5's x16 loads A4 with its immediate (fact 1041)" {
     try testing.expectEqual(@as(u32, 0x14A9), state.a[4]);
 }
 
-test "a jmp mode 4 call is absolute and replaces an open link (fact 1042)" {
+test "a jmp mode 4 call lands at the arm's base + imm and replaces an open link (1042, 1257)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.link = 0xCFE;
@@ -10352,7 +10353,7 @@ test "a jmp mode 4 call is absolute and replaces an open link (fact 1042)" {
     state.call_base = 0x100;
     try executeBundle(testing.allocator, &state, &.{0x4083dc2b});
     try testing.expect(state.call_pending);
-    try testing.expectEqual(@as(?i32, 0x1EE1 - 0x2BC), state.pending_jmp_offset);
+    try testing.expectEqual(@as(?i32, 0x100 + 0x1EE1 - 0x2BC), state.pending_jmp_offset);
 }
 
 test "0x1EE9's x04 loads s5 from X:[A8] and steps A3 into R5 (fact 1044)" {
