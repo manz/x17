@@ -101,6 +101,8 @@ pub const Error = emu.RunError || error{
     /// The program wrote a buffer the host still owned (MEASURED failure:
     /// with the ring full the hand-back stalls).
     OverwroteOwnedBuffer,
+    /// Not returned by `feed`: `play` reports a run that ended spinning (1254) as this.
+    Spin,
 };
 
 /// A configure mode's descriptor table (facts 960, 961, 1188); see asm.memmap.
@@ -170,7 +172,16 @@ pub const Host = struct {
     }
 
     /// `waiting`: the run read past the queued bits and waits for the next packet (784).
-    pub const Report = struct { bundles: usize, units: usize, waiting: bool = false };
+    /// `spin_at`: the engine spins at that stop (1254) and stays running until `reset`; a
+    /// later `feed` queues its packet and runs nothing.
+    pub const Report = struct { bundles: usize, units: usize, waiting: bool = false, spin_at: ?usize = null };
+
+    /// An engine reset: the only thing that ends a spin (1254).  Everything else the engine
+    /// holds is left as it stands.
+    pub fn reset(self: *Host) void {
+        self.state.spin_at = null;
+        self.state.silent_stop = false;
+    }
 
     /// Queue a packet on the input stream without arming a run (945: feed 1 arms nothing).
     pub fn queue(self: *Host, packet: []const u8) Error!void {
@@ -193,6 +204,8 @@ pub const Host = struct {
             self.state.request_waited_at = null;
         }
         try self.state.queueStream(self.gpa, packet);
+        // 1254: a spinning engine takes neither the packet nor the arm.
+        if (self.state.spin_at) |q| return .{ .bundles = 0, .units = 0, .spin_at = q };
 
         const guard = try self.snapshotOwned();
         defer self.gpa.free(guard);
@@ -209,6 +222,7 @@ pub const Host = struct {
         const bundles = try emu.runFrom(self.gpa, &self.state, program, start, self.cfg.max_bundles);
         const ended = self.restart_each and self.state.stream_starved and self.state.packet_end_at == self.state.pc;
         if (self.state.stream_starved and !ended) self.resume_at = self.state.pc;
+        if (self.state.spin_at) |q| return .{ .bundles = bundles, .units = 0, .spin_at = q };
         if (!self.state.halted and self.resume_at == null and !ended) return error.NoStop;
 
         for (guard) |g| {
@@ -521,4 +535,21 @@ test "every packet starts in lane 0, not the last run's halt lane" {
     defer fresh.deinit();
     _ = try fresh.feed(prog, &.{});
     try testing.expectEqual(fresh.state.cur_lane, h.state.cur_lane);
+}
+
+test "a k = 1 stop under p1 spins: feed reports it, later feeds run nothing, reset ends it (1254)" {
+    const prog = [_]u32{ 0x00000017, 0x20010109, 0x60003800, 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    var h = try Host.init(testing.allocator, .{});
+    defer h.deinit();
+    h.state.p[1] = 1;
+    const r = try h.feed(&prog, &.{1});
+    try testing.expectEqual(@as(?usize, 0), r.spin_at);
+    const again = try h.feed(&prog, &.{2});
+    try testing.expectEqual(@as(?usize, 0), again.spin_at);
+    try testing.expectEqual(@as(usize, 0), again.bundles);
+    h.reset();
+    h.state.p[1] = 0;
+    const after = try h.feed(&prog, &.{3});
+    try testing.expectEqual(@as(?usize, null), after.spin_at);
+    try testing.expect(h.state.halted);
 }

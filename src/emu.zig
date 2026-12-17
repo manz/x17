@@ -130,6 +130,10 @@ pub const State = struct {
     arm_now: bool = false,
     /// Set when a run ended at such a stop: the host sees a wedge, not a halt.
     silent_stop: bool = false,
+    /// 1254: the stop form with k = 1 under p1 does not end: the engine stays running, cycling
+    /// over the stop and its two shadow bundles (+0xC10 0x10000 | q..q+4), with no completion;
+    /// a queued packet and a +0x98C arm do not release it, a reset does.  The stop's q.
+    spin_at: ?usize = null,
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,
@@ -6604,6 +6608,8 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         if (stops and ec_dest == k) state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
     }
     if (stops) state.stop_now = true;
+    // 1254: k = 1 under p1 spins rather than wedging (782 was another k).
+    if (stops and s1 & 7 == 1) state.spin_at = state.pc;
 }
 
 /// x17sty stop form under S2[3:1] = 101 (fact 908): v = op S2[10:8] of s<S2[28:25]> goes to
