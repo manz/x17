@@ -1219,6 +1219,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (s2_class == 0b110 and s1_class16 == 1) return execX16Mac(state, bundle);
         if (s2_class == 0b100) return execX16Agu100(state, bundle);
         if (bundle[1] & 0xFF00FFFF == 0 and bundle[2] & 0xFFF7FFF0 == 0xE0370000) return x16YSave(gpa, state, bundle);
+        // mk26: 0002f1b6 40140000 e0376101 (S1[30] set) is the same save: Y:[e1] <- s1, then
+        // e1 <- #h[20:5] = 0x178D, under two seed sets.  Only that word.
+        if (head == 0x0002F1B6 and bundle[1] == 0x40140000 and bundle[2] == 0xE0376101) return x16YSave(gpa, state, bundle);
         // 783: head[31] with head[30:25] 0x20-0x22, S1 class 000 with S1[18]: the stream read.
         const code16: u32 = (head >> 25) & 0x3F;
         if (s2_class == 0b111 and s1_class16 == 0 and head >> 31 == 1 and code16 >= 0x20 and code16 <= 0x22 and (bundle[1] >> 18) & 1 == 1) return execStreamRead(state, bundle);

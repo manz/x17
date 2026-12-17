@@ -10257,3 +10257,15 @@ test "a stop with its S2[1] store moves e<S1[16:15]> to head[20:5] for its shado
     try testing.expectEqual(@as(?u32, 0x800), st.y_mem.get(0xFDFF));
     try testing.expectEqual(@as(u32, 0xFDFF), st.e[1]);
 }
+
+test "0002f1b6 40140000 e0376101 saves s1 at Y:[e1] and loads e1 <- 0x178D (mk26)" {
+    for ([_]u32{ 0x123, 0xFFE351 }) |s1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = 0x7F8;
+        st.s[1] = s1;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x0002F1B6, 0x40140000, 0xE0376101 });
+        try testing.expectEqual(@as(?u32, s1 & 0xFFFF), st.y_mem.get(0x7F8));
+        try testing.expectEqual(@as(u32, 0x178D), st.e[1]);
+    }
+}
