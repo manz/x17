@@ -943,3 +943,7 @@ ld0e.sen   2   0xC400000E   0xE02500C0
 # opening the link an x00 control 5 returns through.  The target is absolute, not relative:
 # a label gives its own q.
 call       1   0x4080000B
+
+# ret: jmp mode 5 (1248), a return to the link a call opened, after two delay bundles, whatever
+# p holds; modes 6 and 7 do the same.
+ret        1   0x40A0000B

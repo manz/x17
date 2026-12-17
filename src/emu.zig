@@ -3394,7 +3394,26 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         }
         return;
     }
+    // 1248: modes 5, 6, 7 return like x00 control 5 (911), whatever p holds (p5 clear and set):
+    // back past a mode-4 call's two delay slots, emptying the link.  A return with no link open
+    // is unmeasured on this form: refused.
+    if (mode >= 5 and mode <= 7) {
+        const back = state.link orelse return RunError.UnknownForm;
+        state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
+        state.link = null;
+        state.call_pending_moves = true;
+        return;
+    }
+    // 1248: mode 14 jumps on p set; on p clear it falls through and arms the halt deadline (it
+    // parked 0x18 on, as 8 / 10 / 13 did).
+    if (mode == 14) {
+        if (p_val != 0) state.pending_jmp_offset = off_signed else state.arm_now = true;
+        return;
+    }
     const taken: bool = switch (mode) {
+        // 1248: 17 always jumps to q + imm; 19 and 23 jump on p set (p clear falls through).
+        17 => true,
+        19, 23 => p_val != 0,
         1 => true,
         2 => p_val == 0,
         // 982: mode 22 is mode 3's relative jump on p set, two slots.

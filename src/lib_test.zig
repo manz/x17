@@ -10010,3 +10010,32 @@ test "jmp mode 15 taken lands at q + imm and a halt soon after yields; ldi2's S[
     try emu.executeBundle(gpa, &s3, &b);
     try testing.expect(!s3.end_pending);
 }
+
+test "ret (jmp mode 5) returns past a mode-4 call's delay slots; 17 / 19 / 23 / 14 jump on q + imm (1248)" {
+    const gpa = testing.allocator;
+    const nop: u32 = 0x40000005;
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    // q0 call q10; q1, q2 slots; q3 ldi s12 (the return point); q4 halt.
+    var prog: [16]u32 = @splat(nop);
+    prog[0] = 0x4080000B | 10 << 5;
+    prog[3] = (try asm_mod.assembleOne("ldi s12, #0x111")).slice()[0];
+    @memcpy(prog[4..7], &halt);
+    prog[10] = (try asm_mod.assembleOne("ldi s11, #0x222")).slice()[0];
+    prog[11] = (try asm_mod.assembleOne("ret")).slice()[0];
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
+    try testing.expectEqual([2]u32{ 0x222, 0x111 }, [2]u32{ st.s[11], st.s[12] });
+    try testing.expectEqual(@as(?usize, null), st.link);
+    // A return with no link open is refused.
+    var s2 = emu.State{};
+    defer s2.deinit(gpa);
+    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &s2, &.{0x40A0000B}));
+    for ([_][3]u32{ .{ 17, 0, 1 }, .{ 19, 0, 0 }, .{ 19, 1, 1 }, .{ 23, 1, 1 }, .{ 14, 1, 1 } }) |c| {
+        var s3 = emu.State{};
+        defer s3.deinit(gpa);
+        s3.p[5] = @intCast(c[1]);
+        try emu.executeBundle(gpa, &s3, &.{0x4000000B | 5 << 26 | c[0] << 21 | 6 << 5});
+        try testing.expectEqual(@as(?i32, if (c[2] == 1) 6 else null), s3.pending_jmp_offset);
+    }
+}

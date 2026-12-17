@@ -3442,3 +3442,10 @@ Calls the subroutine at an absolute program address after two delay slots, openi
 |---|---|---|---|
 | target | imm | head | [20:5] |
 
+### `ret`
+
+Returns to the address after the last call's delay slots, after two delay slots of its own.
+
+- Syllables: 1
+- Base: `40a0000b`
+
