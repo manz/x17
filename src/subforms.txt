@@ -582,7 +582,7 @@ x16.xs     3   0x00000016   0x04040000   0x40001000
 # x16.stx: S2 class 001 X store, S2[3:2] = 11 (fact 209 / own-x16stx).
 x16.stx    3   0x00000016   0x00000020   0x2000000C
 
-# x16.st2: S1 class 011, S2 class 111, X and Y stores (fact 214).
+# x16.st2: S1 class 011 (or 100 with S1[27:0] = 0x0040000, 1250), S2 class 111, X and Y stores (fact 214).
 x16.st2    3   0x00000016   0x00040000   0xE0056000
 
 # x16.agumul: S1 class 100, S2 class 101 multiply (fact 212).
