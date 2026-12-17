@@ -10120,3 +10120,26 @@ test "the stop form with k = 1 spins under p1 and falls through without it (1254
         try testing.expectEqual(p1 == 0, st.halted);
     }
 }
+
+test "x0e sign-extends its head immediate and reads its head register old as A or B (1255)" {
+    const T = struct { line: []const u8, h: u4, hv: u32, o: u4 = 0, ov: u32 = 0, d: u4, dv: u32, hout: u32 };
+    for ([_]T{
+        .{ .line = "x0e s15, #8, #7, s9, s15, s10, #0, #1, #1", .h = 15, .hv = 0xFFFFF8, .o = 10, .ov = 0x400000, .d = 9, .dv = 0x7FFFFF, .hout = 8 },
+        .{ .line = "x0e s15, #8, #7, s9, s15, s10, #0, #1, #1", .h = 15, .hv = 3, .o = 10, .ov = 0xFFEDCC, .d = 9, .dv = 0xFFFDBA, .hout = 8 },
+        .{ .line = "x0e s10, #16, #0xe, s8, s11, s10, #0, #1, #1", .h = 10, .hv = 0x7FFFF0, .o = 11, .ov = 0x20, .d = 8, .dv = 0x800010, .hout = 0x10 },
+        .{ .line = "x0e s12, #0x6363, #0xe, s9, s12, s12, #0, #1, #1", .h = 12, .hv = 0x400001, .d = 9, .dv = 0x800002, .hout = 0x6363 },
+        .{ .line = "x0e s4, #0xffff, #0xe, s9, s1, s2, #0, #1, #1", .h = 4, .hv = 0x123, .d = 9, .dv = 0x346, .hout = 0xFFFFFF },
+        .{ .line = "x0e s5, #0x8435, #0xe, s9, s1, s2, #0, #1, #1", .h = 5, .hv = 0, .d = 9, .dv = 0x346, .hout = 0xFF8435 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x123;
+        st.s[2] = 0x223;
+        st.s[c.h] = c.hv;
+        if (c.o != 0) st.s[c.o] = c.ov;
+        const b = try asm_mod.assembleOne(c.line);
+        try emu.executeBundle(testing.allocator, &st, b.slice());
+        try testing.expectEqual(c.dv, st.s[c.d]);
+        try testing.expectEqual(c.hout, st.s[c.h]);
+    }
+}
