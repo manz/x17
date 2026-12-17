@@ -1123,6 +1123,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (low5 == 0x08 and (head >> 29) == 0b010 and (head >> 5) & 0x30 == 0x30) {
         return execStk(gpa, state, head);
     }
+    // 1244: class 010 with op [10:5] = 0x11 or 0x13 (stk's class, not its 0x30 + k) changed no
+    // s, e, R or A, no Y at e1 / e3, cleared no p and did not jump (s field 0 and 5).
+    if (low5 == 0x08 and (head >> 29) == 0b010 and ((head >> 5) & 0x3F == 0x11 or (head >> 5) & 0x3F == 0x13)) return;
     // Every measured br has h[31:30] = 00; 0x6AF (c0400668, h[31:30] = 11) read as one jumped
     // +0x800 into the wrong path, so other classes are refused until measured.
     if (low5 == 0x08) {
@@ -1767,6 +1770,20 @@ fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
             0 => switch (w5 >> 30) {
                 3 => (h >> 11) & 0xFFFF,
                 2 => (try x02RFromX3(state, bundle)) & 0xFFFF, // 594
+                // 1242: 01 is the multiply's low half, (s<w2[4:1]> * s<w2[8:5]>)[15:0], doubled
+                // unless w1[17] (0x113's x02, three seed sets); with w5[17] it also lands in
+                // e<w1[6:3]>, as the Y side does (863).
+                1 => blk: {
+                    // s0 as a multiply input is not always 0 (1213): unmeasured here, refused.
+                    if ((w2 >> 1) & 0xF == 0 or (w2 >> 5) & 0xF == 0) return RunError.UnknownForm;
+                    const v = productLow(state.s[(w2 >> 1) & 0xF], state.s[(w2 >> 5) & 0xF], w1);
+                    if ((w5 >> 17) & 1 == 1 and (w1 >> 3) & 0xF != 0) {
+                        if ((w4 >> 2) & 1 == 1) return RunError.UnknownForm;
+                        c.e_dest = (w1 >> 3) & 0xF;
+                        c.e_val = v;
+                    }
+                    break :blk v;
+                },
                 0 => blk: {
                     const v = x02YSide(state, bundle) & 0xFFFF;
                     c.yd = v;
@@ -5355,6 +5372,15 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         state.e[2] = (state.e[2] +% 1) & 0xFFFF;
         return;
     }
+    // 1245: 0x3B3's x19 (00000019 5ad00000 04040000 a2000037) stores s6's low 16 bits at Y:[e1]
+    // whatever p14 holds, and on p14 jumps to q + w1[31:18] (+0x16B4, relative: bundle at q 0xA4,
+    // 0xE4, 0x1A5) whatever s, e, A, R hold.  Delay slots as every jump's (fact 94).  Which fields
+    // name s6, e1 and p14 is unsplit: only that word.
+    if (bundle[0] == 0x00000019 and bundle[1] == 0x5AD00000 and bundle[2] == 0x04040000 and bundle[3] == 0xA2000037) {
+        state.putY(gpa, state.e[1], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
+        if (state.p[14] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0x3FFF);
+        return;
+    }
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
         return execX19Ld(gpa, state, bundle);
     }
@@ -8711,7 +8737,7 @@ fn execAset0b(state: *State, head: u32) RunError!void {
     const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & 0xFFFF;
     // 862: [19] = 1 turns the A write off.
     const a_on = (head >> 19) & 1 == 0;
-    if (a_on and dest_a != 0 and a_val & 0x8000 != 0) return RunError.UnknownForm;
+    // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
     if (dest_r != 0) state.r[dest_r] = v;
