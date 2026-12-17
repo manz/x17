@@ -10042,6 +10042,7 @@ test "ret (jmp mode 5) returns past a mode-4 call's delay slots; 17 / 19 / 23 / 
 
 test "x02 mode 1 sets p1 with fn 0 on A0, stores X:[A1] <- s3 and loads head[26:11] sign-extended (1249)" {
     const w = [_]u32{ 0xFFFFF802, 0x60000007, 0x00002000, 0x80800000, 0x00024808, 0x00000E00 };
+    // The kit's A0 values never landed: A0 reads 0 (lda A0 is dropped), so only R0 and p varied.
     for ([_]struct { a0: u32, r0: u32, p: u8 }{ .{ .a0 = 0, .r0 = 0, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 0 }, .{ .a0 = 0x1480, .r0 = 0, .p = 0 }, .{ .a0 = 0, .r0 = 1, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 1 } }) |c| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
@@ -10080,4 +10081,27 @@ test "26a08694 9203a100 writes s5 <- R13, zero-extended (1251)" {
         try testing.expectEqual(r, st.s[5]);
         try testing.expectEqual(@as(u8, 0), st.p[1]);
     }
+}
+
+test "01a2f2b7 020c0000 80500604 writes s13 <- A1 and nothing else (1252)" {
+    for ([_]u32{ 0x210, 0x427 }) |a1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(1, a1);
+        st.s[13] = 0xD23;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x01A2F2B7, 0x020C0000, 0x80500604 });
+        try testing.expectEqual(a1, st.s[13]);
+        try testing.expectEqual(a1, st.readA(1));
+    }
+}
+
+test "a jmp mode-4 call arms no halt deadline: a halt 26 words after it ends plainly (1253)" {
+    const gpa = testing.allocator;
+    var prog: [64]u32 = @splat(0x40000005);
+    prog[0] = 0x4080000B | 8 << 5;
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    @memcpy(prog[8 + 24 .. 8 + 27], &halt);
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
 }
