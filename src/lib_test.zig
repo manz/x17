@@ -10281,3 +10281,31 @@ test "16604014 72182cb0 writes s3 <- 0x200 and p11 <- (-s3 even) (1275)" {
         try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[11]);
     }
 }
+
+test "a bcc whose first delay slot is 4 syllables lands 2 further (1276)" {
+    const gpa = testing.allocator;
+    for ([_]struct { head: u32, want: u32 }{ .{ .head = 0xCA0101D0, .want = 25 }, .{ .head = 0x8A0101D0, .want = 26 } }) |c| {
+        // 16 one-syllable s10 += s13, the bcc (p10, -3), x18.pclr p10 and a nop, then a halt.
+        var prog: [32]u32 = @splat(0x740551C5);
+        prog[16] = c.head;
+        prog[17] = 0x000501FD;
+        prog[18] = 0x1C000018;
+        prog[19] = 0x00000000;
+        prog[20] = 0x00014022;
+        prog[21] = 0xCC114001;
+        prog[22] = 0x40000005;
+        prog[23] = 0x40000005;
+        prog[24] = 0x40000005;
+        prog[25] = 0x00000017;
+        prog[26] = 0x31308000;
+        prog[27] = 0xA0000000;
+        prog[28] = 0x40000005;
+        prog[29] = 0x40000005;
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.s[13] = 1;
+        st.p[10] = 1;
+        _ = try emu.runFrom(gpa, &st, &prog, 0, 200);
+        try testing.expectEqual(c.want, st.s[10]);
+    }
+}

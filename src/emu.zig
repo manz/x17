@@ -3409,7 +3409,14 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // p0 is always true (fact 111 / own-bcc-fwd).  Head bit 30 adds 1 to the target (1078:
     // 0x1D8A's head with only bit 30 kept lands W - 3, the plain head W - 4).
     const plus: i32 = @intCast((h >> 30) & 1);
-    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus;
+    // 1276: a first delay slot wider than two syllables moves the target on by its excess
+    // (a 4-syllable slot: + 2, mk29 and a decoder loop's 0x30E; 1- and 2-syllable slots: + 0,
+    // own-bcc-fwd / -back / -slots).
+    const slot1: i32 = blk: {
+        const w = (state.syllableAt(state.cur_prog, state.bundle_end + 1) catch null) orelse break :blk 0;
+        break :blk @max(0, @as(i32, bundleLen(w) orelse 1) - 2);
+    };
+    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus + slot1;
 }
 
 fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
