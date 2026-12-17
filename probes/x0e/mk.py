@@ -3,10 +3,12 @@
 x0e (fact 221) is measured at code 0x0E (add) and 0x10 (sub), m = 0, mux 1 (head <- #imm) and
 mux 7 (own-psel-imm / -sub / -r).  Here each file is one code (0x23 skipped: another form) at
 m = 0, mux 1, and five 24-bit operand pairs (s1 = a, s2 = b, loaded wide).  Per pair i:
-  x0e s7, #0x1a5, #code, s5, s1, s2, #0, #1, #0   -> slot 3i     (S[18] = 0)
-  x0e s8, #0x1a5, #code, s9, s1, s2, #0, #1, #1   -> slot 3i + 1 (S[18] = 1), s9's value
-  alu s6, s1, s2, #code                           -> slot 3i + 2
-then s7 and s8 (both should be 0x1A5) in slots 15 and 16.  Read 68 bytes.
+  x0e s8, #0x1a5, #code, s9, s1, s2, #0, #1, #1   -> slot 2i      (S[18] = 1, as 221's gates)
+  alu s6, s1, s2, #code                           -> slot 2i + 1
+then s8 (0x1A5 if the head write lands) in slot 10.  Read 44 bytes.
+The first run (e0b4710) also ran S[18] = 0 first and every file hung at that bundle (q 0x52):
+s18z_a / s18z_b take it apart: s18z_a is the code-0x0E x0e with S[18] = 0 alone after the seeds
+(expected to hang), s18z_b the same bundle with S[18] = 1 (expected to run; slot 0 = s5).
 
     python3 -I mk.py [OUTDIR]
 """
@@ -24,11 +26,15 @@ def words(code):
     w = K.seeds()
     for i, (a, b) in enumerate(PAIRS):
         w += K.asm(*(K.load24(1, a) + K.load24(2, b))) + [K.NOP]
-        w += K.asm("x0e s7, #0x1a5, #%#x, s5, s1, s2, #0, #1, #0" % code,
-                   "x0e s8, #0x1a5, #%#x, s9, s1, s2, #0, #1, #1" % code,
+        w += K.asm("x0e s8, #0x1a5, #%#x, s9, s1, s2, #0, #1, #1" % code,
                    "alu s6, s1, s2, #%d" % code) + [K.NOP]
-        w += K.out_s(5, 3 * i) + K.out_s(9, 3 * i + 1) + K.out_s(6, 3 * i + 2)
-    return w + K.out_s(7, 15) + K.out_s(8, 16)
+        w += K.out_s(9, 2 * i) + K.out_s(6, 2 * i + 1)
+    return w + K.out_s(8, 10)
+
+
+def s18z(bit):
+    w = K.seeds() + K.asm("x0e s7, #0x1a5, #0xe, s5, s1, s2, #0, #1, #%d" % bit) + [K.NOP]
+    return w + K.out_s(5, 0) + K.out_s(7, 1)
 
 
 def main(out):
@@ -39,6 +45,9 @@ def main(out):
                 continue
             K.write(out, "x0e_%02x" % code, words(code))
             f.write("x0e_%02x code %#x\n" % (code, code))
+        for tag, bit in (("a", 0), ("b", 1)):
+            K.write(out, "s18z_" + tag, s18z(bit))
+            f.write("s18z_%s S[18] = %d\n" % (tag, bit))
 
 
 if __name__ == "__main__":
