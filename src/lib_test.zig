@@ -10184,6 +10184,67 @@ test "0102f2d7 020c0000 80500604 writes s8 <- A1, as 1252's word writes s13 (mk1
     }
 }
 
+test "ad0101d7 180020a5 c2010040 counts e1 down into p10 (1263)" {
+    for ([_]struct { e1: u32, e1n: u32, p10: u8 }{ .{ .e1 = 0x7F8, .e1n = 0x7F7, .p10 = 1 }, .{ .e1 = 1, .e1n = 0, .p10 = 0 }, .{ .e1 = 0, .e1n = 0xFFFF, .p10 = 0 }, .{ .e1 = 0x8000, .e1n = 0x7FFF, .p10 = 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = c.e1;
+        st.s[1] = 0x123;
+        st.setA(11, 0x2B0);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xAD0101D7, 0x180020A5, 0xC2010040 });
+        try testing.expectEqual(c.e1n, st.e[1]);
+        try testing.expectEqual(c.p10, st.p[10]);
+        try testing.expectEqual(@as(u32, 0x123), st.s[2]);
+        try testing.expectEqual(@as(u32, 0x2B1), st.readA(11));
+    }
+}
+
+test "00200010 60848030 zeroes s1 and e6; 00000010 a0062220 steps e1 down (1272)" {
+    for ([_]u8{ 0, 1 }) |p| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x123;
+        st.e[6] = 0x1060;
+        st.p[9] = p;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00200010, 0x60848030 });
+        try testing.expectEqual(@as(u32, 0), st.s[1]);
+        try testing.expectEqual(@as(u32, 0), st.e[6]);
+    }
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x1010;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000010, 0xA0062220 });
+    try testing.expectEqual(@as(u32, 0x100F), st.e[1]);
+}
+
+test "the x16 jump 00008496 0b000006 00003c00 is taken iff p11 (1271)" {
+    for ([_]u8{ 0, 1 }) |p11| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        for (1..16) |k| st.p[k] = 1 - p11;
+        st.p[11] = p11;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00008496, 0x0B000006, 0x00003C00 });
+        try testing.expectEqual(if (p11 == 1) @as(?i32, 0x1E) else null, st.pending_jmp_offset);
+    }
+}
+
+test "1ca01016 00145350 e61a2b00 sets e1 <- 0x80 (1270, 1273)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x2E82;
+    st.s[3] = 0xA154;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA01016, 0x00145350, 0xE61A2B00 });
+    try testing.expectEqual(@as(u32, 0x80), st.e[1]);
+}
+
+test "1d201016 00145590 ea1a2b00 sets e1 <- 0x80 like 0x2FE's word (1273)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x10A2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 });
+    try testing.expectEqual(@as(u32, 0x80), st.e[1]);
+}
+
 test "a stop with its S2[1] store moves e<S1[16:15]> to head[20:5] for its shadow (1262)" {
     const gpa = testing.allocator;
     var st = emu.State{};
