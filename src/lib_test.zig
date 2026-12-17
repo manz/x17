@@ -10172,3 +10172,14 @@ test "a k = 1 stop under p1 followed by 1259's four words stores four times and 
         try testing.expectEqual(@as(?usize, null), st.spin_at);
     }
 }
+
+test "0102f2d7 020c0000 80500604 writes s8 <- A1, as 1252's word writes s13 (mk18)" {
+    for ([_]u32{ 0x210, 0x427, 0xFFA1 }) |a1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(1, a1);
+        st.s[8] = 0x823;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x0102F2D7, 0x020C0000, 0x80500604 });
+        try testing.expectEqual(a1, st.s[8]);
+    }
+}
