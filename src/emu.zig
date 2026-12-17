@@ -126,6 +126,8 @@ pub const State = struct {
     /// Set by an x17sty stop form (648, 667): the run ends after this bundle, no bundle after
     /// it runs and no completion rises.
     stop_now: bool = false,
+    /// 1247: a taken jmp mode 12 / 15 arms the halt deadline (limit 7), set by the bundle.
+    arm_now: bool = false,
     /// Set when a run ended at such a stop: the host sees a wedge, not a halt.
     silent_stop: bool = false,
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
@@ -3380,12 +3382,19 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // neither W + imm nor base + imm (974); 983: a taken 15 runs its two slots, then wedges.
     // 1004: live, 0x1319's taken mode 12 runs its two slots and lands at W + imm.  974's frame
     // (0x658000CB, imm 6) landed elsewhere when taken; the live reach is taken as the rule.
-    if (mode == 15) {
-        if (p_val != 0) return RunError.UnknownForm;
+    // 1247: mode 15 is mode 12's jump on p set: taken, it runs its two slots and lands at
+    // q + imm (s14 counted the slots, then the store at q + 6 landed), and both arm the halt
+    // deadline when taken: a halt soon after yields (0x04C00000), a long sled parks.  Not
+    // taken, neither arms (mode 15 on p clear completed).
+    if (mode == 15 or mode == 12) {
+        const t = if (mode == 15) p_val != 0 else p_val == 0;
+        if (t) {
+            state.pending_jmp_offset = off_signed;
+            state.arm_now = true;
+        }
         return;
     }
     const taken: bool = switch (mode) {
-        12 => p_val == 0,
         1 => true,
         2 => p_val == 0,
         // 982: mode 22 is mode 3's relative jump on p set, two slots.
@@ -5255,7 +5264,12 @@ fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // IMM10_SECONDS (74 pass 100: no extra write).  Other seconds wedge or are OPEN.  Whether
     // the A load runs with an IMM10 second is unmeasured: A<h[29:25]> != 0 refused there.
     if (head >> 30 != 0) return RunError.UnknownForm;
-    const store = sw & 0x1FFFFF == 0x180000;
+    // 1247: S[15] = 1 beside the store second (S[16] = 0) stores and runs on; S[16:15] = 11
+    // stores, then stops the run with completion like a halt (two shadow bundles assumed, as
+    // the halt's); S[16:15] = 10 wedges (refused below).
+    const low: u32 = sw & 0x1FFFFF;
+    const store = low == 0x180000 or low == 0x188000 or low == 0x198000;
+    if (low == 0x198000) state.end_pending = true;
     if (!store) {
         // 914, 966: a class-001 second with S[28:15] = 0 and S[14] = 1 branches to q +
         // 4 * sext14(S[13:0]) after two delay slots; measured backward only (-0x5E4, -2), so a
@@ -5437,7 +5451,10 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     }
     // x19k: w1[31:29] is the X-store source's high bits, not a selector (fact 235, 534).
     // w2[30:29] are inert there too (551): w2 classes 000-011.
-    if (w2_class < 4 and w3_class == 0 and (w1_class == 1 or w1_class == 3 or w1_class == 4 or w1_class == 5 or w1_class == 7)) {
+    // 1246: w1 class 000 is x19k too beside a w2 class 001 or 011 (0x158's 00025199 10b40000
+    // 2be40000 11a06c01: e11 <- #h[20:5], R8 <- e8, p5 <- R13 != 0, as the class-1 rows);
+    // classes 000 / 010 there are x19agu.
+    if (w2_class < 4 and w3_class == 0 and (w1_class == 1 or w1_class == 3 or w1_class == 4 or w1_class == 5 or w1_class == 7 or (w1_class == 0 and (w2_class == 1 or w2_class == 3)))) {
         return execX19K00(gpa, state, bundle);
     }
     // 1025: 0x68E's x19 (20000019 49e803a9 00000000 e4000001) does e2 <- e2 - R4, 16-bit
@@ -8015,6 +8032,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     state.halted = false;
     state.silent_stop = false;
     state.stop_now = false;
+    state.arm_now = false;
     state.stream_starved = false;
     state.cur_prog = syllables;
     state.p_flow +%= 1;
@@ -8110,6 +8128,9 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                     // 1196: any halt inside an armed deadline is a yield.
                     yields = true;
                 }
+            } else if (state.arm_now) {
+                state.arm_now = false;
+                since_armer = .{ .limit = 7 };
             } else if (deadlineLimit(slice)) |limit| {
                 since_armer = .{ .limit = limit };
             } else if (since_armer) |*g| g.words += slice.len;
@@ -9905,7 +9926,12 @@ test "stY S[16:15] = 10 writes e1 only; x0e mux 0 sel 7 is 0; jmp mode 15 on p c
     try executeBundle(testing.allocator, &state, &.{0x79e0008b});
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     state.p[14] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x79e0008b}));
+    // 1247: taken on p set, to q + imm, arming the halt deadline.
+    try executeBundle(testing.allocator, &state, &.{0x79e0008b});
+    try testing.expectEqual(@as(?i32, 4), state.pending_jmp_offset);
+    try testing.expect(state.arm_now);
+    state.pending_jmp_offset = null;
+    state.arm_now = false;
 }
 
 test "jmp mode 12 falls through on p set (fact 974)" {
