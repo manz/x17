@@ -5358,6 +5358,15 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         state.e[2] = (state.e[2] +% 1) & 0xFFFF;
         return;
     }
+    // 1245: 0x3B3's x19 (00000019 5ad00000 04040000 a2000037) stores s6's low 16 bits at Y:[e1]
+    // whatever p14 holds, and on p14 jumps to q + w1[31:18] (+0x16B4, relative: bundle at q 0xA4,
+    // 0xE4, 0x1A5) whatever s, e, A, R hold.  Delay slots as every jump's (fact 94).  Which fields
+    // name s6, e1 and p14 is unsplit: only that word.
+    if (bundle[0] == 0x00000019 and bundle[1] == 0x5AD00000 and bundle[2] == 0x04040000 and bundle[3] == 0xA2000037) {
+        state.putY(gpa, state.e[1], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
+        if (state.p[14] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0x3FFF);
+        return;
+    }
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
         return execX19Ld(gpa, state, bundle);
     }

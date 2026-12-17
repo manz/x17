@@ -9898,3 +9898,17 @@ test "aset0b loads a bit-15 word into A raw, and the 0x08 class-010 op 0x11 word
     try testing.expectEqualSlices(u32, &before, &st.s);
     try testing.expectEqual(@as(?u32, 0x8123), st.getY(0x7F8));
 }
+
+test "0x3B3's x19 stores s6 at Y:[e1] and jumps q + 0x16B4 on p14 (1245)" {
+    const w = [_]u32{ 0x00000019, 0x5AD00000, 0x04040000, 0xA2000037 };
+    for ([_]u8{ 0, 1 }) |p| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = 0x7F8;
+        st.s[6] = 0xFFF3E6;
+        st.p[14] = p;
+        try emu.executeBundle(testing.allocator, &st, &w);
+        try testing.expectEqual(@as(?u32, 0xF3E6), st.getY(0x7F8));
+        try testing.expectEqual(@as(?i32, if (p == 1) 0x16B4 else null), st.pending_jmp_offset);
+    }
+}
