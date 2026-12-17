@@ -1,5 +1,7 @@
 # x17
 
+Part of [chikuma](https://chikuma.ringum.net/).
+
 Assembler, emulator and test rig for **sm1**, the audio decode engine in the
 iPod Classic 6G's Samsung S5L8702 SoC.  sm1 is an ARM-licensed block, not a Samsung
 DSP core: its PrimeCell ID reads designer ARM, part 0x902, which OpenOCD's part

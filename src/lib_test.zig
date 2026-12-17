@@ -5931,9 +5931,17 @@ test "the ISA sources quote no image provenance" {
         .{ .path = "src/fmt.zig", .text = @embedFile("fmt.zig") },
         .{ .path = "src/main.zig", .text = @embedFile("main.zig") },
     } ++ libs_scan;
-    for (files) |f| for (banned) |b| if (std.mem.indexOf(u8, f.text, b)) |at| {
-        std.debug.print("{s}: offset {d} carries '{s}'\n", .{ f.path, at, b });
-        return error.ProvenanceText;
+    // The README's one link to the project site is allowed (the owner's call, 2026-12-17).
+    const site_link = "Part of [chik" ++ "uma](https://chik" ++ "uma.ringum.net/).";
+    for (files) |f| for (banned) |b| {
+        var from: usize = 0;
+        while (std.mem.indexOfPos(u8, f.text, from, b)) |at| : (from = at + 1) {
+            if (std.mem.eql(u8, f.path, "README.md")) if (std.mem.indexOf(u8, f.text, site_link)) |l| {
+                if (at >= l and at < l + site_link.len) continue;
+            };
+            std.debug.print("{s}: offset {d} carries '{s}'\n", .{ f.path, at, b });
+            return error.ProvenanceText;
+        }
     };
 }
 
@@ -9910,5 +9918,28 @@ test "0x3B3's x19 stores s6 at Y:[e1] and jumps q + 0x16B4 on p14 (1245)" {
         try emu.executeBundle(testing.allocator, &st, &w);
         try testing.expectEqual(@as(?u32, 0xF3E6), st.getY(0x7F8));
         try testing.expectEqual(@as(?i32, if (p == 1) 0x16B4 else null), st.pending_jmp_offset);
+    }
+}
+
+test "x02 mode 1 counts R down, tests the old R, steps A and adds in its third slot (1243)" {
+    // 936's word with the R slot (fn 5, R2 - 1), the A slot on A4 and the third slot s9 <- s5 + s6.
+    for ([_]struct { fn_a: u32, r2: u32, p3: u8, a4: u32 }{
+        .{ .fn_a = 26, .r2 = 1, .p3 = 1, .a4 = 1 },    .{ .fn_a = 26, .r2 = 0, .p3 = 0, .a4 = 0 },
+        .{ .fn_a = 0, .r2 = 0, .p3 = 1, .a4 = 0x241 },
+    }) |c| {
+        var w = [_]u32{ 0x000001C2, 0x00000289, 0x06886000, 0x18100004, 0x5940C868, 0x34821802 };
+        w[2] = (w[2] & ~@as(u32, 0x1F << 22)) | c.fn_a << 22;
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[5] = 0x523;
+        st.s[6] = 0x623;
+        st.r[2] = c.r2;
+        st.setA(4, 0x240);
+        st.p[3] = 0;
+        try emu.executeBundle(testing.allocator, &st, &w);
+        try testing.expectEqual(c.p3, st.p[3]);
+        try testing.expectEqual((c.r2 -% 1) & 0xFFFF, st.r[2]);
+        try testing.expectEqual(c.a4, st.readA(4));
+        try testing.expectEqual(@as(u32, 0xB46), st.s[9]);
     }
 }
