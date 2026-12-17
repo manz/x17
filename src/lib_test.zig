@@ -10333,7 +10333,7 @@ test "30003019 9a205505 48683602 8e000000: s10 <- s10 << 2, e10 <- R6 + 6 (mk20,
     try testing.expectEqual(@as(u32, 0x300C), st.e[10]);
 }
 
-test "be0411d6 140504a0 d3400200 writes s4 <- s9 | s10 (mk33)" {
+test "be0411d6 140504a0 d3400200 writes s4 <- s9 | s10 (1282)" {
     for ([_][4]u32{ .{ 0x923, 0xA23, 0x423, 0xB23 }, .{ 0xFFFDD9, 0x12A, 0xFFED44, 0xFFFDFB }, .{ 0, 4, 0, 4 } }) |c| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
