@@ -10042,6 +10042,7 @@ test "ret (jmp mode 5) returns past a mode-4 call's delay slots; 17 / 19 / 23 / 
 
 test "x02 mode 1 sets p1 with fn 0 on A0, stores X:[A1] <- s3 and loads head[26:11] sign-extended (1249)" {
     const w = [_]u32{ 0xFFFFF802, 0x60000007, 0x00002000, 0x80800000, 0x00024808, 0x00000E00 };
+    // The kit's A0 values never landed: A0 reads 0 (lda A0 is dropped), so only R0 and p varied.
     for ([_]struct { a0: u32, r0: u32, p: u8 }{ .{ .a0 = 0, .r0 = 0, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 0 }, .{ .a0 = 0x1480, .r0 = 0, .p = 0 }, .{ .a0 = 0, .r0 = 1, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 1 } }) |c| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
