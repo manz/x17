@@ -1644,14 +1644,28 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // 28 / 10 give 0 on the same R (OPEN): left unwritten, as measured x02 rows with those
         // fns never read p.
         const p_dest: u32 = (bundle[2] >> 13) & 0xF;
-        const p_val: ?u8 = if (p_dest != 0 and (bundle[2] >> 22) & 0x1F == 26)
-            @intFromBool(state.r[(bundle[5] >> 22) & 0xF] != 0)
-        else
-            null;
+        const a_fn: u32 = (bundle[2] >> 22) & 0x1F;
+        const r_k: u32 = state.r[(bundle[5] >> 22) & 0xF];
+        // 1243: fn 0 writes p <- 1 whatever R holds (R 0 / 1 / 2, p preset 0 and 1), as 16 / 18 do.
+        const p_val: ?u8 = if (p_dest == 0) null else switch (a_fn) {
+            26 => @intFromBool(r_k != 0),
+            0 => 1,
+            else => null,
+        };
+        // 1243: the A slot runs on this row too, A<w2[21:17]> <- agu_xr(fn, A<w3[4:0]>, R<w5[25:22]>):
+        // fn 0 stepped A4 + 1, fn 26 wrote R (the old R, before the R slot's step).  Other fns
+        // with an A dest are unmeasured here: refused.
+        const a_dest: u32 = (bundle[2] >> 17) & 0x1F;
+        if (a_dest != 0 and a_fn != 0 and a_fn != 26) return RunError.UnknownForm;
+        const a_val: u32 = aguXrEval(a_fn, state.readA(bundle[3] & 0x1F), r_k);
+        const s_pre = state.s;
         defer if (p_val) |v| {
             state.p[p_dest] = v;
         };
+        defer if (a_dest != 0) state.setA(a_dest, a_val);
         try execX02Xrd(gpa, state, bundle);
+        // 1243: the third slot runs beside it (s9 <- s5 + s6 with code 0x0E; s8 <- 0 with code 0).
+        try execX02X3Pre(gpa, state, bundle, s_pre);
         // 866: the w2 slot's X read runs here too, s<w2[12:9]> <- X:[A<w4[21:17]>] with w5[19];
         // without it the slot writes 0, not the product (868's probe).
         const dest_s: u32 = (bundle[2] >> 9) & 0xF;
