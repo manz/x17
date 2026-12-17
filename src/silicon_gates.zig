@@ -3205,7 +3205,8 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x00acclo",
-        // acc = {s6 : s7} - 2 s3 s5 = 0xEE5DF707: s4 <- 0xF707.
+        // acc = {s6 : s7} - 2 s3 s5 = 0xEE5DF707: s4 <- 0x5DF707 (1238: 24 bits); the kit's
+        // Y store read the low 16.
         .pre = &.{
             .{ .bank = .s, .index = 3, .value = 0x4000 },
             .{ .bank = .s, .index = 5, .value = 0x2345 },
@@ -3217,7 +3218,7 @@ const GATES = [_]Gate{
         \\x17.halt
         ,
         .post = &.{
-            .{ .s_reg = .{ .index = 4, .value = 0xF707 } },
+            .{ .s_reg = .{ .index = 4, .value = 0xF707, .mask = 0xFFFF } },
             .{ .s_reg = .{ .index = 9, .value = 0xEE } },
         },
     },

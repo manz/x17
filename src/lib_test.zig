@@ -8495,8 +8495,9 @@ test "0x00's sel ignores n and p4 and takes every m; asr takes every m (facts 75
 
 test "0x00's MAC low half reads xd << 8 when w4[15:13] = 0 (fact 755)" {
     const gpa = testing.allocator;
-    // mode 7 (X - 2P): s6 = 0x100, s3 = 0x4000, s5 = 0x2345, dest s4.
-    for ([_][2]u32{ .{ 0x3333, 0xB300 }, .{ 0x0012, 0x9200 }, .{ 0x008A, 0x0A00 } }) |k| {
+    // mode 7 (X - 2P): s6 = 0x100, s3 = 0x4000, s5 = 0x2345, dest s4.  The low half is 24 bits
+    // (1238); 755's kit read its low 16.
+    for ([_][2]u32{ .{ 0x3333, 0x90B300 }, .{ 0x0012, 0x5D9200 }, .{ 0x008A, 0x5E0A00 } }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
         state.s[6] = 0x100;
@@ -9719,4 +9720,64 @@ test "x18 class 011 op 7 with b = 0: |a|, 0 and a rows; negative a refused where
     b[2] |= 1 << 6;
     st.s[10] = 0x800000;
     try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &b));
+}
+
+test "the x03 tap runs the head's ALU slot beside it (1238)" {
+    var tap = [_]u32{ 0x40000003, 0x80006800, 0x000218E7, 0x00000001, 0x00002D98, 0x00041602 };
+    tap[0] |= 5 << 15 | 6 << 11 | 8 << 26 | 0x0E << 5;
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for (1..16) |k| st.s[k] = @intCast(0x100 * k + 0x23);
+    try emu.executeBundle(testing.allocator, &st, &tap);
+    try testing.expectEqual(@as(u32, 0xE46), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x2CD0B5), st.s[11]);
+}
+
+test "x00.mac takes 24-bit operands and keeps a 24-bit low half; mode 4 is the product (1238)" {
+    for ([_][3]u32{ .{ 4, 0xEEEC25, 0x31256A }, .{ 5, 0x01DC32, 0x32256A }, .{ 6, 0xDBFC18, 0x30256A }, .{ 7, 0x2403E8, 0xCFDA96 } }) |c| {
+        var mac = [_]u32{ 0x00000000, 0x0000C028, 0x00000C00, 0x00000000, 0x00100000, 0x06000000, 0x21040500 };
+        mac[1] = (mac[1] & ~@as(u32, 7 << 11)) | c[0] << 11;
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x3456AB;
+        st.s[2] = 0xD63C1F;
+        st.s[3] = 0x12F00D;
+        st.xd = 0x100;
+        try emu.executeBundle(testing.allocator, &st, &mac);
+        try testing.expectEqual(c[1], st.s[4]);
+        try testing.expectEqual(c[2], st.s[5]);
+    }
+}
+
+test "x03.tapalu assembles the tap with the head's ALU slot and runs both (1238)" {
+    const b = try asm_mod.assembleOne("x03.tapalu s3, #1, s7, s12, s11, s5, s6, s8, #14");
+    try testing.expectEqualSlices(u32, &.{ 0x6002B1C3, 0x80006800, 0x000218E7, 0x00000001, 0x00002D98, 0x00041602 }, b.slice());
+}
+
+test "x03.tapjrc: the tap jumps on p and writes its p and e side operands (682, 1216)" {
+    const gpa = testing.allocator;
+    const prog = try assemble(gpa,
+        \\x03.tapjrc s3, #1, s7, s12, s11, p5, #1, skip, p14, e15
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\ldi s1, #0x777
+        \\skip:
+        \\x17.halt
+        \\
+    );
+    defer gpa.free(prog);
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.e[15] = 0x10F0;
+    state.p[5] = 1;
+    state.p[14] = 0;
+    try state.putX(gpa, 0x210, 0x100);
+    state.setA(1, 0x210);
+    _ = try emu.runFrom(gpa, &state, prog, 0, 64);
+    try testing.expectEqual(@as(u32, 0x123), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x2CD0B5), state.s[11]);
+    try testing.expectEqual(@as(u32, 0x100), state.s[3]);
+    try testing.expectEqual(@as(u32, 0), state.e[15]);
+    try testing.expectEqual(@as(u8, 1), state.p[14]);
 }

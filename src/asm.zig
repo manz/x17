@@ -507,6 +507,15 @@ fn matchOperand(op: isa.Operand, tok: Token, d: *Diagnostic) ?u32 {
             }
             return tok.value;
         },
+        .ec => {
+            if (tok.kind != .e_reg or tok.value > 15) {
+                d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
+                setExpected(d, "element register", tok);
+                d.setHint("the counter's destination, e0..e15 (e0 writes nothing)");
+                return null;
+            }
+            return tok.value;
+        },
         .e8 => {
             if (tok.kind != .e_reg) {
                 d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
@@ -1188,6 +1197,11 @@ fn assembleX17(head: Token, lex: *Lexer, src: []const u8, env: ?*const Env) Resu
         if (op.kind == .eh) {
             b.words[op.syll] = op.place(b.words[op.syll], field >> 1);
             b.words[0] = (b.words[0] & 0x7FFF_FFFF) | ((field & 1) << 31);
+            continue;
+        }
+        if (op.kind == .ec) {
+            b.words[op.syll] = op.place(b.words[op.syll], field >> 1);
+            b.words[3] = (b.words[3] & 0x7FFF_FFFF) | ((field & 1) << 31);
             continue;
         }
         b.words[op.syll] = op.place(b.words[op.syll], field);

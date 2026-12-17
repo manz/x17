@@ -620,6 +620,20 @@ Measured idioms, cheapest first:
   sum with 2^23 added for hi, then saturated: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands
   (§1217), so a rounded chain needs no rounding bundle. The x03 rounded row (w1[15] = 1) is still
   measured at 16-bit operands only.
+- **A tap plus an ALU op in one bundle (§1238).** The x03 tap also runs the head's ALU slot:
+  OR x03.alu's head fields (dest head[18:15], a head[14:11], b head[29:26], op head[10:5], the
+  same op table) into an `x03.tap` word, and s<dest> <- op(a, b) lands beside the tap, both
+  reading before either writes; written `x03.tapalu sL, #n, sB, sHi, sLo, sD, sA, sB2, #op`.
+  x03.xst's enable on the tap row stores nothing. `x03.tapjrc sL, #n, sB, sHi, sLo, p, #sense,
+  target, p_side, e_side` is the tap with x03.jrc's jump (§682); its side writes p_side <- 1 and
+  e_side <- 0 land every pass (§1216), so point them at registers the loop does not use.
+- **A product plus a MAC in one bundle (§1238).** `x00.mac` modes 4-7 take full 24-bit signed
+  operands. With X = (s<x_s> << 24) + x_lo, the MAC dest gets the low 24 bits of 2ab (mode 4),
+  X + 2ab (5), 2ab - X (6) or X - 2ab (7), and the multiply dest gets s<x_s> + round(ab / 2^23)
+  (mode 4: round(ab / 2^23) alone; 6: the product minus s<x_s>; 7: s<x_s> minus it). Mode 3's
+  low half is x_lo. Older 16-bit readings of this low half (§755) were a Y store's low 16 bits.
+  Modes 1 and 2 are not fitted. The bundle has no X load or pointer step: feed it from an
+  x02 or x03 load.
 - **No computed jumps.** Every measured jump takes an immediate target: x00/x01 control
   relative and absolute (§230, §575), 0x04 (§304), §301/§302, and jmp/jmp-if (§661). None takes
   its target from a register or memory. Share code through absolute-jump dispatch, counted
