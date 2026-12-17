@@ -123,9 +123,6 @@ pub const Host = struct {
     /// 1109: every packet's run enters at the arm entry on a stream holding only that
     /// packet; a wait at packet_end_at ends the run instead of parking it.
     restart_each: bool = false,
-    /// 1042: a track's first run after configure starts without a +0x98C arm, so its mode-4
-    /// calls take base 0; later arms take the entry (1257).
-    first_run: bool = true,
 
     pub fn init(gpa: std.mem.Allocator, cfg: Config) Error!Host {
         var h: Host = .{ .gpa = gpa, .cfg = cfg };
@@ -149,7 +146,6 @@ pub const Host = struct {
     pub fn reconfigure(self: *Host) Error!void {
         self.idx = 0;
         self.resume_at = null;
-        self.first_run = true;
         self.overwritten = null;
         self.state.stream_on = false;
         self.state.stream.clearRetainingCapacity();
@@ -220,9 +216,9 @@ pub const Host = struct {
         // 928: the decode arm's +0x988 entry is also its call base.
         self.state.call_base = self.cfg.entry;
         // 1196: after a yield the arm resumes past that halt, not at +0x988's entry.
-        // A resumed run keeps the base of the run it continues.
-        if (self.resume_at == null) self.state.call4_base = if (self.first_run) 0 else self.cfg.entry;
-        self.first_run = false;
+        // 1257: a decode arm's mode-4 calls take its entry as base (packet 0 too: a decoder
+        // calling there parked); a resumed run keeps the base of the run it continues.
+        if (self.resume_at == null) self.state.call4_base = self.cfg.entry;
         const start = self.resume_at orelse self.state.yield_at orelse self.cfg.entry;
         self.resume_at = null;
         self.state.yield_at = null;
@@ -559,22 +555,4 @@ test "a k = 1 stop under p1 spins: feed reports it, later feeds run nothing, res
     const after = try h.feed(&prog, &.{3});
     try testing.expectEqual(@as(?usize, null), after.spin_at);
     try testing.expect(h.state.halted);
-}
-
-test "a mode-4 call takes base 0 on a track's first run and the entry after (1042, 1257)" {
-    // entry 0x10 calls imm 0x18: the first run lands at 0x18 (s1 <- 1), later ones at 0x28 (s1 <- 2).
-    var prog: [64]u32 = @splat(0x40000005);
-    prog[0x10] = 0x4080000B | 0x18 << 5;
-    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
-    prog[0x18] = 0xCA20002B; // ldi s1, #1
-    @memcpy(prog[0x19..0x1C], &halt);
-    prog[0x28] = 0xCA20004B; // ldi s1, #2
-    @memcpy(prog[0x29..0x2C], &halt);
-    var h = try Host.init(testing.allocator, .{ .entry = 0x10 });
-    defer h.deinit();
-    _ = try h.feed(&prog, &.{});
-    const first = h.state.s[1];
-    _ = try h.feed(&prog, &.{});
-    try testing.expectEqual(@as(u32, 1), first);
-    try testing.expectEqual(@as(u32, 2), h.state.s[1]);
 }

@@ -81,10 +81,10 @@ pub const State = struct {
     call_pending: bool = false,
     /// 928: calls land at this base + their field; the arm sets it (decode: +0x988, pass-1: 0).
     call_base: usize = 0,
-    /// 1042, 1257: a jmp mode-4 call's base, the entry of the arm that started this run: the
-    /// +0x988 entry under a +0x98C arm, 0 for a pass-1 arm and for a track's first packet,
-    /// which runs on from the configure tail without a +0x98C arm (x00 control 4 keeps
-    /// `call_base` there, 888).
+    /// 1257: a jmp mode-4 call's base, the entry of the arm that started this run (0 under
+    /// pass 1).  1042's live packet-0 call landed at its bare imm in the player's own flow,
+    /// while a host's packet-0 run took the entry (a decoder calling there parked): which
+    /// flows take 0 is OPEN.
     call4_base: usize = 0,
     link: ?usize = null,
     /// 1202: a call or return moves A26..A30 to values not yet modelled.  Bit k set: A<k> has
@@ -3390,7 +3390,7 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 310, 967: mode 4 calls imm[20:5] whatever p holds, after two delay bundles; an x00
     // control 5 returns past them (1258: also in a decode arm).  1257: the target is the base of
     // the arm that started the run + imm: a +0x98C arm entered at 0x18 calling imm 0x200 / 0x400
-    // landed at 0x218 / 0x418; 1042's packet-0 call (no +0x98C arm, base 0) landed at its imm.
+    // landed at 0x218 / 0x418.  1042's live packet-0 call landed at its bare imm: OPEN.
     // An open link is replaced.
     if (mode == 4) {
         if (state.call_pending) return RunError.UnknownForm;
