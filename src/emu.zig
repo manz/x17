@@ -5437,7 +5437,10 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     }
     // x19k: w1[31:29] is the X-store source's high bits, not a selector (fact 235, 534).
     // w2[30:29] are inert there too (551): w2 classes 000-011.
-    if (w2_class < 4 and w3_class == 0 and (w1_class == 1 or w1_class == 3 or w1_class == 4 or w1_class == 5 or w1_class == 7)) {
+    // 1246: w1 class 000 is x19k too beside a w2 class 001 or 011 (0x158's 00025199 10b40000
+    // 2be40000 11a06c01: e11 <- #h[20:5], R8 <- e8, p5 <- R13 != 0, as the class-1 rows);
+    // classes 000 / 010 there are x19agu.
+    if (w2_class < 4 and w3_class == 0 and (w1_class == 1 or w1_class == 3 or w1_class == 4 or w1_class == 5 or w1_class == 7 or (w1_class == 0 and (w2_class == 1 or w2_class == 3)))) {
         return execX19K00(gpa, state, bundle);
     }
     // 1025: 0x68E's x19 (20000019 49e803a9 00000000 e4000001) does e2 <- e2 - R4, 16-bit

@@ -9967,3 +9967,16 @@ test "call LABEL is jmp mode 4 to the label's absolute q (310, 1042)" {
     try testing.expectEqual(@as(u32, 0x111), st.s[1]);
     try testing.expectEqual(@as(u32, 0), st.s[2]);
 }
+
+test "x19k with w1 class 000 beside a w2 class 001: e11 <- #imm, R8 <- e8, p5 <- R13 != 0 (1246)" {
+    for ([_]struct { e8: u32, r13: u32, p5: u8 }{ .{ .e8 = 0x1080, .r13 = 0x300D, .p5 = 1 }, .{ .e8 = 0x2188, .r13 = 0, .p5 = 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[8] = c.e8;
+        st.r[13] = c.r13;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00025199, 0x10B40000, 0x2BE40000, 0x11A06C01 });
+        try testing.expectEqual(@as(u32, 0x128C), st.e[11]);
+        try testing.expectEqual(c.e8, st.r[8]);
+        try testing.expectEqual(c.p5, st.p[5]);
+    }
+}
