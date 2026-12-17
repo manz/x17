@@ -430,7 +430,10 @@ unknown.
   S1[2:0]: 1 stops after the store when p1 is set, 3 runs away, others always stop (§648, §667).
   The k = 1 stop does not wedge: the engine stays running, cycling over the stop and its two
   shadow bundles, with no completion; a queued packet and a +0x98C arm do not release it, a reset
-  does (§1254). x17's host reports it as `spin_at` and runs nothing until `reset`. The store templates set S1[27] so no plain store is an exit.
+  does (§1254). x17's host reports it as `spin_at` and runs nothing until `reset`. What follows
+  the stop decides: with `bcc p4, #0x20`, a nop, `lde e2, #0x108e` and `bcc p12, #0` after it, the
+  stop stores four times (e walking), then the run goes on past those words whatever p12 holds,
+  with s1 = 1 (§1259). x17 models only that exact sequence. The store templates set S1[27] so no plain store is an exit.
   Under R mux 2 (S2[3:1] = 2) its e side write takes the R slot's AGU result, the value R
   gets; when that e is the store's own address, a stop stores a second time there (§801).
 - **Calls and returns:** undefined (§230, §310).

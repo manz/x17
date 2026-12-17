@@ -139,6 +139,8 @@ pub const State = struct {
     /// over the stop and its two shadow bundles (+0xC10 0x10000 | q..q+4), with no completion;
     /// a queued packet and a +0x98C arm do not release it, a reset does.  The stop's q.
     spin_at: ?usize = null,
+    /// 1259: syllables the runner skips after the current bundle (a stop cycle that ended).
+    skip_after: usize = 0,
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,
@@ -6613,9 +6615,37 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // (801, measured with k = 1 under p1).
         if (stops and ec_dest == k) state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
     }
+    // 1259: under p1, k = 1 followed by bcc p4 #0x20, a nop, lde e2 #0x108e and bcc p12 #0
+    // (00000010 a0062220 40000005 480211c6 00200030 64460800) stores four times with e<k>
+    // walking (fn x + 1), then runs on past those four words, whatever p12 holds; e2 ends at
+    // 0x108E and s1 at 1 (the bcc's s write).  Other followers spin (1254).  Only that sequence.
+    if (stops and s1 & 7 == 1 and stopCycleEnds(state)) {
+        // The first store and e<k>'s step already ran above.
+        if (ec_dest != k or r_mode != 0) return RunError.UnknownForm;
+        var n: usize = 1;
+        while (n < 4) : (n += 1) {
+            state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
+            state.e[k] = (state.e[k] +% 1) & 0xFFFF;
+        }
+        state.e[2] = 0x108E;
+        state.s[1] = 1;
+        state.skip_after = stop_cycle_words.len;
+        return;
+    }
     if (stops) state.stop_now = true;
     // 1254: k = 1 under p1 spins rather than wedging (782 was another k).
     if (stops and s1 & 7 == 1) state.spin_at = state.pc;
+}
+
+const stop_cycle_words = [_]u32{ 0x00000010, 0xA0062220, 0x40000005, 0x480211C6, 0x00200030, 0x64460800 };
+
+/// Whether the syllables after the current stop are 1259's measured followers.
+fn stopCycleEnds(state: *const State) bool {
+    for (stop_cycle_words, 0..) |w, j| {
+        const got = (state.syllableAt(state.cur_prog, state.bundle_end + 1 + j) catch return false) orelse return false;
+        if (got != w) return false;
+    }
+    return true;
 }
 
 /// x17sty stop form under S2[3:1] = 101 (fact 908): v = op S2[10:8] of s<S2[28:25]> goes to
@@ -8182,7 +8212,8 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 since_armer = .{ .limit = limit };
             } else if (since_armer) |*g| g.words += slice.len;
         }
-        i += len;
+        i += len + state.skip_after;
+        state.skip_after = 0;
         // The stop has a shadow (fact 72): an ldi and a st + wr after it
         // still run and the next pair does not; two bundles, exact count OPEN.
         if (shadow) |*n| {
