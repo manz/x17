@@ -938,3 +938,8 @@ x16.getb   3   0xC0000016   0x00040000   0xE0000000
 # ld0e.sen: ld0e whose ALU word (code 0x22, m 2, a = s12, b = s14) enables the stream when
 # s12 = 1 and s14 has bit 2 set, bits 1:0 clear (fact 783); A<4n+1> <- addr as ld0e.
 ld0e.sen   2   0xC400000E   0xE02500C0
+
+# call: jmp mode 4 (310, 967, 1042), a call to the absolute q #[20:5] after two delay bundles,
+# opening the link an x00 control 5 returns through.  The target is absolute, not relative:
+# a label gives its own q.
+call       1   0x4080000B

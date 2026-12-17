@@ -381,6 +381,8 @@ unknown.
   entry each packet ends with a plain halt; one that yields continues where it stopped. x17
   models the resume, and refuses a +0x984 arm after a yield (ArmAfterYield).
 - **Jumps:** relative on a predicate (§83, §94), or absolute (mode 4, §310). Two delay slots.
+  `call LABEL` is jmp mode 4: one syllable, the label's absolute q, opening the link an x00
+  control 5 returns through (§967, §1042), against seven for `x00.ctl #(L - entry), #4`.
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
