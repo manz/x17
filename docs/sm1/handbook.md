@@ -351,7 +351,11 @@ unknown.
   §97). Exactly two bundles after the stop still execute, as after a jump; the third does not
   (§72, §1233). Whatever sits there runs: a zero head over uninitialised 0xB5B5B5B5 syllables
   is a 7-syllable x00 that stores and writes registers (§1233, §1234), so end a program's
-  image with zero rows covering both shadow bundles.
+  image with zero rows covering both shadow bundles. In normal flow that word writes
+  s5 <- s13 + round(2 s5 s11 / 2^24), s11 <- -s13 << 6 (e6 its low half), e10, R13 and
+  A11 <- R5, and stores s13 to Y:[e13] (§1237). Both s results are ORed with yd's 16 bits, e6
+  is not (§1240). A halt leaves no state of its own: yd reads 0 from reset and holds the last
+  Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks

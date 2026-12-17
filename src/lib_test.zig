@@ -9722,6 +9722,65 @@ test "x18 class 011 op 7 with b = 0: |a|, 0 and a rows; negative a refused where
     try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &b));
 }
 
+test "the zero-head x00 over 0xB5B5B5B5 syllables, normal flow (1237)" {
+    const paint = [_]u32{ 0, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5 };
+    for ([_]struct { s5: u32, s11: u32, s13: u32, r5: u32, e13: u32, mpy: u32, alu: u32 }{
+        .{ .s5 = 0x523, .s11 = 0xB23, .s13 = 0xD23, .r5 = 0x3005, .e13 = 0x10D0, .mpy = 0xD23, .alu = 0xFCB740 },
+        .{ .s5 = 0xFF9321, .s11 = 0xFFC0EB, .s13 = 0x6D5C, .r5 = 0xBFB2, .e13 = 0x6FE6, .mpy = 0x6D92, .alu = 0xE4A900 },
+        .{ .s5 = 0x2464, .s11 = 0x4584, .s13 = 0xFFFFFB, .r5 = 0xA098, .e13 = 0xDCF6, .mpy = 0xF, .alu = 0x140 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[5] = c.s5;
+        st.s[11] = c.s11;
+        st.s[13] = c.s13;
+        st.r[5] = c.r5;
+        st.e[13] = c.e13;
+        st.yd = 0;
+        try emu.executeBundle(testing.allocator, &st, &paint);
+        try testing.expectEqual(c.mpy, st.s[5]);
+        try testing.expectEqual(c.alu, st.s[11]);
+        try testing.expectEqual(c.alu & 0xFFFF, st.e[6]);
+        try testing.expectEqual(c.r5, st.e[10]);
+        try testing.expectEqual(c.r5, st.r[13]);
+        try testing.expectEqual(c.r5, st.readA(11));
+        try testing.expectEqual(@as(?u32, c.s13 & 0xFFFF), st.getY(c.e13));
+    }
+}
+
+test "the painted x00 ORs yd into both s results (1240)" {
+    const paint = [_]u32{ 0, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5 };
+    for ([_][3]u32{ .{ 0x777, 0xF77, 0xFCB777 }, .{ 0x001, 0xD23, 0xFCB741 }, .{ 0x03F, 0xD3F, 0xFCB77F }, .{ 0x7FFF, 0x7FFF, 0xFCFFFF }, .{ 0x8000, 0x8D23, 0xFCB740 }, .{ 0x1234, 0x1F37, 0xFCB774 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[5] = 0x523;
+        st.s[11] = 0xB23;
+        st.s[13] = 0xD23;
+        st.e[13] = 0x10D0;
+        st.yd = c[0];
+        try emu.executeBundle(testing.allocator, &st, &paint);
+        try testing.expectEqual(c[1], st.s[5]);
+        try testing.expectEqual(c[2], st.s[11]);
+        try testing.expectEqual(@as(u32, 0xB740), st.e[6]);
+    }
+}
+
+test "ldy sets yd to the word it read (1240)" {
+    const gpa = testing.allocator;
+    const prog = try assemble(gpa,
+        \\lde e15, #0x7e0
+        \\ldy s12, e15
+        \\x17.halt
+        \\
+    );
+    defer gpa.free(prog);
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    try state.y_mem.put(gpa, 0x7E0, 0x5A5A);
+    _ = try emu.runFrom(gpa, &state, prog, 0, 16);
+    try testing.expectEqual(@as(u32, 0x5A5A), state.yd);
+}
+
 test "the x03 tap runs the head's ALU slot beside it (1238)" {
     var tap = [_]u32{ 0x40000003, 0x80006800, 0x000218E7, 0x00000001, 0x00002D98, 0x00041602 };
     tap[0] |= 5 << 15 | 6 << 11 | 8 << 26 | 0x0E << 5;
