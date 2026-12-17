@@ -9720,3 +9720,28 @@ test "x18 class 011 op 7 with b = 0: |a|, 0 and a rows; negative a refused where
     st.s[10] = 0x800000;
     try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &b));
 }
+
+test "the zero-head x00 over 0xB5B5B5B5 syllables, normal flow (1237)" {
+    const paint = [_]u32{ 0, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5 };
+    for ([_]struct { s5: u32, s11: u32, s13: u32, r5: u32, e13: u32, mpy: u32, alu: u32 }{
+        .{ .s5 = 0x523, .s11 = 0xB23, .s13 = 0xD23, .r5 = 0x3005, .e13 = 0x10D0, .mpy = 0xD23, .alu = 0xFCB740 },
+        .{ .s5 = 0xFF9321, .s11 = 0xFFC0EB, .s13 = 0x6D5C, .r5 = 0xBFB2, .e13 = 0x6FE6, .mpy = 0x6D92, .alu = 0xE4A900 },
+        .{ .s5 = 0x2464, .s11 = 0x4584, .s13 = 0xFFFFFB, .r5 = 0xA098, .e13 = 0xDCF6, .mpy = 0xF, .alu = 0x140 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[5] = c.s5;
+        st.s[11] = c.s11;
+        st.s[13] = c.s13;
+        st.r[5] = c.r5;
+        st.e[13] = c.e13;
+        try emu.executeBundle(testing.allocator, &st, &paint);
+        try testing.expectEqual(c.mpy, st.s[5]);
+        try testing.expectEqual(c.alu, st.s[11]);
+        try testing.expectEqual(c.alu & 0xFFFF, st.e[6]);
+        try testing.expectEqual(c.r5, st.e[10]);
+        try testing.expectEqual(c.r5, st.r[13]);
+        try testing.expectEqual(c.r5, st.readA(11));
+        try testing.expectEqual(@as(?u32, c.s13 & 0xFFFF), st.getY(c.e13));
+    }
+}

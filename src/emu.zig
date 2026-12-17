@@ -742,7 +742,6 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
 
 fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     // s0 always reads 0 and a write to it is discarded (fact 438).
-    state.s[0] = 0;
     defer state.s[0] = 0;
     if (bundle.len == 0) return;
     // A0 reads 0 and writes to it have no visible effect, like R0 (silicon probe
@@ -2467,6 +2466,41 @@ fn x01Table(state: *const State, h: u32, w4: u32, w5: u32, op: u32, imm: u32) Ru
     return x00Op(true, op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]);
 }
 
+/// A zero head over 0xB5B5B5B5 syllables, the paint a halt's shadow runs (1233, 1234), in
+/// normal flow (1237: four seed sets, two passes each).  With the paint's fields:
+///   s<w6[19:16]> <- s<w4[16:13]> + round(2 a b / 2^24), a = s<w6[27:24]>, b = s<w6[31:28]>
+///   s<w6[7:4]> <- -s<w2[5:2]> << w2[9:6], and e<w1[6:3]> <- its low 16 bits
+///   e<w4[12:9]>, R<{w4[0], w3[31:29]}>, A<w3[19:15]> <- R<w4[27:24]>
+///   Y:[e<w4[8:5]>] <- s<w4[16:13]> low 16 (x00's Y store slot)
+/// The MAC dest w6[11:8] and the s-slot dest w6[15:12] write 0 (single-bit flips), and here
+/// share their dests with the two writes above, which land.  After a halt or a hang the same
+/// word gave s5 = 0xF23, s11 = 0xFCBF63 from the seeds (1235): that state is not fitted.
+fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const w3 = bundle[3];
+    const w4 = bundle[4];
+    const w6 = bundle[6];
+    const a: i64 = sx24(state.s[(w6 >> 24) & 0xF]);
+    const b: i64 = sx24(state.s[(w6 >> 28) & 0xF]);
+    const hi: i64 = sx24(state.s[(w4 >> 13) & 0xF]);
+    const mpy: u32 = @truncate(@as(u64, @bitCast(hi + ((2 * a * b + (1 << 23)) >> 24))));
+    const neg: i64 = -@as(i64, sx24(state.s[(w2 >> 2) & 0xF]));
+    const alu: u32 = @truncate(@as(u64, @bitCast(neg << @intCast((w2 >> 6) & 0xF))));
+    const y: u32 = state.r[(w4 >> 24) & 0xF];
+    const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
+    const y_val: u32 = state.s[(w4 >> 13) & 0xF] & 0xFFFF;
+    state.s[(w6 >> 8) & 0xF] = 0;
+    state.s[(w6 >> 12) & 0xF] = 0;
+    state.s[(w6 >> 16) & 0xF] = mpy & M24;
+    state.s[(w6 >> 4) & 0xF] = alu & M24;
+    state.e[(w1 >> 3) & 0xF] = alu & 0xFFFF;
+    state.e[(w4 >> 9) & 0xF] = y;
+    state.r[((w4 & 1) << 3) | (w3 >> 29)] = y;
+    state.setA((w3 >> 15) & 0x1F, y);
+    state.putY(gpa, y_addr, y_val) catch return RunError.OutOfMemory;
+}
+
 fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
@@ -2476,6 +2510,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const w5 = bundle[5];
     const w6 = bundle[6];
     const x01 = (h & 0x1F) == 0x01;
+    if (h == 0 and std.mem.allEqual(u32, bundle[1..7], 0xB5B5B5B5)) return execX00Painted(gpa, state, bundle);
     // 0x01 also writes e<w4[12:9]>, value OPEN (fact 669): refused when nonzero.
     if (x01 and (w4 >> 9) & 0xF != 0) return RunError.UnknownForm;
     const imm: u32 = (h >> 11) & 0xFFFF;
@@ -2540,9 +2575,8 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const mac_dest: u32 = (w6 >> 8) & 0xF;
     const mac_val: u32 = if (mac_dest == 0) 0 else blk: {
         if ((w4 >> 23) & 1 == 1) {
-            // 1234: a zero head over 0xB5B5B5B5 syllables (paint in a halt's shadow, 1233)
-            // lands here and in other unmeasured slots; its register writes are only partly
-            // fitted, so it stays refused.
+            // 1234: partly painted words land here; the full paint runs as execX00Painted
+            // (1237), and the rest of this MAC row stays refused.
             if ((w4 >> 17) & 1 == 0) return RunError.UnknownForm;
             break :blk state.xd & 0xFFFF;
         }
