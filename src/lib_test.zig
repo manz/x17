@@ -5931,9 +5931,17 @@ test "the ISA sources quote no image provenance" {
         .{ .path = "src/fmt.zig", .text = @embedFile("fmt.zig") },
         .{ .path = "src/main.zig", .text = @embedFile("main.zig") },
     } ++ libs_scan;
-    for (files) |f| for (banned) |b| if (std.mem.indexOf(u8, f.text, b)) |at| {
-        std.debug.print("{s}: offset {d} carries '{s}'\n", .{ f.path, at, b });
-        return error.ProvenanceText;
+    // The README's one link to the project site is allowed (the owner's call, 2026-12-17).
+    const site_link = "Part of [chik" ++ "uma](https://chik" ++ "uma.ringum.net/).";
+    for (files) |f| for (banned) |b| {
+        var from: usize = 0;
+        while (std.mem.indexOfPos(u8, f.text, from, b)) |at| : (from = at + 1) {
+            if (std.mem.eql(u8, f.path, "README.md")) if (std.mem.indexOf(u8, f.text, site_link)) |l| {
+                if (at >= l and at < l + site_link.len) continue;
+            };
+            std.debug.print("{s}: offset {d} carries '{s}'\n", .{ f.path, at, b });
+            return error.ProvenanceText;
+        }
     };
 }
 
