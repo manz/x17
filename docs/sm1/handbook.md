@@ -353,9 +353,10 @@ unknown.
   is a 7-syllable x00 that stores and writes registers (§1233, §1234), so end a program's
   image with zero rows covering both shadow bundles. In normal flow that word writes
   s5 <- s13 + round(2 s5 s11 / 2^24), s11 <- -s13 << 6 (e6 its low half), e10, R13 and
-  A11 <- R5, and stores s13 to Y:[e13] (§1237). After a halt, s11 and (in some register sets)
-  s5 come out 1 higher, and setting yd moved the low bytes of both (§1235, §1239): a Y-side
-  operand whose source (yd, e1 or Y:[e1]) is not yet separated. x17 runs the normal-flow values.
+  A11 <- R5, and stores s13 to Y:[e13] (§1237). Both s results are ORed with yd's 16 bits, e6
+  is not (§1240). yd reads 0 from reset and has bit 0 set after a halt, so after a halt s11, and
+  s5 where its bit 0 was clear, come out 1 higher (§1239, §1240); yd's other post-halt bits are
+  unread.
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks

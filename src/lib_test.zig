@@ -9735,6 +9735,7 @@ test "the zero-head x00 over 0xB5B5B5B5 syllables, normal flow (1237)" {
         st.s[13] = c.s13;
         st.r[5] = c.r5;
         st.e[13] = c.e13;
+        st.yd = 0;
         try emu.executeBundle(testing.allocator, &st, &paint);
         try testing.expectEqual(c.mpy, st.s[5]);
         try testing.expectEqual(c.alu, st.s[11]);
@@ -9743,5 +9744,22 @@ test "the zero-head x00 over 0xB5B5B5B5 syllables, normal flow (1237)" {
         try testing.expectEqual(c.r5, st.r[13]);
         try testing.expectEqual(c.r5, st.readA(11));
         try testing.expectEqual(@as(?u32, c.s13 & 0xFFFF), st.getY(c.e13));
+    }
+}
+
+test "the painted x00 ORs yd into both s results (1240)" {
+    const paint = [_]u32{ 0, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5, 0xB5B5B5B5 };
+    for ([_][3]u32{ .{ 0x777, 0xF77, 0xFCB777 }, .{ 0x001, 0xD23, 0xFCB741 }, .{ 0x03F, 0xD3F, 0xFCB77F }, .{ 0x7FFF, 0x7FFF, 0xFCFFFF }, .{ 0x8000, 0x8D23, 0xFCB740 }, .{ 0x1234, 0x1F37, 0xFCB774 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[5] = 0x523;
+        st.s[11] = 0xB23;
+        st.s[13] = 0xD23;
+        st.e[13] = 0x10D0;
+        st.yd = c[0];
+        try emu.executeBundle(testing.allocator, &st, &paint);
+        try testing.expectEqual(c[1], st.s[5]);
+        try testing.expectEqual(c[2], st.s[11]);
+        try testing.expectEqual(@as(u32, 0xB740), st.e[6]);
     }
 }

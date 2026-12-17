@@ -2469,12 +2469,13 @@ fn x01Table(state: *const State, h: u32, w4: u32, w5: u32, op: u32, imm: u32) Ru
 /// A zero head over 0xB5B5B5B5 syllables, the paint a halt's shadow runs (1233, 1234), in
 /// normal flow (1237: four seed sets, two passes each).  With the paint's fields:
 ///   s<w6[19:16]> <- s<w4[16:13]> + round(2 a b / 2^24), a = s<w6[27:24]>, b = s<w6[31:28]>
-///   s<w6[7:4]> <- -s<w2[5:2]> << w2[9:6], and e<w1[6:3]> <- its low 16 bits
+///   s<w6[7:4]> <- -s<w2[5:2]> << w2[9:6], and e<w1[6:3]> <- its low 16 bits (before yd)
 ///   e<w4[12:9]>, R<{w4[0], w3[31:29]}>, A<w3[19:15]> <- R<w4[27:24]>
 ///   Y:[e<w4[8:5]>] <- s<w4[16:13]> low 16 (x00's Y store slot)
 /// The MAC dest w6[11:8] and the s-slot dest w6[15:12] write 0 (single-bit flips), and here
-/// share their dests with the two writes above, which land.  After a halt or a hang the same
-/// word gave s5 = 0xF23, s11 = 0xFCBF63 from the seeds (1235): that state is not fitted.
+/// share their dests with the two writes above, which land.  Both s results are ORed with yd's
+/// 16 bits (1240): yd reads 0 from reset and has bit 0 set after a halt (1239), so a halt adds
+/// 1 where that bit was clear.  1235's shadow values came from a different state; unfitted.
 fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -2484,9 +2485,12 @@ fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a: i64 = sx24(state.s[(w6 >> 24) & 0xF]);
     const b: i64 = sx24(state.s[(w6 >> 28) & 0xF]);
     const hi: i64 = sx24(state.s[(w4 >> 13) & 0xF]);
-    const mpy: u32 = @truncate(@as(u64, @bitCast(hi + ((2 * a * b + (1 << 23)) >> 24))));
+    // 1240: both results OR in yd's 16 bits (0 from reset, bit 0 set after a halt: 1239).
+    const yd: u32 = state.yd & 0xFFFF;
+    const mpy: u32 = @truncate(@as(u64, @bitCast(hi + ((2 * a * b + (1 << 23)) >> 24))) | yd);
     const neg: i64 = -@as(i64, sx24(state.s[(w2 >> 2) & 0xF]));
-    const alu: u32 = @truncate(@as(u64, @bitCast(neg << @intCast((w2 >> 6) & 0xF))));
+    const alu_raw: u32 = @truncate(@as(u64, @bitCast(neg << @intCast((w2 >> 6) & 0xF))));
+    const alu: u32 = alu_raw | yd;
     const y: u32 = state.r[(w4 >> 24) & 0xF];
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
     const y_val: u32 = state.s[(w4 >> 13) & 0xF] & 0xFFFF;
@@ -2494,7 +2498,8 @@ fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     state.s[(w6 >> 12) & 0xF] = 0;
     state.s[(w6 >> 16) & 0xF] = mpy & M24;
     state.s[(w6 >> 4) & 0xF] = alu & M24;
-    state.e[(w1 >> 3) & 0xF] = alu & 0xFFFF;
+    // 1240: e<w1[6:3]> takes the result before yd's OR (0xB740 for every yd).
+    state.e[(w1 >> 3) & 0xF] = alu_raw & 0xFFFF;
     state.e[(w4 >> 9) & 0xF] = y;
     state.r[((w4 & 1) << 3) | (w3 >> 29)] = y;
     state.setA((w3 >> 15) & 0x1F, y);
