@@ -784,7 +784,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
-    // mk36, mk37: 3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- #h[20:5] = 0x1791, under four
+    // 1286: 3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- #h[20:5] = 0x1791, under four
     // seed sets.  Only that word.
     if (bundle.len == 2 and head == 0x3E02F230 and bundle[1] == 0xE02014C3) {
         state.s[8] = (state.s[8] | state.s[1]) & M24;

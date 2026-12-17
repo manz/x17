@@ -10356,7 +10356,7 @@ test "00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 (1285)" {
     try testing.expectEqual(@as(u32, 1), st.s[4]);
 }
 
-test "3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- 0x1791 (mk36, mk37)" {
+test "3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- 0x1791 (1286)" {
     for ([_][3]u32{ .{ 0x823, 0x123, 0x923 }, .{ 0xFFFA88, 0xFFE351, 0xFFFBD9 } }) |c| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
