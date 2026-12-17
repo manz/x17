@@ -8495,8 +8495,9 @@ test "0x00's sel ignores n and p4 and takes every m; asr takes every m (facts 75
 
 test "0x00's MAC low half reads xd << 8 when w4[15:13] = 0 (fact 755)" {
     const gpa = testing.allocator;
-    // mode 7 (X - 2P): s6 = 0x100, s3 = 0x4000, s5 = 0x2345, dest s4.
-    for ([_][2]u32{ .{ 0x3333, 0xB300 }, .{ 0x0012, 0x9200 }, .{ 0x008A, 0x0A00 } }) |k| {
+    // mode 7 (X - 2P): s6 = 0x100, s3 = 0x4000, s5 = 0x2345, dest s4.  The low half is 24 bits
+    // (1238); 755's kit read its low 16.
+    for ([_][2]u32{ .{ 0x3333, 0x90B300 }, .{ 0x0012, 0x5D9200 }, .{ 0x008A, 0x5E0A00 } }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
         state.s[6] = 0x100;
@@ -9719,4 +9720,31 @@ test "x18 class 011 op 7 with b = 0: |a|, 0 and a rows; negative a refused where
     b[2] |= 1 << 6;
     st.s[10] = 0x800000;
     try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &b));
+}
+
+test "the x03 tap runs the head's ALU slot beside it (1238)" {
+    var tap = [_]u32{ 0x40000003, 0x80006800, 0x000218E7, 0x00000001, 0x00002D98, 0x00041602 };
+    tap[0] |= 5 << 15 | 6 << 11 | 8 << 26 | 0x0E << 5;
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for (1..16) |k| st.s[k] = @intCast(0x100 * k + 0x23);
+    try emu.executeBundle(testing.allocator, &st, &tap);
+    try testing.expectEqual(@as(u32, 0xE46), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x2CD0B5), st.s[11]);
+}
+
+test "x00.mac takes 24-bit operands and keeps a 24-bit low half; mode 4 is the product (1238)" {
+    for ([_][3]u32{ .{ 4, 0xEEEC25, 0x31256A }, .{ 5, 0x01DC32, 0x32256A }, .{ 6, 0xDBFC18, 0x30256A }, .{ 7, 0x2403E8, 0xCFDA96 } }) |c| {
+        var mac = [_]u32{ 0x00000000, 0x0000C028, 0x00000C00, 0x00000000, 0x00100000, 0x06000000, 0x21040500 };
+        mac[1] = (mac[1] & ~@as(u32, 7 << 11)) | c[0] << 11;
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x3456AB;
+        st.s[2] = 0xD63C1F;
+        st.s[3] = 0x12F00D;
+        st.xd = 0x100;
+        try emu.executeBundle(testing.allocator, &st, &mac);
+        try testing.expectEqual(c[1], st.s[4]);
+        try testing.expectEqual(c[2], st.s[5]);
+    }
 }
