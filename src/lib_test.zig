@@ -9980,3 +9980,33 @@ test "x19k with w1 class 000 beside a w2 class 001: e11 <- #imm, R8 <- e8, p5 <-
         try testing.expectEqual(c.p5, st.p[5]);
     }
 }
+
+test "jmp mode 15 taken lands at q + imm and a halt soon after yields; ldi2's S[16:15] = 11 stores then halts (1247)" {
+    const gpa = testing.allocator;
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    // q0: jmp mode 15 on p1, imm 4 -> q4; q1, q2 slots; q3 skipped; q4.. halt.
+    const prog = [_]u32{ 0x45E0008B, 0x40000005, 0x40000005, 0x40000005 } ++ halt;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.p[1] = 1;
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
+    try testing.expect(st.halted);
+    try testing.expectEqual(@as(?usize, 7), st.yield_at); // resumes after the halt
+    // The store form with S[16:15] = 11: Y:[e1] <- s13, then the run ends complete.
+    const w20c = [_]u32{ 0x22029490, 0x23B98000 } ++ [_]u32{ 0x40000005, 0x40000005, 0x40000005 } ++ halt;
+    var s2 = emu.State{};
+    defer s2.deinit(gpa);
+    s2.e[1] = 0x720;
+    s2.s[13] = 0xD23;
+    s2.s[9] = 0x999;
+    _ = try emu.runFrom(gpa, &s2, &w20c, 0, 64);
+    try testing.expect(s2.halted);
+    try testing.expectEqual(@as(?u32, 0xD23), s2.getY(0x720));
+    var b = [_]u32{ 0x22029490, 0x23B98000 & ~@as(u32, 1 << 15) };
+    var s3 = emu.State{};
+    defer s3.deinit(gpa);
+    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &s3, &b));
+    b[1] = 0x23B98000 & ~@as(u32, 1 << 16);
+    try emu.executeBundle(gpa, &s3, &b);
+    try testing.expect(!s3.end_pending);
+}
