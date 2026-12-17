@@ -10244,3 +10244,16 @@ test "1d201016 00145590 ea1a2b00 sets e1 <- 0x80 like 0x2FE's word (1273)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 });
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
+
+test "a stop with its S2[1] store moves e<S1[16:15]> to head[20:5] for its shadow (1262)" {
+    const gpa = testing.allocator;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.e[1] = 0x700;
+    st.s[1] = 0x800;
+    // the stopx, then st1 Y:[e1] <- s1 in its shadow
+    _ = try emu.runFrom(gpa, &st, &.{ 0x001FBFF7, 0x31308000, 0xA0000002, 0x40400628, 0x40000005, 0x40000005, 0x40000005 }, 0, 16);
+    try testing.expectEqual(@as(?u32, 0x800), st.y_mem.get(0x700));
+    try testing.expectEqual(@as(?u32, 0x800), st.y_mem.get(0xFDFF));
+    try testing.expectEqual(@as(u32, 0xFDFF), st.e[1]);
+}

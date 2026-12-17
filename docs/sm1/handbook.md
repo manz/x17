@@ -363,7 +363,9 @@ unknown.
   image with zero rows covering both shadow bundles. In normal flow that word writes
   s5 <- s13 + round(2 s5 s11 / 2^24), s11 <- -s13 << 6 (e6 its low half), e10, R13 and
   A11 <- R5, and stores s13 to Y:[e13] (§1237). Both s results are ORed with yd's 16 bits, e6
-  is not (§1240). A halt leaves no state of its own: yd reads 0 from reset and holds the last
+  is not (§1240). A stop that carries its S2[1] store (`x17.stopx`) also sets the store's e to
+  head[20:5] for its shadow bundles: with head[20:5] = 0xFDFF a shadow `st1` through that e
+  lands at Y:0xFDFF (§1262). A halt leaves no state of its own: yd reads 0 from reset and holds the last
   Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
