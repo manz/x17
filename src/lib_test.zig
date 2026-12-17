@@ -10417,4 +10417,14 @@ test "9c85d055 20838c00 stores Y:[e1] <- s4, then e1 <- 0x2E82 (mk43)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x9C85D055, 0x20838C00 });
     try testing.expectEqual(@as(?u32, 0x11C0), st.y_mem.get(0x7E1));
     try testing.expectEqual(@as(u32, 0x2E82), st.e[1]);
+    try testing.expectEqual(@as(u32, 1), st.s[4]);
+}
+
+test "428215af 20838202 writes s4 <- R1 and e2 <- 0x10AD (mk45)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x3001;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x428215AF, 0x20838202 });
+    try testing.expectEqual(@as(u32, 0x3001), st.s[4]);
+    try testing.expectEqual(@as(u32, 0x10AD), st.e[2]);
 }
