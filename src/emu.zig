@@ -784,6 +784,36 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk36: 00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 and nothing else, under two
+    // seed sets.  Only that word.
+    if (bundle.len == 3 and head == 0x00800036 and bundle[1] == 0x36006000 and bundle[2] == 0x00004638) {
+        state.s[3] = 0;
+        state.s[4] = 1;
+        return;
+    }
+    // 1282: be0411d6 140504a0 d3400200 writes s4 <- s9 | s10 and nothing else (0x423 -> 0xB23,
+    // 0xFFED44 -> 0xFFFDFB; a decoder's s9 = 0, s10 = 4 gave s4 = 4).  Only that word.
+    if (bundle.len == 3 and head == 0xBE0411D6 and bundle[1] == 0x140504A0 and bundle[2] == 0xD3400200) {
+        state.s[4] = (state.s[9] | state.s[10]) & M24;
+        return;
+    }
+    // mk31: 42226ff7 003c001e 8566960a writes s1 <- e6 (old), e6 <- #h[20:5] = 0x137F and
+    // A1 <- R8, under two seed sets.  Only that word.
+    if (bundle.len == 3 and head == 0x42226FF7 and bundle[1] == 0x003C001E and bundle[2] == 0x8566960A) {
+        const e6 = state.e[6];
+        state.s[1] = e6;
+        state.e[6] = 0x137F;
+        state.setA(1, state.r[8]);
+        return;
+    }
+    // mk20, mk28, mk30, mk31: 30003019 9a205505 48683602 8e000000 writes s10 <- s10 << 2 and
+    // e10 <- R6 + 6 under every seed set.  Its s9 result is OPEN (0x1A25 in most kits, -0x81 in
+    // one, 0 -> 0 in a decoder): left unwritten.  Only that word.
+    if (bundle.len == 4 and head == 0x30003019 and bundle[1] == 0x9A205505 and bundle[2] == 0x48683602 and bundle[3] == 0x8E000000) {
+        state.s[10] = (state.s[10] << 2) & M24;
+        state.e[10] = (state.r[6] +% 6) & 0xFFFF;
+        return;
+    }
     // 1263: ad0101d7 180020a5 c2010040 (an x17 with an S2 of class 110) counts e1 down: s2 <- s1,
     // e1 <- e1 - 1, A11 <- A11 + 1, p10 <- (the new e1, signed 16-bit) > 0 (0x7F7 / 0x7FFF set
     // it, 0 / 0xFFFF clear it).  Only that word.
@@ -1219,6 +1249,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (s2_class == 0b110 and s1_class16 == 1) return execX16Mac(state, bundle);
         if (s2_class == 0b100) return execX16Agu100(state, bundle);
         if (bundle[1] & 0xFF00FFFF == 0 and bundle[2] & 0xFFF7FFF0 == 0xE0370000) return x16YSave(gpa, state, bundle);
+        // 1276: 0002f1b6 40140000 e0376101 (S1[30] set) is the same save: Y:[e1] <- s1, then
+        // e1 <- #h[20:5] = 0x178D, under two seed sets.  Only that word.
+        if (head == 0x0002F1B6 and bundle[1] == 0x40140000 and bundle[2] == 0xE0376101) return x16YSave(gpa, state, bundle);
         // 783: head[31] with head[30:25] 0x20-0x22, S1 class 000 with S1[18]: the stream read.
         const code16: u32 = (head >> 25) & 0x3F;
         if (s2_class == 0b111 and s1_class16 == 0 and head >> 31 == 1 and code16 >= 0x20 and code16 <= 0x22 and (bundle[1] >> 18) & 1 == 1) return execStreamRead(state, bundle);
@@ -1640,6 +1673,9 @@ fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
 /// measured pair sets p6 from 0 and from 1).
 fn pc14C3PMeasured(bundle: []const u32) bool {
     if ((bundle[1] >> 4) & 0xF == 0) return true;
+    // 1275: 16604014 72182cb0 (group 11, code 12 into p11, mode 2) wrote s3 <- #0x200 and p11 = 0
+    // from odd s3 seeds, as the class-010 rule gives (v = -s3, p <- v even).  Only that word.
+    if (bundle[0] == 0x16604014 and bundle[1] == 0x72182CB0) return true;
     return (bundle[0] >> 25) & 0xF == 0 and (bundle[1] >> 8) & 0xF == 0;
 }
 
@@ -3403,7 +3439,14 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // p0 is always true (fact 111 / own-bcc-fwd).  Head bit 30 adds 1 to the target (1078:
     // 0x1D8A's head with only bit 30 kept lands W - 3, the plain head W - 4).
     const plus: i32 = @intCast((h >> 30) & 1);
-    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus;
+    // 1278: a first delay slot wider than two syllables moves the target on by its excess
+    // (a 4-syllable slot: + 2, mk29 and a decoder loop's 0x30E; 1- and 2-syllable slots: + 0,
+    // own-bcc-fwd / -back / -slots).
+    const slot1: i32 = blk: {
+        const w = (state.syllableAt(state.cur_prog, state.bundle_end + 1) catch null) orelse break :blk 0;
+        break :blk @max(0, @as(i32, bundleLen(w) orelse 1) - 2);
+    };
+    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus + slot1;
 }
 
 fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -3632,10 +3675,10 @@ fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 fn x16Jump(state: *State, bundle: []const u32) RunError!void {
     if ((bundle[0] >> 21) & 0xF != 0 or (bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
-    // 1271: 00008496 0b000006 00003c00 is taken iff p11 (only p11 set: taken; all but p11:
-    // falls through), read from S1[27:24].  Only that word.
-    const exact_p11 = bundle[0] == 0x00008496 and bundle[1] == 0x0B000006 and bundle[2] == 0x00003C00;
-    const p_sel: u32 = if (exact_p11) 11 else (bundle[1] >> 5) & 0xF;
+    // 1271, mk32: the predicate is p<S1[27:24]> (p0 always): 00008496 0b000006 00003c00 is taken
+    // iff p11, 44029556 0a100058 0000be00 iff p10 (only p2, its S1[8:5], set: falls through,
+    // retracting 917's p<S1[8:5]>).
+    const p_sel: u32 = (bundle[1] >> 24) & 0xF;
     if (p_sel != 0 and state.p[p_sel] == 0) return;
     state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
