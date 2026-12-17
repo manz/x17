@@ -668,6 +668,10 @@ pub const Env = struct {
     /// The map's lines (`.mode N`'s preset or the `.map` lines so far): `.xdata` and `.ydata`
     /// must sit in them (facts 960, 961, 1188).
     map: ?[]const memmap.Region = null,
+    /// The current pass's entry q (its first row's q): a call target written as a bare label
+    /// is relative to it (1257: jmp mode 4, like x00 control 4 (888), lands at the arm's base +
+    /// its field).
+    entry: u32 = 0,
 };
 
 const Value = struct {
@@ -870,6 +874,12 @@ fn valueOperand(lex: *Lexer, tok: Token, op: isa.Operand, env: ?*const Env) Fiel
         .err => |r| return .{ .err = r },
     };
     if (op.kind.isRel() and !raw) return relField(val, op, env);
+    // 1257: a bare call target is the label's distance from the pass's entry.
+    if (!raw and std.mem.eql(u8, op.name, "target")) if (env) |e| {
+        var rel = val;
+        rel.v -= e.entry;
+        return immField(rel, op, env);
+    };
     return immField(val, op, env);
 }
 
@@ -1665,7 +1675,7 @@ const Builder = struct {
 
     fn run(self: *Builder, symbols: *SymbolTable, image: bool) !?FileError {
         for (self.lines, 0..) |l, i| {
-            const env: Env = .{ .symbols = symbols, .pc = self.pc, .sizing = self.sizing, .image = image, .map = self.coverage() };
+            const env: Env = .{ .symbols = symbols, .pc = self.pc, .sizing = self.sizing, .image = image, .map = self.coverage(), .entry = layout.qOf(self.cur.base_row, 0) };
             var label: ?[]const u8 = null;
             const r = try fileLine(self.gpa, l.text, symbols, env, &label);
             if (label) |name| {
@@ -2865,4 +2875,22 @@ test "program: .org ROW, skip records the rows between as a gap past the zero ro
     try testing.expect(d.skips(0x44) and d.skips(0x1E7F) and !d.skips(0x43) and !d.skips(0x1E80));
     const fe = try progErr(".pass decoder\nx17.halt\n.org 0x80, sparse\nx17.halt");
     try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
+}
+
+test "program: call LABEL in a decoder pass encodes the label's distance from the pass entry (1257)" {
+    var p = try progOk(
+        \\.pass init
+        \\x17.halt
+        \\.pass decoder, 6
+        \\call sub
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\x17.halt
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\sub: x17.halt
+    );
+    defer p.deinit();
+    // sub is the entry (q 0x18) + 8; the call's field holds 8.
+    try testing.expectEqual(@as(u32, 0x4080000B | 8 << 5), p.passes[1].syllables[0]);
 }

@@ -216,6 +216,9 @@ pub const Host = struct {
         // 928: the decode arm's +0x988 entry is also its call base.
         self.state.call_base = self.cfg.entry;
         // 1196: after a yield the arm resumes past that halt, not at +0x988's entry.
+        // 1257: a decode arm's mode-4 calls take its entry as base (packet 0 too: a decoder
+        // calling there parked); a resumed run keeps the base of the run it continues.
+        if (self.resume_at == null) self.state.call4_base = self.cfg.entry;
         const start = self.resume_at orelse self.state.yield_at orelse self.cfg.entry;
         self.resume_at = null;
         self.state.yield_at = null;

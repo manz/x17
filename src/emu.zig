@@ -81,6 +81,11 @@ pub const State = struct {
     call_pending: bool = false,
     /// 928: calls land at this base + their field; the arm sets it (decode: +0x988, pass-1: 0).
     call_base: usize = 0,
+    /// 1257: a jmp mode-4 call's base, the entry of the arm that started this run (0 under
+    /// pass 1).  1042's live packet-0 call landed at its bare imm in the player's own flow,
+    /// while a host's packet-0 run took the entry (a decoder calling there parked): which
+    /// flows take 0 is OPEN.
+    call4_base: usize = 0,
     link: ?usize = null,
     /// 1202: a call or return moves A26..A30 to values not yet modelled.  Bit k set: A<k> has
     /// not been written since; a bundle reading it refuses (UndefinedA).
@@ -3383,12 +3388,13 @@ fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         @as(i32, @intCast(off_bits));
     const mode: u32 = (head >> 21) & 0x1F;
     // 310, 967: mode 4 calls imm[20:5] whatever p holds, after two delay bundles; an x00
-    // control 5 returns past them.  1042: absolute, not the arm's base + imm (live runs 0x1EE1
-    // from 0x2BC's imm 0x1EE1 in the decode arm; 967's frame had base 0).  An open link is
-    // replaced.
+    // control 5 returns past them (1258: also in a decode arm).  1257: the target is the base of
+    // the arm that started the run + imm: a +0x98C arm entered at 0x18 calling imm 0x200 / 0x400
+    // landed at 0x218 / 0x418.  1042's live packet-0 call landed at its bare imm: OPEN.
+    // An open link is replaced.
     if (mode == 4) {
         if (state.call_pending) return RunError.UnknownForm;
-        const target: usize = off_bits;
+        const target: usize = state.call4_base + off_bits;
         state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
         state.call_pending = true;
         state.call_pending_moves = true;
@@ -8042,6 +8048,7 @@ pub fn arm(gpa: std.mem.Allocator, state: *State, syllables: []const u32, kind: 
     state.yield_at = null;
     if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
+    state.call4_base = entry;
     return runFrom(gpa, state, syllables, entry, max_bundles);
 }
 
@@ -10344,15 +10351,16 @@ test "0x2B5's x16 loads A4 with its immediate (fact 1041)" {
     try testing.expectEqual(@as(u32, 0x14A9), state.a[4]);
 }
 
-test "a jmp mode 4 call is absolute and replaces an open link (fact 1042)" {
+test "a jmp mode 4 call lands at the arm's base + imm and replaces an open link (1042, 1257)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.link = 0xCFE;
     state.pc = 0x2BC;
     state.call_base = 0x100;
+    state.call4_base = 0x100;
     try executeBundle(testing.allocator, &state, &.{0x4083dc2b});
     try testing.expect(state.call_pending);
-    try testing.expectEqual(@as(?i32, 0x1EE1 - 0x2BC), state.pending_jmp_offset);
+    try testing.expectEqual(@as(?i32, 0x100 + 0x1EE1 - 0x2BC), state.pending_jmp_offset);
 }
 
 test "0x1EE9's x04 loads s5 from X:[A8] and steps A3 into R5 (fact 1044)" {
