@@ -1444,6 +1444,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             // The w2[12:9] high dest is live here too (604, 605).
             const phi = try x03ProductHigh(state, bundle);
             const plo = try x03ProductLow(state, bundle);
+            // 1238: with w5[19:18] = 2 or 3 (the tap's own is 1) and head[31:30] = 3 the tap
+            // loaded X:[A1], not A<{w1[2:0], head[31:30]}>: refused.
+            if ((bundle[5] >> 18) & 3 > 1 and head >> 30 != 0) return RunError.UnknownForm;
+            // 1238: the head's ALU slot (x03.alu's fields) runs beside the tap, reading first.
+            const alu = try x03AluValue(state, bundle);
             const e_pre = state.e;
             try execX03Xrd(gpa, state, bundle);
             try execX03Agu(gpa, state, bundle, e_pre);
@@ -1453,6 +1458,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             if (pd != 0) state.p[pd] = 1;
             if (phi) |w| state.s[w.dest] = w.value;
             if (plo) |w| state.s[w.dest] = w.value;
+            if (alu) |w| state.s[w.dest] = w.value;
             return;
         }
         if (w4_mode == 0) {
@@ -2225,18 +2231,22 @@ fn execX03RSlot(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
 
 fn execX03Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
+    if (try x03AluValue(state, bundle)) |w| state.s[w.dest] = w.value;
+}
+
+/// The head's ALU slot: s<head[18:15]> <- op head[10:5] of s<head[14:11]>, s<head[29:26]>.
+fn x03AluValue(state: *State, bundle: []const u32) RunError!?struct { dest: u32, value: u32 } {
     const head = bundle[0];
     const dest_s: u32 = (head >> 15) & 0xF;
     const a_s: u32 = (head >> 11) & 0xF;
     const b_s: u32 = (head >> 26) & 0xF;
     const code: u32 = (head >> 5) & 0x3F;
-    if (dest_s == 0) return;
+    if (dest_s == 0) return null;
     // w5[16:14] can force an add (569, 570, 606), gated by head[22:19] with no rule: OPEN.
     if ((bundle[5] >> 14) & 7 != 0) return RunError.UnknownForm;
     const av: u32 = if (a_s == 0) 0 else state.s[a_s];
     const bv: u32 = if (b_s == 0) 0 else state.s[b_s];
-    const op = ALU05[code];
-    state.s[dest_s] = alu05Eval(op, sx24(av), sx24(bv));
+    return .{ .dest = dest_s, .value = alu05Eval(ALU05[code], sx24(av), sx24(bv)) };
 }
 
 /// 0x04 slots, inputs latched (fact 276, 290, 292, 293):
@@ -2574,8 +2584,10 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 
     const mode: u32 = (w1 >> 11) & 7;
     const xs: i64 = sx24(state.s[(w2 >> 10) & 0xF]);
-    const pa: i64 = sx16(state.s[(w6 >> 24) & 0xF]);
-    const pb: i64 = sx16(state.s[(w6 >> 28) & 0xF]);
+    // 1238: 0x00 multiplies full 24-bit operands (x00.mac, 0x3456AB x 0xD63C1F); 0x01 is
+    // measured inside 16 bits only.
+    const pa: i64 = if (x01) sx16(state.s[(w6 >> 24) & 0xF]) else sx24(state.s[(w6 >> 24) & 0xF]);
+    const pb: i64 = if (x01) sx16(state.s[(w6 >> 28) & 0xF]) else sx24(state.s[(w6 >> 28) & 0xF]);
     const mac_dest: u32 = (w6 >> 8) & 0xF;
     const mac_val: u32 = if (mac_dest == 0) 0 else blk: {
         if ((w4 >> 23) & 1 == 1) {
@@ -2592,12 +2604,15 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const p2: i64 = 2 * pa * pb;
         const acc: i64 = switch (mode) {
             3 => x40,
+            // 1238: 0x00 mode 4 is the product alone.
+            4 => if (x01) return RunError.UnknownForm else p2,
             5 => x40 + p2,
             6 => p2 - x40,
             7 => x40 - p2,
             else => return RunError.UnknownForm,
         };
-        break :blk @truncate(@as(u64, @bitCast(acc)) & 0xFFFF);
+        // 1238: 0x00's low half is 24 bits (0x5DB92, 0xFC246E); 0x01's is measured at 16.
+        break :blk @truncate(@as(u64, @bitCast(acc)) & if (x01) @as(u64, 0xFFFF) else M24);
     };
     const mpy_dest: u32 = (w6 >> 16) & 0xF;
     const mpy_val: u32 = if (mpy_dest == 0) 0 else blk: {
@@ -2625,6 +2640,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const p: i64 = (pa * pb + bias) >> sh;
         const r: i64 = switch (mode) {
             3 => xs,
+            4 => if (x01) return RunError.UnknownForm else p,
             5 => xs + p,
             6 => p - xs,
             7 => xs - p,
