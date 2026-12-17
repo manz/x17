@@ -10390,7 +10390,7 @@ test "3e9fb2d6 17040004 96000144: s4 <- e8, s11 <- s11 | s4, e8 <- 0xFD96 (mk40)
     }
 }
 
-test "80000076 13000004 92000005: s9 <- s9 << 8, e9 <- 3 (mk41)" {
+test "80000076 13000004 92000005: s9 <- s9 << 8, e9 <- 3 (1292)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[9] = 0xFFFDD9;
@@ -10399,7 +10399,7 @@ test "80000076 13000004 92000005: s9 <- s9 << 8, e9 <- 3 (mk41)" {
     try testing.expectEqual(@as(u32, 3), st.e[9]);
 }
 
-test "2d0001c3 000001c8 0640c000 50000000 0000c820 a1702810: s4 <- R5 + 1, e9 <- s11 (mk41)" {
+test "2d0001c3 000001c8 0640c000 50000000 0000c820 a1702810: s4 <- R5 + 1, e9 <- s11 (1291)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.r[5] = 0x550F;
