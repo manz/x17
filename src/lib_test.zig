@@ -10367,3 +10367,25 @@ test "3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- 0x1791 (1286)" {
         try testing.expectEqual(@as(u32, 0x1791), st.e[6]);
     }
 }
+
+test "000001d7 2003005b 70045a0a writes e6 <- s8, 16 bits (mk39)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[8] = 0xFFFA88;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x000001D7, 0x2003005B, 0x70045A0A });
+    try testing.expectEqual(@as(u32, 0xFA88), st.e[6]);
+}
+
+test "3e9fb2d6 17040004 96000144: s4 <- e8, s11 <- s11 | s4, e8 <- 0xFD96 (mk40)" {
+    for ([_][4]u32{ .{ 0x423, 0xB23, 0x1080, 0xF23 }, .{ 0xFFED44, 0x47B, 0x2188, 0xFFED7F } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[4] = c[0];
+        st.s[11] = c[1];
+        st.e[8] = c[2];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x3E9FB2D6, 0x17040004, 0x96000144 });
+        try testing.expectEqual(c[2], st.s[4]);
+        try testing.expectEqual(c[3], st.s[11]);
+        try testing.expectEqual(@as(u32, 0xFD96), st.e[8]);
+    }
+}
