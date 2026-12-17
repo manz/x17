@@ -10143,3 +10143,32 @@ test "x0e sign-extends its head immediate and reads its head register old as A o
         try testing.expectEqual(c.hout, st.s[c.h]);
     }
 }
+
+test "a k = 1 stop under p1 followed by 1259's four words stores four times and runs on (1259)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p12| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.p[1] = 1;
+        st.p[12] = p12;
+        st.e[2] = 0x7E0;
+        st.s[1] = 0x1234;
+        const prog = [_]u32{
+            0x00000017, 0x20010109, 0x60003800, // the stop, k = 1
+            0x00000010, 0xA0062220, 0x40000005,
+            0x480211C6, 0x00200030, 0x64460800,
+            0xCB40014B, // ldi s10, #0xa (past the four words)
+            0x00000017,
+            0x31308000,
+            0xA0000000,
+        };
+        _ = try emu.runFrom(gpa, &st, &prog, 0, 32);
+        for (0..4) |j| try testing.expectEqual(@as(?u32, 0x1234), st.y_mem.get(@intCast(0x7E0 + j)));
+        try testing.expectEqual(@as(?u32, null), st.y_mem.get(0x7E4));
+        try testing.expectEqual(@as(u32, 0x108E), st.e[2]);
+        try testing.expectEqual(@as(u32, 1), st.s[1]);
+        try testing.expectEqual(@as(u32, 0xA), st.s[10]);
+        try testing.expect(st.halted);
+        try testing.expectEqual(@as(?usize, null), st.spin_at);
+    }
+}
