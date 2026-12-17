@@ -9943,3 +9943,27 @@ test "x02 mode 1 counts R down, tests the old R, steps A and adds in its third s
         try testing.expectEqual(@as(u32, 0xB46), st.s[9]);
     }
 }
+
+test "call LABEL is jmp mode 4 to the label's absolute q (310, 1042)" {
+    const gpa = testing.allocator;
+    const prog = try assemble(gpa,
+        \\call sub
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\ldi s2, #0x222
+        \\x17.halt
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\sub:
+        \\ldi s1, #0x111
+        \\x17.halt
+        \\
+    );
+    defer gpa.free(prog);
+    try testing.expectEqual(@as(u32, 0x4080000B | 9 << 5), prog[0]);
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, prog, 0, 64);
+    try testing.expectEqual(@as(u32, 0x111), st.s[1]);
+    try testing.expectEqual(@as(u32, 0), st.s[2]);
+}

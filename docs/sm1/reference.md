@@ -3431,3 +3431,14 @@ ld0e whose ALU word enables the input stream when s12 is 1 and s14 has bit 2 set
 | addr | imm | head | [20:5] |
 | n | imm | s1 | [3:1] |
 
+### `call`
+
+Calls the subroutine at an absolute program address after two delay slots, opening the link a control-5 return uses.
+
+- Syllables: 1
+- Base: `4080000b`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| target | imm | head | [20:5] |
+
