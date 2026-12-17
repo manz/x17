@@ -784,6 +784,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk43: 9c85d055 20838c00 stores Y:[e1] <- s4 (16 bits), then e1 <- #h[20:5] = 0x2E82.  Only
+    // that word.
+    if (bundle.len == 2 and head == 0x9C85D055 and bundle[1] == 0x20838C00) {
+        state.putY(gpa, state.e[1], state.s[4] & 0xFFFF) catch return RunError.OutOfMemory;
+        state.e[1] = (head >> 5) & 0xFFFF;
+        return;
+    }
     // 1292: 80000076 13000004 92000005 writes s9 <- s9 << 8 and e9 <- 3, under two seed sets.
     if (bundle.len == 3 and head == 0x80000076 and bundle[1] == 0x13000004 and bundle[2] == 0x92000005) {
         state.s[9] = (state.s[9] << 8) & M24;

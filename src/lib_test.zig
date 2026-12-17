@@ -10408,3 +10408,13 @@ test "2d0001c3 000001c8 0640c000 50000000 0000c820 a1702810: s4 <- R5 + 1, e9 <-
     try testing.expectEqual(@as(u32, 0x5510), st.s[4]);
     try testing.expectEqual(@as(u32, 0x47B), st.e[9]);
 }
+
+test "9c85d055 20838c00 stores Y:[e1] <- s4, then e1 <- 0x2E82 (mk43)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x7E1;
+    st.s[4] = 0x11C0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9C85D055, 0x20838C00 });
+    try testing.expectEqual(@as(?u32, 0x11C0), st.y_mem.get(0x7E1));
+    try testing.expectEqual(@as(u32, 0x2E82), st.e[1]);
+}
