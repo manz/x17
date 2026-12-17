@@ -2999,12 +2999,14 @@ test "x17sty's stop shape runs on with S2[22:18] = 11111 (916)" {
     try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x28200017, 0x60012D50, 0x61FCB804 ^ (1 << 19) }));
 }
 
-test "x16 class-000 jumps by S2[23:9] on p<S1[8:5]> (917)" {
+test "x16 class-000 jumps by S2[23:9] on p<S1[27:24]> (917, mk32)" {
     const gpa = testing.allocator;
-    for ([_]struct { p2: u8, off: ?i32 }{ .{ .p2 = 1, .off = 0x5F }, .{ .p2 = 0, .off = null } }) |c| {
+    // mk32 retracts 917's p<S1[8:5]>: only p2 set falls through, only p10 set jumps.
+    for ([_]struct { p2: u8, p10: u8, off: ?i32 }{ .{ .p2 = 0, .p10 = 1, .off = 0x5F }, .{ .p2 = 1, .p10 = 0, .off = null } }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
         state.p[2] = c.p2;
+        state.p[10] = c.p10;
         try emu.executeBundle(gpa, &state, &.{ 0x44029556, 0x0A100058, 0x0000BE00 }); // 0x39C
         try testing.expectEqual(c.off, state.pending_jmp_offset);
     }

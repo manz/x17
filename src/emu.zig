@@ -3662,10 +3662,10 @@ fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 fn x16Jump(state: *State, bundle: []const u32) RunError!void {
     if ((bundle[0] >> 21) & 0xF != 0 or (bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
-    // 1271: 00008496 0b000006 00003c00 is taken iff p11 (only p11 set: taken; all but p11:
-    // falls through), read from S1[27:24].  Only that word.
-    const exact_p11 = bundle[0] == 0x00008496 and bundle[1] == 0x0B000006 and bundle[2] == 0x00003C00;
-    const p_sel: u32 = if (exact_p11) 11 else (bundle[1] >> 5) & 0xF;
+    // 1271, mk32: the predicate is p<S1[27:24]> (p0 always): 00008496 0b000006 00003c00 is taken
+    // iff p11, 44029556 0a100058 0000be00 iff p10 (only p2, its S1[8:5], set: falls through,
+    // retracting 917's p<S1[8:5]>).
+    const p_sel: u32 = (bundle[1] >> 24) & 0xF;
     if (p_sel != 0 and state.p[p_sel] == 0) return;
     state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
