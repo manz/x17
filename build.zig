@@ -109,4 +109,41 @@ pub fn build(b: *std.Build) void {
         cli_run.has_side_effects = true;
     test_step.dependOn(&cli_run.step);
     b.step("test-lib", "Only the CLI-root tests (pair with -Dtest-filter)").dependOn(&cli_run.step);
+
+    // zig build regress: plays the decoder regression set (regress/: packets, configure args,
+    // the decoders' images and the MD5 of each case's PCM) on its own ReleaseFast x17, whatever
+    // -Doptimize says (a Debug x17 takes about 12 times as long, same output).
+    // -Dregress-images=DIR plays other builds of the same decoders.
+    const regress = b.step("regress", "Run the decoder regression set on a ReleaseFast x17");
+    const cmd = b.addSystemCommand(&.{"zsh"});
+    cmd.addFileArg(b.path("regress/run.sh"));
+    cmd.addArtifactArg(x17Exe(b, target, .ReleaseFast));
+    if (b.option([]const u8, "regress-images", "Decoder images the regression plays (default regress/images)")) |dir| cmd.addArg(dir);
+    cmd.has_side_effects = true;
+    regress.dependOn(&cmd.step);
+}
+
+/// x17 built on its own module graph at `optimize`, for the regress step.
+fn x17Exe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
+    const mod = struct {
+        fn at(bb: *std.Build, path: []const u8, t: std.Build.ResolvedTarget, o: std.builtin.OptimizeMode) *std.Build.Module {
+            return bb.createModule(.{ .root_source_file = bb.path(path), .target = t, .optimize = o });
+        }
+    }.at;
+    const isa = mod(b, "src/isa.zig", target, optimize);
+    const asm_m = mod(b, "src/asm.zig", target, optimize);
+    asm_m.addImport("isa", isa);
+    const emu = mod(b, "src/emu.zig", target, optimize);
+    emu.addImport("isa", isa);
+    emu.addImport("asm", asm_m);
+    const image = mod(b, "src/image.zig", target, optimize);
+    image.addImport("asm", asm_m);
+    const host = mod(b, "src/host.zig", target, optimize);
+    host.addImport("emu", emu);
+    host.addImport("asm", asm_m);
+    const main = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize, .link_libc = true });
+    const clap = b.dependency("clap", .{ .target = target, .optimize = optimize }).module("clap");
+    for ([_][]const u8{ "clap", "isa", "asm", "emu", "image", "host" }, [_]*std.Build.Module{ clap, isa, asm_m, emu, image, host }) |name, m|
+        main.addImport(name, m);
+    return b.addExecutable(.{ .name = "x17", .root_module = main, .use_llvm = true });
 }
