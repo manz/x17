@@ -1510,6 +1510,41 @@ x03.tapa	=sLo	s	9	12	s5
 x03.tapa	fn	imm	22	26	s2
 x03.tapa	r	R	22	25	s5
 
+# x03.tapalu: x03.tap plus <dest>, <a>, <b>, #<op>: x03.alu's head ALU slot (1238)
+x03.tapalu	sL	s	3	6	s4
+x03.tapalu	An	a4	0	2	s1
+x03.tapalu	sB	s	5	8	s2
+x03.tapalu	sHi	s	9	12	s2
+x03.tapalu	sLo	s	7	10	s4
+x03.tapalu	=sL	s	1	4	s2
+x03.tapalu	=An	A	17	21	s2
+x03.tapalu	=An	A	0	4	s3
+x03.tapalu	=sHi	imm	29	31	s1
+x03.tapalu	=sHi>>3	imm	0	0	s2
+x03.tapalu	=sLo	s	9	12	s5
+x03.tapalu	dest_s	s	15	18	head
+x03.tapalu	a_s	s	11	14	head
+x03.tapalu	b_s	s	26	29	head
+x03.tapalu	op	imm	5	10	head
+
+# x03.tapjrc: x03.tap plus <p>, #<sense>, <target>, <p_side>, <e_side> (682, 1216)
+x03.tapjrc	sL	s	3	6	s4
+x03.tapjrc	An	a4	0	2	s1
+x03.tapjrc	sB	s	5	8	s2
+x03.tapjrc	sHi	s	9	12	s2
+x03.tapjrc	sLo	s	7	10	s4
+x03.tapjrc	=sL	s	1	4	s2
+x03.tapjrc	=An	A	17	21	s2
+x03.tapjrc	=An	A	0	4	s3
+x03.tapjrc	=sHi	imm	29	31	s1
+x03.tapjrc	=sHi>>3	imm	0	0	s2
+x03.tapjrc	=sLo	s	9	12	s5
+x03.tapjrc	pred	p	14	17	s5
+x03.tapjrc	sense	imm	27	27	s2
+x03.tapjrc	offset	rel	18	28	s1
+x03.tapjrc	p_side	p	13	16	s2
+x03.tapjrc	e_side	ec	0	2	s4
+
 # x03.tap0a: x03.tap0 plus #<fn>, <r>: the A step agu_xr fn w2[26:22] (0 x+1, 1 x-1, 2 x+r, 3 x-r), r = R<w5[25:22]> (740)
 x03.tap0a	sL	s	3	6	s4
 x03.tap0a	An	a4	0	2	s1

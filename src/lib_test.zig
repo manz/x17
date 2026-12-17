@@ -9748,3 +9748,36 @@ test "x00.mac takes 24-bit operands and keeps a 24-bit low half; mode 4 is the p
         try testing.expectEqual(c[2], st.s[5]);
     }
 }
+
+test "x03.tapalu assembles the tap with the head's ALU slot and runs both (1238)" {
+    const b = try asm_mod.assembleOne("x03.tapalu s3, #1, s7, s12, s11, s5, s6, s8, #14");
+    try testing.expectEqualSlices(u32, &.{ 0x6002B1C3, 0x80006800, 0x000218E7, 0x00000001, 0x00002D98, 0x00041602 }, b.slice());
+}
+
+test "x03.tapjrc: the tap jumps on p and writes its p and e side operands (682, 1216)" {
+    const gpa = testing.allocator;
+    const prog = try assemble(gpa,
+        \\x03.tapjrc s3, #1, s7, s12, s11, p5, #1, skip, p14, e15
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\ldi s1, #0x777
+        \\skip:
+        \\x17.halt
+        \\
+    );
+    defer gpa.free(prog);
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| state.s[k] = @intCast(0x100 * k + 0x23);
+    state.e[15] = 0x10F0;
+    state.p[5] = 1;
+    state.p[14] = 0;
+    try state.putX(gpa, 0x210, 0x100);
+    state.setA(1, 0x210);
+    _ = try emu.runFrom(gpa, &state, prog, 0, 64);
+    try testing.expectEqual(@as(u32, 0x123), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x2CD0B5), state.s[11]);
+    try testing.expectEqual(@as(u32, 0x100), state.s[3]);
+    try testing.expectEqual(@as(u32, 0), state.e[15]);
+    try testing.expectEqual(@as(u8, 1), state.p[14]);
+}

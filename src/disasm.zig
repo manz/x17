@@ -94,6 +94,8 @@ fn writeFormLine(
             printTo(out[cur..], "#{d}", .{(field << 2) | (bundle[0] >> 30)})
         else if (op.kind == .eh)
             printTo(out[cur..], "e{d}", .{(field << 1) | (bundle[0] >> 31)})
+        else if (op.kind == .ec)
+            printTo(out[cur..], "e{d}", .{(field << 1) | (bundle[3] >> 31)})
         else
             formatOperand(out[cur..], op, field);
     }
@@ -121,6 +123,7 @@ fn formatOperand(out: []u8, op: isa.Operand, field: u32) usize {
         .y_addr => printTo(out, "Y:0x{x}", .{field}),
         .a4 => printTo(out, "#{d}", .{field}), // only via writeFormLine, which adds head[31:30]
         .eh => printTo(out, "e{d}", .{field}), // only via writeFormLine, which adds head[31]
+        .ec => printTo(out, "e{d}", .{field}), // only via writeFormLine, which adds w3[31]
     };
 }
 
@@ -347,4 +350,12 @@ test "x18.ytap round-trips" {
     const t = try roundTrip("x18.ytap s3, e5, s7, s12, s11");
     defer testing.allocator.free(t);
     try testing.expectEqualStrings("x18.ytap s3, e5, s7, s12, s11", t);
+}
+
+test "x03.tapalu and x03.tapjrc round-trip (1238, 1216)" {
+    for ([_][]const u8{ "x03.tapalu s3, #5, s7, s12, s11, s5, s6, s8, #0xe", "x03.tapjrc s3, #5, s7, s12, s11, p5, #0x1, #0x9, p14, e15" }) |line| {
+        const t = try roundTrip(line);
+        defer testing.allocator.free(t);
+        try testing.expectEqualStrings(line, t);
+    }
 }

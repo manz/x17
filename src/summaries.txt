@@ -224,6 +224,8 @@ x18.max	Signed 24-bit maximum of two s registers into a destination s register.
 x18.min	Signed 24-bit minimum of two s registers into a destination s register.
 x03.tapa	FIR tap like x03.tap, but the A step uses a selectable function (add or subtract one, or add or subtract R).
 x03.tap0a	First FIR tap like x03.tap0, but the A step uses a selectable function (add or subtract one, or add or subtract R).
+x03.tapalu	FIR tap like x03.tap that also runs an ALU operation on two scalar s registers into a third, in the same bundle.
+x03.tapjrc	FIR tap like x03.tap that also jumps on a predicate, setting a chosen p to 1 and zeroing a chosen e register every pass.
 x03.repa	Counted loop like x03.rep, but the A step uses a selectable function (add or subtract one, or add or subtract R).
 x16.getb	Reads the next n+1 bits of the input stream, most significant first, into the odd A register A<2k+1>.
 ld0e.sen	ld0e whose ALU word enables the input stream when s12 is 1 and s14 has bit 2 set with bits 1:0 clear.

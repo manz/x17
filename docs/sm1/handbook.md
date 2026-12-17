@@ -623,7 +623,10 @@ Measured idioms, cheapest first:
 - **A tap plus an ALU op in one bundle (§1238).** The x03 tap also runs the head's ALU slot:
   OR x03.alu's head fields (dest head[18:15], a head[14:11], b head[29:26], op head[10:5], the
   same op table) into an `x03.tap` word, and s<dest> <- op(a, b) lands beside the tap, both
-  reading before either writes. x03.xst's enable on the tap row stores nothing.
+  reading before either writes; written `x03.tapalu sL, #n, sB, sHi, sLo, sD, sA, sB2, #op`.
+  x03.xst's enable on the tap row stores nothing. `x03.tapjrc sL, #n, sB, sHi, sLo, p, #sense,
+  target, p_side, e_side` is the tap with x03.jrc's jump (§682); its side writes p_side <- 1 and
+  e_side <- 0 land every pass (§1216), so point them at registers the loop does not use.
 - **A product plus a MAC in one bundle (§1238).** `x00.mac` modes 4-7 take full 24-bit signed
   operands. With X = (s<x_s> << 24) + x_lo, the MAC dest gets the low 24 bits of 2ab (mode 4),
   X + 2ab (5), 2ab - X (6) or X - 2ab (7), and the multiply dest gets s<x_s> + round(ab / 2^23)
