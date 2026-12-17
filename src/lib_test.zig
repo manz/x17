@@ -10428,3 +10428,14 @@ test "428215af 20838202 writes s4 <- R1 and e2 <- 0x10AD (mk45)" {
     try testing.expectEqual(@as(u32, 0x3001), st.s[4]);
     try testing.expectEqual(@as(u32, 0x10AD), st.e[2]);
 }
+
+test "80025036 01300000 80000000 is not a call: it changes nothing (mk42, mk44)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.call_base = 0x100;
+    st.pc = 0x222;
+    st.p[1] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80025036, 0x01300000, 0x80000000 });
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    try testing.expect(!st.call_pending);
+}

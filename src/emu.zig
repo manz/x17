@@ -1299,6 +1299,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const s2_class: u32 = (bundle[2] >> 29) & 0x7;
         const s2_mode: u32 = (bundle[2] >> 16) & 0x1F;
         const s1_class16: u32 = (bundle[1] >> 29) & 0x7;
+        // mk42, mk44: 80025036 01300000 80000000 (S1[20] set) is no call: a decoder on silicon ran
+        // on with no register changed (923's measured call has S1[20] = 0).  Only that word.
+        if (head == 0x80025036 and bundle[1] == 0x01300000 and bundle[2] == 0x80000000) return;
         if ((bundle[1] >> 21) & 7 == 1 and bundle[2] >> 31 == 1 and (bundle[2] >> 29) & 1 == 0) return x16Call(state, bundle);
         if (s2_class == 0b110 and s1_class16 == 0 and s2_mode <= 7) return execX16Mul(gpa, state, bundle);
         if (s2_class == 0b110 and s1_class16 == 1) return execX16Mac(state, bundle);
