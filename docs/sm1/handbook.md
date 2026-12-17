@@ -229,7 +229,8 @@ exceptions are listed below.
 
 - **x0e is an `alu` plus an `ldi` in 2 syllables (§221, §1241).** Its ALU half equals the
   one-syllable `alu` for every code at m = 0 (63 codes, 24-bit operands), and the head register
-  takes head[20:5] zero-extended (mux 1), after the operands are read. S[18] must be 1: with 0
+  takes head[20:5] sign-extended (mux 1: 0xFFFF gives 0xFFFFFF, §1255), after the operands are
+  read: an operand that is the head register, as A or B, reads its old value (§1255). S[18] must be 1: with 0
   the engine hangs, and x17 refuses it.
 
 - **x19alu mode 0xE (§1226)** is a 24-bit negate / select / shift / rotate table over a =
