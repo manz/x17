@@ -1,6 +1,6 @@
 """Twenty-first round: what the stopx does to e1, and why kits holding 0014c210 40180008 store nothing.
 
-mk20: after x17.stopx (001fbff7 31308000 a0000002, head imm 0xFDFF) the image's st1 Y:[e1] <- s1 in
+mk20: after x17.stopx (001fbff7 31308000 a0000002, head imm 0xFDFF) the decoder's st1 Y:[e1] <- s1 in
 its shadow did not store at the old e1, while an st1 through e2 did.  If the stop sets e1 <- 0xFDFF
 the st1 lands at Y:0xFDFF (host 0x2203FFFE in the stock table).
   stopx_e1   e1 = 0x700, s1 = 0x800, Y:0x700 and Y:0xFDFF seeded 0x5A5A; the stopx, then st1

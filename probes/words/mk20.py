@@ -1,11 +1,11 @@
 """Twentieth round: a stop's shadow with a branch in it, a bcc that ends runs, and ALAC's 0x1C7.
 
-stop_*  An image's init pass ends `x17.stopx` (001fbff7 31308000 a0000002), storing Y:[e1] <- s1,
+stop_*  A decoder's init pass ends `x17.stopx` (001fbff7 31308000 a0000002), storing Y:[e1] <- s1,
         then two shadow bundles: bcc p0 #0x87 (fd6f0810 c0404087, its head an ALU word) and st1
         Y:[e1] <- s1 (40400628).  x17 runs both, so the st1 overwrites the stop's store; silicon
         keeps the stop's value.  Here e1 = 0x700, e2 = 0x702, s1 = 0x800, s2 = 0x2222,
         Y:0x700..0x703 = 0x5A5A before; read 8 bytes after the run.
-  stop_apple    the image's words: Y:0x700 = 0x800 (st1 skipped) or the bcc head's new s1
+  stop_orig     the decoder's words: Y:0x700 = 0x800 (st1 skipped) or the bcc head's new s1
   stop_nop_st   nop, then st1 Y:[e2] <- s2 (40800648): Y:0x702 = 0x2222 iff a second shadow
                 bundle stores
   stop_bcc_st   the bcc, then st1 Y:[e2] <- s2
@@ -50,7 +50,7 @@ def stop_file(shadow):
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = [
-        ("stop_apple", stop_file(BCC + ST1_S1E1), 8),
+        ("stop_orig", stop_file(BCC + ST1_S1E1), 8),
         ("stop_nop_st", stop_file([K.NOP] + ST1_S2E2), 8),
         ("stop_bcc_st", stop_file(BCC + ST1_S2E2), 8),
         ("stop_bnt_st", stop_file(BCC_P5 + ST1_S2E2), 8),
