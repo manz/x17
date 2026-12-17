@@ -776,6 +776,17 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[(head >> 21) & 0xF] = state.readA(1);
         return;
     }
+    // 1263: ad0101d7 180020a5 c2010040 (an x17 with an S2 of class 110) counts e1 down: s2 <- s1,
+    // e1 <- e1 - 1, A11 <- A11 + 1, p10 <- (the new e1, signed 16-bit) > 0 (0x7F7 / 0x7FFF set
+    // it, 0 / 0xFFFF clear it).  Only that word.
+    if (bundle.len == 3 and head == 0xAD0101D7 and bundle[1] == 0x180020A5 and bundle[2] == 0xC2010040) {
+        const e1: u32 = (state.e[1] -% 1) & 0xFFFF;
+        state.s[2] = state.s[1];
+        state.e[1] = e1;
+        state.setA(11, state.readA(11) +% 1);
+        state.p[10] = @intFromBool(e1 != 0 and e1 & 0x8000 == 0);
+        return;
+    }
     // 1106: 0x1E0E's 6-syllable word sets e3 <- R1 and s4 <- 0 on top of what its form does.
     // s5 is OPEN (0 live, 0xF392 in a kit frame that stalled).  Only that word.
     const is_1e0e = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });

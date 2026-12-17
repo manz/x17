@@ -10183,3 +10183,18 @@ test "0102f2d7 020c0000 80500604 writes s8 <- A1, as 1252's word writes s13 (mk1
         try testing.expectEqual(a1, st.s[8]);
     }
 }
+
+test "ad0101d7 180020a5 c2010040 counts e1 down into p10 (1263)" {
+    for ([_]struct { e1: u32, e1n: u32, p10: u8 }{ .{ .e1 = 0x7F8, .e1n = 0x7F7, .p10 = 1 }, .{ .e1 = 1, .e1n = 0, .p10 = 0 }, .{ .e1 = 0, .e1n = 0xFFFF, .p10 = 0 }, .{ .e1 = 0x8000, .e1n = 0x7FFF, .p10 = 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = c.e1;
+        st.s[1] = 0x123;
+        st.setA(11, 0x2B0);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xAD0101D7, 0x180020A5, 0xC2010040 });
+        try testing.expectEqual(c.e1n, st.e[1]);
+        try testing.expectEqual(c.p10, st.p[10]);
+        try testing.expectEqual(@as(u32, 0x123), st.s[2]);
+        try testing.expectEqual(@as(u32, 0x2B1), st.readA(11));
+    }
+}
