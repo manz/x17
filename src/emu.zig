@@ -6489,7 +6489,13 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
             const k: u32 = (s1 >> 24) & 0x1F;
             if (k < 16) return RunError.UnknownForm;
             const v: u32 = if (k == 16) 0 else state.s[k - 16] & 0xFFFF;
-            state.putY(gpa, state.e[(s1 >> 15) & 3], v) catch return RunError.OutOfMemory;
+            const ei: u32 = (s1 >> 15) & 3;
+            state.putY(gpa, state.e[ei], v) catch return RunError.OutOfMemory;
+            // 1262: then e<S1[16:15]> <- #h[20:5], seen by the shadow bundles (a decoder's
+            // init-pass stopx with h[20:5] = 0xFDFF: its shadow st1 through e1 lands at Y:0xFDFF,
+            // and a scrubbed configure reads it there).  Measured with that head only; the plain
+            // halt (no S2[1] store) is left as it was.
+            state.e[ei] = (h >> 5) & 0xFFFF;
         }
         return;
     }

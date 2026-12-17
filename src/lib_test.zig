@@ -10183,3 +10183,16 @@ test "0102f2d7 020c0000 80500604 writes s8 <- A1, as 1252's word writes s13 (mk1
         try testing.expectEqual(a1, st.s[8]);
     }
 }
+
+test "a stop with its S2[1] store moves e<S1[16:15]> to head[20:5] for its shadow (1262)" {
+    const gpa = testing.allocator;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.e[1] = 0x700;
+    st.s[1] = 0x800;
+    // the stopx, then st1 Y:[e1] <- s1 in its shadow
+    _ = try emu.runFrom(gpa, &st, &.{ 0x001FBFF7, 0x31308000, 0xA0000002, 0x40400628, 0x40000005, 0x40000005, 0x40000005 }, 0, 16);
+    try testing.expectEqual(@as(?u32, 0x800), st.y_mem.get(0x700));
+    try testing.expectEqual(@as(?u32, 0x800), st.y_mem.get(0xFDFF));
+    try testing.expectEqual(@as(u32, 0xFDFF), st.e[1]);
+}
