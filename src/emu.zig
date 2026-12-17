@@ -1753,6 +1753,20 @@ fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
             0 => switch (w5 >> 30) {
                 3 => (h >> 11) & 0xFFFF,
                 2 => (try x02RFromX3(state, bundle)) & 0xFFFF, // 594
+                // 1242: 01 is the multiply's low half, (s<w2[4:1]> * s<w2[8:5]>)[15:0], doubled
+                // unless w1[17] (0x113's x02, three seed sets); with w5[17] it also lands in
+                // e<w1[6:3]>, as the Y side does (863).
+                1 => blk: {
+                    // s0 as a multiply input is not always 0 (1213): unmeasured here, refused.
+                    if ((w2 >> 1) & 0xF == 0 or (w2 >> 5) & 0xF == 0) return RunError.UnknownForm;
+                    const v = productLow(state.s[(w2 >> 1) & 0xF], state.s[(w2 >> 5) & 0xF], w1);
+                    if ((w5 >> 17) & 1 == 1 and (w1 >> 3) & 0xF != 0) {
+                        if ((w4 >> 2) & 1 == 1) return RunError.UnknownForm;
+                        c.e_dest = (w1 >> 3) & 0xF;
+                        c.e_val = v;
+                    }
+                    break :blk v;
+                },
                 0 => blk: {
                     const v = x02YSide(state, bundle) & 0xFFFF;
                     c.yd = v;

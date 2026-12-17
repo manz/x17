@@ -9870,3 +9870,16 @@ test "alu codes that saturate at 24 bits, and x0e matching alu (1241)" {
         try testing.expectEqual(@as(u32, 0x1A5), st.s[7]);
     }
 }
+
+test "x02's R slot with w5[31:30] = 01 takes the multiply's low half, into e too (1242)" {
+    const w = [_]u32{ 0x00000002, 0x0002A040, 0x00000090, 0x00680000, 0x00000808, 0x40020000 };
+    for ([_][3]u32{ .{ 0x423, 0x823, 0xA8C9 }, .{ 0xFFED44, 0xFFFA88, 0x7420 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[4] = c[0];
+        st.s[8] = c[1];
+        try emu.executeBundle(testing.allocator, &st, &w);
+        try testing.expectEqual(c[2], st.r[13]);
+        try testing.expectEqual(c[2], st.e[8]);
+    }
+}
