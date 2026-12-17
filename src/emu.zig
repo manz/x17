@@ -776,6 +776,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[(head >> 21) & 0xF] = state.readA(1);
         return;
     }
+    // 1270, 1273: 1ca01016 00145350 e61a2b00 and 1d201016 00145590 ea1a2b00 also write
+    // e<S1[23:20]> = e1 <- #h[20:5] = 0x80 (a decoder's countdowns then make 128 passes on
+    // silicon); their other slots run as x17 has them.  Only those two words.
+    const e1_imm = bundle.len == 3 and ((head == 0x1CA01016 and bundle[1] == 0x00145350 and bundle[2] == 0xE61A2B00) or
+        (head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00));
+    defer if (e1_imm) {
+        state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
+    };
     // 1263: ad0101d7 180020a5 c2010040 (an x17 with an S2 of class 110) counts e1 down: s2 <- s1,
     // e1 <- e1 - 1, A11 <- A11 + 1, p10 <- (the new e1, signed 16-bit) > 0 (0x7F7 / 0x7FFF set
     // it, 0 / 0xFFFF clear it).  Only that word.
@@ -1044,6 +1052,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         // seeded R2 = 0x3002, hence 0x4E02 there; e3 itself and R3 do not feed it).  Only that word.
         if (head == 0x00144610 and bundle[1] == 0x401401E0) {
             state.e[3] = (state.r[2] +% 0x1E00) & 0xFFFF;
+            return;
+        }
+        // 1272: two words measured whole, any p: 00200010 60848030 (a class-011 pair) leaves
+        // s1 = 0 and e6 = 0; 00000010 a0062220 (class-101 agu10r) leaves e1 = old e1 - 1.
+        if (head == 0x00200010 and bundle[1] == 0x60848030) {
+            try execPair(gpa, state, bundle);
+            state.s[1] = 0;
+            state.e[6] = 0;
+            return;
+        }
+        if (head == 0x00000010 and bundle[1] == 0xA0062220) {
+            const e1: u32 = (state.e[1] -% 1) & 0xFFFF;
+            try execAgu10r(gpa, state, bundle);
+            state.e[1] = e1;
             return;
         }
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
@@ -3610,7 +3632,10 @@ fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 fn x16Jump(state: *State, bundle: []const u32) RunError!void {
     if ((bundle[0] >> 21) & 0xF != 0 or (bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
-    const p_sel: u32 = (bundle[1] >> 5) & 0xF;
+    // 1271: 00008496 0b000006 00003c00 is taken iff p11 (only p11 set: taken; all but p11:
+    // falls through), read from S1[27:24].  Only that word.
+    const exact_p11 = bundle[0] == 0x00008496 and bundle[1] == 0x0B000006 and bundle[2] == 0x00003C00;
+    const p_sel: u32 = if (exact_p11) 11 else (bundle[1] >> 5) & 0xF;
     if (p_sel != 0 and state.p[p_sel] == 0) return;
     state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
@@ -6641,6 +6666,8 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         }
         state.e[2] = 0x108E;
         state.s[1] = 1;
+        // 1272: the first follower steps e1 down (its effect alone, mk25).
+        state.e[1] = (state.e[1] -% 1) & 0xFFFF;
         state.skip_after = stop_cycle_words.len;
         return;
     }
