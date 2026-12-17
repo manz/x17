@@ -10344,3 +10344,13 @@ test "be0411d6 140504a0 d3400200 writes s4 <- s9 | s10 (1282)" {
         try testing.expectEqual(c[3], st.s[4]);
     }
 }
+
+test "00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 (mk36)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[3] = 0x323;
+    st.s[4] = 0x423;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00800036, 0x36006000, 0x00004638 });
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
+    try testing.expectEqual(@as(u32, 1), st.s[4]);
+}
