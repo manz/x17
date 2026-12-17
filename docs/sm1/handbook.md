@@ -221,8 +221,16 @@ silicon before trusting them (chapter 10, Measuring).
 
 **Wrap, not saturate.** The ALU keeps 24 bits and drops the carry out (§497, §518); neither
 measured a signed overflow. On signed overflow the class-05 `alu` sub (code 0x10) saturates
-while add wraps (§1209); x02's third slot wraps. Sub overflow elsewhere (other codes, other m,
-other units) is unmeasured and x17 refuses it. The other exceptions are listed below.
+while add wraps (§1209); x02's third slot wraps. The code picks it (§1241, m = 0): add codes
+0x01, 0x04, 0x0C, 0x0F, 0x3C, b - a (0x12) and ~a + ~b (0x14) saturate like 0x10, while the
+other add codes and 0x11, 0x13, 0x15 wrap, so a saturating add costs nothing extra. Sub
+overflow elsewhere (other m, other units) is unmeasured and x17 refuses it. The other
+exceptions are listed below.
+
+- **x0e is an `alu` plus an `ldi` in 2 syllables (§221, §1241).** Its ALU half equals the
+  one-syllable `alu` for every code at m = 0 (63 codes, 24-bit operands), and the head register
+  takes head[20:5] zero-extended (mux 1), after the operands are read. S[18] must be 1: with 0
+  the engine hangs, and x17 refuses it.
 
 - **x19alu mode 0xE (§1226)** is a 24-bit negate / select / shift / rotate table over a =
   s<w2[21:18]>, b = s<w1[19:16]>, op head[9:5]: 0-2, 27 give 0; 3 -a (wraps); 4, 28 -a

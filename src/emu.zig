@@ -7602,6 +7602,22 @@ fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
 
     // m == 0 and s == 0: fall through to the base ALU05 eval.
     if (m == 0 and s_mod == 0) {
+        // 1241 (x0e kit, 24-bit operands, alu and x0e alike): add codes 0x01, 0x04, 0x0C, 0x0F,
+        // 0x3C saturate (0x7FFFFF + 1 = 0x7FFFFF) where the other add codes wrap; 0x12 (b - a)
+        // and 0x14 (~a + ~b) saturate, 0x11, 0x13 and 0x15 wrap.
+        if (alu_sat) {
+            const wide: ?i64 = switch (code) {
+                0x01, 0x04, 0x0C, 0x0F, 0x3C => @as(i64, a_s) + b_s,
+                0x12 => @as(i64, b_s) - a_s,
+                0x14 => -@as(i64, a_s) - b_s - 2,
+                else => null,
+            };
+            if (wide) |r| return @as(u32, @bitCast(@as(i32, @intCast(@max(-0x800000, @min(0x7FFFFF, r)))))) & M24;
+            if (code == 0x11) return @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) - b_s)))) & M24;
+        }
+        // 1241: with b < 0, 0x27 / 0x2B gave b (not a), 0x28 gave b and 0x2E -1 (not 0), one
+        // point each (a = 0x1234, b = -0x567): refused until the sign rule is measured.
+        if (b_s < 0 and (code == 0x27 or code == 0x2B or code == 0x28 or code == 0x2E)) return RunError.UnknownForm;
         if (op == .sub) {
             if (try subOverflow(code, m, @as(i64, a_s) - @as(i64, b_s), alu_sat)) |v| return v;
         }
@@ -8488,11 +8504,15 @@ fn stxValue(state: *State, src: u32) RunError!u32 {
 fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
+    // S[18] = 0 hung every run with the engine cycling q..q+4 (63 of 63, two passes; the
+    // measured rows all have S[18] = 1): refused.
+    if ((sw >> 18) & 1 == 0) return RunError.UnknownForm;
     const mux: u32 = (sw >> 12) & 7;
     const alu_dest: u32 = (sw >> 8) & 0xF;
     const alu_val: u32 = if (alu_dest == 0 and mux != 7) 0 else blk: {
         const word: u32 = (((h >> 25) & 0x3F) << 5) | (((sw >> 15) & 7) << 23);
-        break :blk (try aluWord(word, sx24(state.s[(sw >> 4) & 0xF]), sx24(state.s[(sw >> 28) & 0xF]))) orelse return RunError.UnknownForm;
+        // 1241: x0e's ALU equals the one-syllable alu's for every code at m = 0 (63 codes).
+        break :blk (try aluWordOv(word, sx24(state.s[(sw >> 4) & 0xF]), sx24(state.s[(sw >> 28) & 0xF]), true)) orelse return RunError.UnknownForm;
     };
     const imm: u32 = (h >> 5) & 0xFFFF;
     const hd: u32 = (h >> 21) & 0xF;
