@@ -168,6 +168,9 @@ pub const Tracer = struct {
     regs: Regs = undefined,
     /// The stream bit position before the bundle.
     bit: usize = 0,
+    /// The pending jump and the call link before the bundle: a change is printed.
+    jmp: ?i32 = null,
+    link: ?usize = null,
     /// A write or allocation failed; the trace is cut short.
     failed: bool = false,
 
@@ -200,6 +203,8 @@ pub const Tracer = struct {
             .before => {
                 self.regs = regsOf(self.state);
                 self.bit = self.state.stream_bit;
+                self.jmp = self.state.pending_jmp_offset;
+                self.link = self.state.link;
                 self.log = .{};
                 self.wlog = .{};
                 self.state.read_log = &self.log;
@@ -233,6 +238,14 @@ pub const Tracer = struct {
     fn effects(self: *Tracer, w: *std.Io.Writer) !void {
         try self.regDiffs(w);
         if (self.state.stream_bit != self.bit) try w.print(" bit {d}->{d}", .{ self.bit, self.state.stream_bit });
+        // A bundle that sets a jump or moves the link says so: "jump->q", "link->q" / "link->none".
+        if (self.state.pending_jmp_offset) |off| if (self.jmp == null) {
+            const q: i64 = @as(i64, @intCast(self.state.pc)) + off;
+            try w.print(" jump->0x{x}", .{q});
+        };
+        if (self.state.link != self.link) {
+            if (self.state.link) |l| try w.print(" link->0x{x}", .{l}) else try w.writeAll(" link->none");
+        }
         for (self.log.reads()) |r| {
             try w.print(" r{c}[0x{x}]=", .{ @as(u8, if (r.bank == .x) 'X' else 'Y'), r.addr });
             if (r.value) |v| try w.print("0x{x}", .{v}) else try w.writeAll("unset");
@@ -1693,4 +1706,30 @@ test "play -x writes X words before the first packet" {
     var r = try play(gpa, &img, &.{"a"}, .{ .x_writes = &.{.{ .addr = 0x14A4, .value = 0xFFFFFFFF }}, .stop_at = decode_entry, .dump = &out.writer });
     defer r.deinit(gpa);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"5284\":16777215") != null);
+}
+
+test "play --trace prints the jump a bundle sets and the link a call opens" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        call sub
+        \\        alu s0, s0, s0, #0
+        \\        alu s0, s0, s0, #0
+        \\        x17.halt
+        \\        alu s0, s0, s0, #0
+        \\        alu s0, s0, s0, #0
+        \\sub:
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 16 };
+    defer tr.deinit();
+    var r = try play(gpa, &img, &.{"a"}, .{ .tracer = &tr });
+    defer r.deinit(gpa);
+    const text = out.written();
+    try testing.expect(std.mem.indexOf(u8, text, " jump->0x108") != null);
 }

@@ -784,6 +784,54 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk43, mk45: 9c85d055 20838c00 stores Y:[e1] <- s4 (16 bits), then e1 <- #h[20:5] = 0x2E82
+    // and s4 <- 1, under two seed sets.  Only that word.
+    if (bundle.len == 2 and head == 0x9C85D055 and bundle[1] == 0x20838C00) {
+        state.putY(gpa, state.e[1], state.s[4] & 0xFFFF) catch return RunError.OutOfMemory;
+        state.e[1] = (head >> 5) & 0xFFFF;
+        state.s[4] = 1;
+        return;
+    }
+    // mk45: 428215af 20838202 writes s4 <- R1 and e2 <- #h[20:5] = 0x10AD, under two seed sets; a
+    // store it may make (a decoder's Y two above e1) is unmeasured.  Only that word.
+    if (bundle.len == 2 and head == 0x428215AF and bundle[1] == 0x20838202) {
+        state.s[4] = state.r[1];
+        state.e[2] = (head >> 5) & 0xFFFF;
+        return;
+    }
+    // 1292: 80000076 13000004 92000005 writes s9 <- s9 << 8 and e9 <- 3, under two seed sets.
+    if (bundle.len == 3 and head == 0x80000076 and bundle[1] == 0x13000004 and bundle[2] == 0x92000005) {
+        state.s[9] = (state.s[9] << 8) & M24;
+        state.e[9] = 3;
+        return;
+    }
+    // 1291: 2d0001c3 000001c8 0640c000 50000000 0000c820 a1702810 writes s4 <- R5 + 1 and
+    // e9 <- s11 (16 bits), under two seed sets.  Only that word.
+    if (bundle.len == 6 and head == 0x2D0001C3 and bundle[1] == 0x000001C8 and bundle[2] == 0x0640C000 and
+        bundle[3] == 0x50000000 and bundle[4] == 0x0000C820 and bundle[5] == 0xA1702810)
+    {
+        const r5 = state.r[5];
+        const s11 = state.s[11];
+        state.s[4] = (r5 +% 1) & M24;
+        state.e[9] = s11 & 0xFFFF;
+        return;
+    }
+    // mk39: 000001d7 2003005b 70045a0a writes e6 <- s8 (16 bits) and nothing else, under two seed
+    // sets.  Only that word.
+    if (bundle.len == 3 and head == 0x000001D7 and bundle[1] == 0x2003005B and bundle[2] == 0x70045A0A) {
+        state.e[6] = state.s[8] & 0xFFFF;
+        return;
+    }
+    // mk40: 3e9fb2d6 17040004 96000144 writes s4 <- e8, s11 <- s11 | s4, e8 <- #h[20:5] = 0xFD96,
+    // all reading the old values, under two seed sets.  Only that word.
+    if (bundle.len == 3 and head == 0x3E9FB2D6 and bundle[1] == 0x17040004 and bundle[2] == 0x96000144) {
+        const e8 = state.e[8];
+        const s4 = state.s[4];
+        state.s[4] = e8;
+        state.s[11] = (state.s[11] | s4) & M24;
+        state.e[8] = 0xFD96;
+        return;
+    }
     // 1286: 3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- #h[20:5] = 0x1791, under four
     // seed sets.  Only that word.
     if (bundle.len == 2 and head == 0x3E02F230 and bundle[1] == 0xE02014C3) {
@@ -1251,6 +1299,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const s2_class: u32 = (bundle[2] >> 29) & 0x7;
         const s2_mode: u32 = (bundle[2] >> 16) & 0x1F;
         const s1_class16: u32 = (bundle[1] >> 29) & 0x7;
+        // mk42, mk44: 80025036 01300000 80000000 (S1[20] set) is no call: a decoder on silicon ran
+        // on with no register changed (923's measured call has S1[20] = 0).  Only that word.
+        if (head == 0x80025036 and bundle[1] == 0x01300000 and bundle[2] == 0x80000000) return;
         if ((bundle[1] >> 21) & 7 == 1 and bundle[2] >> 31 == 1 and (bundle[2] >> 29) & 1 == 0) return x16Call(state, bundle);
         if (s2_class == 0b110 and s1_class16 == 0 and s2_mode <= 7) return execX16Mul(gpa, state, bundle);
         if (s2_class == 0b110 and s1_class16 == 1) return execX16Mac(state, bundle);
