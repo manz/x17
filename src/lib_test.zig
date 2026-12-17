@@ -9847,3 +9847,26 @@ test "x0e with S[18] = 0 is refused: it hung every silicon run" {
     const b = try asm_mod.assembleOne("x0e s7, #0x1a5, #0xe, s5, s1, s2, #0, #1, #0");
     try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, b.slice()));
 }
+
+test "alu codes that saturate at 24 bits, and x0e matching alu (1241)" {
+    // a = 0x7FFFFF, b = 1 for the adds; a = -0x800000, b = 0x10 for the subtracts.
+    for ([_][4]u32{
+        .{ 0x01, 0x7FFFFF, 1, 0x7FFFFF },    .{ 0x0E, 0x7FFFFF, 1, 0x800000 },    .{ 0x3C, 0x7FFFFF, 1, 0x7FFFFF },
+        .{ 0x10, 0x800000, 0x10, 0x800000 }, .{ 0x11, 0x800000, 0x10, 0x7FFFF0 }, .{ 0x12, 0x800000, 0x10, 0x7FFFFF },
+        .{ 0x13, 0x800000, 0x10, 0x800010 }, .{ 0x14, 0x7FFFFF, 1, 0x800000 },    .{ 0x15, 0x7FFFFF, 1, 0x7FFFFE },
+    }) |c| {
+        var buf: [64]u8 = undefined;
+        const alu = try asm_mod.assembleOne(try std.fmt.bufPrint(&buf, "alu s5, s1, s2, #{d}", .{c[0]}));
+        var buf2: [80]u8 = undefined;
+        const x0e = try asm_mod.assembleOne(try std.fmt.bufPrint(&buf2, "x0e s7, #0x1a5, #{d}, s6, s1, s2, #0, #1, #1", .{c[0]}));
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = c[1];
+        st.s[2] = c[2];
+        try emu.executeBundle(testing.allocator, &st, alu.slice());
+        try emu.executeBundle(testing.allocator, &st, x0e.slice());
+        try testing.expectEqual(c[3], st.s[5]);
+        try testing.expectEqual(c[3], st.s[6]);
+        try testing.expectEqual(@as(u32, 0x1A5), st.s[7]);
+    }
+}
