@@ -10439,3 +10439,14 @@ test "80025036 01300000 80000000 is not a call: it changes nothing (mk42, mk44)"
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
     try testing.expect(!st.call_pending);
 }
+
+test "an x16 jump with S1[27:24] = 0 takes its p from S1[6:3]: 9c000016 00180033 880c1c04 on p6 (1294)" {
+    for ([_]struct { p6: u8, p1: u8, off: ?i32 }{ .{ .p6 = 1, .p1 = 0, .off = 0x60E }, .{ .p6 = 0, .p1 = 1, .off = null } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[6] = c.p6;
+        st.p[1] = c.p1;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x9C000016, 0x00180033, 0x880C1C04 });
+        try testing.expectEqual(c.off, st.pending_jmp_offset);
+    }
+}

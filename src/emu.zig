@@ -3735,10 +3735,12 @@ fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 fn x16Jump(state: *State, bundle: []const u32) RunError!void {
     if ((bundle[0] >> 21) & 0xF != 0 or (bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
-    // 1271, mk32: the predicate is p<S1[27:24]> (p0 always): 00008496 0b000006 00003c00 is taken
-    // iff p11, 44029556 0a100058 0000be00 iff p10 (only p2, its S1[8:5], set: falls through,
-    // retracting 917's p<S1[8:5]>).
-    const p_sel: u32 = (bundle[1] >> 24) & 0xF;
+    // 1271, 1279, 1294: the predicate is p<S1[27:24]>, or p<S1[6:3]> when that field is 0 (p0
+    // always): 00008496 0b000006 00003c00 is taken iff p11, 44029556 0a100058 0000be00 iff p10
+    // (only p2, its S1[8:5], set: falls through, retracting 917's p<S1[8:5]>), 9c000016 00180033
+    // 880c1c04 iff p6 (S1[27:24] = 0, S1[6:3] = 6; a binary split of p1..p15, mk50).
+    const hi: u32 = (bundle[1] >> 24) & 0xF;
+    const p_sel: u32 = if (hi != 0) hi else (bundle[1] >> 3) & 0xF;
     if (p_sel != 0 and state.p[p_sel] == 0) return;
     state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
