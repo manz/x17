@@ -1643,6 +1643,9 @@ fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
 /// measured pair sets p6 from 0 and from 1).
 fn pc14C3PMeasured(bundle: []const u32) bool {
     if ((bundle[1] >> 4) & 0xF == 0) return true;
+    // 1275: 16604014 72182cb0 (group 11, code 12 into p11, mode 2) wrote s3 <- #0x200 and p11 = 0
+    // from odd s3 seeds, as the class-010 rule gives (v = -s3, p <- v even).  Only that word.
+    if (bundle[0] == 0x16604014 and bundle[1] == 0x72182CB0) return true;
     return (bundle[0] >> 25) & 0xF == 0 and (bundle[1] >> 8) & 0xF == 0;
 }
 

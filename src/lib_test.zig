@@ -10269,3 +10269,15 @@ test "0002f1b6 40140000 e0376101 saves s1 at Y:[e1] and loads e1 <- 0x178D (mk26
         try testing.expectEqual(@as(u32, 0x178D), st.e[1]);
     }
 }
+
+test "16604014 72182cb0 writes s3 <- 0x200 and p11 <- (-s3 even) (1275)" {
+    for ([_][2]u32{ .{ 0x323, 0 }, .{ 0xFFE9F3, 0 }, .{ 0x324, 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[3] = c[0];
+        st.p[11] = 1 - @as(u8, @intCast(c[1]));
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x16604014, 0x72182CB0 });
+        try testing.expectEqual(@as(u32, 0x200), st.s[3]);
+        try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[11]);
+    }
+}
