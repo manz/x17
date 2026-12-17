@@ -3,8 +3,8 @@
 Each kit stores result i as two Y halfwords and halts: Y:0x700 + 2i = bits 15:0, Y:0x701 + 2i =
 bits 23:8, through the st.y + wr pair memory-limits read back.  The host reads them with
 `sm1run -r 0x22038E00 <4 * n>` (Y:a at 0x22038000 + 2a); value = hi << 8 | lo & 0xFF.
-X stores do land at 0x22030000 + 4a, but the host's restore after a run zero-fills X before a
-separate read (Y survives it), so results go through Y.
+X stores land at 0x22030000 + 4a; a host whose sm1run -r reads after the restore that ends a
+run sees X zero-filled (Y survives it), so results go through Y, which every host reads back.
 Seeds (gen.seeds): s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k, A_k = 0x200 + 0x10k, R_k = 0x3000 + k.
 """
 import os

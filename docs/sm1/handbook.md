@@ -155,6 +155,7 @@ write is meant:
 | x02.asrc An, x02.esrc | A1 <- An + 1, or A1 + 1 (§157, §795): read A1 before them |
 | x01 (R slot) | R<{w4[0], w3[31:29]}> <- R5 - 2 in the norm word (§669) |
 | x01 | e<w4[12:9]> <- value unknown (§669): the emulator refuses a nonzero field |
+| x01 with w3 = 000280a0, w4 = 00040002 | A5 <- A5 + 2, past 0x7FFF (§1223; which syllable is not isolated) |
 | x18 class 111 MAC templates | A14 <- A14 + 1 (§668; field unknown, not modelled) |
 | x03 A copy | A<w2[21:17]> <- A<w3[4:0]> (fn w2[26:22] = 5) or + 1 (fn 0) (§670, §672) |
 
@@ -223,6 +224,22 @@ measured a signed overflow. On signed overflow the class-05 `alu` sub (code 0x10
 while add wraps (§1209); x02's third slot wraps. Sub overflow elsewhere (other codes, other m,
 other units) is unmeasured and x17 refuses it. The other exceptions are listed below.
 
+- **x19alu mode 0xE (§1226)** is a 24-bit negate / select / shift / rotate table over a =
+  s<w2[21:18]>, b = s<w1[19:16]>, op head[9:5]: 0-2, 27 give 0; 3 -a (wraps); 4, 28 -a
+  saturated; 5, 7, 9, 11 a; 6, 10 a < 0 ? b : a; 15 a >> b logical (b < 0 shifts left), 25 the
+  same with b < 0 giving 0; 24 rotates left by b (right for b < 0); 29 a >= 0 ? -a : 0x800000.
+  Ops 8, 12-14, 16-21, 26 and 30 shift or select with k = w1[23:20] (§1229): 8 a < 0 ? k : a,
+  12 sat((a < 0 ? b : a) << k), 13 round((a < 0 ? b : a) >> k), 14 (a < 0 ? k : a) >> b, 16 / 18
+  a << k, 17 sat(a << k), 19 a >> k, 20 round(a >> k), 21 / 26 logical >> k, 30 its rounded
+  form. In mode 0xE w1[23:20] is that amount, not §646's write condition: the write ignores p1.
+  Ops 22, 23, 31 are not understood: x17 refuses them.
+- **Absolute value (§1227, §1231).** x18 class 011 under op 7 with b = s0, by code: |a| for
+  0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F (n ignored); |a| saturated (0x800000 gives
+  0x7FFFFF) for 0x07, 0x0A, 0x0C, 0x0F, 0x3C; |a| << n for 0x00 / 0x02, saturated 0x01; |a| >> n
+  for 0x03, saturated |a| >> n rounded 0x04; min(a, 0) for 0x1D, 0x1F, 0x27, 0x2B; #n for 0x28;
+  a >> n for 0x33 / 0x3A, rounded 0x34, logical 0x35; 0 for 0x17, 0x19, 0x1E, 0x20-0x22, 0x26,
+  0x2A, 0x2C, 0x2D, 0x3B; a for 0x36-0x39. R<w3[10:7]> takes the low 16 bits. With a < 0, codes
+  0x05, 0x10, 0x11, 0x16 and 0x18 under op 7 differ from §641-§644 (§1228) and are refused.
 - **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402; x16.mul
   #1 and #5 too, §1210); x02's
   low product saturates with it, to 0xFFFFFF, not 0 (§1183). Its
@@ -287,6 +304,17 @@ negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §14
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
 (§100, §157).
 
+**x03.agu's second A write (§1225).** A<w3[14:10]> <- T[fn](x = A<w3[4:0]>, r = R<w5[25:22]>)
++ i over 16 bits, all 32 fns w2[26:22] measured (with w3[18:15] = 0): fns 0-15 are agu_xr's
+period-6 table (x+1, x-1, x+r, x-r, -x, x); 16 is x >> 1 (a halving step), 17 x, 18 r+1, 19 r-1,
+20 -r, 22 r, 23 / 24 x-r, 25 0; 21 and 26-31 give x - i, the immediate subtracted.
+
+**x02.aa's second write (§1232).** A<w3[14:10]> <- sum + A<w3[9:5]> holds for fns 16-31
+too, except fn 16, (x >> 1) + y, and fn 21, x alone.
+
+**pcond (§1230).** With R dest 0, fns 0-21 set p to agu_xr(fn, A, R) > 0 (signed 16 bits);
+fn 16 sets it when A is even, the bit x >> 1 drops. Fns 22-31 test R alone or R against A.
+
 **Wrap-once modulo (§566-§568).** agu_xr's result can wrap once by a modulus register:
 `M = R<k>`, with k taken from a 4-bit field in the bundle (k = 0 means no wrap).
 
@@ -320,7 +348,10 @@ unknown.
 ## 9. Program control
 
 - **Halt:** the 3-syllable `[x17, mv, stop]`; stop has [31:29] = 101 and bit 1 set (§31, §47,
-  §97). At least an `ldi` plus a store after the stop still execute (§72).
+  §97). Exactly two bundles after the stop still execute, as after a jump; the third does not
+  (§72, §1233). Whatever sits there runs: a zero head over uninitialised 0xB5B5B5B5 syllables
+  is a 7-syllable x00 that stores and writes registers (§1233, §1234), so end a program's
+  image with zero rows covering both shadow bundles.
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
@@ -341,6 +372,10 @@ unknown.
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
+- **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
+  index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
+  x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
+  (§1221, and / or); with b = 0 it is unmeasured.
 - **Unconditional relative jump:** jr2 runs a head ALU word and jumps to q + 2·sx14(w1[18:5])
   (§617).
 - **Predicate dest:** ptst writes p0..p15; h[29] is the dest's bit 3, so p8..p15 are the
@@ -546,7 +581,8 @@ Measured idioms, cheapest first:
   s <- norm(b), the redundant sign bits at 24 bits: norm(0x100) = 14, norm(-0x100) = 15,
   norm(0x7FFF) = 8, norm(0) = 24, norm(-1) = 23, norm(-2) = 22 (§502, §666, §669). A run of
   k >= 1 leading ones gives norm = k - 1; test the sign first for k = 0. The result is ready for
-  the next bundle. Use the clean word with both side writes cleared (§669):
+  the next bundle. Use the clean word with both of §669's side writes cleared; it still steps A5
+  by 2 (§1223):
   `28001381 00000580 280000e0 000280a0 00040002 28200900 00300090` = s9 <- norm(s8), written
   `x01.norm s9, s8`. Its m = 7 sibling is `x01.selneg sD, sB, #i` = b < 0 ? b : i.
 - **Running MAC.** Mode 5 computes acc = hi * 2^24 + lo + 2ab with lo taken unsigned 24 bits,
@@ -949,7 +985,9 @@ reference.
 Programs must avoid all of these. The emulator refuses each one (`UnknownForm`) rather than
 guessing.
 
-- Head low5 0x1A-0x1F; ops 0-3 of the x16 ALU (they wedge).
+- Head low5 0x1A-0x1F: the engine stops before the head issues, whatever bits 29-31 hold, so
+  no length is observable (§1224).
+- Ops 0-3 of the x16 ALU (they wedge).
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
