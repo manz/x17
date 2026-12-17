@@ -8488,6 +8488,9 @@ fn stxValue(state: *State, src: u32) RunError!u32 {
 fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
+    // S[18] = 0 hung every run with the engine cycling q..q+4 (63 of 63, two passes; the
+    // measured rows all have S[18] = 1): refused.
+    if ((sw >> 18) & 1 == 0) return RunError.UnknownForm;
     const mux: u32 = (sw >> 12) & 7;
     const alu_dest: u32 = (sw >> 8) & 0xF;
     const alu_val: u32 = if (alu_dest == 0 and mux != 7) 0 else blk: {

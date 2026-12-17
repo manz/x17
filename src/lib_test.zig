@@ -9840,3 +9840,10 @@ test "x03.tapjrc: the tap jumps on p and writes its p and e side operands (682, 
     try testing.expectEqual(@as(u32, 0), state.e[15]);
     try testing.expectEqual(@as(u8, 1), state.p[14]);
 }
+
+test "x0e with S[18] = 0 is refused: it hung every silicon run" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    const b = try asm_mod.assembleOne("x0e s7, #0x1a5, #0xe, s5, s1, s2, #0, #1, #0");
+    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, b.slice()));
+}
