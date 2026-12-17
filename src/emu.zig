@@ -1075,6 +1075,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (s_class == 0b000) return execYtst(gpa, state, bundle);
         if (s_class == 0b101) return execYrm(gpa, state, bundle);
         if (s_class == 0b010) return execPc14(gpa, state, bundle);
+        // 1251: 26a08694 9203a100 (class-100 second) writes s<h[24:21]> = s5 <- R<S[16:13]> = R13,
+        // 16 bits, zero-extended; nothing else.  Only that word.
+        if (head == 0x26A08694 and bundle[1] == 0x9203A100) {
+            state.s[5] = state.r[13] & 0xFFFF;
+            return;
+        }
         // 486: a class-011 second with S[28:27] = 10 writes the immediate unconditionally.
         if (s_class == 0b011 and (bundle[1] >> 27) & 3 == 2 and pc14C3PMeasured(bundle)) return execPc14(gpa, state, bundle);
     }
@@ -1199,6 +1205,8 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (s2_class == 0b010 and (s1_class16 == 0 or (bundle[1] >> 24) & 1 == 1)) return execX16Xs(state, bundle);
         if (s1_class16 == 3 and s2_class == 0b000) return execX16Xld(state, bundle);
         if (s1_class16 == 3 and s2_class == 0b111) return execX16St2(gpa, state, bundle);
+        // 1250: S1 class 100 (S1[27:0] = 0x0040000 only) is st2 too: Y:[e1] <- s13, X:[A13] <- s9.
+        if (s1_class16 == 4 and bundle[1] & 0x0FFFFFFF == 0x00040000 and s2_class == 0b111) return execX16St2(gpa, state, bundle);
         if (s2_class == 0b101) {
             if (s1_class16 == 0) return execX16Agu2(state, bundle);
             return execX16AguMul(state, bundle);
@@ -3265,7 +3273,8 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         }
         break :blk x02YSide(state, bundle);
     } else switch ((w5 >> 28) & 3) {
-        0 => if (mode == 1) (bundle[0] >> 11) & 0xFFFF else e_src,
+        // 1249: mode 1's head[26:11] lands sign-extended (head fffff802 gave 0xFFFFFF).
+        0 => if (mode == 1) sx16To24((bundle[0] >> 11) & 0xFFFF) else e_src,
         2 => switch ((bundle[1] >> 7) & 0xF) {
             0 => e_src,
             1 => state.r[(w5 >> 22) & 0xF],

@@ -10039,3 +10039,45 @@ test "ret (jmp mode 5) returns past a mode-4 call's delay slots; 17 / 19 / 23 / 
         try testing.expectEqual(@as(?i32, if (c[2] == 1) 6 else null), s3.pending_jmp_offset);
     }
 }
+
+test "x02 mode 1 sets p1 with fn 0 on A0, stores X:[A1] <- s3 and loads head[26:11] sign-extended (1249)" {
+    const w = [_]u32{ 0xFFFFF802, 0x60000007, 0x00002000, 0x80800000, 0x00024808, 0x00000E00 };
+    for ([_]struct { a0: u32, r0: u32, p: u8 }{ .{ .a0 = 0, .r0 = 0, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 0 }, .{ .a0 = 0x1480, .r0 = 0, .p = 0 }, .{ .a0 = 0, .r0 = 1, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(0, c.a0);
+        st.r[0] = c.r0;
+        st.setA(1, 0x14A4);
+        st.s[1] = 0x123;
+        st.s[3] = 4;
+        st.p[1] = c.p;
+        try emu.executeBundle(testing.allocator, &st, &w);
+        try testing.expectEqual(@as(u8, 1), st.p[1]);
+        try testing.expectEqual(@as(u32, 0xFFFFFF), st.s[1]);
+        try testing.expectEqual(@as(?u32, 4), st.readX(0x14A4));
+    }
+}
+
+test "x16 with S1 class 100 beside S2 class 111 is st2: Y:[e1] <- s13, X:[A13] <- s9 (1250)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x7F8;
+    st.setA(13, 0x14A4);
+    st.s[9] = 0x4A4A;
+    st.s[13] = 0xD0D23;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000016, 0x90040000, 0xE0256D0D });
+    try testing.expectEqual(@as(?u32, 0xD23), st.getY(0x7F8));
+    try testing.expectEqual(@as(?u32, 0x4A4A), st.readX(0x14A4));
+}
+
+test "26a08694 9203a100 writes s5 <- R13, zero-extended (1251)" {
+    for ([_]u32{ 0x300D, 0x8001, 0xFFFF, 0 }) |r| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[13] = r;
+        st.s[5] = 0x523;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x26A08694, 0x9203A100 });
+        try testing.expectEqual(r, st.s[5]);
+        try testing.expectEqual(@as(u8, 0), st.p[1]);
+    }
+}
