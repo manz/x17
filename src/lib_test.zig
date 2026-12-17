@@ -9763,3 +9763,19 @@ test "the painted x00 ORs yd into both s results (1240)" {
         try testing.expectEqual(@as(u32, 0xB740), st.e[6]);
     }
 }
+
+test "ldy sets yd to the word it read (1240)" {
+    const gpa = testing.allocator;
+    const prog = try assemble(gpa,
+        \\lde e15, #0x7e0
+        \\ldy s12, e15
+        \\x17.halt
+        \\
+    );
+    defer gpa.free(prog);
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    try state.y_mem.put(gpa, 0x7E0, 0x5A5A);
+    _ = try emu.runFrom(gpa, &state, prog, 0, 16);
+    try testing.expectEqual(@as(u32, 0x5A5A), state.yd);
+}

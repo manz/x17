@@ -2474,8 +2474,7 @@ fn x01Table(state: *const State, h: u32, w4: u32, w5: u32, op: u32, imm: u32) Ru
 ///   Y:[e<w4[8:5]>] <- s<w4[16:13]> low 16 (x00's Y store slot)
 /// The MAC dest w6[11:8] and the s-slot dest w6[15:12] write 0 (single-bit flips), and here
 /// share their dests with the two writes above, which land.  Both s results are ORed with yd's
-/// 16 bits (1240): yd reads 0 from reset and has bit 0 set after a halt (1239), so a halt adds
-/// 1 where that bit was clear.  1235's shadow values came from a different state; unfitted.
+/// 16 bits (1240); 1239's post-halt +1 was the flag read's yd, not the halt.
 fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -2485,7 +2484,7 @@ fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a: i64 = sx24(state.s[(w6 >> 24) & 0xF]);
     const b: i64 = sx24(state.s[(w6 >> 28) & 0xF]);
     const hi: i64 = sx24(state.s[(w4 >> 13) & 0xF]);
-    // 1240: both results OR in yd's 16 bits (0 from reset, bit 0 set after a halt: 1239).
+    // 1240: both results OR in yd's 16 bits (0 from reset, then the last Y read).
     const yd: u32 = state.yd & 0xFFFF;
     const mpy: u32 = @truncate(@as(u64, @bitCast(hi + ((2 * a * b + (1 << 23)) >> 24))) | yd);
     const neg: i64 = -@as(i64, sx24(state.s[(w2 >> 2) & 0xF]));
@@ -8423,6 +8422,8 @@ fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // Sign-extends the 16-bit word (fact 409, own-ldysx).
     state.s[dest_s] = sx16To24(raw);
     if (dest_r != 0) state.r[dest_r] = raw;
+    // 1240: ldy sets yd to the word it read (0x5A5A, 0x0F0F, 0x7FFF, read back by the paint).
+    state.yd = raw;
 }
 
 fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
