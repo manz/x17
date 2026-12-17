@@ -10081,3 +10081,26 @@ test "26a08694 9203a100 writes s5 <- R13, zero-extended (1251)" {
         try testing.expectEqual(@as(u8, 0), st.p[1]);
     }
 }
+
+test "01a2f2b7 020c0000 80500604 writes s13 <- A1 and nothing else (1252)" {
+    for ([_]u32{ 0x210, 0x427 }) |a1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(1, a1);
+        st.s[13] = 0xD23;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x01A2F2B7, 0x020C0000, 0x80500604 });
+        try testing.expectEqual(a1, st.s[13]);
+        try testing.expectEqual(a1, st.readA(1));
+    }
+}
+
+test "a jmp mode-4 call arms no halt deadline: a halt 26 words after it ends plainly (1253)" {
+    const gpa = testing.allocator;
+    var prog: [64]u32 = @splat(0x40000005);
+    prog[0] = 0x4080000B | 8 << 5;
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    @memcpy(prog[8 + 24 .. 8 + 27], &halt);
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
+}

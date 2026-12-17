@@ -758,6 +758,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     state.head_imm_now = false;
     state.x_store_last = state.x_store_now;
     state.x_store_now = false;
+    // 1252: 01a2f2b7 020c0000 80500604 (an x17 with an S2 of class 100) writes s<h[24:21]> = s13
+    // <- A1 and nothing else; no jump, no stop (flow files).  Only that word.
+    if (bundle.len == 3 and head == 0x01A2F2B7 and bundle[1] == 0x020C0000 and bundle[2] == 0x80500604) {
+        state.s[13] = state.readA(1);
+        return;
+    }
     // 1106: 0x1E0E's 6-syllable word sets e3 <- R1 and s4 <- 0 on top of what its form does.
     // s5 is OPEN (0 live, 0xF392 in a kit frame that stalled).  Only that word.
     const is_1e0e = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 });
