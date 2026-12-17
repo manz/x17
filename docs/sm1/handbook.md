@@ -383,6 +383,10 @@ unknown.
 - **Jumps:** relative on a predicate (§83, §94), or absolute (mode 4, §310). Two delay slots.
   `call LABEL` is jmp mode 4: one syllable, the label's absolute q, opening the link an x00
   control 5 returns through (§967, §1042), against seven for `x00.ctl #(L - entry), #4`.
+- **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
+  opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
+  17 always jumps to q + imm; 19 and 23 jump on p set; 14 jumps on p set and, on p clear, falls
+  through and arms the halt deadline; 8-11 and 13 arm it too (measured on p0 only).
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
