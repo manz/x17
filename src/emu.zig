@@ -784,6 +784,23 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk31: 42226ff7 003c001e 8566960a writes s1 <- e6 (old), e6 <- #h[20:5] = 0x137F and
+    // A1 <- R8, under two seed sets.  Only that word.
+    if (bundle.len == 3 and head == 0x42226FF7 and bundle[1] == 0x003C001E and bundle[2] == 0x8566960A) {
+        const e6 = state.e[6];
+        state.s[1] = e6;
+        state.e[6] = 0x137F;
+        state.setA(1, state.r[8]);
+        return;
+    }
+    // mk20, mk28, mk30, mk31: 30003019 9a205505 48683602 8e000000 writes s10 <- s10 << 2 and
+    // e10 <- R6 + 6 under every seed set.  Its s9 result is OPEN (0x1A25 in most kits, -0x81 in
+    // one, 0 -> 0 in a decoder): left unwritten.  Only that word.
+    if (bundle.len == 4 and head == 0x30003019 and bundle[1] == 0x9A205505 and bundle[2] == 0x48683602 and bundle[3] == 0x8E000000) {
+        state.s[10] = (state.s[10] << 2) & M24;
+        state.e[10] = (state.r[6] +% 6) & 0xFFFF;
+        return;
+    }
     // 1263: ad0101d7 180020a5 c2010040 (an x17 with an S2 of class 110) counts e1 down: s2 <- s1,
     // e1 <- e1 - 1, A11 <- A11 + 1, p10 <- (the new e1, signed 16-bit) > 0 (0x7F7 / 0x7FFF set
     // it, 0 / 0xFFFF clear it).  Only that word.
@@ -1219,7 +1236,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (s2_class == 0b110 and s1_class16 == 1) return execX16Mac(state, bundle);
         if (s2_class == 0b100) return execX16Agu100(state, bundle);
         if (bundle[1] & 0xFF00FFFF == 0 and bundle[2] & 0xFFF7FFF0 == 0xE0370000) return x16YSave(gpa, state, bundle);
-        // mk26: 0002f1b6 40140000 e0376101 (S1[30] set) is the same save: Y:[e1] <- s1, then
+        // 1276: 0002f1b6 40140000 e0376101 (S1[30] set) is the same save: Y:[e1] <- s1, then
         // e1 <- #h[20:5] = 0x178D, under two seed sets.  Only that word.
         if (head == 0x0002F1B6 and bundle[1] == 0x40140000 and bundle[2] == 0xE0376101) return x16YSave(gpa, state, bundle);
         // 783: head[31] with head[30:25] 0x20-0x22, S1 class 000 with S1[18]: the stream read.
@@ -3409,7 +3426,7 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // p0 is always true (fact 111 / own-bcc-fwd).  Head bit 30 adds 1 to the target (1078:
     // 0x1D8A's head with only bit 30 kept lands W - 3, the plain head W - 4).
     const plus: i32 = @intCast((h >> 30) & 1);
-    // 1276: a first delay slot wider than two syllables moves the target on by its excess
+    // 1278: a first delay slot wider than two syllables moves the target on by its excess
     // (a 4-syllable slot: + 2, mk29 and a decoder loop's 0x30E; 1- and 2-syllable slots: + 0,
     // own-bcc-fwd / -back / -slots).
     const slot1: i32 = blk: {

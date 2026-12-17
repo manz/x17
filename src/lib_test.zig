@@ -10258,7 +10258,7 @@ test "a stop with its S2[1] store moves e<S1[16:15]> to head[20:5] for its shado
     try testing.expectEqual(@as(u32, 0xFDFF), st.e[1]);
 }
 
-test "0002f1b6 40140000 e0376101 saves s1 at Y:[e1] and loads e1 <- 0x178D (mk26)" {
+test "0002f1b6 40140000 e0376101 saves s1 at Y:[e1] and loads e1 <- 0x178D (1276)" {
     for ([_]u32{ 0x123, 0xFFE351 }) |s1| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
@@ -10282,7 +10282,7 @@ test "16604014 72182cb0 writes s3 <- 0x200 and p11 <- (-s3 even) (1275)" {
     }
 }
 
-test "a bcc whose first delay slot is 4 syllables lands 2 further (1276)" {
+test "a bcc whose first delay slot is 4 syllables lands 2 further (1278)" {
     const gpa = testing.allocator;
     for ([_]struct { head: u32, want: u32 }{ .{ .head = 0xCA0101D0, .want = 25 }, .{ .head = 0x8A0101D0, .want = 26 } }) |c| {
         // 16 one-syllable s10 += s13, the bcc (p10, -3), x18.pclr p10 and a nop, then a halt.
@@ -10308,4 +10308,25 @@ test "a bcc whose first delay slot is 4 syllables lands 2 further (1276)" {
         _ = try emu.runFrom(gpa, &st, &prog, 0, 200);
         try testing.expectEqual(c.want, st.s[10]);
     }
+}
+
+test "42226ff7 003c001e 8566960a: s1 <- e6, e6 <- 0x137F, A1 <- R8 (mk31)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[6] = 0x1060;
+    st.r[8] = 0x3008;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x42226FF7, 0x003C001E, 0x8566960A });
+    try testing.expectEqual(@as(u32, 0x1060), st.s[1]);
+    try testing.expectEqual(@as(u32, 0x137F), st.e[6]);
+    try testing.expectEqual(@as(u32, 0x3008), st.readA(1));
+}
+
+test "30003019 9a205505 48683602 8e000000: s10 <- s10 << 2, e10 <- R6 + 6 (mk20, mk31)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[10] = 0xA23;
+    st.r[6] = 0x3006;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x30003019, 0x9A205505, 0x48683602, 0x8E000000 });
+    try testing.expectEqual(@as(u32, 0x288C), st.s[10]);
+    try testing.expectEqual(@as(u32, 0x300C), st.e[10]);
 }
