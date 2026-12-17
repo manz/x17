@@ -10105,3 +10105,18 @@ test "a jmp mode-4 call arms no halt deadline: a halt 26 words after it ends pla
     defer st.deinit(gpa);
     _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
 }
+
+test "the stop form with k = 1 spins under p1 and falls through without it (1254)" {
+    const stop = [_]u32{ 0x00000017, 0x20010109, 0x60003800 };
+    const tail = [_]u32{ 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    for ([_]u8{ 0, 1 }) |p1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[1] = p1;
+        st.e[2] = 0x10AD;
+        st.s[1] = 0xFFFFFF;
+        _ = try emu.runFrom(testing.allocator, &st, &(.{0x40000005} ++ stop ++ tail), 0, 16);
+        try testing.expectEqual(if (p1 == 1) @as(?usize, 1) else null, st.spin_at);
+        try testing.expectEqual(p1 == 0, st.halted);
+    }
+}

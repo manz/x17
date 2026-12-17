@@ -546,6 +546,10 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
             return;
         };
         res.bundles += r.bundles;
+        if (r.spin_at) |q| {
+            res.trap = trapAt(k, error.Spin, null, image.decoder_pass, prog, q);
+            return;
+        }
         if (r.waiting) res.waits += 1;
         if (opts.profile) |pf| pf.configure = r.bundles;
     }
@@ -565,6 +569,10 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
         };
         res.packets += 1;
         res.bundles += r.bundles;
+        if (r.spin_at) |q| {
+            res.trap = trapAt(k, error.Spin, i, image.decoder_pass, prog, q);
+            break;
+        }
         if (r.waiting) {
             res.waits += 1;
             if (res.first_wait == null) res.first_wait = .{ .packet = i, .q = h.state.pc };
