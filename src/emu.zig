@@ -1123,6 +1123,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (low5 == 0x08 and (head >> 29) == 0b010 and (head >> 5) & 0x30 == 0x30) {
         return execStk(gpa, state, head);
     }
+    // 1244: class 010 with op [10:5] = 0x11 or 0x13 (stk's class, not its 0x30 + k) changed no
+    // s, e, R or A, no Y at e1 / e3, cleared no p and did not jump (s field 0 and 5).
+    if (low5 == 0x08 and (head >> 29) == 0b010 and ((head >> 5) & 0x3F == 0x11 or (head >> 5) & 0x3F == 0x13)) return;
     // Every measured br has h[31:30] = 00; 0x6AF (c0400668, h[31:30] = 11) read as one jumped
     // +0x800 into the wrong path, so other classes are refused until measured.
     if (low5 == 0x08) {
@@ -8711,7 +8714,7 @@ fn execAset0b(state: *State, head: u32) RunError!void {
     const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & 0xFFFF;
     // 862: [19] = 1 turns the A write off.
     const a_on = (head >> 19) & 1 == 0;
-    if (a_on and dest_a != 0 and a_val & 0x8000 != 0) return RunError.UnknownForm;
+    // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
     if (dest_r != 0) state.r[dest_r] = v;

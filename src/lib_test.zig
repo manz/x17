@@ -8777,9 +8777,10 @@ test "0x0B head[31:30] = 10 loads Y:[e] into s, R and A (facts 258, 259, 324)" {
     try emu.executeBundle(gpa, &state, &.{0x8000000B | 3 << 26 | 5 << 22 | 1 << 20 | 4 << 15 | 1 << 5});
     try testing.expectEqual([3]u32{ 0x1234, 0x1234, 0x0BCD }, [3]u32{ state.s[3], state.r[5], state.a[4] });
     try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{0x8000000B | 3 << 26 | 1 << 5}));
-    // 16-bit value with bit 15 into A: widening unmeasured.
+    // 16-bit value with bit 15 into A: lands raw (1244).
     try state.y_mem.put(gpa, 0x700, 0x8001);
-    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{0xB416A02B}));
+    try emu.executeBundle(gpa, &state, &.{0xB416A02B});
+    try testing.expectEqual(@as(u32, 0x8001), state.a[13]);
 }
 
 test "x19mac's X store: X:[A<{w1[2:0], h[31:30]}>] <- s<{w2[0], w1[31:29]}> before the writes (facts 312, 384)" {
@@ -9882,4 +9883,18 @@ test "x02's R slot with w5[31:30] = 01 takes the multiply's low half, into e too
         try testing.expectEqual(c[2], st.r[13]);
         try testing.expectEqual(c[2], st.e[8]);
     }
+}
+
+test "aset0b loads a bit-15 word into A raw, and the 0x08 class-010 op 0x11 word changes nothing (1244)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x7F8;
+    try st.y_mem.put(testing.allocator, 0x7F8, 0x8123);
+    try emu.executeBundle(testing.allocator, &st, &.{0xB416A02B});
+    try testing.expectEqual(@as(u32, 0x8123), st.readA(13));
+    try testing.expectEqual(@as(u32, 0xFF8123), st.s[13]);
+    const before = st.s;
+    try emu.executeBundle(testing.allocator, &st, &.{0x40000228});
+    try testing.expectEqualSlices(u32, &before, &st.s);
+    try testing.expectEqual(@as(?u32, 0x8123), st.getY(0x7F8));
 }
