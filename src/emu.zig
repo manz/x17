@@ -4462,7 +4462,7 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
     const imm_mux: bool = (s1 >> 25) & 3 == 3;
-    // 431, mk104: head[30:27] = 7 with op 5 at S1[15] = 1 writes a & 7 (a = s<S2[28:25]>),
+    // 431, 1339 (mk104): head[30:27] = 7 with op 5 at S1[15] = 1 writes a & 7 (a = s<S2[28:25]>),
     // not a + 1 (431's 6 was #S2[27:25] only by its operand); its other ops are OPEN.
     const h7 = (h >> 27) & 0xF == 7 and (s1 >> 15) & 1 == 1 and (s1 >> 16) & 7 == 5;
     // 404: head[30:27] = 3 keeps the S1 op; measured on a + b (op 4) and a + 1 (op 5, S1[15]).
@@ -10270,7 +10270,7 @@ test "lda sets A1..A30, A16 included (fact 1202)" {
     }
 }
 
-test "x16ld head 7 op 5 writes s<S2[28:25]> & 7 (431, mk104)" {
+test "x16ld head 7 op 5 writes s<S2[28:25]> & 7 (431, 1339, mk104)" {
     for ([_][3]u32{ .{ 0x120000b8, 9, 0x8 }, .{ 0x120000b8, 9, 0x1234 }, .{ 0x0c0000b8, 6, 0xABCDEF } }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
