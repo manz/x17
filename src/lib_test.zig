@@ -11011,7 +11011,7 @@ test "1d201016 00145590 ea1a2b00 adds s9 into s5 and loads s9 from X:[A11] (mk58
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
 
-test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (mk105-mk108)" {
+test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (1340, mk105-mk109)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[5] = 0x263DD;
