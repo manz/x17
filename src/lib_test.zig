@@ -10485,3 +10485,16 @@ test "28200017 60012d50 61fcb804 repeats R10 times on p10 (1283, provisional)" {
         try testing.expectEqual(c.r10, st.r[10]);
     }
 }
+
+test "840410f6 00f50300 f7428020: s3 <- s11 << 2, e15 <- e10, A1 <- 0x2087 (mk55)" {
+    for ([_][3]u32{ .{ 0xB23, 0x10A0, 0x2C8C }, .{ 0x47B, 0x21EA, 0x11EC }, .{ 1, 0x10, 4 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[11] = c[0];
+        st.e[10] = c[1];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x840410F6, 0x00F50300, 0xF7428020 });
+        try testing.expectEqual(c[2], st.s[3]);
+        try testing.expectEqual(c[1], st.e[15]);
+        try testing.expectEqual(@as(u32, 0x2087), st.readA(1));
+    }
+}
