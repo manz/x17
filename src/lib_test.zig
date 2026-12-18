@@ -10753,3 +10753,12 @@ test "AAC 0x68B writes R6 <- 0, A1 <- 0 and leaves p2 / p3 (1317, mk83)" {
     try testing.expectEqual(@as(u32, 0), st.r[6]);
     try testing.expectEqual(@as(u32, 0), st.readA(1));
 }
+
+test "AAC 0x823 sets p1 (1318)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[3] = 0x1030;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 });
+    try testing.expectEqual(@as(u8, 1), st.p[1]);
+    try testing.expectEqual(@as(u32, 0x1030), st.s[5]);
+}

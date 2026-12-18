@@ -1616,6 +1616,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         // field names e2 is OPEN.  Only that word.
         if (head == 0x00A75C02 and bundle[1] == 0x20000110 and bundle[2] == 0 and bundle[3] == 0x03000000 and
             bundle[4] == 0x40021028 and bundle[5] == 0xE0020604) state.e[2] = (head >> 11) & 0xFFFF;
+        // 1318: 01764c02 00000118 00002000 01800000 00001028 e0020000 (an AAC decoder's 0x823) also
+        // sets p1 <- 1 whatever R2 / R12 hold (four rows from p all 0); s5 <- e3 is x17's own.
+        // Only that word.
+        if (head == 0x01764C02 and bundle[1] == 0x00000118 and bundle[2] == 0x00002000 and bundle[3] == 0x01800000 and
+            bundle[4] == 0x00001028 and bundle[5] == 0xE0020000) state.p[1] = 1;
         if (handled) return;
     }
     // 1056: 0x1E24 (00000002 40000110 03060000 100309a3 000a1808 00001e00), any p:
