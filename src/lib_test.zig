@@ -10969,3 +10969,17 @@ test "9ca5d6f5 20a38c00 sets s5 <- 1 beside its e1 load (1334)" {
     try testing.expectEqual(@as(u32, 1), st.s[5]);
     try testing.expectEqual(@as(u32, 0x2EB7), st.e[1]);
 }
+
+test "1018's x17sty row also writes e<2 * S1[2:0] + h[31]> (1335, mk98)" {
+    for ([_]u32{ 0x123, 0 }) |v| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = v;
+        st.s[5] = 0x523;
+        st.e[1] = 0x7A0;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x800001D7, 0xA8008800, 0x62001A0A });
+        try testing.expectEqual(v, st.e[1]);
+        try testing.expectEqual(v, st.r[1]);
+        try testing.expectEqual(@as(?u32, 0x523), st.y_mem.get(0x7A0));
+    }
+}

@@ -6992,6 +6992,10 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         }
         const r_dest: u32 = (s1 >> 11) & 0xF;
         if (r_dest != 0) state.r[r_dest] = (a << @intCast(n)) & 0xFFFF;
+        // 1335 (mk98): e<2 * S1[2:0] + h[31]> takes the same value, after the Y store's address
+        // read (800001d7 a8008800 62001a0a: e1 <- s1 = 0x123 / 0, beside R1).
+        const e_dest: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
+        if (e_dest != 0) state.e[e_dest] = (a << @intCast(n)) & 0xFFFF;
         return;
     }
     if ((s2 >> 11) & 3 != 3) return RunError.UnknownForm;
