@@ -10739,3 +10739,17 @@ test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x0E080040, 0x10000000, 0x40000000, 0x00000000, 0x0020C010 });
     try testing.expectEqual(@as(u32, 0x456), st.e[8]);
 }
+
+test "AAC 0x68B writes R6 <- 0, A1 <- 0 and leaves p2 / p3 (1317, mk83)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[2] = 1;
+    st.p[3] = 1;
+    st.r[6] = 0x13CB;
+    st.setA(1, 0x68);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x3034C0B0, 0x4CA60008 });
+    try testing.expectEqual(@as(u8, 1), st.p[2]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+    try testing.expectEqual(@as(u32, 0), st.r[6]);
+    try testing.expectEqual(@as(u32, 0), st.readA(1));
+}

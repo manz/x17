@@ -1206,6 +1206,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         return;
     }
     if (low5 == 0x10 and bundle.len >= 2) {
+        // 1317 (mk83): 3034c0b0 4ca60008 (an AAC decoder's 0x68B) writes R6 <- 0 and A1 <- 0 and
+        // leaves p2 / p3 (x17's ystm path cleared them and loaded A1 <- 0x144E); Y:0x80 and the
+        // old A1 do not feed it.  A Y store beside it is unmeasured.  Only that word.
+        if (head == 0x3034C0B0 and bundle[1] == 0x4CA60008) {
+            state.r[6] = 0;
+            state.setA(1, 0);
+            return;
+        }
         // 1060: 0x1E04 (00400010 65660013), any p: e2 <- Y:[e2], s2 <- X:[A12].  Only that word.
         if (head == 0x00400010 and bundle[1] == 0x65660013) {
             const y: u32 = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
