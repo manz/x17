@@ -10872,3 +10872,17 @@ test "an x02 mode-6 row writes head[31:11] without 0xE00000 (1328, mk92)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000802, 0x00000000, 0x06802000, 0x20580000, 0x0000F018, 0x01801000 });
     try testing.expectEqual(@as(u32, 1), st.s[3]);
 }
+
+test "op 0x22 at m 2 into s0 waits on an empty stream (1329)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{0x41085445});
+    try testing.expect(!st.stream_starved); // stream off: no effect (mk93)
+    st.stream_on = true;
+    try emu.executeBundle(testing.allocator, &st, &.{0x41085445});
+    try testing.expect(st.stream_starved);
+    st.stream_starved = false;
+    try st.stream.appendSlice(testing.allocator, &.{0x21});
+    try emu.executeBundle(testing.allocator, &st, &.{0x41085445});
+    try testing.expect(!st.stream_starved);
+}

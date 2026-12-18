@@ -8268,6 +8268,17 @@ fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_f: u32 = (head >> 11) & 0xF;
     const b_f: u32 = (head >> 26) & 0xF;
 
+    // 1329 (provisional): op 0x22 at m 2 into s0, 783's stream-control op, waits like a starved
+    // read (784) when the stream is on with no unread bits: a configure run (no packet queued)
+    // ends there, as silicon's did, writing nothing after it.  With the stream off it changes
+    // nothing (mk93).  With bits queued it runs as an alu into s0.
+    if (dest == 0 and (head >> 5) & 0x3F == 0x22 and (head >> 23) & 7 == 2 and state.stream_on and
+        state.stream_bit >= state.stream.items.len * 8)
+    {
+        state.stream_starved = true;
+        return;
+    }
+
     // fact 70: source 0 reads zero.
     const a_val: u32 = if (a_f == 0) 0 else state.s[a_f];
     const b_val: u32 = if (b_f == 0) 0 else state.s[b_f];
