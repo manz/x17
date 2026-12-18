@@ -2911,8 +2911,9 @@ test "pair's X load steps its A with head[25]; dld's e takes Y beside s0 (900)" 
     try state.y_mem.put(gpa, 0x2EB1, 0x66A1);
     try emu.executeBundle(gpa, &state, &.{ 0x420292B0, 0x60248100 }); // 0x1FA2
     try testing.expectEqual(@as(u32, 0), state.s[2]); // X:[0x1496]
+    // 1305: with S[6:3] = 0 the immediate (0x1495) loads A<h[29:25]> = A1, the same value as
+    // 900's step; e0 is no longer written.
     try testing.expectEqual(@as(u32, 0x1495), state.a[1]);
-    try testing.expectEqual(@as(u32, 0x1495), state.e[0]);
     state.e[1] = 0x2EB1;
     try emu.executeBundle(gpa, &state, &.{0x4050A629}); // 0x1FA5
     try testing.expectEqual(@as(u32, 0x2136FA), state.s[1]);
@@ -10631,4 +10632,13 @@ test "x16alu post-op with n = 0 keeps 24 bits (1304)" {
     st.s[5] = 0x5000;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA01016, 0x00145350, 0xE61A2B00 });
     try testing.expectEqual(@as(u32, 0x112A8), st.s[3]);
+}
+
+test "pair with S[6:3] = 0 loads A<h[29:25]>, not e0 (1305)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(11, 0x19C2);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xD7233DD0, 0x61648002 });
+    try testing.expectEqual(@as(u32, 0x19EE), st.readA(11));
+    try testing.expectEqual(@as(u32, 0), st.e[0]);
 }

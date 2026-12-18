@@ -5552,8 +5552,11 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         if ((head >> 25) & 1 == 1) state.setA(a_idx, (state.a[a_idx] -% 1) & 0xFFFF);
     }
     const imm: u32 = (head >> 5) & 0xFFFF;
-    // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).
-    state.e[(s1 >> 3) & 0xF] = imm;
+    // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).  With S[6:3] = 0 the
+    // immediate goes to A<h[29:25]> instead (mk65's 0x20C4..0x20C8 into A1; 1305: an AAC
+    // decoder's 0x331, d7233dd0 61648002, A11 <- 0x19EE with e0 left 0).
+    const e_dest: u32 = (s1 >> 3) & 0xF;
+    if (e_dest != 0) state.e[e_dest] = imm else state.setA((head >> 25) & 0x1F, imm);
 }
 
 /// IMM10_SECONDS of class 001 (fact 74 pass 100); the class-011 ones decode elsewhere.
