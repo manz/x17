@@ -815,10 +815,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (x02_31c) {
         state.e[1] = state.r[4] & 0xFFFF;
     };
-    // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).
+    // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).  1327:
+    // s9 takes the same value (silicon s9 0xFFFF -> 0x144E beside R8 0 -> 0x144E; x17 wrote 0).
     const w367 = bundle.len == 3 and head == 0xC40289D6 and bundle[1] == 0x13004000 and bundle[2] == 0x8000000C;
     defer if (w367) {
         state.e[1] = state.r[8] & 0xFFFF;
+        state.s[9] = state.r[8] & 0xFFFF;
     };
     const e9_count = bundle.len == 3 and bundle[2] == 0x00140066 and
         ((head == 0x20001817 and bundle[1] == 0x68000501) or (head == 0x40041817 and bundle[1] == 0x68000581));

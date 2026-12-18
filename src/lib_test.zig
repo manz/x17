@@ -10566,6 +10566,7 @@ test "c40289d6 13004000 8000000c writes e1 as well as R8 (mk60)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0xC40289D6, 0x13004000, 0x8000000C });
     try testing.expectEqual(@as(u32, 0x144E), st.e[1]);
     try testing.expectEqual(@as(u32, 0x144E), st.r[8]);
+    try testing.expectEqual(@as(u32, 0x144E), st.s[9]); // 1327
 }
 
 test "three words load A1 <- head[20:5] and clear one s (mk65)" {
