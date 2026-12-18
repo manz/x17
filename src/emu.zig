@@ -3998,6 +3998,10 @@ fn x16Jump(state: *State, bundle: []const u32) RunError!void {
     // always): 00008496 0b000006 00003c00 is taken iff p11, 44029556 0a100058 0000be00 iff p10
     // (only p2, its S1[8:5], set: falls through, retracting 917's p<S1[8:5]>), 9c000016 00180033
     // 880c1c04 iff p6 (S1[27:24] = 0, S1[6:3] = 6; a binary split of p1..p15, mk50).
+    // 1343: 44029556 0a100058 0000be00 also loads A16 <- #h[20:5] = 0x14AA, taken or not (a
+    // marker stored through A16 landed there right after it; the next bundle's X:[A16] load read
+    // that cell).  Which field names A16 (S1[20:16] = 0x10?) is OPEN.  Only that word.
+    if (bundle[0] == 0x44029556 and bundle[1] == 0x0A100058 and bundle[2] == 0x0000BE00) state.setA(16, (bundle[0] >> 5) & 0xFFFF);
     const hi: u32 = (bundle[1] >> 24) & 0xF;
     const p_sel: u32 = if (hi != 0) hi else (bundle[1] >> 3) & 0xF;
     if (p_sel != 0 and state.p[p_sel] == 0) return;
@@ -5719,7 +5723,7 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const a_idx: u32 = (head >> 25) & 0x1F;
     if (a_idx == 0) return;
     const sd: u32 = (head >> 21) & 0xF;
-    // mk111: with the second 60449000 the s write takes # too (s1 <- 0x50 beside A16 <- 0x50,
+    // 1342 (mk111): with the second 60449000 the s write takes # too (s1 <- 0x50 beside A16 <- 0x50,
     // not X:[old A16]).  Only that second.
     if (sd != 0 and s1 == 0x60449000) {
         state.s[sd] = imm;
