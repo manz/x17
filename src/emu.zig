@@ -5630,7 +5630,15 @@ fn execXld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_s_x != 0) state.s[dest_s_x] = v;
     if (dest_s2 != 0) state.s[dest_s2] = imm16;
     // 930: e<S[6:3]> <- head[20:5], as the [7] = 0 pair's (835); 130's "S[6:3] inert" saw no e.
-    if ((s1 >> 3) & 0xF != 0) state.e[(s1 >> 3) & 0xF] = imm16;
+    if ((s1 >> 3) & 0xF != 0) {
+        state.e[(s1 >> 3) & 0xF] = imm16;
+        return;
+    }
+    // 1347: with S[6:3] = 0 the immediate goes to A<h[29:25]> instead, after the load, as the
+    // pair's (mk65, 1305): 08029550 / 08029570 60248x81 load through A4, then A4 <- 0x14AA /
+    // 0x14AB (each next load read the next cell on silicon).
+    const a_dest: u32 = (head >> 25) & 0x1F;
+    if (a_dest != 0) state.setA(a_dest, imm16);
 }
 
 fn execEalu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
