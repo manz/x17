@@ -11080,3 +11080,13 @@ test "an x02 with w5[17] copies its #h[26:11] R source into e<w1[6:3]> without a
     try emu.executeBundle(testing.allocator, &st, &.{ 0x000001C2, 0xC0000008, 0x0001C000, 0x00000000, 0x00160868, 0xC0020628 });
     try testing.expectEqual(@as(u32, 0), st.e[1]);
 }
+
+test "x19agu loads A<{w1[2:0], h[31]}> <- #h[20:5] while w1[3] = 0 (1346)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x2EC0;
+    st.setA(11, 0x14AB);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80C00019, 0x02142005, 0x01000010, 0x00000004 });
+    try testing.expectEqual(@as(u32, 0), st.a[11]);
+    try testing.expectEqual(@as(u32, 0x2EC0), st.s[6]);
+}
