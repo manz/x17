@@ -11045,3 +11045,13 @@ test "x19alu's 647 p write lands when cond holds back the ALU write (0x396)" {
     try testing.expectEqual(@as(u8, 1), st.p[10]);
     try testing.expectEqual(@as(u32, 0), st.s[5]);
 }
+
+test "20200a10 60449000 loads A16 and s1 with # (mk111)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(16, 0x100);
+    try st.putX(testing.allocator, 0x100, 0x111);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x20200010 | 0x50 << 5, 0x60449000 });
+    try testing.expectEqual(@as(u32, 0x50), st.a[16]);
+    try testing.expectEqual(@as(u32, 0x50), st.s[1]);
+}
