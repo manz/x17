@@ -6850,8 +6850,11 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 801's k = 1 under p1 "stores again" was measured as a stop, retracted by 916: refused
     // under R mux 2.  968 ran one with R mux 0 (20003017 600105d1 61fe7800) under p1 = 1: it
     // stores and runs on.
-    if (stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0 and r_mode != 0) return RunError.UnknownForm;
-    const stops = stop_form and (s1 & 7 != 1 or state.p[1] != 0);
+    // 1283: S2[31:24] = 0x61 is the back-jump form (q + sx10(S2[23:14]) on p<S1[6:3]>, run in
+    // executeSlots): a k = 1 word of that form runs on under p1, as 968's did, and is not refused.
+    const jump_form = s2 >> 24 == 0x61;
+    if (!jump_form and stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0 and r_mode != 0) return RunError.UnknownForm;
+    const stops = !jump_form and stop_form and (s1 & 7 != 1 or state.p[1] != 0);
     // e<2*S1[2:0] + h[31]> <- AGU10[S1[10:7]](x = e<k>), written after the store (fact 658,
     // 429), measured with R mux 0 (fns x and x+1).  Under mux 2 it takes the R slot's AGU
     // result instead (801, measured on the stop form); elsewhere under a nonzero mux: refused.

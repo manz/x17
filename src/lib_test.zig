@@ -9055,7 +9055,7 @@ test "x16 b16 placement 10 zero-extends the Y word (fact 800)" {
     try testing.expectEqual(@as(u32, 0x00B454), state.s[14]);
 }
 
-test "x17sty stop shape under R mux 2: e<k> takes the AGU result and runs on (801, 916)" {
+test "x17sty stop shape under R mux 2: e<k> takes the AGU result and runs on (801, 916, 1283)" {
     const gpa = testing.allocator;
     // 667's bundle with k = S1[2:0] = 1: e<2> is both the store's address and the side write.
     const word = [_]u32{ 0x28200017, 0x60012d51, 0x61fcb804 };
@@ -9067,11 +9067,8 @@ test "x17sty stop shape under R mux 2: e<k> takes the AGU result and runs on (80
         state.s[3] = 0x4567;
         state.p[1] = p1;
         const run = emu.runFrom(gpa, &state, &(word ++ [_]u32{ 0x00000017, 0x31308000, 0xA0000000 }), 0, 16);
-        if (p1 == 1) {
-            // 801's p1 = 1 row was a stop, retracted by 916 and not rechecked: refused.
-            try testing.expectError(emu.RunError.UnknownForm, run);
-            continue;
-        }
+        // 801's p1 = 1 row was a stop, retracted by 916; S2[31:24] = 0x61 makes this the back-jump
+        // form (1283), which runs on under p1 as 968's word does (its jump reads p10, clear here).
         const n = try run;
         try testing.expectEqual(@as(?u32, 0x4567), state.y_mem.get(0x420));
         try testing.expectEqual(@as(u32, 0x523), state.r[5]);
@@ -10601,4 +10598,14 @@ test "00000018 48800010 000380c4 04000001 counts e1 into p1 (mk67)" {
         try testing.expectEqual(c[1], st.e[1]);
         try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[1]);
     }
+}
+
+test "the 0x61 jump form with k = 1 runs on under p1 and jumps (1283)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[1] = 1;
+    st.e[2] = 6;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08001017, 0x40010D09, 0x61FF3804 });
+    try testing.expect(!st.stop_now);
+    try testing.expectEqual(@as(?i32, -4), st.pending_jmp_offset);
 }
