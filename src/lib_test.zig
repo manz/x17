@@ -10774,3 +10774,27 @@ test "st.y's R copy reads R<head[28:25]> (1319)" {
         try testing.expectEqual(0x100 + c[1], st.s[6]);
     }
 }
+
+test "an AAC routine's x18 repeat runs e11 down to -k (1320, mk86)" {
+    const gpa = testing.allocator;
+    const lde = 0x6C000FC6; // lde e11, #0x7E
+    const bcc = [_]u32{ 0x00400010, 0xA0076560 };
+    const x1 = [_]u32{ 0x00000018, 0xC9800020, 0x004180EE, 0x0C000101 };
+    const x2 = [_]u32{ 0x00000018, 0xC9800020, 0x002180EE, 0x0C000101 };
+    const x3 = [_]u32{ 0x00000018, 0xC9800020, 0x000180EE, 0x0C000101 };
+    const tail = [_]u32{ 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    const Case = struct { prog: []const u32, e11: u32, e6: u32 };
+    for ([_]Case{
+        .{ .prog = &([_]u32{lde} ++ bcc ++ x1 ++ x2 ++ x3 ++ tail), .e11 = 0xFFFD, .e6 = 0x14D1 },
+        .{ .prog = &([_]u32{lde} ++ x1 ++ x2 ++ x3 ++ tail), .e11 = 0xFFFE, .e6 = 0x14D1 },
+        .{ .prog = &([_]u32{lde} ++ bcc ++ x3 ++ tail), .e11 = 0xFFFF, .e6 = 0x14CF },
+        .{ .prog = &([_]u32{lde} ++ x3 ++ tail), .e11 = 0x7D, .e6 = 0x1452 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.e[6] = 0x1451;
+        _ = try emu.runFrom(gpa, &st, c.prog, 0, 64);
+        try testing.expectEqual(c.e11, st.e[11]);
+        try testing.expectEqual(c.e6, st.e[6]);
+    }
+}

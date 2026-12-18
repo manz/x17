@@ -68,6 +68,9 @@ pub const State = struct {
     /// 1072: a zero-overhead loop (0x1D84): reaching `end` goes back to `start`; a jump that
     /// lands outside [start, end) leaves it.  No count is known: frames never exit (unmeasured).
     zol: ?struct { start: usize, end: usize } = null,
+    /// 1320: how many bundles in a row just before this one counted e11 down in an AAC routine's
+    /// repeat (0x18F7's agu10r and the three x18s); the repeating x18 reads it.
+    e11_dec_run: u8 = 0,
     /// 842: set by an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3]; until the run halts the
     /// x18 class-000 step + store and ystm bundles execute twice (not the plain step, 1218).
     x00_double: bool = false,
@@ -814,6 +817,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e9_count) {
         state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     };
+    // 1320 (mk86, provisional): the x18 00000018 c9800020 000180ee 0c000101 (e6 += 1, e11 -= 1)
+    // repeats when directly after k >= 1 bundles that counted e11 down (0x18F7's agu10r, the
+    // 004180ee / 002180ee x18s): N = e11 on entry + k passes in all, so e11 ends at -k (k = 1, 2,
+    // 3 and e11 0x10 / 0x7B..0x7D measured).  After anything else it runs once.  The mechanism
+    // is OPEN.  Only that word.
+    const x18_rep = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0xC9800020 and bundle[2] == 0x000180EE and bundle[3] == 0x0C000101;
+    const x18_rep_n: i64 = sx16(state.e[11]) + state.e11_dec_run;
+    defer if (x18_rep and state.e11_dec_run > 0 and x18_rep_n > 1) {
+        const extra: u32 = @intCast(x18_rep_n - 1);
+        state.e[6] = (state.e[6] +% extra) & 0xFFFF;
+        state.e[11] = (state.e[11] -% extra) & 0xFFFF;
+    };
     // mk67: 00000018 48800010 000380c4 04000001 (e1 -= 1, e2 += 1) also writes p1 <- (new e1 > 0,
     // signed 16): set from e1 = 2, clear from 1 and 0.  Its other slots run as x17 has them.
     const x18_cnt = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0x48800010 and bundle[2] == 0x000380C4 and bundle[3] == 0x04000001;
@@ -1244,6 +1259,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             try execPair(gpa, state, bundle);
             state.s[1] = 0;
             state.e[6] = 0;
+            return;
+        }
+        // 1320 (mk86): 00400010 a0076560 (an AAC routine's 0x18F7) leaves e11 = old e11 - 1, as
+        // 1272's sibling does e1.  Only that word.
+        if (head == 0x00400010 and bundle[1] == 0xA0076560) {
+            const e11: u32 = (state.e[11] -% 1) & 0xFFFF;
+            try execAgu10r(gpa, state, bundle);
+            state.e[11] = e11;
             return;
         }
         if (head == 0x00000010 and bundle[1] == 0xA0062220) {
@@ -8534,6 +8557,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             return bundles_run + 1;
         }
         updateE0(state, slice);
+        state.e11_dec_run = if (isE11Counter(slice)) state.e11_dec_run +| 1 else 0;
         state.since_st_wr = if (isStWr(slice)) 0 else state.since_st_wr +| 1;
         var yields = false;
         if (shadow == null) {
@@ -8660,6 +8684,13 @@ pub fn bundleLen(head: u32) ?u8 {
 /// nop included), a pc14 pair loading an immediate and the st pair it is that word's [20:5];
 /// an x19alu and an lde e<k != 0> leave it. No general rule is known: after anything else e0
 /// is unknown, and a Y address read through it is refused.
+/// 1320: the bundles that count e11 down ahead of the repeating x18.
+fn isE11Counter(b: []const u32) bool {
+    if (b.len == 2) return b[0] == 0x00400010 and b[1] == 0xA0076560;
+    return b.len == 4 and b[0] == 0x00000018 and b[1] == 0xC9800020 and b[3] == 0x0C000101 and
+        (b[2] == 0x004180EE or b[2] == 0x002180EE or b[2] == 0x000180EE);
+}
+
 fn updateE0(state: *State, b: []const u32) void {
     const h = b[0];
     const low5 = h & 0x1F;
