@@ -7325,11 +7325,16 @@ fn x16AluPost(state: *State, code: u32, s1: u32, s2: u32) RunError!void {
     const n: u32 = (s2 >> 4) & 0xF;
     const plain = code == 11 or code == 15 or code == 63 or (code == 3 and n == 0);
     if (plain) return x16Alu(state, s1, s2);
-    const a: i64 = sx16(state.s[(s2 >> 25) & 0xF]);
-    const b: i64 = sx16(state.s[(s1 >> 4) & 0xF]);
+    // 563 measured 16-bit signed operands under a shift (n = 1, 4).  With n = 0 the result keeps
+    // 24 bits (1304: an AAC decoder's 0x2FE, code 14, adds 0xC2A8 + 0x5000 = 0x112A8); the
+    // operands are then read as 24-bit.
+    const wide = n == 0;
+    const a: i64 = if (wide) sx24(state.s[(s2 >> 25) & 0xF]) else sx16(state.s[(s2 >> 25) & 0xF]);
+    const b: i64 = if (wide) sx24(state.s[(s1 >> 4) & 0xF]) else sx16(state.s[(s1 >> 4) & 0xF]);
     const v = x16Post((s1 >> 16) & 7, (s1 >> 15) & 1, code, a, b, @intCast(n)) orelse return RunError.UnknownForm;
     const dest: u32 = (s1 >> 8) & 0xF;
-    if (dest != 0) state.s[dest] = @as(u32, @truncate(@as(u64, @bitCast(v)))) & 0xFFFF;
+    const mask: u32 = if (wide) 0xFFFFFF else 0xFFFF;
+    if (dest != 0) state.s[dest] = @as(u32, @truncate(@as(u64, @bitCast(v)))) & mask;
 }
 
 const PostShift = enum { none, shl, asr, asr_rnd, imm_n, b_is_n };

@@ -10623,3 +10623,12 @@ test "x16 ld reads X through A before its own A write (1303)" {
     try testing.expectEqual(@as(u32, 0x1921), st.readA(11));
     try testing.expectEqual(@as(u32, 0xC2A8), st.s[3]);
 }
+
+test "x16alu post-op with n = 0 keeps 24 bits (1304)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[3] = 0xC2A8;
+    st.s[5] = 0x5000;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA01016, 0x00145350, 0xE61A2B00 });
+    try testing.expectEqual(@as(u32, 0x112A8), st.s[3]);
+}
