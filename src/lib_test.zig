@@ -10960,3 +10960,12 @@ test "an x01 writes e1 with its R1 value (1333)" {
     try testing.expectEqual(st.r[1], st.e[1]);
     try testing.expect(st.r[1] != 0);
 }
+
+test "9ca5d6f5 20a38c00 sets s5 <- 1 beside its e1 load (1334)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x2EB5;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9CA5D6F5, 0x20A38C00 });
+    try testing.expectEqual(@as(u32, 1), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x2EB7), st.e[1]);
+}
