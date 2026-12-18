@@ -2601,7 +2601,12 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const x_val: u32 = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
     if (xst) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;
     if (dest_r != 0) state.r[dest_r] = r_val;
-    if (dest_s != 0 and rsel == 0) state.s[dest_s] = yd;
+    if (dest_s != 0 and rsel == 0) {
+        state.s[dest_s] = yd;
+        // 1311 (mk73): the address e takes the loaded word too: e4 <- Y:[e4] beside s7 (V = 0x700
+        // and 0x12A6 both gave e4 = 0x1357; e6 untouched).  Measured with w3[30:27] = 4.
+        state.e[(w3 >> 27) & 0xF] = yd;
+    }
 }
 
 /// 0x10 with a class-100 second (fact 269, 283): the head is a 0x05

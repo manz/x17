@@ -10685,3 +10685,15 @@ test "br's offset is signed: 0x780 jumps back 0x80 (1310)" {
     try emu.executeBundle(testing.allocator, &st, &.{0x043C0008});
     try testing.expectEqual(@as(?i32, -0x80), st.pending_jmp_offset);
 }
+
+test "x04.yd loads its address e with the word too (1311)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x700;
+    st.e[6] = 0x600;
+    try st.putY(testing.allocator, 0x700, 0x1357);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10004004, 0x00000582, 0x00100000, 0x20000000, 0x00000839, 0x32060000 });
+    try testing.expectEqual(@as(u32, 0x1357), st.s[7]);
+    try testing.expectEqual(@as(u32, 0x1357), st.e[4]);
+    try testing.expectEqual(@as(u32, 0x600), st.e[6]);
+}
