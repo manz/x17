@@ -4282,6 +4282,10 @@ fn execX16AluX(state: *State, bundle: []const u32) RunError!void {
     if (xi == 0) return RunError.UnknownForm;
     const dest: u32 = (bundle[0] >> 21) & 0xF;
     if (dest != 0) state.s[dest] = (state.readX(state.readA(xi & 0x1F)) orelse 0) & 0xFFFF;
+    // 1306: x16ld's A write rides along, after the X read (1303): head[31] = 1 and S1[3] = 0 give
+    // A<2 * S1[2:0] + 1> <- #head[20:5] (an MP3 decoder's 0x2D3 reads X:[A15 = 0xB], then
+    // A15 <- 0x34C).
+    if (bundle[0] >> 31 == 1 and (s1 >> 3) & 1 == 0) state.setA(2 * (s1 & 7) + 1, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// x16.getb, the stream read (fact 783): A<2*S1[3:0] + 1> <- the next S2[7:4] + 1 stream bits,

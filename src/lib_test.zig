@@ -10642,3 +10642,13 @@ test "pair with S[6:3] = 0 loads A<h[29:25]>, not e0 (1305)" {
     try testing.expectEqual(@as(u32, 0x19EE), st.readA(11));
     try testing.expectEqual(@as(u32, 0), st.e[0]);
 }
+
+test "x16alu's X load path also writes x16ld's head A after the read (1306)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(15, 0xB);
+    try st.putX(testing.allocator, 0xB, 0x6015);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9C206996, 0x00045317, 0xE64F2F04 });
+    try testing.expectEqual(@as(u32, 0x6015), st.s[1]);
+    try testing.expectEqual(@as(u32, 0x34C), st.readA(15));
+}
