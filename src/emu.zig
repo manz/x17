@@ -9135,7 +9135,11 @@ fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const mux: u32 = (sw >> 12) & 7;
     const alu_dest: u32 = (sw >> 8) & 0xF;
     const alu_val: u32 = if (alu_dest == 0 and mux != 7) 0 else blk: {
-        const word: u32 = (((h >> 25) & 0x3F) << 5) | (((sw >> 15) & 7) << 23);
+        // 1341 (mk110): code 9 (addi) takes its # from S[23:20] (8 - s7 at m 5: 0x100 gave
+        // 0xFFFF08); other codes' # is unmeasured on x0e and stays 0.
+        const code: u32 = (h >> 25) & 0x3F;
+        const imm4: u32 = if (code == 9) (sw >> 20) & 0xF else 0;
+        const word: u32 = (code << 5) | (((sw >> 15) & 7) << 23) | (imm4 << 19);
         // 1241: x0e's ALU equals the one-syllable alu's for every code at m = 0 (63 codes).
         break :blk (try aluWordOv(word, sx24(state.s[(sw >> 4) & 0xF]), sx24(state.s[(sw >> 28) & 0xF]), true)) orelse return RunError.UnknownForm;
     };

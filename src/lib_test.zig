@@ -11024,3 +11024,15 @@ test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (1340, mk105-mk109
     try testing.expectEqual(@as(u8, 1), st.p[10]);
     try testing.expectEqual(@as(u32, 0x1A1A), st.a[11]);
 }
+
+test "x0e code 9 takes its # from S[23:20]: s7 <- 8 - s7 beside s5 <- #0x480 (1341, mk110)" {
+    for ([_][3]u32{ .{ 0x70869700, 0, 8 }, .{ 0x70869700, 0x100, 0xFFFF08 }, .{ 0x70369700, 0, 3 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[7] = c[1];
+        st.s[5] = 0x18;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x12A0900E, c[0] });
+        try testing.expectEqual(c[2], st.s[7]);
+        try testing.expectEqual(@as(u32, 0x480), st.s[5]);
+    }
+}
