@@ -10841,3 +10841,25 @@ test "an x03 jump that runs one delay bundle (1325)" {
         try testing.expectEqual(if (p2 == 1) @as(u32, 0x11) else 2, st.r[1]);
     }
 }
+
+test "an x17 writes s1 <- R1 + 3 and a following tst reads it through A0 (1326)" {
+    // A0 - 2 <= 0 sets p9: R1 = 0 gives A0 = 3 (p9 0), R1 = 0x11 gives 0x14 (p9 0); with no
+    // latch (a tst after any other word) A0 reads 0 and p9 is set.
+    for ([_][2]u32{ .{ 0, 0 }, .{ 0x11, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[1] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xA0200017, 0x60300002, 0x80202004 });
+        try testing.expectEqual(c[0] + 3, st.s[1]);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x43A00012, 0x32080010 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[9]);
+    }
+}
+
+test "a tst of A0 after an unmeasured word reads 0 (1326)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{0x40000005});
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x43A00012, 0x32080010 });
+    try testing.expectEqual(@as(u8, 1), st.p[9]);
+}
