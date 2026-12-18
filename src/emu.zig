@@ -871,9 +871,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[4] = 1;
         return;
     }
-    // mk45: 428215af 20838202 writes s4 <- R1 and e2 <- #h[20:5] = 0x10AD, under two seed sets; a
-    // store it may make (a decoder's Y two above e1) is unmeasured.  Only that word.
+    // mk45: 428215af 20838202 writes s4 <- R1 and e2 <- #h[20:5] = 0x10AD, under two seed sets.
+    // 1313 (mk77): it first stores Y:[e1] <- s4 (16 bits, the old s4: 0x123 at e1 = 0x7E2), as
+    // 0x2074's word does; after that word it puts 1 at Y:0x2E82.  Only that word.
     if (bundle.len == 2 and head == 0x428215AF and bundle[1] == 0x20838202) {
+        state.putY(gpa, state.e[1], state.s[4] & 0xFFFF) catch return RunError.OutOfMemory;
         state.s[4] = state.r[1];
         state.e[2] = (head >> 5) & 0xFFFF;
         return;

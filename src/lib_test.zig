@@ -10697,3 +10697,15 @@ test "x04.yd loads its address e with the word too (1311)" {
     try testing.expectEqual(@as(u32, 0x1357), st.e[4]);
     try testing.expectEqual(@as(u32, 0x600), st.e[6]);
 }
+
+test "428215af 20838202 stores Y:[e1] <- the old s4 first (1313, mk77)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[4] = 0x123;
+    st.r[1] = 0x456;
+    st.e[1] = 0x7E2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x428215AF, 0x20838202 });
+    try testing.expectEqual(@as(?u32, 0x123), st.y_mem.get(0x7E2));
+    try testing.expectEqual(@as(u32, 0x456), st.s[4]);
+    try testing.expectEqual(@as(u32, 0x10AD), st.e[2]);
+}
