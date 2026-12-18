@@ -1381,6 +1381,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (s_class == 0b001) return execX15Pt(gpa, state, bundle);
     }
     if (low5 == 0x16 and bundle.len >= 3) {
+        // 1315 (mk80, mk81): 003801d6 18a82040 a042a100 (an AAC decoder's 0x7BD) writes p1 <- !p2
+        // and nothing else visible (two seed sets; p all 1 / all 0; each p cleared alone).  Which
+        // fields name p1 and p2 is OPEN.  Only that word.
+        if (head == 0x003801D6 and bundle[1] == 0x18A82040 and bundle[2] == 0xA042A100) {
+            state.p[1] = @intFromBool(state.p[2] == 0);
+            return;
+        }
         // 1041: 0x2B5 (44029536 00040052 e1a70019) writes A<2 * S1[2:0] + h[31]> = A4 <-
         // #h[20:5] = 0x14A9 and nothing else, in any p.  Only that word is admitted.
         if (head == 0x44029536 and bundle[1] == 0x00040052 and bundle[2] == 0xE1A70019) {

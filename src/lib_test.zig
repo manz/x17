@@ -10718,3 +10718,14 @@ test "an AAC x02 loads e2 with head[26:11] (1314, mk79)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00A75C02, 0x20000110, 0x00000000, 0x03000000, 0x40021028, 0xE0020604 });
     try testing.expectEqual(@as(u32, 0x14EB), st.e[2]);
 }
+
+test "AAC 0x7BD writes p1 <- !p2 (1315, mk80 / mk81)" {
+    for ([_][2]u8{ .{ 1, 0 }, .{ 0, 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[1] = 1 - c[1];
+        st.p[2] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x003801D6, 0x18A82040, 0xA042A100 });
+        try testing.expectEqual(c[1], st.p[1]);
+    }
+}
