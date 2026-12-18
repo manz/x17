@@ -1251,7 +1251,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[6] = (state.e[3] +% 1) & 0xFFFF;
         return;
     }
-    // mk101: 9c034359 00080595 52000110 0000002c (x19 classes (0, 2, 0)) starts a zero-overhead
+    // 1336 (mk101): 9c034359 00080595 52000110 0000002c (x19 classes (0, 2, 0)) starts a zero-overhead
     // loop over q + 4 .. q + 0x1C (4-syllable stores ending at q + 0x1C ran, at q + 0x1D did
     // not); in a kit frame it never exits.  Only that word.
     if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) {
@@ -2347,7 +2347,7 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
         return;
     }
     const k: u32 = (bundle[5] >> 14) & 0xF;
-    // mk59, mk99: c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (counter e1 - 1 into p10,
+    // 1337 (mk59, mk99): c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (counter e1 - 1 into p10,
     // offset 0) jumps on p10 SET although w2[27] = 0, reading p10 before the counter writes it
     // (675's one-pass-late read): from p10 = 0 one pass (e1 3 -> 2, p10 <- 1); from p10 = 1 it
     // loops until the count goes negative (e1 3 -> 0xFFFF in four passes, p10 <- 0).  Only that word.
@@ -11506,7 +11506,7 @@ test "a bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
 }
 
-test "9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C (mk101)" {
+test "9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C (1336, mk101)" {
     var prog: [0x20]u32 = undefined;
     prog[0..4].* = .{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C };
     for (4..0x20) |k| prog[k] = 0x40000005;
