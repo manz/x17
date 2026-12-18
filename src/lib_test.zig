@@ -10537,7 +10537,7 @@ test "the ystm pair writes e2 <- R4 - 3 / R4 - 9; 1d201016 also does s5 += s9, s
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
 
-test "an x03 counter jumps on its old p10: one pass from p10 = 0 (mk59, mk99)" {
+test "an x03 counter jumps on its old p10: one pass from p10 = 0 (1337, mk59, mk99)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.e[1] = 0x7F8;
@@ -10548,7 +10548,7 @@ test "an x03 counter jumps on its old p10: one pass from p10 = 0 (mk59, mk99)" {
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
 }
 
-test "an x03 counter on p10 = 1 loops until its count goes negative (mk99)" {
+test "an x03 counter on p10 = 1 loops until its count goes negative (1337, mk99)" {
     const gpa = testing.allocator;
     var st = emu.State{};
     defer st.deinit(gpa);

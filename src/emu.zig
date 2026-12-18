@@ -1251,11 +1251,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[6] = (state.e[3] +% 1) & 0xFFFF;
         return;
     }
-    // mk101: 9c034359 00080595 52000110 0000002c (x19 classes (0, 2, 0)) starts a zero-overhead
-    // loop over q + 4 .. q + 0x1C (4-syllable stores ending at q + 0x1C ran, at q + 0x1D did
-    // not); in a kit frame it never exits.  Only that word.
+    // 1336 (mk101): 9c034359 00080595 52000110 0000002c (x19 classes (0, 2, 0)) starts a zero-overhead
+    // loop that wraps to q + 4 once the next bundle would start at q + 0x1C or later (a store
+    // pair at q + 0x1B ran, one at q + 0x1C did not; the decoder's 6-word bundle from q + 0x1A
+    // completed, then wrapped); in a kit frame it never exits.  Only that word.
     if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) {
-        state.zol = .{ .start = state.pc + 4, .end = state.pc + 0x1D };
+        state.zol = .{ .start = state.pc + 4, .end = state.pc + 0x1C };
         return;
     }
     // 1072: 078081d5 c40aa800 starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
@@ -2347,7 +2348,7 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
         return;
     }
     const k: u32 = (bundle[5] >> 14) & 0xF;
-    // mk59, mk99: c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (counter e1 - 1 into p10,
+    // 1337 (mk59, mk99): c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (counter e1 - 1 into p10,
     // offset 0) jumps on p10 SET although w2[27] = 0, reading p10 before the counter writes it
     // (675's one-pass-late read): from p10 = 0 one pass (e1 3 -> 2, p10 <- 1); from p10 = 1 it
     // loops until the count goes negative (e1 3 -> 0xFFFF in four passes, p10 <- 0).  Only that word.
@@ -8606,6 +8607,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         next_seq = i + len;
         state.bundle_end = i + len - 1;
         const pc_at_bundle = i;
+        var jumped = false;
         state.pc = i;
         if (state.override) |*o| if (o.at == i) {
             if (o.skip == 0) {
@@ -8762,13 +8764,16 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 }
                 if (state.jump_target > p_len) return RunError.UnknownBundleLength;
                 i = state.jump_target;
+                jumped = true;
             }
         }
         if (state.zol) |lp| {
-            if (i < lp.start or i > lp.end) {
-                state.zol = null;
-            } else if (i == lp.end and state.jump_delay == 0) {
+            // 1336: the body wraps once the next bundle would start at or past the end, so a
+            // bundle that starts inside the body and runs past its end completes first.
+            if (!jumped and pc_at_bundle < lp.end and i >= lp.end and state.jump_delay == 0) {
                 i = lp.start;
+            } else if (i < lp.start or i >= lp.end) {
+                state.zol = null;
             }
         }
     }
@@ -11506,7 +11511,7 @@ test "a bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
 }
 
-test "9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C (mk101)" {
+test "9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C (1336, mk101)" {
     var prog: [0x20]u32 = undefined;
     prog[0..4].* = .{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C };
     for (4..0x20) |k| prog[k] = 0x40000005;
@@ -11514,7 +11519,34 @@ test "9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C (mk101)" {
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.RunawayProgram, runFrom(testing.allocator, &state, &prog, 0, 200));
     try testing.expectEqual(@as(usize, 4), state.zol.?.start);
-    try testing.expectEqual(@as(usize, 0x1D), state.zol.?.end);
+    try testing.expectEqual(@as(usize, 0x1C), state.zol.?.end);
+}
+
+test "1336's loop lets a bundle straddling its end complete, then wraps (mk101b)" {
+    // q 0: the loop word, then nops; a store pair at q + 0x1B..0x1C (straddling the end) runs,
+    // one starting at q + 0x1C does not.
+    var prog: [0x24]u32 = undefined;
+    prog[0..4].* = .{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C };
+    for (4..0x24) |k| prog[k] = 0x40000005;
+    // the st pair from kitlib.store at q + 0x1B (s1 into Y:[e1]).
+    prog[0x1B] = 0x2007C00F;
+    prog[0x1C] = 0x20038000 | 1 << 21;
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x700;
+    state.s[1] = 0x123;
+    try testing.expectError(RunError.RunawayProgram, runFrom(testing.allocator, &state, &prog, 0, 200));
+    try testing.expectEqual(@as(?u32, 0x123), state.getY(0x700));
+    // Moved one on, the pair starts at the end and never runs.
+    prog[0x1B] = 0x40000005;
+    prog[0x1C] = 0x2007C00F;
+    prog[0x1D] = 0x20038000 | 1 << 21;
+    var late = State{};
+    defer late.deinit(testing.allocator);
+    late.e[1] = 0x700;
+    late.s[1] = 0x123;
+    try testing.expectError(RunError.RunawayProgram, runFrom(testing.allocator, &late, &prog, 0, 200));
+    try testing.expectEqual(@as(?u32, null), late.getY(0x700));
 }
 
 test "078081d5's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
