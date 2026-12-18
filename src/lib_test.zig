@@ -10507,13 +10507,17 @@ test "the 6-word x02 0084fc42 .. c0024204 writes e1 as well as R4 (mk57)" {
     try testing.expectEqual(st.r[4], st.e[1]);
 }
 
-test "20001817 68000501 00140066 also sets p9 (mk57)" {
-    var st = emu.State{};
-    defer st.deinit(testing.allocator);
-    st.r[4] = 0x3004;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x20001817, 0x68000501, 0x00140066 });
-    try testing.expectEqual(@as(u8, 1), st.p[9]);
-    try testing.expectEqual(@as(u32, 0x3007), st.e[2]);
+test "20001817 68000501 00140066 and 40041817 68000581 00140066 count e9 into p10 (mk57, mk59)" {
+    for ([_][2]u32{ .{ 0x20001817, 0x68000501 }, .{ 0x40041817, 0x68000581 } }) |w| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[4] = 0x3004;
+        st.e[9] = 0x1090;
+        try emu.executeBundle(testing.allocator, &st, &.{ w[0], w[1], 0x00140066 });
+        try testing.expectEqual(@as(u32, 0x108F), st.e[9]);
+        try testing.expectEqual(@as(u8, 1), st.p[10]);
+        try testing.expectEqual(@as(u8, 0), st.p[9]);
+    }
 }
 
 test "the ystm pair writes e2 <- R4 - 3 / R4 - 9; 0x333's word also does s5 += s9, s9 <- 0 (mk58)" {
