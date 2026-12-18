@@ -10537,7 +10537,7 @@ test "the ystm pair writes e2 <- R4 - 3 / R4 - 9; 1d201016 also does s5 += s9, s
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
 
-test "an x03 counter reads its own new p10: one pass from p10 = 0 (mk59)" {
+test "an x03 counter jumps on its old p10: one pass from p10 = 0 (mk59, mk99)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.e[1] = 0x7F8;
@@ -10546,6 +10546,20 @@ test "an x03 counter reads its own new p10: one pass from p10 = 0 (mk59)" {
     try testing.expectEqual(@as(u32, 0x7F7), st.e[1]);
     try testing.expectEqual(@as(u8, 1), st.p[10]);
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+}
+
+test "an x03 counter on p10 = 1 loops until its count goes negative (mk99)" {
+    const gpa = testing.allocator;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.e[1] = 3;
+    st.p[10] = 1;
+    st.setA(11, 0x100);
+    const prog = [_]u32{ 0xC0000003, 0xC0000002, 0xB0174000, 0x8080000B, 0x00004000, 0x001E8000, 0x40000005, 0x40000005 };
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
+    try testing.expectEqual(@as(u32, 0xFFFF), st.e[1]);
+    try testing.expectEqual(@as(u8, 0), st.p[10]);
+    try testing.expectEqual(@as(u32, 0x104), st.a[11]);
 }
 
 test "ystm's store-on op 1010 / 1011 is R<h[16:13]> + / - i (868, mk58, mk60)" {
