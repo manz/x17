@@ -122,6 +122,9 @@ data directives.
 
 ```
 .mode 3                         # optional: the configure mode, before any pass (fact 960)
+                                # or, instead of .mode, the map's own lines:
+.map x address=0000-1fff base=0x10000
+.map y address=0000-25ff        # no base: x17 places it
 .pass init                      # an init pass: loads at row 0 (q0), arms in turn
 .xdata 0x100, 0x123456, -1      # host-written X for this pass (24-bit words)
 .ydata 0x40, 0xBEEF             # host-written Y for this pass (16-bit words)
@@ -135,12 +138,43 @@ data directives.
 
 - Bundles pack in q order, `q = 8*(row/2) + 2*lane + row%2` (fact 45); a
   row holds 4 syllables, one per lane, and rows go in pairs.
+- `.pass decoder, ROW` loads the decoder at an even ROW instead of 0x40, and
+  `x17 play` arms it at that row's q: the host writes the entry syllable to
+  +0x988 (fact 770), and a call's base is that entry (fact 928). The decoder
+  loads after the init passes have run, so it may sit over their rows, as
+  low as row 0. A host for the image must write the same q.
 - `.mode N` (optional, once, before the first `.pass`): the configure mode the
   image is built for, 0, 1, 3 or 5.  Each mode maps its own DSP X and Y
   (facts 960, 961); with a mode, `.xdata` must sit in that mode's X map
   (mode 0 0..0x1BFF, 1 0..0x11FF, 3 0..0x20FF, 5 0..0x37F) and `.ydata` in its
   16-bit Y range (mode 0 0..0x2E7F, 1 0..0x177F, 3 0..0x227F, 5 0..0x15FF),
   and `x17 play` runs with those maps (a different `--mode` is refused).
+  A mode is a preset map: `x17 map --mode N` prints its lines.
+- `.map SPACE address=LO-HI [base=B] [cells=2|4] [entry=E]` (optional, before
+  the first `.pass`, never with `.mode`): one line of the descriptor table the
+  host writes before the arm (fact 1188), in byuu's board format (bsnes's
+  `boards.bml`, a816.toml's `[map.N]`).  SPACE is `x`, `y` or `p`; LO and HI are
+  hex and cover whole 0x80-address blocks; `base` is the SRAM byte offset
+  (from 0x22020000) where LO lands, a multiple of 0x100; `cells` is the bytes
+  per address (X 4, Y 2 unless given); `entry` is 2..9 for X and 10..17 for Y
+  (the next free one unless given).  A line without a base is placed: a Y
+  line from address 0 at 0x18000, where the host keeps its ring, the rest in
+  the first free SRAM from 0x10000 up, then from 0 (spare P rows count).
+  Y:0xFD80..0xFDFF, the parameter block, is added at 0x1FF00 unless a line
+  maps it.  The map is refused (E0032) when two lines map the same address
+  (silicon drops those stores), when a range is off block edges or runs
+  past the SRAM, or when a space runs out of entries.  Two lines, or a line
+  and the program's rows, that share SRAM bytes are legal and get a warning:
+  a store through one shows through the other (fact 1191; x17 models the
+  shared bytes, and a store over code runs 21 syllables on).
+  SPACE `p` is a P window, entry 0 or 1 (fact 1195): LO and HI are syllables
+  q (to 0x7FFF, whole 0x80-syllable blocks) and `base` the P byte offset,
+  4 a syllable, LO is fetched from (default 4*LO: unmoved), so
+  `.map p address=0000-1fff base=0x8000` runs q0x2000.. for q0..  With any
+  `p` line, fetch outside the windows is undefined: a pass whose entry no
+  window covers, or two do, gets a warning.  `p` lines take no `cells`.
+  `.xdata` must then sit in the X lines and `.ydata` in the 2-byte Y lines,
+  `x17 image` prints the table, and the image carries it.
 - `.pass init` / `.pass decoder`: init passes come first, in load order;
   at most one decoder, last.  A source with no `.pass` is one init pass.
   Every pass needs at least one bundle.  Labels are q values, so a decoder
@@ -149,14 +183,23 @@ data directives.
   zero-filling.  **A zero syllable is not a no-op** (low5 0x00 heads a
   7-syllable bundle): code must jump over the gap or halt before it, never
   fall into it.  Backwards and odd rows are refused.
+- `.org row, skip`: the same move, but the row pairs between are not
+  loaded.  The code before keeps its two zero rows; the pass's P is written
+  as one section per loaded run, and the skipped rows keep what the host or
+  an earlier pass left there.  For code past q0x3FFF, whose rows are X and Y's
+  SRAM (fact 1195): `.org 0x1E80, skip` puts far code at q0x7A00 without
+  zeroing the X and Y staged in between.  A jump reaches it: the offset
+  field is 16 bits signed, so q256 to q0x7Axx and back fit.
 - `.xdata addr, w...` (X below 0x1C00, fact 653; 24-bit words),
   `.ydata addr, w...` (Y below 0x2E80, fact 760; 16-bit words, fact 758),
   `.param addr, w...` (decoder pass only, Y:0xFD80..0xFD93; Y:0xFD94 is the
   engine's status header).  Words are constant expressions; negatives store
   as two's complement.  Blocks of one space must not overlap inside a pass.
 - Each pass is followed by two zero rows (fact 72), and those rows count:
-  the program plus its zero rows must stay within row 0xFFF (fact 771), and
-  an init pass's must stay below the decoder's row 0x40.
+  the program plus its zero rows must stay within row 0x1FFF (q0x7FFF), and
+  an init pass's must stay below row 0x40.  Rows 0x1000 on
+  (q0x4000 on) are the SRAM's second half, where X and Y live too (fact
+  1195): a map line over them warns, and a store there rewrites code.
 
 ### The image file (version 1, little-endian)
 
@@ -165,7 +208,7 @@ data directives.
 4   u16 version = 1
 6   u16 section count
 8   sections, back to back:
-      u8  kind     1 P, 2 X, 3 Y, 4 param, 5 mode
+      u8  kind     1 P, 2 X, 3 Y, 4 param, 5 mode, 6 map
       u8  pass     init passes 0..N-1 in load order, 0xFF the decoder
       u16 0
       u32 addr     P: first row; X, Y, param: first word address
@@ -175,7 +218,9 @@ data directives.
 ```
 
 A mode section (from `.mode N`) comes first: pass 0xFF, addr = the mode,
-count 0, no payload.  Images without `.mode` have none.
+count 0, no payload.  Images without `.mode` have none.  A map section (from
+`.map` lines) comes first instead: pass 0xFF, addr 0, count 18, the
+descriptor table's words, entry 0 first.  `x17 map file.x17i` prints it.
 
 Sections come pass by pass: each pass's P, then its data blocks in source
 order.  A P section runs from the pass's base row through its two zero

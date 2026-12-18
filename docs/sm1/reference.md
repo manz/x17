@@ -3343,6 +3343,57 @@ First FIR tap like x03.tap0, but the A step uses a selectable function (add or s
 | fn | imm | s2 | [26:22] |
 | r | r_reg | s5 | [25:22] |
 
+### `x03.tapalu`
+
+FIR tap like x03.tap that also runs an ALU operation on two scalar s registers into a third, in the same bundle.
+
+- Syllables: 6
+- Base: `00000003` `00006800` `00000000` `00000000` `00002800` `00040002`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| sL | s | s4 | [6:3] |
+| An | a4 | s1 | [2:0] |
+| sB | s | s2 | [8:5] |
+| sHi | s | s2 | [12:9] |
+| sLo | s | s4 | [10:7] |
+| =sL | s | s2 | [4:1] |
+| =An | a_reg | s2 | [21:17] |
+| =An | a_reg | s3 | [4:0] |
+| =sHi | imm | s1 | [31:29] |
+| =sHi>>3 | imm | s2 | [0:0] |
+| =sLo | s | s5 | [12:9] |
+| dest_s | s | head | [18:15] |
+| a_s | s | head | [14:11] |
+| b_s | s | head | [29:26] |
+| op | imm | head | [10:5] |
+
+### `x03.tapjrc`
+
+FIR tap like x03.tap that also jumps on a predicate, setting a chosen p to 1 and zeroing a chosen e register every pass.
+
+- Syllables: 6
+- Base: `00000003` `00006800` `10000000` `00000000` `00002800` `00040002`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| sL | s | s4 | [6:3] |
+| An | a4 | s1 | [2:0] |
+| sB | s | s2 | [8:5] |
+| sHi | s | s2 | [12:9] |
+| sLo | s | s4 | [10:7] |
+| =sL | s | s2 | [4:1] |
+| =An | a_reg | s2 | [21:17] |
+| =An | a_reg | s3 | [4:0] |
+| =sHi | imm | s1 | [31:29] |
+| =sHi>>3 | imm | s2 | [0:0] |
+| =sLo | s | s5 | [12:9] |
+| pred | p | s5 | [17:14] |
+| sense | imm | s2 | [27:27] |
+| offset | rel | s1 | [28:18] |
+| p_side | p | s2 | [16:13] |
+| e_side | ec | s4 | [2:0] |
+
 ### `x03.repa`
 
 Counted loop like x03.rep, but the A step uses a selectable function (add or subtract one, or add or subtract R).
@@ -3379,4 +3430,22 @@ ld0e whose ALU word enables the input stream when s12 is 1 and s14 has bit 2 set
 |---|---|---|---|
 | addr | imm | head | [20:5] |
 | n | imm | s1 | [3:1] |
+
+### `call`
+
+Calls the subroutine at an absolute program address after two delay slots, opening the link a control-5 return uses.
+
+- Syllables: 1
+- Base: `4080000b`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| target | imm | head | [20:5] |
+
+### `ret`
+
+Returns to the address after the last call's delay slots, after two delay slots of its own.
+
+- Syllables: 1
+- Base: `40a0000b`
 

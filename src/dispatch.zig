@@ -12,6 +12,7 @@ const disasm = @import("disasm.zig");
 const fmt_mod = @import("fmt.zig");
 const doc = @import("doc.zig");
 const play_mod = @import("play.zig");
+const export_mod = @import("export.zig");
 const check_mod = @import("check.zig");
 const host_mod = @import("host");
 
@@ -33,7 +34,9 @@ pub const top = [_]Verb{
     .{ .name = "asm", .help = "assemble a .sm file; prints hex syllables", .run = &cmdAsm },
     .{ .name = "image", .help = "assemble passes + host data into an x17 image (+ debug sidecar)", .run = &cmdImage },
     .{ .name = "run", .help = "assemble + execute a .sm file; prints s/Y state", .run = &cmdRun },
+    .{ .name = "map", .help = "print the descriptor table an image, a source or a mode runs under, as map lines", .run = &cmdMap },
     .{ .name = "patch", .help = "copy an x17 image with a halt + 2 nops at a decoder q", .run = &cmdPatch },
+    .{ .name = "export", .help = "x17 images, one per mode, as a host's run-list blob (MODE=IMAGE...)", .run = &cmdExport },
     .{ .name = "play", .help = "run an x17 image over a packet file through the host model; writes PCM", .run = &cmdPlay },
     .{ .name = "fmt", .help = "format .sm files in place (--check: report only)", .run = &cmdFmt },
     .{ .name = "check", .help = "replay measured frames (JSON lines) through the emulator; report agreement", .run = &cmdCheck },
@@ -106,6 +109,8 @@ fn parseVerb(
     out: *Writer,
     iter: *SliceIter,
 ) !clap.ResultEx(clap.Help, params, clap.parsers.default) {
+    // play's 37 flags pass clap's default comptime budget.
+    @setEvalBranchQuota(4000);
     iter.* = .{ .items = args };
     var diag = clap.Diagnostic{};
     const parsed = clap.parseEx(
@@ -159,6 +164,11 @@ fn renderFileError(fe: asm_mod.FileError, path: []const u8, out: *Writer) !void 
     if (fe.call_line > 0) {
         try out.print("   = note: in macro '{s}', called at {s}:{d}\n", .{ fe.call_name.get(), fe.call_file.get(), fe.call_line });
     }
+}
+
+/// `.map` lines silicon takes but that overwrite each other or the program (fact 1191).
+fn printMapWarnings(prog: *const asm_mod.Program, path: []const u8, out: *Writer) !void {
+    for (prog.map_warnings) |w| try out.print("{s}:{d}: warning: {s}\n   = hint: {s}\n", .{ path, w.line, w.msg, w.hint });
 }
 
 fn loadInclude(ctx: ?*anyopaque, gpa: std.mem.Allocator, path: []const u8) anyerror!?[]u8 {
@@ -271,6 +281,7 @@ fn cmdImage(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !voi
         },
     };
     defer prog.deinit();
+    try printMapWarnings(&prog, path, out);
     const bytes = try image_mod.write(gpa, &prog);
     defer gpa.free(bytes);
     try writeFile(gpa, out_path, bytes);
@@ -282,6 +293,74 @@ fn cmdImage(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !voi
     for (prog.passes, 0..) |*pass, i| {
         try out.print("pass {d} {s}: rows 0x{x}..0x{x}, {d} syllables, {d} data blocks\n", .{ i, @tagName(pass.kind), pass.base_row, pass.endRow(), pass.syllables.len, pass.data.len });
     }
+    if (prog.custom_map) {
+        try out.writeAll("map:\n");
+        try asm_mod.memmap.render(out, &prog.table.?);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Verb: map
+// ---------------------------------------------------------------------------
+
+const map_params = clap.parseParamsComptime(
+    \\-h, --help               show help for `x17 map`
+    \\    --mode <usize>       a configure mode's preset (0, 1, 3 or 5) instead of a file
+    \\<str>                    an image (.x17i) or a source (.sm)
+    \\
+);
+
+fn cmdMap(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
+    var iter: SliceIter = .{};
+    var parsed = try parseVerb(&map_params, gpa, args, "map", out, &iter);
+    defer parsed.deinit();
+    if (parsed.args.help != 0 or (parsed.args.mode == null and parsed.positionals[0] == null)) {
+        try out.writeAll("usage: x17 map (--mode N | <file.x17i> | <file.sm>)\n");
+        return;
+    }
+    const memmap = asm_mod.memmap;
+    if (parsed.args.mode) |m| {
+        const t = memmap.presetTable(std.math.cast(u8, m) orelse 0xFF) orelse {
+            try out.print("map: no map for mode {d}; known modes are 0, 1, 3 and 5\n", .{m});
+            return error.InvalidArgument;
+        };
+        try out.print("map: mode{d}\n", .{m});
+        return memmap.render(out, &t);
+    }
+    const path = parsed.positionals[0].?;
+    const bytes = readFileMax(gpa, path, 64 * 1024 * 1024) catch |e| {
+        try out.print("map: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
+        return e;
+    };
+    defer gpa.free(bytes);
+    if (std.mem.startsWith(u8, bytes, image_mod.magic)) {
+        var img = image_mod.parse(gpa, bytes) catch |e| {
+            try out.print("map: '{s}' is not an x17 image: {s}\n", .{ path, @errorName(e) });
+            return e;
+        };
+        defer img.deinit(gpa);
+        const t = img.table() orelse {
+            try out.print("map: '{s}' gives no map: X and Y run flat\n", .{path});
+            return;
+        };
+        try out.print("map: {s}\n", .{path});
+        return memmap.render(out, &t);
+    }
+    var prog = switch (try asm_mod.assembleProgram(gpa, bytes, .{ .path = path, .loader = .{ .load = loadInclude } })) {
+        .ok => |p| p,
+        .err => |fe| {
+            try renderFileError(fe, path, out);
+            return error.AssemblyFailed;
+        },
+    };
+    defer prog.deinit();
+    try printMapWarnings(&prog, path, out);
+    const t = prog.table orelse {
+        try out.print("map: '{s}' gives no map: X and Y run flat\n", .{path});
+        return;
+    };
+    try out.print("map: {s}\n", .{path});
+    try memmap.render(out, &t);
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +403,68 @@ fn cmdPatch(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !voi
     try out.writeAll("\n");
 }
 
+const export_params = clap.parseParamsComptime(
+    \\-h, --help               show help for `x17 export`
+    \\-o, --out <str>          the blob to write (required)
+    \\<str>...                 MODE=IMAGE.x17i, one per configure mode (0..7)
+    \\
+);
+
+fn cmdExport(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
+    var iter: SliceIter = .{};
+    var parsed = try parseVerb(&export_params, gpa, args, "export", out, &iter);
+    defer parsed.deinit();
+    if (parsed.args.help != 0) {
+        try out.writeAll("usage: x17 export -o <out.bin> MODE=<image.x17i>...\n");
+        return;
+    }
+    const out_path = parsed.args.out orelse return missing(out, "export: missing -o <out.bin>\n");
+    if (parsed.positionals[0].len == 0) return missing(out, "export: missing MODE=<image.x17i>\n");
+    var lists: [export_mod.max_modes]?[]u8 = @splat(null);
+    defer for (lists) |l| if (l) |b| gpa.free(b);
+    var n_modes: usize = 0;
+    for (parsed.positionals[0]) |arg| {
+        const eq = std.mem.indexOfScalar(u8, arg, '=') orelse {
+            try out.print("export: '{s}': want MODE=<image.x17i>\n", .{arg});
+            return error.InvalidArgument;
+        };
+        const mode = std.fmt.parseInt(u8, arg[0..eq], 10) catch 0xFF;
+        if (mode >= export_mod.max_modes) {
+            try out.print("export: '{s}': MODE is 0..{d}\n", .{ arg, export_mod.max_modes - 1 });
+            return error.InvalidArgument;
+        }
+        if (lists[mode] != null) {
+            try out.print("export: mode {d} given twice\n", .{mode});
+            return error.InvalidArgument;
+        }
+        const path = arg[eq + 1 ..];
+        const bytes = readFileMax(gpa, path, 64 * 1024 * 1024) catch |e| {
+            try out.print("export: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
+            return e;
+        };
+        defer gpa.free(bytes);
+        var img = image_mod.parse(gpa, bytes) catch |e| {
+            try out.print("export: '{s}' is not an x17 image: {s}\n", .{ path, @errorName(e) });
+            return e;
+        };
+        defer img.deinit(gpa);
+        var d: export_mod.Diag = .{};
+        lists[mode] = export_mod.runList(gpa, &img, mode, &d) catch |e| {
+            if (e == error.Refused) try out.print("export: '{s}': {s}\n", .{ path, d.msg() });
+            return if (e == error.Refused) error.BadFormat else e;
+        };
+        n_modes = @max(n_modes, mode + 1);
+    }
+    var view: [export_mod.max_modes]?[]const u8 = undefined;
+    for (lists[0..n_modes], 0..) |l, k| view[k] = l;
+    const b = try export_mod.blob(gpa, view[0..n_modes]);
+    defer gpa.free(b);
+    try writeFile(gpa, out_path, b);
+    try out.print("{d} bytes, modes", .{b.len});
+    for (lists[0..n_modes], 0..) |l, k| if (l != null) try out.print(" {d}", .{k});
+    try out.writeAll("\n");
+}
+
 fn missing(out: *Writer, msg: []const u8) !void {
     try out.writeAll(msg);
     return error.MissingFile;
@@ -340,22 +481,29 @@ const play_params = clap.parseParamsComptime(
     \\-r, --rate <usize>       sampling rate for the parameter block, default 44100
     \\-y, --y <str>...         ADDR=VALUE Y write after loading, before the first packet (hex ok)
     \\-x, --x <str>...         ADDR=VALUE X write (24-bit), as -y
+    \\    --len-y <usize>      before each packet, write its byte length to Y at this address
+    \\    --len-y-bits <usize> before each packet, write its length in bits to Y at this address
     \\    --preload-y <str>... BASE=FILE: FILE's u32 LE words to Y:BASE.. (16-bit), before -y
     \\    --preload-x <str>... BASE=FILE: FILE's u32 LE words to X:BASE.. (24-bit), before -x
     \\    --max-bundles <usize> bundle budget per packet, default 2^26
     \\    --trap-list          skip refused bundles as nops; rank them by hits (hints only)
+    \\    --trace-sat          list every q where an alu sub saturated, with its hits
     \\    --trace <usize>      print the first N bundles run: changes, X / Y reads and writes
     \\    --trace-from <usize> with --trace: start at this packet (init passes not traced)
     \\    --stop-at <usize>    stop before the first decoder bundle at this q
     \\    --stop-skip <usize>  with --stop-at: run through this many arrivals first
     \\    --stop-after <usize> stop once this many bundles have run (init passes included)
     \\    --dump <str>         on a stop or trap, write the state (registers, X, Y) as JSON
+    \\    --dump-after-packet <usize>  stop once packet N's run ended and its output was drained; --dump gets the state
     \\    --p-entry <usize>    p1..p15 at the start, bit k = p<k> (default 0; 0xFFFC = 803's state)
-    \\    --packet-end-at <usize>  the q whose ctl 0x0F park (or 0x1F1C host request) ends a packet
+    \\    --packet-end-at <usize>  the q whose ctl 0x0F park (or x17 host request) ends a packet
     \\    --poison <usize>     start dirty: registers, p and unstored X / Y words read as junk from this seed
+    \\    --poison-mem <usize> as --poison for X and Y only; the registers start clean
+    \\    --leftover-y <str>...  BASE=FILE: u32 LE words left in Y:BASE.. before the first init pass loads (16-bit)
+    \\    --leftover-x <str>...  BASE=FILE: as --leftover-y for X (24-bit)
     \\    --chain <usize>      play the image N times on one engine, each track reconfigured over the last one's state
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each
-    \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: .mode from the x17i, else 0); outside it stores drop and loads read 0
+    \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: the x17i's .map lines or .mode, else 0); outside it stores drop and loads read 0
     \\    --configure-arm      945's arming: one run at configure, packet 1 only queued, then one run per packet
     \\    --restart-each       every packet's run enters at the arm entry on its own packet; the --packet-end-at wait ends it
     \\    --warm-host <str>    a 64 KiB mode-0 host view of X and Y (0x22030000..) written before the first packet, before -x / -y
@@ -460,7 +608,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED] [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -503,6 +651,12 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         return error.InvalidArgument;
     });
 
+    var left_y: std.ArrayList(host_mod.Param) = .empty;
+    defer left_y.deinit(gpa);
+    var left_x: std.ArrayList(host_mod.Param) = .empty;
+    defer left_x.deinit(gpa);
+    for (parsed.args.@"leftover-y") |s| try appendPreload(gpa, &left_y, s, "--leftover-y", out);
+    for (parsed.args.@"leftover-x") |s| try appendPreload(gpa, &left_x, s, "--leftover-x", out);
     for (parsed.args.@"preload-x") |s| try appendPreload(gpa, &xwrites, s, "--preload-x", out);
     for (parsed.args.x) |s| try xwrites.append(gpa, parseYWrite(s) orelse {
         try out.print("play: bad -x '{s}', want ADDR=VALUE\n", .{s});
@@ -531,17 +685,25 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     defer gpa.free(pkts);
 
     const img_mode = img.mode();
-    const mode: u8 = if (parsed.args.mode) |m| std.math.cast(u8, m) orelse 0xFF else img_mode orelse 0;
-    if (host_mod.yMap(mode) == null) {
-        try out.print("play: no Y map for mode {d}; known modes are 0, 1, 3 and 5\n", .{parsed.args.mode orelse mode});
+    if (img.hasMap() and parsed.args.mode != null) {
+        try out.print("play: --mode {d} but the image carries its own map ('.map' lines)\n", .{parsed.args.mode.?});
         return error.InvalidArgument;
     }
-    if (img_mode) |im| if (im != mode) {
-        try out.print("play: --mode {d} but the image is built for mode {d}\n", .{ mode, im });
-        return error.InvalidArgument;
-    };
+    const mode: ?u8 = if (img.hasMap()) null else if (parsed.args.mode) |m| std.math.cast(u8, m) orelse 0xFF else img_mode orelse 0;
+    if (mode) |md| {
+        if (host_mod.modeTable(md) == null) {
+            try out.print("play: no map for mode {d}; known modes are 0, 1, 3 and 5\n", .{parsed.args.mode orelse md});
+            return error.InvalidArgument;
+        }
+        if (img_mode) |im| if (im != md) {
+            try out.print("play: --mode {d} but the image is built for mode {d}\n", .{ md, im });
+            return error.InvalidArgument;
+        };
+    }
     var tl: play_mod.TrapList = .{ .gpa = gpa };
     defer tl.deinit();
+    var sl: play_mod.SatList = .{ .gpa = gpa };
+    defer sl.deinit();
     var tracer: play_mod.Tracer = .{ .gpa = gpa, .out = out, .left = parsed.args.trace orelse 0, .from = parsed.args.@"trace-from" };
     defer tracer.deinit();
     var dump: std.Io.Writer.Allocating = .init(gpa);
@@ -555,8 +717,12 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .rate_hz = @intCast(parsed.args.rate orelse 44100),
         .y_writes = writes.items,
         .x_writes = xwrites.items,
+        .len_y = if (parsed.args.@"len-y") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
+        .len_y_bits = if (parsed.args.@"len-y-bits") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
+        .dump_after_packet = parsed.args.@"dump-after-packet",
         .max_bundles_packet = parsed.args.@"max-bundles" orelse 1 << 26,
         .trap_list = if (parsed.args.@"trap-list" != 0) &tl else null,
+        .sat_list = if (parsed.args.@"trace-sat" != 0) &sl else null,
         .tracer = if (parsed.args.trace != null) &tracer else null,
         .stop_at = parsed.args.@"stop-at",
         .stop_skip = parsed.args.@"stop-skip" orelse 0,
@@ -568,6 +734,9 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .mode = mode,
         .unset = if (parsed.args.@"unset-reads" != 0) &unset else null,
         .poison = if (parsed.args.poison) |v| @intCast(v) else null,
+        .poison_mem = if (parsed.args.@"poison-mem") |v| @intCast(v) else null,
+        .leftover_y = left_y.items,
+        .leftover_x = left_x.items,
         .configure_arm = parsed.args.@"configure-arm" != 0,
         .restart_each = parsed.args.@"restart-each" != 0,
         .warm_regs = regs.items,
@@ -587,6 +756,12 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
             try out.writeAll("\n");
         }
     }
+    if (parsed.args.@"trace-sat" != 0) {
+        const qs = try sl.sorted(gpa);
+        defer gpa.free(qs);
+        try out.print("{d} q where an alu sub saturated{s}:\n", .{ qs.len, if (sl.oom) " (list incomplete: out of memory)" else "" });
+        for (qs) |e| try out.print("  q {d} (0x{x}): {d} hits\n", .{ e[0], e[0], e[1] });
+    }
     if (parsed.args.profile != null or parsed.args.slots != null) {
         var sc = try readSidecar(gpa, out, img_path, parsed.args.debug);
         defer sc.deinit(gpa);
@@ -601,7 +776,13 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         if (unset.first_y) |a| try out.print(" (first 0x{x})", .{a});
         try out.writeAll("\n");
     }
-    if (parsed.args.dump) |path| if (res.trap != null) try writeFile(gpa, path, dump.written());
+    if (parsed.args.dump) |path| if (res.trap != null or res.dumped) try writeFile(gpa, path, dump.written());
+    if (res.dumped) try out.print("stopped after packet {d}\n", .{parsed.args.@"dump-after-packet".?});
+    if (play_mod.starved(&res)) {
+        const fw = res.first_wait.?;
+        try out.print("error: no packet produced output; every run ended waiting on the stream (packet {d} at q {d} (0x{x})); the program may need a host word, see --len-y / -y\n", .{ fw.packet, fw.q, fw.q });
+        return error.NoOutput;
+    }
     const track_note: []const u8 = if ((parsed.args.chain orelse 1) > 1) "track " else "";
     if (res.trap) |t| if (t.err == error.Breakpoint) {
         if (track_note.len > 0) try out.print("{s}{d}: ", .{ track_note, t.track });

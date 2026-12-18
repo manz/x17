@@ -244,6 +244,7 @@ pub const Analyzer = struct {
         st.on_bundle = null;
         st.unset_reads = null;
         st.profile = null;
+        st.sram_track = false; // the undo below restores x_mem / y_mem only
         const r = emu.executeBundle(self.gpa, st, bundle);
         for (0..n_regs) |k| sig.regs[k] = getReg(st, k);
         sig.err = if (r) |_| 0 else |e| @intFromError(e);

@@ -1,5 +1,7 @@
 # x17
 
+Part of [chikuma](https://chikuma.ringum.net/).
+
 Assembler, emulator and test rig for **sm1**, the audio decode engine in the
 iPod Classic 6G's Samsung S5L8702 SoC.  sm1 is an ARM-licensed block, not a Samsung
 DSP core: its PrimeCell ID reads designer ARM, part 0x902, which OpenOCD's part
@@ -49,7 +51,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
       handbook.md           programmer's handbook
       reference.md          instruction reference (x17 doc)
 
-## Status (2026-11-06)
+## Status
 
 - `x17 asm`: two-pass assembler, labels, `.const`, constant expressions,
   branch targets, `.assert`, `.include`, macros (ASSEMBLY.md).
@@ -64,12 +66,30 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
   writes the drained s16 PCM. Packets are a u32 LE length plus bytes, repeated.
   An unmodelled form stops the run with its packet, pc and syllables;
   `--trap-list` skips them as nops instead and ranks them by hits.
+  `--trace-sat` lists every q where an alu sub saturated on signed overflow,
+  with its hits: the places code that counts on a wrap goes wrong.
   `--trace N` prints the first N bundles run, each with the registers and
   predicates it changed and its X / Y reads and writes.
   `--stop-at Q` (first decoder arrival at q; `--stop-skip K` runs through K
   arrivals first) or `--stop-after N` (bundles) stops the run before that bundle; `--dump FILE` writes the state there, or
   at any trap, as JSON: registers, predicates and every X / Y word written.
+  `--dump-after-packet N` stops once packet N's run has ended and its output
+  was drained, before packet N + 1 goes in, and dumps there.
+  `--len-y ADDR` (`--len-y-bits ADDR`) writes each packet's length in bytes
+  (bits) to Y:ADDR before that packet, for a program whose host passes it.
+  A run where packets went in, nothing came out and every run ended waiting
+  on the stream fails with exit 2: the program likely wants a host word.
   `--p-entry BITS` sets p1..p15 before the first init pass (bit k = p<k>).
+  `--leftover-y BASE=FILE` / `--leftover-x BASE=FILE` put words a previous
+  image left in the SRAM before the first pass loads (the x17i's data and P
+  rows replace them where they overlap); `--poison-mem SEED` makes every word
+  nothing stored read as seeded junk, with the registers clean (`--poison`
+  dirties both).
+- `x17 export -o OUT.bin MODE=IMAGE.x17i...`: a host's run-list blob, one
+  image per configure mode: per pass, the runs a host's CPU uploads into the
+  engine's SRAM (P lane by lane, X / Y / param through the x17i's map or the
+  mode's view), with the decoder's entry q when it sits below row 0x40. The
+  format and the rules it refuses are in `src/export.zig`.
 - `x17 patch --halt-at Q -o OUT.x17i IN.x17i`: copies an image with
   `x17.halt` and two nops over decoder q..q+4, for silicon halts that match a
   `play --stop-at Q` dump. Q should start a bundle.
@@ -77,7 +97,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
 - `x17 fmt`: canonical layout for .sm sources; `--check` in CI.
 - `src/host.zig`: the host around a codec program, one packet per run:
   parameter block, packet staging, the output ring drain and its owned-buffer
-  rule.  Interface facts from sosumi's specs/questions.md; packet reads and
+  rule.  Interface facts are measured; packet reads and
   clobbered regions are still named stubs.
 - `x17 run --profile N`: the hottest bundles with their source lines, from the
   emulator's per-syllable profile (`State.profile`). Rate: one bundle of any form takes about 37.4 ns on silicon (26.7 M/s;
@@ -100,9 +120,14 @@ Two patterns:
 - **Opcode-derived**: `x17` and `x19` from their low5 values (0x17,
   0x19), because each one is a family of VLIWs rather than one op.
 
-Every form row in `data/isa.toml` cites the fact number (`fact N`) of the
+Every form row in `src/isa.toml` cites the fact number (`fact N`) of the
 silicon measurement it was recovered from.  If a Samsung datasheet ever surfaces, mnemonics are
 fair game to rename.
+
+## Used by
+
+- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3 and ALAC decoders written in
+  x17 assembly, built and checked with `x17 image` and `x17 play`.
 
 ## Origin
 

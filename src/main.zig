@@ -25,7 +25,7 @@ pub fn main(init: std.process.Init) !void {
 
     const args: []const []const u8 = if (list.items.len == 0) &.{} else list.items[1..];
     dispatch.run(gpa, args, out) catch |e| switch (e) {
-        error.UnknownVerb, error.AssemblyFailed, error.MissingFile, error.BadFormat, error.Unformatted, error.FormatChangedBytes => {
+        error.UnknownVerb, error.AssemblyFailed, error.MissingFile, error.BadFormat, error.Unformatted, error.FormatChangedBytes, error.NoOutput => {
             out.flush() catch {};
             std.process.exit(2);
         },
@@ -42,6 +42,7 @@ test {
     _ = @import("doc.zig");
     _ = @import("fmt.zig");
     _ = @import("play.zig");
+    _ = @import("export.zig");
     _ = @import("lib_test.zig");
     _ = @import("silicon_gates.zig");
 }

@@ -1,7 +1,6 @@
 //! The host side of an sm1 run: what the ARM does around a codec program.
 //!
-//! Facts come from sosumi's specs/aac.md (input and output contracts) and the
-//! answers in sosumi specs/questions.md.  What is still unknown is a named
+//! Facts are the codec's input and output contracts, as measured.  What is still unknown is a named
 //! stub, so a program written against this model shows what it assumed:
 //!
 //!   Q1 entry       `Config.entry`: syllable 0 of the program window
@@ -9,12 +8,13 @@
 //!   Q2 packet in   the descriptor DMA feeds the input stream (fact 82); the
 //!                  program enables it with ld0e.sen and reads it with
 //!                  x16.getb (783).  A read past the queued bits waits for
-//!                  the next packet, and the bits run on across packets (784):
+//!                  the next packet, and the bits run on across packets (784;
+//!                  forever if none comes, the bit count bounding nothing, 1194):
 //!                  `feed` then reports `waiting` and the next `feed` resumes
 //!                  at that read.
 //!   Q3 hand-back   one packet per run; the run ends at the stop form
 //!                  (MEASURED).  No CPU code writes the status header, so the
-//!                  hardware raises it (FIRMWARE); what makes it do so, and
+//!                  hardware raises it (HOST); what makes it do so, and
 //!                  the interrupt, are unknown: tests raise it by hand.
 //!   Q4 clobber     STUB `Config.clobber`: regions poisoned between packets.
 //!
@@ -23,7 +23,7 @@
 //! (entry table, PCM buffers, status header), including the rule that the
 //! program must not write a buffer the host still owns.
 //!
-//! Y addresses are words.  The parameter block is Y:0xFD80 (FIRMWARE).  The
+//! Y addresses are words.  The parameter block is Y:0xFD80 (HOST).  The
 //! output ring is measured (fact 785): two slots used alternately per packet,
 //! slot k's PCM at Y:0x80 + 0x800k (2048 units), its entry owned at Y:2k+5 and
 //! length at Y:2k+6, the status header at Y:0xFD94 bit 0, then the stop.  The
@@ -38,8 +38,8 @@ pub fn controlWord(n_bytes: u16) u32 {
     return @as(u32, n_bytes) << 16 | 0x1F << 7;
 }
 
-/// The one per-track parameter (FF06): the AAC sampling-rate index.  44100
-/// and any unlisted rate give 4 (FIRMWARE, specs/aac.md configure step 3).
+/// The one per-track parameter (FF06): the sampling-rate index.  44100
+/// and any unlisted rate give 4 (HOST).
 pub fn rateIndex(hz: u32) u16 {
     const rates = [_]u32{ 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000 };
     for (rates, 0..) |r, i| if (r == hz) return @intCast(i);
@@ -57,7 +57,7 @@ pub const Map = struct {
     /// Status header: +0 bit 0 output ready, +1 must be 0; at Y:0xFD94
     /// (fact 785).
     status: u32 = 0xFD94,
-    /// Parameter block (Y:0xFD80, FIRMWARE): +0 flags, +3 rate
+    /// Parameter block (Y:0xFD80, HOST): +0 flags, +3 rate
     /// index (FF06).
     param: u32 = 0xFD80,
 };
@@ -74,7 +74,7 @@ pub const Config = struct {
     map: Map = .{},
     /// Q1: execution enters at syllable 0 of the program window (MEASURED).
     entry: usize = 0,
-    /// STUB: codec parameters (an ALAC cookie's frame length, depth, Rice
+    /// STUB: codec parameters (a codec cookie's frame length, depth, Rice
     /// constants, channels) as Y words.  How they reach the program on
     /// silicon is unknown; the host writes them before each packet, after
     /// the clobber.
@@ -101,12 +101,12 @@ pub const Error = emu.RunError || error{
     /// The program wrote a buffer the host still owned (MEASURED failure:
     /// with the ring full the hand-back stalls).
     OverwroteOwnedBuffer,
+    /// Not returned by `feed`: `play` reports a run that ended spinning (1254) as this.
+    Spin,
 };
 
-/// The DSP's Y map per configure mode (fact 960); see asm.layout.yMap.
-pub const yMap = asm_mod.layout.yMap;
-/// The DSP's X map per configure mode (fact 961); see asm.layout.xMap.
-pub const xMap = asm_mod.layout.xMap;
+/// A configure mode's descriptor table (facts 960, 961, 1188); see asm.memmap.
+pub const modeTable = asm_mod.memmap.presetTable;
 
 pub const Host = struct {
     gpa: std.mem.Allocator,
@@ -130,7 +130,7 @@ pub const Host = struct {
         return h;
     }
 
-    /// The firmware leaves the parameter block as "----" fill (0x2D2D per word, fact 828)
+    /// The host leaves the parameter block as "----" fill (0x2D2D per word, fact 828)
     /// and configures over it: FF00 |= 1, mode 0 FF00 |= 6, FF06 = rate index.
     fn writeParams(self: *Host) Error!void {
         const m = self.cfg.map;
@@ -141,7 +141,7 @@ pub const Host = struct {
 
     /// The next track's configure on the same engine: the host starts its ring over, drops
     /// the old track's unread stream and writes the parameter block again.  The stream enable
-    /// drops too (fact 958): a decoder must enable it again.  Everything else the engine
+    /// drops too (fact 958): the program must enable it again.  Everything else the engine
     /// holds is left as the last track left it.
     pub fn reconfigure(self: *Host) Error!void {
         self.idx = 0;
@@ -164,7 +164,7 @@ pub const Host = struct {
     }
 
     fn putY(self: *Host, addr: u32, v: u32) Error!void {
-        try self.state.y_mem.put(self.gpa, addr, v);
+        try self.state.hostPutY(self.gpa, addr, v);
     }
 
     fn orY(self: *Host, addr: u32, v: u32) Error!void {
@@ -172,7 +172,16 @@ pub const Host = struct {
     }
 
     /// `waiting`: the run read past the queued bits and waits for the next packet (784).
-    pub const Report = struct { bundles: usize, units: usize, waiting: bool = false };
+    /// `spin_at`: the engine spins at that stop (1254) and stays running until `reset`; a
+    /// later `feed` queues its packet and runs nothing.
+    pub const Report = struct { bundles: usize, units: usize, waiting: bool = false, spin_at: ?usize = null };
+
+    /// An engine reset: the only thing that ends a spin (1254).  Everything else the engine
+    /// holds is left as it stands.
+    pub fn reset(self: *Host) void {
+        self.state.spin_at = null;
+        self.state.silent_stop = false;
+    }
 
     /// Queue a packet on the input stream without arming a run (945: feed 1 arms nothing).
     pub fn queue(self: *Host, packet: []const u8) Error!void {
@@ -195,6 +204,8 @@ pub const Host = struct {
             self.state.request_waited_at = null;
         }
         try self.state.queueStream(self.gpa, packet);
+        // 1254: a spinning engine takes neither the packet nor the arm.
+        if (self.state.spin_at) |q| return .{ .bundles = 0, .units = 0, .spin_at = q };
 
         const guard = try self.snapshotOwned();
         defer self.gpa.free(guard);
@@ -204,11 +215,17 @@ pub const Host = struct {
         self.state.cur_lane = 0;
         // 928: the decode arm's +0x988 entry is also its call base.
         self.state.call_base = self.cfg.entry;
-        const start = self.resume_at orelse self.cfg.entry;
+        // 1196: after a yield the arm resumes past that halt, not at +0x988's entry.
+        // 1257: a decode arm's mode-4 calls take its entry as base (packet 0 too: a program
+        // calling there parked); a resumed run keeps the base of the run it continues.
+        if (self.resume_at == null) self.state.call4_base = self.cfg.entry;
+        const start = self.resume_at orelse self.state.yield_at orelse self.cfg.entry;
         self.resume_at = null;
+        self.state.yield_at = null;
         const bundles = try emu.runFrom(self.gpa, &self.state, program, start, self.cfg.max_bundles);
         const ended = self.restart_each and self.state.stream_starved and self.state.packet_end_at == self.state.pc;
         if (self.state.stream_starved and !ended) self.resume_at = self.state.pc;
+        if (self.state.spin_at) |q| return .{ .bundles = bundles, .units = 0, .spin_at = q };
         if (!self.state.halted and self.resume_at == null and !ended) return error.NoStop;
 
         for (guard) |g| {
@@ -243,7 +260,7 @@ pub const Host = struct {
         return list.toOwnedSlice(self.gpa);
     }
 
-    /// The host's hand-back (FIRMWARE, specs/aac.md output contract): take
+    /// The host's hand-back (HOST): take
     /// entry idx while it is owned, copy its length, clear the flag, advance
     /// idx modulo the ring size.
     fn drain(self: *Host) Error!void {
@@ -322,7 +339,7 @@ test "reconfigure drops the stream enable and the unread stream, and keeps regis
 }
 
 test "the mode maps drop stores outside them and read them as 0 (960, 961)" {
-    var st: emu.State = .{ .y_map = yMap(3).? };
+    var st: emu.State = .{ .map = modeTable(3).? };
     defer st.deinit(testing.allocator);
     const in_map = [_]u32{ 0x0100, 0x2200, 0x227F, 0x2400, 0x2402, 0x267F, 0xFD90 };
     const out_map = [_]u32{ 0x2280, 0x23FF, 0x2680, 0x2D00, 0x2DA3, 0x2E00, 0x2E80 };
@@ -330,18 +347,16 @@ test "the mode maps drop stores outside them and read them as 0 (960, 961)" {
     for (in_map, 0..) |a, k| try testing.expectEqual(@as(?u32, 0x1100 + @as(u32, @intCast(k))), st.getY(a));
     for (out_map) |a| try testing.expectEqual(@as(?u32, 0), st.getY(a));
     // X (961): mode 3 is entries 2 and 3, 0..0x20FF; mode 1 stops at 0x11FF.
-    st.x_map = xMap(3).?;
     try st.putX(testing.allocator, 0x20FF, 7);
     try st.putX(testing.allocator, 0x2100, 8);
     try testing.expectEqual(@as(?u32, 7), st.getX(0x20FF));
     try testing.expectEqual(@as(?u32, 0), st.getX(0x2100));
-    st.x_map = xMap(1).?;
+    st.map = modeTable(1).?;
     try testing.expect(st.xMapped(0x11FF) and !st.xMapped(0x1200));
-    st.x_map = xMap(0).?;
+    st.map = modeTable(0).?;
     try testing.expect(st.xMapped(0x1BFF) and !st.xMapped(0x1C00));
     // Mode 0 is 760's flat Y below 0x2F00.
-    try testing.expectEqual(@as(?[]const [2]u32, null), yMap(2));
-    st.y_map = yMap(0).?;
+    try testing.expectEqual(@as(?asm_mod.memmap.Table, null), modeTable(2));
     try testing.expect(st.yMapped(0x2EFF) and !st.yMapped(0x2F00) and st.yMapped(0xFDFF));
 }
 
@@ -523,4 +538,21 @@ test "every packet starts in lane 0, not the last run's halt lane" {
     defer fresh.deinit();
     _ = try fresh.feed(prog, &.{});
     try testing.expectEqual(fresh.state.cur_lane, h.state.cur_lane);
+}
+
+test "a k = 1 stop under p1 spins: feed reports it, later feeds run nothing, reset ends it (1254)" {
+    const prog = [_]u32{ 0x00000017, 0x20010109, 0x60003800, 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    var h = try Host.init(testing.allocator, .{});
+    defer h.deinit();
+    h.state.p[1] = 1;
+    const r = try h.feed(&prog, &.{1});
+    try testing.expectEqual(@as(?usize, 0), r.spin_at);
+    const again = try h.feed(&prog, &.{2});
+    try testing.expectEqual(@as(?usize, 0), again.spin_at);
+    try testing.expectEqual(@as(usize, 0), again.bundles);
+    h.reset();
+    h.state.p[1] = 0;
+    const after = try h.feed(&prog, &.{3});
+    try testing.expectEqual(@as(?usize, null), after.spin_at);
+    try testing.expect(h.state.halted);
 }

@@ -7,7 +7,7 @@
 //!   4   u16 version (1)
 //!   6   u16 section count
 //!   8   sections, back to back:
-//!         u8  kind      1 P, 2 X, 3 Y, 4 param, 5 mode
+//!         u8  kind      1 P, 2 X, 3 Y, 4 param, 5 mode, 6 map
 //!         u8  pass      init passes 0..N-1 in load order, 0xFF the decoder
 //!         u16 0
 //!         u32 addr      P: first row; X, Y, param: first word address
@@ -17,11 +17,14 @@
 //!                       X: count u32 (24-bit); Y, param: count u32 (16-bit)
 //!
 //! A mode section (`.mode N`, fact 960) has pass 0xFF, addr = the configure mode and count 0;
-//! when present it is the first section.
+//! when present it is the first section.  A map section (`.map` lines, fact 1188) has pass 0xFF,
+//! addr 0 and count 18: the descriptor table the host writes before the arm, entry 0 first.  An
+//! image has one or the other, or neither.
 //!
 //! Sections come pass by pass in load order: each pass's P, then its X, Y and
 //! param blocks in source order.  A P section runs from the pass's base row
-//! (0 init, 0x40 decoder) through the two zero rows after its last row.
+//! (0 init, 0x40 decoder or its `.pass decoder, ROW`) through the two zero rows after its last
+//! row; the decoder's first P row gives the entry q the host arms at.
 //!
 //! The sidecar (`debugJson`) maps every bundle to its q, rows and lanes,
 //! file:line, source text and macro call, and lists labels per pass.
@@ -30,12 +33,13 @@ const std = @import("std");
 const asm_mod = @import("asm");
 
 const layout = asm_mod.layout;
+const memmap = asm_mod.memmap;
 
 pub const magic = "X17I";
 pub const version: u16 = 1;
 pub const decoder_pass: u8 = 0xFF;
 
-pub const SectionKind = enum(u8) { p = 1, x = 2, y = 3, param = 4, mode = 5 };
+pub const SectionKind = enum(u8) { p = 1, x = 2, y = 3, param = 4, mode = 5, map = 6 };
 
 pub const Section = struct {
     kind: SectionKind,
@@ -83,11 +87,28 @@ pub fn write(gpa: std.mem.Allocator, prog: *const asm_mod.Program) ![]u8 {
         try putSection(gpa, &out, .{ .kind = .mode, .pass = decoder_pass, .addr = m, .count = 0, .words = &.{} });
         count += 1;
     }
+    if (prog.custom_map) {
+        const t = prog.table.?;
+        try putSection(gpa, &out, .{ .kind = .map, .pass = decoder_pass, .addr = 0, .count = memmap.entries, .words = &t });
+        count += 1;
+    }
     for (prog.passes, 0..) |*pass, i| {
         const p_rows = try rows(gpa, pass);
         defer gpa.free(p_rows);
-        try putSection(gpa, &out, .{ .kind = .p, .pass = passId(prog, i), .addr = pass.base_row, .count = @intCast(p_rows.len / layout.lanes), .words = p_rows });
-        count += 1;
+        // One P section per run of loaded rows: `.org ..., skip` gaps are not written.
+        const n_rows: u32 = @intCast(p_rows.len / layout.lanes);
+        var r: u32 = 0;
+        while (r < n_rows) {
+            if (pass.skips(pass.base_row + r)) {
+                r += 1;
+                continue;
+            }
+            var e = r;
+            while (e < n_rows and !pass.skips(pass.base_row + e)) e += 1;
+            try putSection(gpa, &out, .{ .kind = .p, .pass = passId(prog, i), .addr = pass.base_row + r, .count = e - r, .words = p_rows[r * layout.lanes .. e * layout.lanes] });
+            count += 1;
+            r = e;
+        }
         for (pass.data) |blk| {
             try putSection(gpa, &out, .{ .kind = sectionKind(blk.space), .pass = passId(prog, i), .addr = blk.addr, .count = @intCast(blk.words.len), .words = blk.words });
             count += 1;
@@ -128,6 +149,35 @@ pub const Image = struct {
     pub fn mode(self: *const Image) ?u8 {
         for (self.sections) |s| if (s.kind == .mode) return std.math.cast(u8, s.addr);
         return null;
+    }
+
+    /// Whether the image carries its own descriptor table (`.map` lines).
+    pub fn hasMap(self: *const Image) bool {
+        for (self.sections) |s| if (s.kind == .map) return true;
+        return false;
+    }
+
+    /// The descriptor table the image runs under: its map section, else its mode's preset.
+    pub fn table(self: *const Image) ?memmap.Table {
+        for (self.sections) |s| if (s.kind == .map and s.words.len == memmap.entries) return s.words[0..memmap.entries].*;
+        return memmap.presetTable(self.mode() orelse return null);
+    }
+
+    /// Syllables the x17i's P sections reach: the SRAM's first half, q0..0x3FFF, or all of P
+    /// when a pass runs past row 0xFFF into the second (fact 1195).
+    pub fn pLen(self: *const Image) usize {
+        for (self.sections) |s| if (s.kind == .p and s.addr + s.count > 0x1000) return layout.lanes * layout.p_rows;
+        return 0x4000;
+    }
+
+    /// The decoder's entry q, the syllable the host writes to +0x988 (770): its pass's base
+    /// row, the lowest row of its P sections (0x40 = q256 unless `.pass decoder, ROW`).
+    pub fn decoderEntry(self: *const Image) usize {
+        var row: ?u32 = null;
+        for (self.sections) |s| if (s.kind == .p and s.pass == decoder_pass) {
+            row = @min(row orelse s.addr, s.addr);
+        };
+        return layout.qOf(row orelse layout.decoder_row, 0);
     }
 };
 

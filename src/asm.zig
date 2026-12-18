@@ -20,7 +20,7 @@
 //! `.include` and macros expand before pass 1 (expand.zig).
 //!
 //! Placement and images (`assembleProgram`, image.zig): `.pass init` /
-//! `.pass decoder` open a program at row 0 / row 0x40, `.org row` moves
+//! `.pass decoder [, ROW]` open a program at row 0 / row 0x40 (or ROW), `.org row` moves
 //! forward to a row, and `.xdata` / `.ydata` / `.param` carry a pass's host
 //! data.  The flat entry (`assembleFile*`) takes `.org` but refuses the rest.
 //!
@@ -29,6 +29,8 @@
 const std = @import("std");
 const isa = @import("isa");
 const expand = @import("expand.zig");
+/// Memory maps: the descriptor table, map lines and the mode presets (chapter 12).
+pub const memmap = @import("memmap.zig");
 
 pub const AsmError = error{
     AssemblyFailed,
@@ -82,6 +84,7 @@ pub const ErrorCode = enum {
     e0029_form_collision,
     e0030_bad_placement,
     e0031_data_range,
+    e0032_bad_map,
 
     pub fn text(c: ErrorCode) []const u8 {
         return switch (c) {
@@ -116,6 +119,7 @@ pub const ErrorCode = enum {
             .e0029_form_collision => "E0029",
             .e0030_bad_placement => "E0030",
             .e0031_data_range => "E0031",
+            .e0032_bad_map => "E0032",
         };
     }
 };
@@ -503,6 +507,15 @@ fn matchOperand(op: isa.Operand, tok: Token, d: *Diagnostic) ?u32 {
             }
             return tok.value;
         },
+        .ec => {
+            if (tok.kind != .e_reg or tok.value > 15) {
+                d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
+                setExpected(d, "element register", tok);
+                d.setHint("the counter's destination, e0..e15 (e0 writes nothing)");
+                return null;
+            }
+            return tok.value;
+        },
         .e8 => {
             if (tok.kind != .e_reg) {
                 d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
@@ -652,8 +665,13 @@ pub const Env = struct {
     sizing: bool = false,
     /// An image build: `.pass`, `.xdata`, `.ydata` and `.param` are allowed.
     image: bool = false,
-    /// `.mode N` when given: `.ydata` must sit in that mode's 16-bit Y range (fact 960).
-    mode: ?u8 = null,
+    /// The map's lines (`.mode N`'s preset or the `.map` lines so far): `.xdata` and `.ydata`
+    /// must sit in them (facts 960, 961, 1188).
+    map: ?[]const memmap.Region = null,
+    /// The current pass's entry q (its first row's q): a call target written as a bare label
+    /// is relative to it (1257: jmp mode 4, like x00 control 4 (888), lands at the arm's base +
+    /// its field).
+    entry: u32 = 0,
 };
 
 const Value = struct {
@@ -856,6 +874,12 @@ fn valueOperand(lex: *Lexer, tok: Token, op: isa.Operand, env: ?*const Env) Fiel
         .err => |r| return .{ .err = r },
     };
     if (op.kind.isRel() and !raw) return relField(val, op, env);
+    // 1257: a bare call target is the label's distance from the pass's entry.
+    if (!raw and std.mem.eql(u8, op.name, "target")) if (env) |e| {
+        var rel = val;
+        rel.v -= e.entry;
+        return immField(rel, op, env);
+    };
     return immField(val, op, env);
 }
 
@@ -1185,6 +1209,11 @@ fn assembleX17(head: Token, lex: *Lexer, src: []const u8, env: ?*const Env) Resu
             b.words[0] = (b.words[0] & 0x7FFF_FFFF) | ((field & 1) << 31);
             continue;
         }
+        if (op.kind == .ec) {
+            b.words[op.syll] = op.place(b.words[op.syll], field >> 1);
+            b.words[3] = (b.words[3] & 0x7FFF_FFFF) | ((field & 1) << 31);
+            continue;
+        }
         b.words[op.syll] = op.place(b.words[op.syll], field);
     }
     isa.applyTies(ops, b.words[0..b.len]);
@@ -1433,8 +1462,10 @@ pub fn assembleFileWith(gpa: std.mem.Allocator, source: []const u8, opts: FileOp
 
 /// The layout facts an image build checks (handbook §2, §11).
 pub const layout = struct {
-    /// Program memory rows (fact 771); a row holds 4 syllables, one per lane.
-    pub const p_rows: u32 = 0x1000;
+    /// Program memory rows; a row holds 4 syllables, one per lane.  Rows 0..0xFFF are the
+    /// SRAM's first 64 KB (fact 771), 0x1000..0x1FFF its second, where X and Y live too (fact
+    /// 1195): the q formula runs on across both.
+    pub const p_rows: u32 = 0x2000;
     pub const lanes: u32 = 4;
     /// Zero rows after a program's last row (fact 72).
     pub const tail_rows: u32 = 2;
@@ -1448,48 +1479,6 @@ pub const layout = struct {
     /// The parameter block, Y:0xFD80 up to the status header at Y:0xFD94.
     pub const param_lo: u32 = 0xFD80;
     pub const param_hi: u32 = 0xFD94;
-
-    /// The DSP's Y map per configure mode (fact 960): the descriptor table's 16-bit Y entry and
-    /// its window entry, in 0x80-word blocks, plus the parameter block every mode maps.  Modes
-    /// without a table are null.
-    pub fn yMap(mode: u8) ?[]const [2]u32 {
-        const param_block = [2]u32{ 0xFD80, 0xFDFF };
-        const S = struct {
-            const m0 = [_][2]u32{ .{ 0, 0x2E7F }, .{ 0x2E80, 0x2EFF }, param_block };
-            const m1 = [_][2]u32{ .{ 0, 0x177F }, .{ 0x1780, 0x187F }, param_block };
-            const m3 = [_][2]u32{ .{ 0, 0x227F }, .{ 0x2400, 0x267F }, param_block };
-            const m5 = [_][2]u32{ .{ 0, 0x15FF }, .{ 0x2000, 0x20FF }, param_block };
-        };
-        return switch (mode) {
-            0 => &S.m0,
-            1 => &S.m1,
-            3 => &S.m3,
-            5 => &S.m5,
-            else => null,
-        };
-    }
-
-    /// The DSP's X map per configure mode (fact 961): the descriptor table's entries 2 and 3.
-    pub fn xMap(mode: u8) ?[]const [2]u32 {
-        const S = struct {
-            const m0 = [_][2]u32{.{ 0, 0x1BFF }};
-            const m1 = [_][2]u32{.{ 0, 0x11FF }};
-            const m3 = [_][2]u32{ .{ 0, 0x1FFF }, .{ 0x2000, 0x20FF } };
-            const m5 = [_][2]u32{.{ 0, 0x37F }};
-        };
-        return switch (mode) {
-            0 => &S.m0,
-            1 => &S.m1,
-            3 => &S.m3,
-            5 => &S.m5,
-            else => null,
-        };
-    }
-
-    pub fn yMapped(map: []const [2]u32, addr: u32) bool {
-        for (map) |r| if (addr >= r[0] and addr <= r[1]) return true;
-        return false;
-    }
 
     /// q order runs column-major over row pairs (fact 45).
     pub fn qOf(row: u32, lane: u32) u32 {
@@ -1530,11 +1519,19 @@ pub const Pass = struct {
     syllables: []const u32,
     data: []const DataBlock,
     sites: []const BundleSite,
+    /// Row ranges [lo, hi) `.org ..., skip` leaves unloaded (sparse P).
+    gaps: []const [2]u32 = &.{},
 
     pub fn baseQ(self: *const Pass) u32 {
         return layout.qOf(self.base_row, 0);
     }
     /// The last row the program writes, the two zero rows after it included.
+    /// Whether `.org ..., skip` left row r out of the pass's loaded rows.
+    pub fn skips(self: *const Pass, r: u32) bool {
+        for (self.gaps) |g| if (r >= g[0] and r < g[1]) return true;
+        return false;
+    }
+
     pub fn endRow(self: *const Pass) u32 {
         const b = self.baseQ();
         return layout.lastRow(b, b + @as(u32, @intCast(self.syllables.len))) + layout.tail_rows;
@@ -1555,12 +1552,22 @@ pub const BundleSite = struct {
 };
 
 /// An assembled source: init passes in load order, then at most one decoder.
+/// A `.map` line silicon takes but that overwrites another line or the program's rows.
+pub const MapWarning = struct { line: usize, msg: []const u8, hint: []const u8 };
+
 pub const Program = struct {
     arena: std.heap.ArenaAllocator,
     passes: []const Pass = &.{},
     labels: []const Label = &.{},
     /// `.mode N`: the configure mode the image is built for (fact 960), if given.
     mode: ?u8 = null,
+    /// The descriptor table the host writes before the arm: `.mode`'s preset, or compiled from
+    /// the `.map` lines (fact 1188).  Null when the source gives neither.
+    table: ?memmap.Table = null,
+    /// Whether `table` came from `.map` lines (an image then carries it).
+    custom_map: bool = false,
+    /// `.map` lines silicon takes but that overwrite each other or the program (fact 1191).
+    map_warnings: []const MapWarning = &.{},
 
     pub fn deinit(self: *Program) void {
         self.arena.deinit();
@@ -1582,6 +1589,7 @@ const PassBuild = struct {
     syllables: std.ArrayList(u32) = .empty,
     data: std.ArrayList(DataBlock) = .empty,
     sites: std.ArrayList(BundleSite) = .empty,
+    gaps: std.ArrayList([2]u32) = .empty,
     last_line: ?usize = null,
 
     fn finish(self: *PassBuild) Pass {
@@ -1591,6 +1599,7 @@ const PassBuild = struct {
             .syllables = self.syllables.items,
             .data = self.data.items,
             .sites = self.sites.items,
+            .gaps = self.gaps.items,
         };
     }
 };
@@ -1623,6 +1632,12 @@ fn assembleProgramWith(gpa: std.mem.Allocator, source: []const u8, opts: FileOpt
             prog.passes = b.passes.items;
             prog.labels = b.labels.items;
             prog.mode = b.mode;
+            if (b.mode) |m| prog.table = memmap.presetTable(m);
+            if (b.map_lines.items.len > 0) {
+                prog.table = b.map.table;
+                prog.custom_map = true;
+                prog.map_warnings = b.map_warnings.items;
+            }
         }
     }
     return .{ .ok = prog };
@@ -1647,6 +1662,12 @@ const Builder = struct {
     init_overlap: ?usize = null,
     /// `.mode N`, which must come before any pass, bundle or data.
     mode: ?u8 = null,
+    /// `.map` lines, before any pass, bundle or data, and never with `.mode`.
+    map_lines: std.ArrayList(memmap.Region) = .empty,
+    map_at: std.ArrayList(struct { i: usize, span: Span }) = .empty,
+    /// The table compiled from `map_lines` once the program's rows are known.
+    map: memmap.Map = .{},
+    map_warnings: std.ArrayList(MapWarning) = .empty,
 
     fn fail(self: *Builder, at: usize, d: Diagnostic) FileError {
         return FileError.from(self.lines[at], d);
@@ -1654,7 +1675,7 @@ const Builder = struct {
 
     fn run(self: *Builder, symbols: *SymbolTable, image: bool) !?FileError {
         for (self.lines, 0..) |l, i| {
-            const env: Env = .{ .symbols = symbols, .pc = self.pc, .sizing = self.sizing, .image = image, .mode = self.mode };
+            const env: Env = .{ .symbols = symbols, .pc = self.pc, .sizing = self.sizing, .image = image, .map = self.coverage(), .entry = layout.qOf(self.cur.base_row, 0) };
             var label: ?[]const u8 = null;
             const r = try fileLine(self.gpa, l.text, symbols, env, &label);
             if (label) |name| {
@@ -1664,14 +1685,16 @@ const Builder = struct {
                 .err => |d| self.fail(i, d),
                 .none => null,
                 .bundle => |b| try self.bundle(l, i, b),
-                .pass => |p| try self.open(i, p.kind, p.span),
-                .org => |o| try self.org(i, o.row, o.span),
+                .pass => |p| try self.open(i, p.kind, p.span, p.row),
+                .org => |o| try self.org(i, o.row, o.span, o.skip),
                 .mode => |m| self.setMode(i, m.mode, m.span),
+                .map_line => |m| try self.addMapLine(i, m.region, m.span),
                 .data => |blk| try self.addData(l, i, blk),
             };
             if (fe != null) return fe;
         }
         if (try self.close()) |fe| return fe;
+        if (!self.sizing and self.map_lines.items.len > 0) if (self.compileMap()) |fe| return fe;
         if (self.has_decoder) {
             if (self.init_overlap) |at| return self.fail(at, passDiag(.{ .start = 0, .end = 0 }, "an init pass reaches row 0x40 with its two zero rows", "init passes stay below the decoder's row 0x40"));
         }
@@ -1705,12 +1728,77 @@ const Builder = struct {
     fn setMode(self: *Builder, i: usize, mode: u8, span: Span) ?FileError {
         if (self.mode != null or self.explicit or self.implicit_used)
             return self.fail(i, passDiag(span, "'.mode' after a pass, code, data or another '.mode'", "give '.mode' once, before the first '.pass'"));
+        if (self.map_lines.items.len > 0)
+            return self.fail(i, passDiag(span, "'.mode' with '.map' lines", "a mode is a preset map: give '.mode' or '.map' lines, not both"));
         self.mode = mode;
         return null;
     }
 
+    /// The lines data must sit in: `.mode`'s preset or the `.map` lines so far.
+    fn coverage(self: *const Builder) ?[]const memmap.Region {
+        if (self.mode) |m| return memmap.preset(m);
+        return if (self.map_lines.items.len > 0) self.map_lines.items else null;
+    }
+
+    fn addMapLine(self: *Builder, i: usize, region: memmap.Region, span: Span) !?FileError {
+        if (self.explicit or self.implicit_used)
+            return self.fail(i, passDiag(span, "'.map' after a pass, code or data", "give the map first, before the first '.pass'"));
+        if (self.mode != null)
+            return self.fail(i, passDiag(span, "'.map' with '.mode'", "a mode is a preset map: give '.mode' or '.map' lines, not both"));
+        try self.map_lines.append(self.pa, region);
+        try self.map_at.append(self.pa, .{ .i = i, .span = span });
+        return null;
+    }
+
+    /// Build the table from the `.map` lines around the program's rows (every pass's, zero rows
+    /// included).  A problem is reported at its line, naming the line it collides with.
+    fn compileMap(self: *Builder) ?FileError {
+        var p_rows: u32 = 0;
+        for (self.passes.items) |*pass| if (pass.syllables.len > 0) {
+            p_rows = @max(p_rows, pass.endRow() + 1);
+        };
+        if (memmap.compile(self.map_lines.items, p_rows, &self.map)) |pr| {
+            var buf: [128]u8 = undefined;
+            const at = self.map_at.items[pr.line orelse pr.other orelse 0];
+            return self.fail(at.i, diagAt(.e0032_bad_map, at.span, self.mapMsg(pr, &buf), pr.hint).err);
+        }
+        for (self.map.warned()) |pr| {
+            var buf: [128]u8 = undefined;
+            const at = self.map_at.items[pr.line orelse pr.other orelse 0];
+            const msg = self.pa.dupe(u8, self.mapMsg(pr, &buf)) catch return null;
+            self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = pr.hint }) catch return null;
+        }
+        // 1195: a pass whose entry no P window fetches, or two do, never runs.
+        const first_p = for (self.map_lines.items, 0..) |r, k| {
+            if (r.space == .p) break k;
+        } else return null;
+        for (self.passes.items) |*pass| if (pass.syllables.len > 0) {
+            const q = layout.qOf(pass.base_row, 0);
+            const why = switch (memmap.pFetch(&self.map.table, q)) {
+                .at => continue,
+                .outside => "lies in no P window: its arm fetches nothing defined",
+                .doubled, .stopped => "lies under two P windows: its arm runs away",
+            };
+            const msg = std.fmt.allocPrint(self.pa, "the {t} pass's entry q0x{X} {s}", .{ pass.kind, q, why }) catch return null;
+            const at = self.map_at.items[first_p];
+            self.map_warnings.append(self.pa, .{ .line = self.lines[at.i].site.line, .msg = msg, .hint = "cover the entry's block with one P line (fact 1195)" }) catch return null;
+        };
+        return null;
+    }
+
+    fn mapMsg(self: *const Builder, pr: memmap.Problem, buf: []u8) []const u8 {
+        return if (pr.line != null and pr.other != null)
+            std.fmt.bufPrint(buf, "{s} with line {d}", .{ pr.msg, self.lines[self.map_at.items[pr.other.?].i].site.line }) catch pr.msg
+        else if (pr.line == null)
+            std.fmt.bufPrint(buf, "{s} with the parameter block (Y:0xFD80..0xFDFF at 0x1FF00)", .{pr.msg}) catch pr.msg
+        else if (std.mem.eql(u8, pr.msg, "line lands on the program's P rows"))
+            std.fmt.bufPrint(buf, "{s} (rows 0..0x{X} in every lane)", .{ pr.msg, pr.p_row }) catch pr.msg
+        else
+            pr.msg;
+    }
+
     /// `.pass kind`: close the open pass, start the next at its base row.
-    fn open(self: *Builder, i: usize, kind: PassKind, span: Span) !?FileError {
+    fn open(self: *Builder, i: usize, kind: PassKind, span: Span, at_row: ?u32) !?FileError {
         if (self.implicit_used and !self.explicit)
             return self.fail(i, passDiag(span, "'.pass' after code or data outside any pass", "put every bundle and data line under a '.pass'"));
         if (self.has_decoder)
@@ -1720,7 +1808,7 @@ const Builder = struct {
         }
         self.explicit = true;
         if (kind == .decoder) self.has_decoder = true;
-        const row = if (kind == .decoder) layout.decoder_row else layout.init_row;
+        const row = if (kind == .decoder) at_row orelse layout.decoder_row else layout.init_row;
         self.cur = .{ .kind = kind, .base_row = row, .opened_at = i };
         self.pc = layout.qOf(row, 0);
         return null;
@@ -1739,17 +1827,23 @@ const Builder = struct {
         const last = self.cur.last_line.?;
         const end = layout.lastRow(layout.qOf(self.cur.base_row, 0), self.pc) + layout.tail_rows;
         if (end >= layout.p_rows)
-            return self.fail(last, passDiag(.{ .start = 0, .end = 0 }, "the program runs past row 0xFFF with its two zero rows", "program memory is rows 0..0xFFF (fact 771)"));
+            return self.fail(last, passDiag(.{ .start = 0, .end = 0 }, "the program runs past row 0x1FFF with its two zero rows", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
         if (self.cur.kind == .init and end >= layout.decoder_row and self.init_overlap == null) self.init_overlap = last;
         if (!self.sizing) try self.passes.append(self.pa, self.cur.finish());
         return null;
     }
 
-    fn org(self: *Builder, i: usize, row: u32, span: Span) !?FileError {
-        if (row >= layout.p_rows) return self.fail(i, passDiag(span, "'.org' row past 0xFFF", "program memory is rows 0..0xFFF"));
+    fn org(self: *Builder, i: usize, row: u32, span: Span, skip: bool) !?FileError {
+        if (row >= layout.p_rows) return self.fail(i, passDiag(span, "'.org' row past 0x1FFF", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
         if (row % 2 != 0) return self.fail(i, passDiag(span, "'.org' to an odd row", "q order runs over row pairs; an odd row starts mid-pair"));
         const q = layout.qOf(row, 0);
         if (q < self.pc) return self.fail(i, passDiag(span, "'.org' moves backwards", "'.org' only moves forward from the current q"));
+        // A skip leaves out the whole row pairs between, past the zero rows the code before it
+        // ends with (fact 72): rows that keep what the host or an earlier pass put there.
+        if (skip and !self.sizing) {
+            const first = 2 * ((self.pc + 7) / 8) + layout.tail_rows;
+            if (row > first) try self.cur.gaps.append(self.pa, .{ first, row });
+        }
         if (!self.sizing) try self.cur.syllables.appendNTimes(self.pa, 0, q - self.pc);
         self.pc = q;
         return null;
@@ -1785,9 +1879,10 @@ const LineResult = union(enum) {
     none,
     bundle: Bundle,
     err: Diagnostic,
-    pass: struct { kind: PassKind, span: Span },
-    org: struct { row: u32, span: Span },
+    pass: struct { kind: PassKind, span: Span, row: ?u32 = null },
+    org: struct { row: u32, span: Span, skip: bool = false },
     mode: struct { mode: u8, span: Span },
+    map_line: struct { region: memmap.Region, span: Span },
     /// `words` is gpa-allocated; the builder frees it.
     data: DataLine,
 };
@@ -1904,11 +1999,23 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
             .ok => |v| v,
             .err => |r| return lineErr(r),
         };
+        // `.org ROW, skip`: the rows between are not loaded (sparse P).
+        var skip = false;
+        if (peekKind(lex) == .comma) {
+            _ = lex.next();
+            const t = switch (lex.next()) {
+                .tok => |tok| tok,
+                .err => |e| return .{ .err = fromLexErr(e).err },
+            };
+            if (t.kind != .ident or !std.mem.eql(u8, t.text, "skip"))
+                return lineErr(diagAt(.e0030_bad_placement, tokSpan(t), "'.org' takes ROW or ROW, skip", "skip leaves the rows between unloaded; without it they load as zeros"));
+            skip = true;
+        }
         if (expectEnd(lex)) |d| return .{ .err = d };
-        if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0xFFF"));
-        return .{ .org = .{ .row = @intCast(val.v), .span = val.span } };
+        if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0x1FFF"));
+        return .{ .org = .{ .row = @intCast(val.v), .span = val.span, .skip = skip } };
     }
-    const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode" };
+    const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode", ".map" };
     for (image_only) |name| if (std.mem.eql(u8, dir.text, name) and !env.image) {
         var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(dir) };
         var buf: [96]u8 = undefined;
@@ -1916,28 +2023,44 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
         d.setHint("build passes and host data with `x17 image`");
         return .{ .err = d };
     };
-    if (std.mem.eql(u8, dir.text, ".pass")) return passDirective(lex, dir);
+    if (std.mem.eql(u8, dir.text, ".pass")) return passDirective(lex, dir, env);
     if (std.mem.eql(u8, dir.text, ".mode")) {
         const val = switch (parseExpr(lex, env)) {
             .ok => |v| v,
             .err => |r| return lineErr(r),
         };
         if (expectEnd(lex)) |d| return .{ .err = d };
-        if (val.v < 0 or val.v > 0xFF or layout.yMap(@intCast(val.v)) == null)
-            return lineErr(diagAt(.e0023_bad_directive, val.span, "no Y map for this mode", "known modes are 0, 1, 3 and 5 (fact 960)"));
+        if (val.v < 0 or val.v > 0xFF or memmap.preset(@intCast(val.v)) == null)
+            return lineErr(diagAt(.e0023_bad_directive, val.span, "no map for this mode", "known modes are 0, 1, 3 and 5 (fact 960); write others with '.map'"));
         return .{ .mode = .{ .mode = @intCast(val.v), .span = val.span } };
     }
+    if (std.mem.eql(u8, dir.text, ".map")) return mapDirective(lex);
     if (std.mem.eql(u8, dir.text, ".xdata")) return dataDirective(gpa, lex, .x, env);
     if (std.mem.eql(u8, dir.text, ".ydata")) return dataDirective(gpa, lex, .y, env);
     if (std.mem.eql(u8, dir.text, ".param")) return dataDirective(gpa, lex, .param, env);
     var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(dir) };
     var buf: [96]u8 = undefined;
     d.setMsg(std.fmt.bufPrint(&buf, "unknown directive '{s}'", .{dir.text}) catch buf[0..0]);
-    d.setHint("directives: .const, .assert, .org, .mode, .pass, .xdata, .ydata, .param");
+    d.setHint("directives: .const, .assert, .org, .mode, .map, .pass, .xdata, .ydata, .param");
     return .{ .err = d };
 }
 
-fn passDirective(lex: *Lexer, dir: Token) LineResult {
+/// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]` (or `p`, a P window): one map line in byuu's board
+/// format (memmap.zig), the rest of the source line up to a comment.
+fn mapDirective(lex: *Lexer) LineResult {
+    lex.skipWs();
+    const start = lex.i;
+    var end = start;
+    while (end < lex.src.len and lex.src[end] != ';' and lex.src[end] != '\n') end += 1;
+    const text = std.mem.trimEnd(u8, lex.src[start..end], " \t\r");
+    lex.i = end;
+    return switch (memmap.parseLine(text)) {
+        .ok => |r| .{ .map_line = .{ .region = r, .span = .{ .start = start, .end = start + text.len } } },
+        .err => |e| lineErr(diagAt(.e0032_bad_map, .{ .start = start + e.at, .end = start + @min(e.at + e.len, text.len) }, e.msg, e.hint)),
+    };
+}
+
+fn passDirective(lex: *Lexer, dir: Token, env: *const Env) LineResult {
     const kind_tok = switch (nextTok(lex)) {
         .tok => |t| t,
         .err => |r| return lineErr(r),
@@ -1953,11 +2076,24 @@ fn passDirective(lex: *Lexer, dir: Token) LineResult {
     if (kind == null) {
         var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(kind_tok) };
         setExpected(&d, "'init' or 'decoder'", kind_tok);
-        d.setHint(".pass init | .pass decoder");
+        d.setHint(".pass init | .pass decoder [, ROW]");
         return .{ .err = d };
     }
+    const span: Span = .{ .start = dir.start, .end = kind_tok.start + kind_tok.text.len };
+    // `.pass decoder, ROW`: the decoder loads at ROW instead of 0x40 (the host arms at its q, 770).
+    var row: ?u32 = null;
+    if (kind.? == .decoder and peekKind(lex) == .comma) {
+        _ = lex.next();
+        const val = switch (parseExpr(lex, env)) {
+            .ok => |v| v,
+            .err => |r| return lineErr(r),
+        };
+        if (val.v < 0 or val.v >= layout.p_rows) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.pass decoder' row out of range", "rows are 0..0x1FFF (fact 1195)"));
+        if (@rem(val.v, 2) != 0) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.pass decoder' at an odd row", "q order runs over row pairs; an odd row starts mid-pair"));
+        row = @intCast(val.v);
+    }
     if (expectEnd(lex)) |d| return .{ .err = d };
-    return .{ .pass = .{ .kind = kind.?, .span = .{ .start = dir.start, .end = kind_tok.start + kind_tok.text.len } } };
+    return .{ .pass = .{ .kind = kind.?, .span = span, .row = row } };
 }
 
 /// `.xdata addr, w...` / `.ydata addr, w...` / `.param addr, w...`: range-checked in pass 2.
@@ -2006,7 +2142,7 @@ fn dataDirective(gpa: std.mem.Allocator, lex: *Lexer, space: Space, env: *const 
         return lineErr(diagAt(.e0005_missing_operand, span, "no data words", "write the words after the address: .xdata addr, w0, w1"));
     }
     if (!env.sizing) {
-        if (dataAddrDiag(space, addr.v, words.items.len, span, env.mode)) |d| {
+        if (dataAddrDiag(space, addr.v, words.items.len, span, env.map)) |d| {
             words.deinit(gpa);
             return .{ .err = d };
         }
@@ -2021,24 +2157,27 @@ fn dataValueDiag(space: Space, v: Value) ?Diagnostic {
     return diagAt(.e0031_data_range, v.span, "data word out of range", hint).err;
 }
 
-fn dataAddrDiag(space: Space, addr: i64, n: usize, span: Span, mode: ?u8) ?Diagnostic {
-    // With a mode, host-written X fills that mode's X map (fact 961).
-    if (space == .x) if (mode) |m| {
-        const map = layout.xMap(m).?;
+fn dataAddrDiag(space: Space, addr: i64, n: usize, span: Span, map: ?[]const memmap.Region) ?Diagnostic {
+    // With a map, host-written X fills its X lines (fact 961).
+    if (space == .x) if (map) |m| {
         var k: i64 = 0;
         while (k < n) : (k += 1) {
             const a = addr + k;
-            if (a < 0 or a > 0xFFFF or !layout.yMapped(map, @intCast(a)))
-                return diagAt(.e0031_data_range, span, "X data outside the mode's X map", "outside its mode's map the DSP neither sees nor keeps X (fact 961)").err;
+            if (a < 0 or a > 0xFFFF or !mapCovers(m, .x, @intCast(a), false))
+                return diagAt(.e0031_data_range, span, "X data outside the map's X lines", "outside its map the DSP neither sees nor keeps X (facts 961, 1188)").err;
         }
         return null;
     };
-    // With a mode, host-written Y fills the mode's 16-bit range (its map's first entry); the
-    // window behind it is a 32-bit halfword mapping (653) and is not loaded as 16-bit words.
-    if (space == .y) if (mode) |m| {
-        const r = layout.yMap(m).?[0];
-        if (addr >= r[0] and addr + @as(i64, @intCast(n)) <= @as(i64, r[1]) + 1) return null;
-        return diagAt(.e0031_data_range, span, "Y data outside the mode's 16-bit Y range", "outside its mode's map the DSP neither sees nor keeps Y (fact 960)").err;
+    // With a map, host-written Y fills its 16-bit lines; a 4-byte-cell window is a 32-bit
+    // halfword mapping (653) and the parameter block takes '.param'.
+    if (space == .y) if (map) |m| {
+        var k: i64 = 0;
+        while (k < n) : (k += 1) {
+            const a = addr + k;
+            if (a < 0 or a > 0xFFFF or !mapCovers(m, .y, @intCast(a), true))
+                return diagAt(.e0031_data_range, span, "Y data outside the map's 16-bit Y lines", "outside its map the DSP neither sees nor keeps Y (facts 960, 1188)").err;
+        }
+        return null;
     };
     const lo: i64, const hi: i64, const hint: []const u8 = switch (space) {
         .x => .{ 0, layout.x_words, "host-written X stays below 0x1C00 (fact 653)" },
@@ -2047,6 +2186,15 @@ fn dataAddrDiag(space: Space, addr: i64, n: usize, span: Span, mode: ?u8) ?Diagn
     };
     if (addr >= lo and addr + @as(i64, @intCast(n)) <= hi) return null;
     return diagAt(.e0031_data_range, span, "data block outside its window", hint).err;
+}
+
+fn mapCovers(m: []const memmap.Region, space: memmap.Space, a: u32, halfwords: bool) bool {
+    for (m) |r| {
+        if (r.space != space or !r.covers(a)) continue;
+        if (halfwords and (r.width() != 2 or r.lo == memmap.param.lo)) continue;
+        return true;
+    }
+    return false;
 }
 
 /// Thin wrapper that drops diagnostics and returns the bundle.
@@ -2486,7 +2634,7 @@ test "file: .org pads with zero syllables to the row's q" {
 }
 
 test "file: .org refuses backwards, odd and past-the-end rows" {
-    for ([_][]const u8{ "x17.halt\nx17.halt\nx17.halt\n.org 0", ".org 3", ".org 0x1000" }) |src| {
+    for ([_][]const u8{ "x17.halt\nx17.halt\nx17.halt\n.org 0", ".org 3", ".org 0x2000" }) |src| {
         const fe = try fileErr(src);
         try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
     }
@@ -2521,6 +2669,25 @@ test "program: init passes at q0, the decoder at row 0x40 = q256" {
     try testing.expectEqual(@as(usize, 2), p.labels[1].pass);
     // 3 syllables at q256..258 sit in rows 0x40 and 0x41; two zero rows follow.
     try testing.expectEqual(@as(u32, 0x43), p.passes[2].endRow());
+}
+
+test "program: .pass decoder, ROW bases the decoder below row 0x40, over the init rows" {
+    var p = try progOk(
+        \\.pass init
+        \\x17.halt
+        \\.pass decoder, 6
+        \\top: x17.halt
+    );
+    defer p.deinit();
+    try testing.expectEqual(@as(u32, 6), p.passes[1].base_row);
+    try testing.expectEqual(@as(u32, 24), p.labels[0].q);
+    var z = try progOk(".pass init\nx17.halt\n.pass decoder, 0\nx17.halt");
+    defer z.deinit();
+    try testing.expectEqual(@as(u32, 0), z.passes[1].baseQ());
+    const odd = try progErr(".pass decoder, 7\nx17.halt");
+    try testing.expectEqualStrings("'.pass decoder' at an odd row", odd.diag.msg());
+    const far = try progErr(".pass decoder, 0x2000\nx17.halt");
+    try testing.expectEqualStrings("'.pass decoder' row out of range", far.diag.msg());
 }
 
 test "program: a source without .pass is one init pass" {
@@ -2561,7 +2728,7 @@ test "program: .mode checks .ydata and .xdata against the mode's maps (960, 961)
     try testing.expectEqual(@as(?u8, 3), ok.mode);
     ok.deinit();
     for ([_][]const u8{
-        ".mode 3\n.pass init\nx17.halt\n.ydata 0x2D00, 1", // ALAC's old setup block
+        ".mode 3\n.pass init\nx17.halt\n.ydata 0x2D00, 1", // outside mode 3's Y map
         ".mode 3\n.pass init\nx17.halt\n.ydata 0x227F, 1, 2", // runs off the end
         ".mode 3\n.pass init\nx17.halt\n.ydata 0x2400, 1", // the window
         ".mode 0\n.pass init\nx17.halt\n.ydata 0x2E80, 1", // the window
@@ -2588,8 +2755,8 @@ test "program: init passes stay below the decoder's row 0x40" {
     ok.deinit();
 }
 
-test "program: a program's two zero rows stay inside row 0xFFF" {
-    const fe = try progErr(".pass decoder\n.org 0xFFE\nx17.halt");
+test "program: a program's two zero rows stay inside row 0x1FFF" {
+    const fe = try progErr(".pass decoder\n.org 0x1FFE\nx17.halt");
     try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
 }
 
@@ -2601,6 +2768,7 @@ test "file: an immediate out of range reports the value and the field" {
 
 test {
     _ = expand;
+    _ = memmap;
 }
 
 test "file: a macro assembles to the same bytes as its expansion" {
@@ -2693,4 +2861,36 @@ test "x02: the third slot and plo on one register are refused (fact 1165)" {
     }
     // The third slot on s10 beside plo on s11 is fine.
     _ = try assembleOne("x02.vc s0, A0, A0, A0, A0, s9, s3, s4, s11, #1, #2, #2, s5, s6, #3, #0, #31, #0, R0");
+}
+
+test "program: .org ROW, skip records the rows between as a gap past the zero rows" {
+    var p = switch (try assembleProgram(testing.allocator, ".pass decoder\nx17.halt\n.org 0x1E80, skip\nx17.halt", .{})) {
+        .ok => |p| p,
+        .err => return error.TestUnexpectedResult,
+    };
+    defer p.deinit();
+    const d = p.passes[p.passes.len - 1];
+    // The halt fills q256..258 (rows 0x40, 0x41); the zero rows 0x42, 0x43 stay loaded.
+    try testing.expectEqualSlices([2]u32, &.{.{ 0x44, 0x1E80 }}, d.gaps);
+    try testing.expect(d.skips(0x44) and d.skips(0x1E7F) and !d.skips(0x43) and !d.skips(0x1E80));
+    const fe = try progErr(".pass decoder\nx17.halt\n.org 0x80, sparse\nx17.halt");
+    try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
+}
+
+test "program: call LABEL in a decoder pass encodes the label's distance from the pass entry (1257)" {
+    var p = try progOk(
+        \\.pass init
+        \\x17.halt
+        \\.pass decoder, 6
+        \\call sub
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\x17.halt
+        \\alu s0, s0, s0, #0
+        \\alu s0, s0, s0, #0
+        \\sub: x17.halt
+    );
+    defer p.deinit();
+    // sub is the entry (q 0x18) + 8; the call's field holds 8.
+    try testing.expectEqual(@as(u32, 0x4080000B | 8 << 5), p.passes[1].syllables[0]);
 }

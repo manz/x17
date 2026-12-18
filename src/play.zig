@@ -1,6 +1,6 @@
 //! `x17 play`: run an x17 image the way the host does on silicon.  Each init pass is loaded and
 //! armed at q0 in load order; then the decoder pass is loaded and every packet goes through
-//! host.zig with the decode entry at q256 (fact 770).  P memory persists across passes, as on
+//! host.zig with the decode entry at the decoder's first q, q256 by default (fact 770).  P memory persists across passes, as on
 //! silicon: a pass overwrites only its own rows.  An unmodelled form stops the run with its pc
 //! and syllables (`Trap`) instead of guessing.
 //!
@@ -14,7 +14,8 @@ const asm_mod = @import("asm");
 const disasm = @import("disasm.zig");
 pub const slots = @import("slots.zig");
 
-/// Decode-arm entry (fact 770).
+/// Decode-arm entry (fact 770) for a decoder at row 0x40; `.pass decoder, ROW` moves it
+/// (Image.decoderEntry).
 pub const decode_entry: usize = 256;
 
 pub const Options = struct {
@@ -24,10 +25,20 @@ pub const Options = struct {
     y_writes: []const host_mod.Param = &.{},
     /// X words written with the Y words (24-bit).
     x_writes: []const host_mod.Param = &.{},
+    /// Y word the host sets to each packet's byte length before that packet goes in (a
+    /// program whose host contract passes the length per packet).
+    len_y: ?u32 = null,
+    /// As len_y, with the length in bits (bytes * 8).
+    len_y_bits: ?u32 = null,
+    /// Stop once this packet's run has ended and its output was drained, before the next
+    /// packet; the state goes to `dump` as at a stop.
+    dump_after_packet: ?usize = null,
     max_bundles_init: usize = 1 << 20,
     max_bundles_packet: usize = 1 << 26,
     /// Skip refused bundles as nops and count them here instead of trapping.
     trap_list: ?*TrapList = null,
+    /// Count, by q, the bundles whose alu sub saturated (1209).
+    sat_list: ?*SatList = null,
     /// Print the first bundles run, with what each changed and read.
     tracer: ?*Tracer = null,
     /// Stop before the first decoder bundle at this q (`error.Breakpoint`).
@@ -44,11 +55,18 @@ pub const Options = struct {
     p_entry: u16 = 0,
     /// The q whose x00 ctl 0x0F park ends a packet (990); null resumes every park.
     packet_end_at: ?usize = null,
-    /// The configure mode whose Y map the DSP sees (fact 960); null takes the image's `.mode`,
-    /// and with neither Y stays flat.
+    /// The configure mode whose map the DSP sees (fact 960); null takes the x17i's table (its
+    /// `.map` lines or `.mode`), and with neither X and Y stay flat.
     mode: ?u8 = null,
     /// When set, start from a dirty engine (State.poisonWith); a nonzero p_entry still sets p.
     poison: ?u64 = null,
+    /// As poison for X and Y only: words nothing stored read as junk from this seed, the
+    /// registers start clean.
+    poison_mem: ?u64 = null,
+    /// X / Y words a previous image left in the SRAM: written before the first init pass loads,
+    /// so the x17i's own data and P rows replace them where they overlap.
+    leftover_y: []const host_mod.Param = &.{},
+    leftover_x: []const host_mod.Param = &.{},
     /// Fact 945's arming: configure arms one decoder run before any packet is queued, feed 1
     /// arms nothing (it queues its bytes and, 947, resumes that run if it parked on the
     /// stream), and feed N >= 2 arms one run.  Off: one run per packet.
@@ -61,7 +79,7 @@ pub const Options = struct {
     warm_regs: []const RegSet = &.{},
     /// Play the image this many times on one engine: each later track reconfigures the host
     /// and reruns the init passes on the state the last track left (silicon resets only P,
-    /// the image's X / Y sections and the stream enable, fact 958).
+    /// the x17i's X / Y sections and the stream enable, fact 958).
     chain: usize = 1,
     /// When set, X / Y reads of words nothing stored (by the image, the host or a store) are
     /// counted here.
@@ -95,9 +113,13 @@ pub const Profile = struct {
 /// The state as one JSON object: where the run stopped, the register files, and every X and Y
 /// word written so far, by address.
 pub fn writeDump(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, t: Trap) !void {
-    try w.print("{{\"stop\":\"{s}\",\"pass\":{d},\"packet\":", .{ @errorName(t.err), t.pass });
-    if (t.packet) |i| try w.print("{d}", .{i}) else try w.writeAll("null");
-    try w.print(",\"q\":{d},\"bundles\":{d}", .{ t.pc, st.bundles_total });
+    try writeState(gpa, w, st, @errorName(t.err), t.pass, t.packet, t.pc);
+}
+
+fn writeState(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, stop: []const u8, pass: u8, packet: ?usize, q: usize) !void {
+    try w.print("{{\"stop\":\"{s}\",\"pass\":{d},\"packet\":", .{ stop, pass });
+    if (packet) |i| try w.print("{d}", .{i}) else try w.writeAll("null");
+    try w.print(",\"q\":{d},\"bundles\":{d}", .{ q, st.bundles_total });
     try jsonArray(w, "s", &st.s);
     try jsonArray(w, "e", &st.e);
     try jsonArray(w, "R", &st.r);
@@ -146,6 +168,9 @@ pub const Tracer = struct {
     regs: Regs = undefined,
     /// The stream bit position before the bundle.
     bit: usize = 0,
+    /// The pending jump and the call link before the bundle: a change is printed.
+    jmp: ?i32 = null,
+    link: ?usize = null,
     /// A write or allocation failed; the trace is cut short.
     failed: bool = false,
 
@@ -178,6 +203,8 @@ pub const Tracer = struct {
             .before => {
                 self.regs = regsOf(self.state);
                 self.bit = self.state.stream_bit;
+                self.jmp = self.state.pending_jmp_offset;
+                self.link = self.state.link;
                 self.log = .{};
                 self.wlog = .{};
                 self.state.read_log = &self.log;
@@ -211,6 +238,14 @@ pub const Tracer = struct {
     fn effects(self: *Tracer, w: *std.Io.Writer) !void {
         try self.regDiffs(w);
         if (self.state.stream_bit != self.bit) try w.print(" bit {d}->{d}", .{ self.bit, self.state.stream_bit });
+        // A bundle that sets a jump or moves the link says so: "jump->q", "link->q" / "link->none".
+        if (self.state.pending_jmp_offset) |off| if (self.jmp == null) {
+            const q: i64 = @as(i64, @intCast(self.state.pc)) + off;
+            try w.print(" jump->0x{x}", .{q});
+        };
+        if (self.state.link != self.link) {
+            if (self.state.link) |l| try w.print(" link->0x{x}", .{l}) else try w.writeAll(" link->none");
+        }
         for (self.log.reads()) |r| {
             try w.print(" r{c}[0x{x}]=", .{ @as(u8, if (r.bank == .x) 'X' else 'Y'), r.addr });
             if (r.value) |v| try w.print("0x{x}", .{v}) else try w.writeAll("unset");
@@ -263,6 +298,40 @@ pub const Tracer = struct {
 
 /// Refused bundles by form shape: head low5, length and each syllable's class bits [31:29].
 /// After a skip the state is a guess, so later entries are hints, not facts.
+/// Hits by q of the alu subs that saturated (1209): where code that wraps on overflow sits.
+pub const SatList = struct {
+    gpa: std.mem.Allocator,
+    map: std.AutoArrayHashMapUnmanaged(u32, u64) = .empty,
+    oom: bool = false,
+
+    pub fn deinit(self: *SatList) void {
+        self.map.deinit(self.gpa);
+    }
+
+    fn hook(ctx: *anyopaque, pc: usize, bundle: []const u32) void {
+        _ = bundle;
+        const self: *SatList = @ptrCast(@alignCast(ctx));
+        const gop = self.map.getOrPut(self.gpa, @intCast(pc)) catch {
+            self.oom = true;
+            return;
+        };
+        if (!gop.found_existing) gop.value_ptr.* = 0;
+        gop.value_ptr.* += 1;
+    }
+
+    /// (q, hits) by q (caller frees).
+    pub fn sorted(self: *const SatList, gpa: std.mem.Allocator) ![][2]u64 {
+        const out = try gpa.alloc([2]u64, self.map.count());
+        for (self.map.keys(), self.map.values(), out) |q, h, *o| o.* = .{ q, h };
+        std.mem.sort([2]u64, out, {}, struct {
+            fn lt(_: void, a: [2]u64, b: [2]u64) bool {
+                return a[0] < b[0];
+            }
+        }.lt);
+        return out;
+    }
+};
+
 pub const TrapList = struct {
     pub const Entry = struct {
         hits: u64 = 0,
@@ -332,6 +401,10 @@ pub const Result = struct {
     bundles: u64,
     /// Packets whose run waited on the stream (784) and resumed with the next one.
     waits: usize,
+    /// The first such wait: its packet and the q the run waits at.
+    first_wait: ?struct { packet: usize, q: usize } = null,
+    /// The run stopped after Options.dump_after_packet's packet.
+    dumped: bool = false,
     trap: ?Trap,
 
     pub fn deinit(self: *Result, gpa: std.mem.Allocator) void {
@@ -369,10 +442,13 @@ fn trapAt(track: usize, err: anyerror, packet: ?usize, pass: u8, prog: []const u
 
 fn loadData(gpa: std.mem.Allocator, state: *emu.State, prog: []u32, img: *const image.Image, pass: u8) !void {
     for (img.sections) |sec| if (sec.pass == pass) switch (sec.kind) {
-        .p => image.placeRows(prog, sec),
-        .x => for (sec.words, 0..) |w, k| try state.x_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
-        .y, .param => for (sec.words, 0..) |w, k| try state.y_mem.put(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
-        .mode => {},
+        .p => {
+            image.placeRows(prog, sec);
+            state.hostLoadedP(prog, sec.addr, sec.count);
+        },
+        .x => for (sec.words, 0..) |w, k| try state.hostPutX(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
+        .y, .param => for (sec.words, 0..) |w, k| try state.hostPutY(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
+        .mode, .map => {},
     };
 }
 
@@ -403,29 +479,33 @@ pub fn mode0HostWrites(gpa: std.mem.Allocator, bytes: []const u8, ys: *std.Array
 
 /// Run `img` over `pkts`.  The PCM the host drained comes back even when a trap ends the run.
 pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []const u8, opts: Options) !Result {
-    const prog = try gpa.alloc(u32, asm_mod.layout.lanes * asm_mod.layout.p_rows);
+    // Past q0x3FFF P is X and Y's SRAM: the program reaches there only if the image loads it.
+    const prog = try gpa.alloc(u32, img.pLen());
     defer gpa.free(prog);
     @memset(prog, 0);
 
     var h = try host_mod.Host.init(gpa, .{
-        .entry = decode_entry,
+        .entry = img.decoderEntry(),
         .rate_hz = opts.rate_hz,
         .max_bundles = opts.max_bundles_packet,
     });
     defer h.deinit();
     if (opts.trap_list) |tl| h.state.on_unknown = .{ .ctx = tl, .f = TrapList.hook };
-    // 986: live runs past the decoder's S1[22:20] = 010 stops.
+    if (opts.sat_list) |sl| h.state.on_sat = .{ .ctx = sl, .f = SatList.hook };
+    // 986: measured runs go past S1[22:20] = 010 stops.
     h.state.resume_after_wait = true;
     h.state.packet_end_at = opts.packet_end_at;
     h.restart_each = opts.restart_each;
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;
-    if (opts.mode orelse img.mode()) |m| {
-        h.state.y_map = host_mod.yMap(m) orelse return error.UnknownMode;
-        h.state.x_map = host_mod.xMap(m) orelse return error.UnknownMode;
-    }
+    if (opts.mode) |m| {
+        h.state.map = host_mod.modeTable(m) orelse return error.UnknownMode;
+    } else h.state.map = img.table();
     if (opts.poison) |seed| h.state.poisonWith(seed);
+    if (opts.poison_mem) |seed| h.state.poison = seed;
+    for (opts.leftover_y) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.leftover_x) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     if (opts.poison == null or opts.p_entry != 0) for (1..16) |k| {
         h.state.p[k] = @intCast((opts.p_entry >> @intCast(k)) & 1);
     };
@@ -436,7 +516,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     for (0..opts.chain) |k| {
         if (k > 0) try h.reconfigure();
         try runTrack(gpa, &h, prog, img, pkts, opts, &res, k);
-        if (res.trap != null) break;
+        if (res.trap != null or res.dumped) break;
     }
     res.pcm = try h.pcm.toOwnedSlice(gpa);
     return res;
@@ -469,8 +549,8 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
     if (k == 0) if (opts.slots) |an| try an.attach(&h.state, prog.len);
     h.state.break_at = opts.stop_at;
     h.state.break_skip = opts.stop_skip;
-    for (opts.y_writes) |w| try h.state.y_mem.put(gpa, w.addr, w.value & 0xFFFF);
-    for (opts.x_writes) |w| try h.state.x_mem.put(gpa, w.addr, w.value & 0xFFFFFF);
+    for (opts.y_writes) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.x_writes) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     applyRegs(&h.state, opts.warm_regs);
 
     if (opts.configure_arm) {
@@ -479,11 +559,17 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
             return;
         };
         res.bundles += r.bundles;
+        if (r.spin_at) |q| {
+            res.trap = trapAt(k, error.Spin, null, image.decoder_pass, prog, q);
+            return;
+        }
         if (r.waiting) res.waits += 1;
         if (opts.profile) |pf| pf.configure = r.bundles;
     }
     for (pkts, 0..) |pkt, i| {
         if (opts.tracer) |t| t.packet = i;
+        if (opts.len_y) |a| try h.state.hostPutY(gpa, a, @intCast(pkt.len & 0xFFFF));
+        if (opts.len_y_bits) |a| try h.state.hostPutY(gpa, a, @intCast((pkt.len * 8) & 0xFFFF));
         if (opts.configure_arm and i == 0 and h.resume_at == null) {
             try h.queue(pkt);
             res.packets += 1;
@@ -496,9 +582,27 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
         };
         res.packets += 1;
         res.bundles += r.bundles;
-        if (r.waiting) res.waits += 1;
+        if (r.spin_at) |q| {
+            res.trap = trapAt(k, error.Spin, i, image.decoder_pass, prog, q);
+            break;
+        }
+        if (r.waiting) {
+            res.waits += 1;
+            if (res.first_wait == null) res.first_wait = .{ .packet = i, .q = h.state.pc };
+        }
         if (opts.profile) |pf| try pf.per_packet.append(gpa, r.bundles);
+        if (opts.dump_after_packet == i) {
+            if (opts.dump) |w| try writeState(gpa, w, &h.state, "PacketEnd", image.decoder_pass, i, h.state.pc);
+            res.dumped = true;
+            return;
+        }
     }
+}
+
+/// A run in which packets went in, nothing came out and every run ended waiting on the stream:
+/// the program is likely waiting for a host word nobody wrote.
+pub fn starved(res: *const Result) bool {
+    return res.trap == null and !res.dumped and res.packets > 0 and res.pcm.len == 0 and res.waits >= res.packets;
 }
 
 // ---------------------------------------------------------------------------
@@ -508,7 +612,7 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
 const Region = struct { name: []const u8, q: u32, end: u32, count: u64 = 0 };
 
 /// P memory use over every pass of `img`: distinct rows times the lanes, against the whole
-/// program memory (4 lanes x 4096 rows).
+/// program memory (4 lanes x 0x2000 rows, fact 1195).
 pub fn syllablesUsed(img: *const image.Image) struct { used: u32, top_row: u32 } {
     var seen: [asm_mod.layout.p_rows]bool = @splat(false);
     var top: u32 = 0;
@@ -1167,7 +1271,7 @@ test "play --chain reruns the init passes and packets on the state the last trac
     try testing.expectEqual(@as(?u32, 0x40), unset.first_y);
 }
 
-test "an image's .mode sets the Y map play runs with (960)" {
+test "an x17i's .mode sets the Y map play runs with (960)" {
     const gpa = testing.allocator;
     var img = try imageOf(gpa,
         \\.mode 3
@@ -1188,6 +1292,143 @@ test "an image's .mode sets the Y map play runs with (960)" {
     defer r.deinit(gpa);
     try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x2da3]=0x0") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "s3 ") == null);
+}
+
+test "an x17i's .map lines carry its table, and play runs under it (1188, 1190)" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.map x address=0000-1fff base=0x10000
+        \\.map x address=2000-247f base=0x1d000
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        lde e8, #0x2600
+        \\        x19.ld s4, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    try testing.expect(img.hasMap());
+    try testing.expectEqual(@as(?u8, null), img.mode());
+    const t = img.table().?;
+    try testing.expectEqual(@as(u32, 0x85409040), t[3]);
+    try testing.expectEqual(@as(u32, 0xC6009600), t[10]);
+    // The host writes both; the DSP sees Y:0x25FF and reads Y:0x2600, past the map, as 0.
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{ .{ .addr = 0x25FF, .value = 0x1234 }, .{ .addr = 0x2600, .value = 0x5678 } }, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x2600]=0x0") != null);
+}
+
+test "an x17i's .map p lines carry P windows: play fetches through them, and an entry outside warns (1195)" {
+    const gpa = testing.allocator;
+    const body =
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    ;
+    var img = try imageOf(gpa, ".map p address=0000-01ff\n" ++ body);
+    defer img.deinit(gpa);
+    const t = img.table().?;
+    try testing.expectEqual(@as(u32, 0x80000600), t[0]); // blocks 0..3, base 0
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{.{ .addr = 0x25FF, .value = 0x1234 }}, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+    // A window over the decoder alone leaves the init pass's q0 unfetchable.
+    var prog = switch (try asm_mod.assembleProgram(gpa, ".map p address=0100-017f\n" ++ body, .{})) {
+        .ok => |p| p,
+        .err => return error.TestUnexpectedResult,
+    };
+    defer prog.deinit();
+    try testing.expectEqual(@as(usize, 1), prog.map_warnings.len);
+    try testing.expectEqualStrings("the init pass's entry q0x0 lies in no P window: its arm fetches nothing defined", prog.map_warnings[0].msg);
+}
+
+test "a pass past row 0xFFF loads into X and Y's SRAM and runs there; zeros past it run away (1184, 1195)" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.map y address=0000-25ff
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        jmp #1, #0, far
+        \\        ldi s4, #1
+        \\        ldi s4, #1
+        \\.org 0x1400
+        \\far:    lde e8, #0x25FF
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    try testing.expectEqual(@as(usize, 0x8000), img.pLen());
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+    var r = try play(gpa, &img, &.{"a"}, .{ .y_writes = &.{.{ .addr = 0x25FF, .value = 0x1234 }}, .tracer = &tr });
+    defer r.deinit(gpa);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "rY[0x25ff]=0x1234") != null);
+
+    // Under the stock table an arm past q0x3FFF where nothing was written fetches zeros.
+    var st: emu.State = .{ .map = asm_mod.memmap.presetTable(0).? };
+    defer st.deinit(gpa);
+    var prog: [0x4000]u32 = @splat(0x40000005);
+    try testing.expectError(emu.RunError.RunawayProgram, emu.runFrom(gpa, &st, &prog, 0x4800, 100));
+}
+
+test ".org ROW, skip leaves rows unloaded: host Y staged under them survives the pass's load (1195)" {
+    const gpa = testing.allocator;
+    // Y:0x100 is SRAM 0x18200: lane 2, row 0x1080, inside the gap.  The far code at row 0x1E80
+    // jumps there from q256 and reads it.
+    const head =
+        \\.map y address=0000-1bff
+        \\.pass init
+        \\.ydata 0x100, 0x1234
+        \\        x17.halt
+        \\.pass decoder
+        \\        jmp #1, #0, far
+        \\        ldi s4, #1
+        \\        ldi s4, #1
+        \\
+    ;
+    const tail =
+        \\
+        \\far:    lde e8, #0x100
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    ;
+    for ([_]struct { org: []const u8, want: []const u8, sections: usize }{
+        .{ .org = ".org 0x1E80, skip", .want = "rY[0x100]=0x1234", .sections = 2 },
+        .{ .org = ".org 0x1E80", .want = "rY[0x100]=0x0", .sections = 1 },
+    }) |c| {
+        const src = try std.mem.concat(gpa, u8, &.{ head, c.org, tail });
+        defer gpa.free(src);
+        var img = try imageOf(gpa, src);
+        defer img.deinit(gpa);
+        var n: usize = 0;
+        for (img.sections) |sec| if (sec.kind == .p and sec.pass == image.decoder_pass) {
+            n += 1;
+            try testing.expect(sec.addr + sec.count <= 0x1080 or sec.addr > 0x1080 or c.sections == 1);
+        };
+        try testing.expectEqual(c.sections, n);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 10 };
+        var r = try play(gpa, &img, &.{"a"}, .{ .tracer = &tr });
+        defer r.deinit(gpa);
+        try testing.expect(std.mem.indexOf(u8, out.written(), c.want) != null);
+    }
 }
 
 test "play --stop-at stops before the first decoder bundle at q and dumps the state" {
@@ -1287,6 +1528,115 @@ test "play's configure run parked on the stream resumes with packet 1 (947)" {
     try testing.expect(r.trap == null);
 }
 
+test "play --len-y writes each packet's length before its run; --dump-after-packet stops after it" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var r = try play(gpa, &img, &.{ "a", "bcd", "ef" }, .{ .len_y = 0x40, .len_y_bits = 0x41, .dump_after_packet = 1, .dump = &out.writer });
+    defer r.deinit(gpa);
+    try testing.expect(r.dumped and r.trap == null);
+    try testing.expectEqual(@as(usize, 2), r.packets);
+    const text = out.written();
+    try testing.expect(std.mem.startsWith(u8, text, "{\"stop\":\"PacketEnd\",\"pass\":255,\"packet\":1,"));
+    try testing.expect(std.mem.indexOf(u8, text, "\"64\":3,\"65\":24") != null);
+    try testing.expect(!starved(&r));
+}
+
+test "a run where every packet waits on the stream and nothing comes out is starved" {
+    const gpa = testing.allocator;
+    // 12 stream bits wanted; empty packets never bring them.
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        ldi s12, #1
+        \\        ldi s14, #4
+        \\        ld0e.sen #0, #0
+        \\        x16.getb #7, #11
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var r = try play(gpa, &img, &.{ "", "" }, .{});
+    defer r.deinit(gpa);
+    try testing.expect(starved(&r));
+    try testing.expectEqual(@as(usize, 0), r.first_wait.?.packet);
+    var fed = try play(gpa, &img, &.{ "\xDE\xAD", "\xDE\xAD" }, .{});
+    defer fed.deinit(gpa);
+    try testing.expect(!starved(&fed));
+}
+
+test "a decoder based at row 6 loads over the init stub and play arms it at q24 (770)" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        ldi s1, #1
+        \\        x17.halt
+        \\.pass decoder, 6
+        \\        ldi s2, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    try testing.expectEqual(@as(usize, 24), img.decoderEntry());
+    var r = try play(gpa, &img, &.{"a"}, .{ .stop_at = 24 });
+    defer r.deinit(gpa);
+    const t = r.trap orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(anyerror, error.Breakpoint), t.err);
+    try testing.expectEqual(@as(?usize, 0), t.packet);
+    var full = try play(gpa, &img, &.{ "a", "b" }, .{});
+    defer full.deinit(gpa);
+    try testing.expect(full.trap == null);
+    try testing.expectEqual(@as(usize, 2), full.packets);
+}
+
+test "play's leftover words sit under the image: its data and loads replace them, the rest read through" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\.ydata 0x41, 0x3333
+        \\        lde e8, #0x40
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const left = [_]host_mod.Param{ .{ .addr = 0x40, .value = 0x1111 }, .{ .addr = 0x41, .value = 0x2222 } };
+    var r = try play(gpa, &img, &.{"a"}, .{ .leftover_y = &left, .stop_at = decode_entry + 5, .dump = &out.writer });
+    defer r.deinit(gpa);
+    const text = out.written();
+    try testing.expect(std.mem.indexOf(u8, text, "\"s\":[0,0,0,4369,") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "\"65\":13107") != null);
+}
+
+test "play --poison-mem reads unstored X / Y as junk and leaves the registers clean" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        lde e8, #0x40
+        \\        x19.ld s3, #4, e8, #2
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var r = try play(gpa, &img, &.{"a"}, .{ .poison_mem = 7, .stop_at = decode_entry + 5, .dump = &out.writer });
+    defer r.deinit(gpa);
+    const text = out.written();
+    try testing.expect(std.mem.indexOf(u8, text, "\"s\":[0,0,0,0,") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "\"e\":[0,0,0,0,0,0,0,0,65,0,0,0,0,0,0,0],\"R\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]") != null);
+}
+
 test "play --p-entry sets p1..p15 before the init passes" {
     const gpa = testing.allocator;
     var img = try imageOf(gpa,
@@ -1356,4 +1706,30 @@ test "play -x writes X words before the first packet" {
     var r = try play(gpa, &img, &.{"a"}, .{ .x_writes = &.{.{ .addr = 0x14A4, .value = 0xFFFFFFFF }}, .stop_at = decode_entry, .dump = &out.writer });
     defer r.deinit(gpa);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"5284\":16777215") != null);
+}
+
+test "play --trace prints the jump a bundle sets and the link a call opens" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        call sub
+        \\        alu s0, s0, s0, #0
+        \\        alu s0, s0, s0, #0
+        \\        x17.halt
+        \\        alu s0, s0, s0, #0
+        \\        alu s0, s0, s0, #0
+        \\sub:
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 16 };
+    defer tr.deinit();
+    var r = try play(gpa, &img, &.{"a"}, .{ .tracer = &tr });
+    defer r.deinit(gpa);
+    const text = out.written();
+    try testing.expect(std.mem.indexOf(u8, text, " jump->0x108") != null);
 }

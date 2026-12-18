@@ -1,7 +1,7 @@
 # Probes
 
-Programs whose silicon result would confirm or kill a rule the emulator (and sosumi's
-DSP-shaped layer, `ref/dsp/ops.zig`) already relies on.
+Programs whose silicon result would confirm or kill a rule the emulator, or a decoder
+built on it, already relies on.
 
 Status 2026-11-06: all nine below MEASURED, every rule held, no kill value seen (2 or 3
 repeats each; the x02 bundle was already the both-signed setting, w1 = 0x0000A000). They are
@@ -14,7 +14,7 @@ back. A measured result becomes a gate in `src/silicon_gates.zig`.
 ## x19-shift: 0x19 ALU op 23
 
 Rule today (isa.toml, fact 147): b >= 0 gives sat24(a << b); b < 0 gives the rounded
-a >> -b. Only a = 7, b = 8 is gated (own-x19alu). sosumi uses the negative count as its only
+a >> -b. Only a = 7, b = 8 is gated (own-x19alu). A decoder can use the negative count as its only
 right shift.
 
     x19.alu s7, s3, s6, #23
@@ -32,7 +32,7 @@ right shift.
 ## x02-round: the rounded multiply on signed operands
 
 Rule today: x02.mpy gives round(a * b / 2^23), half up, both operands signed in the
-signedness setting sosumi's `mulRound23` assumes. Only 0x4000 * 0x6000 is gated (own-x02mpy).
+signedness setting a Q23 multiply assumes. Only 0x4000 * 0x6000 is gated (own-x02mpy).
 `mulWide` (exact 16 x 24 products) depends on the half-up rounding of negative products.
 
     x02.mpy s2, s1, s2
@@ -45,10 +45,10 @@ signedness setting sosumi's `mulRound23` assumes. Only 0x4000 * 0x6000 is gated 
 | own-x02mpy-halfpos | 0x000001 | 0x400000 | 0x000001 (0.5 half up) | 0x000000 |
 
 If `x02.mpy`'s encoding is not the both-signed setting (w1[15] = 1, w1[16] = 0), run these in
-that setting as well; the both-signed result is the one sosumi needs.
+that setting as well; the both-signed result is the one a Q23 multiply needs.
 
 ## Not needed
 
 - The low half (2ab)[15:0] (own-x02plo) is the same for signed and unsigned operands.
-- A zero test: sosumi derives it from the measured negative test (x == 0 iff neither x nor
+- A zero test: a decoder derives it from the measured negative test (x == 0 iff neither x nor
   -x is negative).

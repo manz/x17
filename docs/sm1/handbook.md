@@ -18,8 +18,8 @@ Every fact carries one of three levels:
 - **Undefined**: either never measured, or measured to wedge or to be inconsistent. Programs must
   not rely on it. Appendix A lists these.
 
-This document carries interface facts only: what the machine does. It says nothing about the
-firmware's own sm1 programs.
+This document carries interface facts only: what the machine does. It describes no
+particular program.
 
 ## 1. Overview
 
@@ -55,8 +55,12 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   Y:0x2E80..0x2EFF is one 32-bit host word per address: a store keeps s[23:0] in bytes 0..2 and
   leaves byte 3 untouched, so the host masks or sign-extends it (§656). 128 24-bit samples per
   fill.
-- **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result;
-  via A31 at X:0 (§649).
+- **Stores through A0 and A31.** `stx` via A0 lands at the previous bundle's immediate or result
+  (§649). Via A31 it lands at X:0 after `lda A31` (§649) but at the pin after
+  `x03.agu A31, A0, #imm, #0, A0` (§1201); whether lda sets A31 is open, so pin A31 with x03.agu.
+  `x03.acp An, A0, ...` right after a head immediate may read A0 as that immediate (§1206,
+  inferred): x17 refuses its #0 form (A0 feeds it) right after lde, ldi or rimm. The #1 form
+  (a Y read) matches x17 after lde at 0, 1 and 2 nops.
 - **Mirrors and wrap** above the top of any space: undefined. Runaway pcs reached 0xEDBB (§18).
 
 ## 3. Registers
@@ -66,8 +70,13 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 | s | 16 | 24 | data; s0 reads 0 and drops writes (§438), but x17's `mv` reads the real s0 (§70) |
 | e | 16 | 16 | Y addresses, wrap at 16 bits (§59, §88); `rop` passes e and R to s sign-extended (§810) |
 | R | 16 | 16 | modifiers; R0 is hardwired 0 (§88) |
-| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown |
+| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown. x03.agu and lda pin A1..A30 and stx stores through them exactly (§1201, §1202); a call or return moves A26..A30 (§1202) |
 | p | 16 | 1 | predicates; p0 is hardwired true (§86) and writes to it are undefined (after §608) |
+
+- **A26..A30 do not survive a call (§1202).** After a call and its return, pins in A26..A30
+  hold other values (in the probe, other pins of the same block), while A16..A25 keep theirs.
+  Pin across calls in A1..A25, or re-pin A26..A30 after each call. x17 treats them as undefined
+  from a call or return until written, and refuses a bundle that reads one (`UndefinedA`).
 
 **Latches**, readable through slot muxes:
 
@@ -124,6 +133,7 @@ a violated distance gives a lost or wrong value, never a trap.
 | alu, then ptst on its result, then a conditional jump | none; the branch goes the right way both ways (§662) |
 | x02's A step (A<k> + 1), then a bundle using A<k> | none; steps chain back to back, and the x02's own X read uses the old A (§660) |
 | x16ld's A write, then a load through it | 2 instructions (§122) |
+| x16ld's own A write and its own X read through that A | none: the read uses the old A (§1303) |
 | x02, then an x02 reading its result; a shift, then an alu reading it; a store, then two `ldi` | none (§666). The old §46, §91 and §188 windows were a sticky wedge left by earlier runs, not hazards |
 | `x17.styr`'s R write, then a bundle reading that R | none: the next bundle sees it (§1168) |
 
@@ -146,6 +156,7 @@ write is meant:
 | x02.asrc An, x02.esrc | A1 <- An + 1, or A1 + 1 (§157, §795): read A1 before them |
 | x01 (R slot) | R<{w4[0], w3[31:29]}> <- R5 - 2 in the norm word (§669) |
 | x01 | e<w4[12:9]> <- value unknown (§669): the emulator refuses a nonzero field |
+| x01 with w3 = 000280a0, w4 = 00040002 | A5 <- A5 + 2, past 0x7FFF (§1223; which syllable is not isolated) |
 | x18 class 111 MAC templates | A14 <- A14 + 1 (§668; field unknown, not modelled) |
 | x03 A copy | A<w2[21:17]> <- A<w3[4:0]> (fn w2[26:22] = 5) or + 1 (fn 0) (§670, §672) |
 
@@ -177,36 +188,70 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
   | 3 | 12 | 2 | 24 | 223-233 (6.0-6.3x) |
 
   Levels 0 and 1 run at the same rate, so the real-time decode budget holds only at those two.
-  At level 2 it shrinks to a third, and at level 3 to a sixth: an AAC decoder that keeps up at
+  At level 2 it shrinks to a third, and at level 3 to a sixth: a program that keeps up at
   level 0 stutters at levels 2 and 3. At levels 2 and 3 the host polls for completion with a
   1-tick sleep, and that wake is late and erratic, so those rows read high by an unknown margin:
   level 2's slope rests on one good 1600-pass run, and level 3's on two pairs whose completion is
   known only from +0xA98 bit 2.
-- **Fast state, for whole decoders (§1160).** With 0x38501000 = 1 at level 0, full decoder
+- **Fast state, for whole programs (§1160).** With 0x38501000 = 1 at level 0, full program
   builds run at 9.68-9.94 ns per bundle. A blind prediction of two builds, x17 bundle counts
   over 200 packets × 9.9 ns, landed within 0.5% of silicon (2.909 vs 2.91 ms, 2.827 vs 2.84 ms
   per packet). The rate came partly from those runs, and identical code moved 4.5% between two
   builds (9.27 vs 9.71 ns per bundle), so the working rule is **count × ~9.8 ns, ±3%**: rank
   builds by bundle count, and run any change predicted under 3% on silicon.
-- Memory stalls are not characterised.
+- **Stalls (§1215).** At playback's divider (9.26 ns a bundle), with code below q 0x4000, every
+  kind timed costs exactly one bundle: a Y load then its use, back-to-back x18.mpy, stx, taken
+  and not-taken jumps, and a range-decoder loop. Code fetched from X and Y's SRAM rows
+  (q 0x4000 on, chapter 12) is slower: +0.06 bundle a bundle, +0.57 a Y load, +0.49 an X store.
+  Calls and returns and dld are not timed yet.
 
 `x17 play --profile N` (§10) gives the bundle counts to set against this rate.
 
-**Time per bundle is not uniform in real code (§1117).** One decoder, profiled two ways:
+**Time per bundle is not uniform in real code (§1117).** One long program, profiled two ways:
 emulator bundle shares on a tone stream, and silicon time shares sampled from +0xC10 on
 music streams. Its transform and window loops took about 28% of the bundles but about 7% of
 the time. Its stream-read code (the bit-read macro, the refill and their padding) took about
 15% of the bundles but about 26% of the time. Its load/store/pack macros came out about even
 (30% and 31%). The streams differ, and spectral content moves the work between stages, so
 only the gross mismatch is safe: tight arithmetic loops cost less than their count, and
-stream-read code costs more. Which stalls cause it is not characterised. Rank hot spots on
+stream-read code costs more. §1215 rules out Y-load use, multiply chains, stores and jumps in
+low P; what does cost more is open. Rank hot spots on
 silicon before trusting them (chapter 10, Measuring).
 
 ## 7. Arithmetic
 
-**Wrap, not saturate.** The ALU wraps at 24 bits (§497, §518). The exceptions are listed below.
+**Wrap, not saturate.** The ALU keeps 24 bits and drops the carry out (§497, §518); neither
+measured a signed overflow. On signed overflow the class-05 `alu` sub (code 0x10) saturates
+while add wraps (§1209); x02's third slot wraps. The code picks it (§1241, m = 0): add codes
+0x01, 0x04, 0x0C, 0x0F, 0x3C, b - a (0x12) and ~a + ~b (0x14) saturate like 0x10, while the
+other add codes and 0x11, 0x13, 0x15 wrap, so a saturating add costs nothing extra. Sub
+overflow elsewhere (other m, other units) is unmeasured and x17 refuses it. The other
+exceptions are listed below.
 
-- **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402); x02's
+- **x0e is an `alu` plus an `ldi` in 2 syllables (§221, §1241).** Its ALU half equals the
+  one-syllable `alu` for every code at m = 0 (63 codes, 24-bit operands), and the head register
+  takes head[20:5] sign-extended (mux 1: 0xFFFF gives 0xFFFFFF, §1255), after the operands are
+  read: an operand that is the head register, as A or B, reads its old value (§1255). S[18] must be 1: with 0
+  the engine hangs, and x17 refuses it.
+
+- **x19alu mode 0xE (§1226)** is a 24-bit negate / select / shift / rotate table over a =
+  s<w2[21:18]>, b = s<w1[19:16]>, op head[9:5]: 0-2, 27 give 0; 3 -a (wraps); 4, 28 -a
+  saturated; 5, 7, 9, 11 a; 6, 10 a < 0 ? b : a; 15 a >> b logical (b < 0 shifts left), 25 the
+  same with b < 0 giving 0; 24 rotates left by b (right for b < 0); 29 a >= 0 ? -a : 0x800000.
+  Ops 8, 12-14, 16-21, 26 and 30 shift or select with k = w1[23:20] (§1229): 8 a < 0 ? k : a,
+  12 sat((a < 0 ? b : a) << k), 13 round((a < 0 ? b : a) >> k), 14 (a < 0 ? k : a) >> b, 16 / 18
+  a << k, 17 sat(a << k), 19 a >> k, 20 round(a >> k), 21 / 26 logical >> k, 30 its rounded
+  form. In mode 0xE w1[23:20] is that amount, not §646's write condition: the write ignores p1.
+  Ops 22, 23, 31 are not understood: x17 refuses them.
+- **Absolute value (§1227, §1231).** x18 class 011 under op 7 with b = s0, by code: |a| for
+  0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F (n ignored); |a| saturated (0x800000 gives
+  0x7FFFFF) for 0x07, 0x0A, 0x0C, 0x0F, 0x3C; |a| << n for 0x00 / 0x02, saturated 0x01; |a| >> n
+  for 0x03, saturated |a| >> n rounded 0x04; min(a, 0) for 0x1D, 0x1F, 0x27, 0x2B; #n for 0x28;
+  a >> n for 0x33 / 0x3A, rounded 0x34, logical 0x35; 0 for 0x17, 0x19, 0x1E, 0x20-0x22, 0x26,
+  0x2A, 0x2C, 0x2D, 0x3B; a for 0x36-0x39. R<w3[10:7]> takes the low 16 bits. With a < 0, codes
+  0x05, 0x10, 0x11, 0x16 and 0x18 under op 7 differ from §641-§644 (§1228) and are refused.
+- **Multiply (Q23):** rounds half up. Only -1 x -1 saturates, to 0x7FFFFF (§386, §402; x16.mul
+  #1 and #5 too, §1210); x02's
   low product saturates with it, to 0xFFFFFF, not 0 (§1183). Its
   >>23 form is floor(x + 1/2) on both signs; its >>24 form (the MAC high part) is a true floor
   (§657).
@@ -267,7 +312,19 @@ Other rounding modes: unknown.
 q = e<k>: q, q+1, y-q, q-y, y-q±1 (§636); AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
 negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §149). agu_xr is the
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
-(§100, §157).
+(§100, §157). ystm's store-on e slot computes R<h[16:13]> + i (op 1010) and R<h[16:13]> - i
+(op 1011), i = {S[11:0], h[31:28]}; §868 measured them with R0, where they read as i and -i.
+
+**x03.agu's second A write (§1225).** A<w3[14:10]> <- T[fn](x = A<w3[4:0]>, r = R<w5[25:22]>)
++ i over 16 bits, all 32 fns w2[26:22] measured (with w3[18:15] = 0): fns 0-15 are agu_xr's
+period-6 table (x+1, x-1, x+r, x-r, -x, x); 16 is x >> 1 (a halving step), 17 x, 18 r+1, 19 r-1,
+20 -r, 22 r, 23 / 24 x-r, 25 0; 21 and 26-31 give x - i, the immediate subtracted.
+
+**x02.aa's second write (§1232).** A<w3[14:10]> <- sum + A<w3[9:5]> holds for fns 16-31
+too, except fn 16, (x >> 1) + y, and fn 21, x alone.
+
+**pcond (§1230).** With R dest 0, fns 0-21 set p to agu_xr(fn, A, R) > 0 (signed 16 bits);
+fn 16 sets it when A is even, the bit x >> 1 drops. Fns 22-31 test R alone or R against A.
 
 **Wrap-once modulo (§566-§568).** agu_xr's result can wrap once by a modulus register:
 `M = R<k>`, with k taken from a 4-bit field in the bundle (k = 0 means no wrap).
@@ -283,9 +340,11 @@ write wraps the sum, then adds A unwrapped (§626).
 On x02 the wrap also needs the right function (§963): only fn 6..11 wrap. fn 0..5 and 12..15
 never do, whatever k says. fn 6..11 repeat fn 0..5's operations (x+1, x-1, x+r, x-r, -x, x), so
 fn 8 is x+r with the wrap and fn 2 is x+r without it. The same rule holds in the mode-5 bundle
-(x02.vc, §962, §964) and on x16alu's R slot (§964). fn 16..31 are unmeasured. The assembler
-refuses a `#k` on an x02 form whose fn never wraps. No bit-reversed mode has been
-measured.
+(x02.vc, §962, §964) and on x16alu's R slot (§964). On x02, fn 16..31 (§1219) are
+x for 16, 17 and 21, r + 1 for 18, r - 1 for 19, -r for 20, r for 22..27 and x - r for 28..31,
+none wrapping: the same table agu_xr has elsewhere. The assembler refuses a `#k` on an x02 form
+whose fn never wraps. No bit-reversed mode exists among x02's 32 functions (§1219), whatever
+the OptimoDE family offers elsewhere.
 
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
@@ -300,16 +359,59 @@ unknown.
 ## 9. Program control
 
 - **Halt:** the 3-syllable `[x17, mv, stop]`; stop has [31:29] = 101 and bit 1 set (§31, §47,
-  §97). At least an `ldi` plus a store after the stop still execute (§72).
+  §97). Exactly two bundles after the stop still execute, as after a jump; the third does not
+  (§72, §1233). Whatever sits there runs: a zero head over uninitialised 0xB5B5B5B5 syllables
+  is a 7-syllable x00 that stores and writes registers (§1233, §1234), so end a program's
+  image with zero rows covering both shadow bundles. In normal flow that word writes
+  s5 <- s13 + round(2 s5 s11 / 2^24), s11 <- -s13 << 6 (e6 its low half), e10, R13 and
+  A11 <- R5, and stores s13 to Y:[e13] (§1237). Both s results are ORed with yd's 16 bits, e6
+  is not (§1240). A stop that carries its S2[1] store (`x17.stopx`) also sets the store's e to
+  head[20:5] for its shadow bundles: with head[20:5] = 0xFDFF a shadow `st1` through that e
+  lands at Y:0xFDFF (§1262). A halt leaves no state of its own: yd reads 0 from reset and holds the last
+  Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
   counted in words or cycles is undefined.
-- **Jumps:** relative on a predicate (§83, §94), or absolute (mode 4, §310). Two delay slots.
+- **Yield.** A halt inside an armed deadline is a yield, not an end (§1196): measured after a
+  continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
+  or x18 with the arm cleared or cancelled ends plainly. lde.arm (A0000026), rop with h[31] = 1
+  (882000E7) and an x03 with w2[30] yield too, and the x03 with w2[30] cleared ends plainly: every
+  armer yields. After a rop with h[31] = 0 the later stores land nowhere in Y:0x600..0x7FF: dropped or
+  elsewhere (OPEN). The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
+  that halt; a halt with no armer before it sends the next arm to the entry, and an engine
+  reset clears a yield. A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores
+  nothing and never completes (fact 98's "next run wedges"). So a program that must restart at its
+  entry each packet ends with a plain halt; one that yields continues where it stopped. x17
+  models the resume, and refuses a +0x984 arm after a yield (ArmAfterYield).
+- **Jumps:** relative on a predicate (§83, §94), or a call (mode 4, §310). Two delay slots.
+  `call LABEL` is jmp mode 4: one syllable, landing at the arm's base (the +0x988 entry, 0 under
+  pass 1) + its field, like x00 control 4 (§888, §1257). The assembler writes LABEL minus the
+  pass's entry. §1042's measured packet-0 call landed at its bare field in the player's own flow,
+  so some flow runs with base 0 (which: OPEN); a host's packet-0 run took the entry. Both
+  returns (mode 5, x00 control 5) come back past the call's slots in a decode arm too (§1258). Seven syllables for `x00.ctl #(L - entry), #4`.
+- **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
+  opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
+  17 always jumps to q + imm; 19 and 23 jump on p set; 14 jumps on p set and, on p clear, falls
+  through and arms the halt deadline; 8-11 and 13 arm it too (measured on p0 only).
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
+- **bcc's target and wide slots (§1278).** bcc lands at q + 4·off (+1 with head bit 30), plus
+  the first delay slot's excess over two syllables: a 4-syllable first slot moves it on by 2.
+  1- and 2-syllable slots move nothing.
+- **x16 jump predicate (§1279, §1294).** The x16 class-000 jump reads p<S1[27:24]>, or
+  p<S1[6:3]> when that field is 0; p0 always. S1[8:5] is not it (§917 retracted).
+- **Counted back-jumps (§1283, §1007).** An x17 with S2[31:24] = 0x61 jumps to
+  q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, beside its other slots, and runs on
+  under p1 (no stop, §968). Loops are built by putting a counter that writes the jump's p in
+  the body (an e9 or e1 countdown into p10 or p1: p <- new count > 0), so the body runs until
+  the count reaches 0. The two delay slots run on every pass.
+- **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
+  index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
+  x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
+  (§1221, and / or); with b = 0 it is unmeasured.
 - **Unconditional relative jump:** jr2 runs a head ALU word and jumps to q + 2·sx14(w1[18:5])
   (§617).
 - **Predicate dest:** ptst writes p0..p15; h[29] is the dest's bit 3, so p8..p15 are the
@@ -327,8 +429,9 @@ unknown.
 - **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load
   (§844, §845).
 - **x00 double:** an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3] makes the x18 class-000
-  step + store and ystm bundles execute twice until the run halts; rop and x17.styi run once,
-  other forms are unmeasured; the next run starts single (§841, §842).
+  step + store and ystm bundles execute twice until the run halts; rop, x17.styi and the
+  class-000 step without its store (x18.eagu, §1218, under the selector and 31 neighbours of it)
+  run once, other forms are unmeasured; the next run starts single (§841, §842).
 - **b16 A17:** x16 b16 loading xa from head[20:5] (head[31], S1[3]) writes A17 too (§840).
 - **Pair R load:** 0x10 with a class-011 second and S[19:16] = 6 loads R6 <- Y:[e<S[28:25]>]
   beside its e immediate (§828); the field naming R6 is open, and S[19:16] = 5 writes R6
@@ -338,7 +441,13 @@ unknown.
 - **Loops:** x03's conditional jump to itself, counted by its e counter through p3 (§675,
   §679, §680; §263's "repeat" was this jump). DO-style hardware loops were disproved (§71, §449).
 - **Conditional stop:** an x17sty with S1[28:27] = 00 and S1[5] = 0 is a stop form keyed by
-  S1[2:0]: 1 stops after the store when p1 is set, 3 runs away, others always stop (§648, §667). The store templates set S1[27] so no plain store is an exit.
+  S1[2:0]: 1 stops after the store when p1 is set, 3 runs away, others always stop (§648, §667).
+  The k = 1 stop does not wedge: the engine stays running, cycling over the stop and its two
+  shadow bundles, with no completion; a queued packet and a +0x98C arm do not release it, a reset
+  does (§1254). x17's host reports it as `spin_at` and runs nothing until `reset`. What follows
+  the stop decides: with `bcc p4, #0x20`, a nop, `lde e2, #0x108e` and `bcc p12, #0` after it, the
+  stop stores four times (e walking), then the run goes on past those words whatever p12 holds,
+  with s1 = 1 (§1259). x17 models only that exact sequence. The store templates set S1[27] so no plain store is an exit.
   Under R mux 2 (S2[3:1] = 2) its e side write takes the R slot's AGU result, the value R
   gets; when that e is the store's own address, a stop stores a second time there (§801).
 - **Calls and returns:** undefined (§230, §310).
@@ -346,6 +455,13 @@ unknown.
   deadline, and the per-form wedge bits in the reference (for example xld10 S1[18] = 0, §559).
   `x19.ld` never completes with 0, 1 or 2 bundles between it and an `st.wr` (§804); 7 between
   is measured clean, 3 to 6 are not, so keep 7 or more. `x17.sty` before it is harmless.
+- **Halt after halt.** A halt with a second halt 0 or 1 syllables after it never raises
+  completion: the engine goes back to q0 (gap 0) or q1 (gap 1) and runs on until a reset; a gap of
+  2..24 completes (§1196). Only a full halt does it: an x17.alu or a lone 0x17 syllable 0..2
+  after a halt, or an alu just before one, completes. The second halt is usually an older program's, left in P: clear P past
+  the program's end, at least the 20-syllable fetch window. x17 images end each pass with two zero
+  rows (8 syllables), which covers the rule; x17's probe generators zero six rows past their code.
+  x17 models the hang as a stop with no completion.
 
 ## 10. Writing fast code
 
@@ -356,20 +472,22 @@ unknown.
   splitting it into narrow ones is not.
 - **A taken jump is three bundles**, the jump and its two delay slots (§379, §304). A not-taken
   jump still runs its slots (§680). Slots that do useful work make the jump cost one.
-- **The budget is per packet.** A host feeds one packet per decoder run, so the number that
+- **The budget is per packet.** A host feeds one packet per run, so the number that
   matters is the worst packet's bundle count, not the mean. Leave headroom: a packet that runs
   over its deadline is lost output.
-- **Program memory is its own limit:** 4 lanes x 4096 rows = 16,384 syllables, shared by every
-  pass (a pass overwrites only its own rows). Unrolling trades it for time.
+- **Program memory is its own limit:** 4 lanes x 0x2000 rows = 32,768 syllables, shared by every
+  pass (a pass overwrites only its own rows). Rows 0x1000 on (q0x4000 on) are the SRAM X and Y use
+  (§1195, chapter 12), so code can grow there only where data leaves room. Unrolling trades it for
+  time.
 - **Rank by dynamic cost.** A bundle's cost is its width-free count times how often it runs.
   Static size says nothing about time: one inner loop is usually most of a packet.
 
 ### Keeping P small
 
 Time is counted in bundles, but P is counted in syllables: a 6-syllable x02 costs six times
-the P of an alu. A complete stereo AAC decoder fits in about 8.4K syllables: about 4,000
+the P of an alu. A complete stereo audio program fits in about 8.4K syllables: about 4,000
 bundles at 2.1 syllables each, half of them one syllable wide, and about 9% six or seven
-wide (*measured* on a working decoder). A build at 15.9K had nearly twice the bundles (7,600)
+wide (*measured* on a working program). A build at 15.9K had nearly twice the bundles (7,600)
 with 15% of them six or seven wide, and half its syllables came from inlined memory macros.
 The rules, in order of what they save:
 
@@ -385,7 +503,7 @@ The rules, in order of what they save:
   Separate `lde`/`ldi`/`rimm` bundles were 22% of the 15.9K build's bundles and about 9%
   of the 8.4K one's.
 - **Count macro sites, not macro size.** Before inlining a macro, multiply its syllables by
-  its call sites. Past a few hundred syllables in total, share one copy. Working decoders
+  its call sites. Past a few hundred syllables in total, share one copy. Working programs
   enter shared code with `x00.ctl #(sub - dsp_entry), #4`, but calls and returns are not yet
   measured facts (§230, §310): test the pattern on silicon before relying on it.
 - **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
@@ -393,7 +511,7 @@ The rules, in order of what they save:
   into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
   with selects (§646, §497) for short conditionals.
 
-`x17 play --profile N` prints P use (syllables across every pass against 16,384); the x17i's
+`x17 play --profile N` prints P use (syllables across every pass against 32,768); the x17i's
 debug sidecar gives each bundle's width and source line, so sum syllables per macro to find
 what to cut.
 
@@ -404,7 +522,7 @@ and prints, for the decoder pass only (init passes are not counted):
 
 - total bundles, the configure run's share (945's arming), the mean and the worst packet, and
   the five heaviest packets;
-- P memory use: syllables placed across every pass against 16,384, and the highest row;
+- P memory use: syllables placed across every pass against 32,768, and the highest row;
 - bundles **by function** (each label not starting with `__`, up to the next one) and **by
   block** (every label, so assembler-made loop heads in macros count separately), hottest
   first;
@@ -444,7 +562,7 @@ follows. The probes undo their stores, so the run's output is unchanged. `--slot
 `--trace` cannot be used together.
 
 Bundle counts are not time (chapter 6, §1117). To profile on silicon, sample +0xC10 while the
-decoder plays: it reads 0 when idle and 0x10000 | q while running (a self-jump at q 0x1234 reads
+program plays: it reads 0 when idle and 0x10000 | q while running (a self-jump at q 0x1234 reads
 0x11234..0x11236, the jump and its two slots). About 4000 samples at ~74 a second give each q's
 share of busy time. The busy fraction agreed with the engine-time counter to within about 1 ms per
 packet. Map the samples to source with the sidecar, as the emulator's profile does, and set each
@@ -474,8 +592,9 @@ Measured idioms, cheapest first:
   counted loop of three bundles (the x03 and its two slots): preset e = N - 1 and p3 = 1 for N
   passes (N >= 2), leaving p3 = 0 and e = -1. The x03's X store steps its A every pass, ending
   at A + N. Measured on mode-0 store rows. On the x03 tap row the jump works with a nonzero
-  offset, all three forms, but its counter's p3 write is not seen, so a jump to itself there never ends (§682):
-  a counted tap loop must be a jump over a longer body, or unrolled. A halt in
+  offset, all three forms, but its counter does not count (§682, §1216): it writes p<w2[16:13]> <- 1
+  and e <- 0 every pass, so a jump to itself there never ends. A counted tap loop must be a jump
+  over a longer body, or unrolled. A halt in
   a taken jump's delay slot still lets the target bundle run once before the stop (§681).
 - **Loops.** The counted loop above is the only zero-overhead loop, three bundles long. For
   longer bodies, a pcond on A against R plus a jmp whose two slots do work (§662) costs about
@@ -504,7 +623,8 @@ Measured idioms, cheapest first:
   s <- norm(b), the redundant sign bits at 24 bits: norm(0x100) = 14, norm(-0x100) = 15,
   norm(0x7FFF) = 8, norm(0) = 24, norm(-1) = 23, norm(-2) = 22 (§502, §666, §669). A run of
   k >= 1 leading ones gives norm = k - 1; test the sign first for k = 0. The result is ready for
-  the next bundle. Use the clean word with both side writes cleared (§669):
+  the next bundle. Use the clean word with both of §669's side writes cleared; it still steps A5
+  by 2 (§1223):
   `28001381 00000580 280000e0 000280a0 00040002 28200900 00300090` = s9 <- norm(s8), written
   `x01.norm s9, s8`. Its m = 7 sibling is `x01.selneg sD, sB, #i` = b < 0 ? b : i.
 - **Running MAC.** Mode 5 computes acc = hi * 2^24 + lo + 2ab with lo taken unsigned 24 bits,
@@ -514,6 +634,11 @@ Measured idioms, cheapest first:
   §668) and x03 mode 5 with w1[15] = 0 (§670). Both take full 24-bit signed a and b into a
   48-bit acc (§701): hi and lo are 24 bits each, exact within [-2^47, 2^47 - 1] and saturating
   at both ends, to {0x7FFFFF, 0xFFFFFF} and {0x800000, 0} (§702).
+  s0 as the hi or lo input is not 0 there: `x18.macf … s0, s0, lo` added W * (2^24 + 1),
+  W = (b << 8) mod 2^24, on silicon (§1213; the bus value's source is open). x17 refuses s0 in
+  either input slot of every x18 MAC mode that reads them. With a register zeroed by `ldi #0`
+  instead, every kit matched x17, external lows included (§1214): 1208's and 1211's offsets
+  were s0 as the hi input. As an alu source s0 reads 0.
   x18 chains of 4 or more wedged after the program's stores, values intact; x03 did not, so
   prefer x03 for long sums. The one-bundle tap is written `x03.tap sL, #n, sB, sHi, sLo`:
   sL <- X:[An] after the multiply reads sL, An += 1, {sHi:sLo} += 2 sL sB. All five are free
@@ -533,8 +658,24 @@ Measured idioms, cheapest first:
   keep each one an exact, independent running sum, and a pair no tap names is untouched
   (§798). So one loaded operand in sB can feed several sums, one tap each: four sums sharing
   x[k] cost 1.25 bundles a product with an x02 load into sB every four taps (§798).
-  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). The rounded forms (w1[15] = 1, `x18.mac`) are still measured at
-  16-bit operands only.
+  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). `x18.mac` (w3[8] = 1) is macf's 48-bit
+  sum with 2^23 added for hi, then saturated: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands
+  (§1217), so a rounded chain needs no rounding bundle. The x03 rounded row (w1[15] = 1) is still
+  measured at 16-bit operands only.
+- **A tap plus an ALU op in one bundle (§1238).** The x03 tap also runs the head's ALU slot:
+  OR x03.alu's head fields (dest head[18:15], a head[14:11], b head[29:26], op head[10:5], the
+  same op table) into an `x03.tap` word, and s<dest> <- op(a, b) lands beside the tap, both
+  reading before either writes; written `x03.tapalu sL, #n, sB, sHi, sLo, sD, sA, sB2, #op`.
+  x03.xst's enable on the tap row stores nothing. `x03.tapjrc sL, #n, sB, sHi, sLo, p, #sense,
+  target, p_side, e_side` is the tap with x03.jrc's jump (§682); its side writes p_side <- 1 and
+  e_side <- 0 land every pass (§1216), so point them at registers the loop does not use.
+- **A product plus a MAC in one bundle (§1238).** `x00.mac` modes 4-7 take full 24-bit signed
+  operands. With X = (s<x_s> << 24) + x_lo, the MAC dest gets the low 24 bits of 2ab (mode 4),
+  X + 2ab (5), 2ab - X (6) or X - 2ab (7), and the multiply dest gets s<x_s> + round(ab / 2^23)
+  (mode 4: round(ab / 2^23) alone; 6: the product minus s<x_s>; 7: s<x_s> minus it). Mode 3's
+  low half is x_lo. Older 16-bit readings of this low half (§755) were a Y store's low 16 bits.
+  Modes 1 and 2 are not fitted. The bundle has no X load or pointer step: feed it from an
+  x02 or x03 load.
 - **No computed jumps.** Every measured jump takes an immediate target: x00/x01 control
   relative and absolute (§230, §575), 0x04 (§304), §301/§302, and jmp/jmp-if (§661). None takes
   its target from a register or memory. Share code through absolute-jump dispatch, counted
@@ -565,11 +706,14 @@ Measured idioms, cheapest first:
   whose data field names s0 both store the xd latch's bits 15:0 << 8 (§1176): the last X word
   read, shifted. The latch survives from one run to the next until a reset (0 after one), so the
   stored word can come from an earlier run. With an X read in the bundle right before, the store
-  writes 0; from two bundles on, it writes that read's word. A decoder that used one went wrong
+  writes 0; from two bundles on, it writes that read's word. A program that used one went wrong
   on silicon, and was bit-exact once that store took a register holding 0. x17 models the latch,
   and `x17 play --slots` lists every such store that runs. To zero memory, store a register
   cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
   `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
+  Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
+  0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
+  would give 0x0ABC00) (§1205). x17 refuses both shapes.
 - **Free e load.** x19alu mode 8 with w1[2:0] != 0 writes #head[26:11] (or its negation, 0,
   1 or 0xFFFF by w1[10:7]) to e<2*w1[2:0] + head[31]> and sets p<w2[17:14]> <- !(Y:[e<w3[28:25]>] & 1)
   unless w2[0] = 1 (§851, §852, §858).
@@ -647,12 +791,52 @@ Offsets are from the sm1 block's MMIO base.
   - bit 1: a continuing x17 ran (§98).
   - bit 12: feed wait, answered with +0x804 = 1 and +0x858 = 1 (§82).
 - **+0xC10:** bit 16 = running, [15:0] = the q pc; 0 when idle. Readable while a program runs, so
-  sampling it profiles a running decoder (§1117; chapter 10, Measuring). Bits 14-15 seen during
+  sampling it profiles a running program (§1117; chapter 10, Measuring). Bits 14-15 seen during
   stalls are undefined (§18, §35, §73).
 - **Do not touch +0x1004.** It is a driver scratch flag; poking it dropped the unit off USB (§331).
 
-The codec-side contract (parameter block, input stream, output ring) is in `src/host.zig` and
-sosumi's `specs/questions.md`.
+### Fixed by the engine, chosen by the host
+
+Some limits belong to the silicon, and some are choices the host makes and could make differently
+(Q39, Q40, Q41).
+
+| Limit | Who sets it | Status |
+|---|---|---|
+| P, 32,768 syllables | the engine's: q0..0x3FFF are the SRAM's first 64 KB and q0x4000..0x7FFF its second, the same lane layout in each, so code past q0x3FFF shares the SRAM with X and Y (§1195). +0x988 keeps 15 bits. Fact 1184's runaway at q0x4000 was zeros there, not a missing window. Entries 0 and 1 of the table can move and restrict fetch (chapter 12). | measured |
+| X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table, and a table the host writes itself takes effect (fact 1185). | measured |
+| The SRAM behind P, X and Y | the engine: one 128 KB SRAM at 0x22020000. P's q0..0x3FFF are its first 64 KB, and the stock modes put X in the next 32 KB (4 bytes a word) and Y in the last 32 KB (2 bytes a word), where P's q0x4000..0x7FFF also lie (§1195). A table reaching past a space's own 32 KB wraps onto the others mod 128 KB (fact 1186); where each line lands is the table's choice (fact 1188, chapter 12) | measured |
+| Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
+| Ring layout | the program: slots, slot size and the entry words (chapter 11, Output) are the program's to declare; the rate does not change them | measured (§785, fact 788) |
+
+- **48 kHz.** A program writes 16-bit samples to its ring the same way at any rate. The host picks
+  the transmitter and DAC rate from the stream's header, not from the engine. A 20 ms mono frame at
+  48 kHz is 960 units, inside one 2048-unit slot (§785).
+- **Host stores into Y between packets land.** The host already writes Y once per packet: it hands
+  a slot back by writing 0 to the slot's owned word before the next arm, and without that write the
+  program stalls once the ring is full (§785, §797). So a host can also leave a per-packet value in
+  Y before each arm. Y:0xFD80..0xFDFF is mapped in every mode (chapter 12), and a host value at
+  Y:0xFD86 reaches the program (§1188). A convention such as "the host stores
+  the packet length in bytes at Y:0xFD86 before each arm" is a host choice, not a silicon rule.
+- **The engine's own per-packet bit count.** In mode 3 the host writes, before every arm, the mode
+  word +0x40C = 0x801 (13 bits; other modes write 0x100 once per track), then sets bit 16 of +0x420
+  and writes the packet's length in bits to +0x428, in the 16-word block at +0x420..+0x45C (§1187,
+  correcting §806's offsets; +0x988 is the entry syllable, §770). Neither value reaches the program:
+  its registers and Y:0xFD80..0xFD8F read the same with and without them, and a 40-bit +0x428 does
+  not stop a 128-bit stream read (§1188). The per-packet arm does not use it either (§1194): with
+  +0x428 = 0, 40 or 128, all 16 one-byte reads of a 16-byte packet are served and the run
+  completes.
+- **A stream read past the queued bytes waits forever.** On a 5-byte packet the sixth one-byte read
+  stalls: the program stays running, with no completion and no feed bit 12, until an engine reset
+  (30 s measured, §1194). Nothing bounds a read but the bytes queued, so the program must learn the
+  packet's length from the host (Y:0xFD86 below, or in the stream itself) and never read past it.
+- **The +0x420 block is inert.** The host writes it only when +0x400 & 3 = 1. On silicon
+  +0x400..+0x45C read 0 and ignore writes when idle or after a reset; writing 1 to +0x400 mid-run
+  latches 2 there until reset and moves +0x404 from 0x100 to 0x140. +0x420 never reads back
+  non-zero (§1194).
+- **Host Y before the arm reaches the program.** A value the host writes to Y:0xFD86 before the arm
+  is what the program's load of Y:0xFD86 reads (§1188).
+
+The codec-side contract (parameter block, input stream, output ring) is in `src/host.zig`.
 
 ## 12. Memory modes
 
@@ -665,32 +849,30 @@ it picks per stream format. The mode number itself never reaches the engine: onl
 
 | Bits | Field | Meaning |
 |---|---|---|
-| 31 | flag a | 1 on every entry in use |
-| 30 | flag b | 1 on the halfword Y entries (10, 12), 0 on the 32-bit-cell ones (2, 3, 11): *inferred* to be the cell width |
-| 29 | flag c | 0 on every entry seen |
-| 28:18 | +4 | unknown (below) |
+| 31 | a | 1: the entry is live (with c = 0) |
+| 30 | b | cell width: 1 = 2 bytes, 0 = 4 bytes |
+| 29 | c | 1: the entry is off |
+| 28:18 | base | in 0x100-byte units from the SRAM's start (host 0x22020000) |
 | 17:9 | last | last block, inclusive |
 | 8:0 | first | first block |
 
-A block is 0x80 words, so an entry covers addresses `first*0x80 .. (last+1)*0x80 - 1` (fact 960).
+A block is 0x80 addresses, so an entry covers `first*0x80 .. (last+1)*0x80 - 1`, and address `a`
+lives at SRAM offset `0x100 * base + width * a`, mod 128 KB (§960, §1188). Every mode's words
+follow that rule; entry 12's base of 4 is what puts Y:0xFD80 at 0x2203FF00.
 
-| Entry | Covers | Status |
+| Entries | Map | Status |
 |---|---|---|
-| 2 | X | measured (fact 961, modes 0, 1, 3; mode 0's 0x1BFF is fact 653's boundary) |
-| 3 | more X after entry 2's | measured (fact 961, mode 3, the only mode that sets it) |
-| 10 | 16-bit Y | measured (fact 960, mode 3; fact 961, mode 1; fact 758, mode 0) |
-| 11 | the 32-bit Y window | measured (fact 960, mode 3; fact 961, mode 1; §656, mode 0) |
-| 12 | Y:0xFD80..0xFDFF, the parameter block and status mailbox | the same word in every mode |
-| 0, 1, 4..9, 13..17 | nothing | 0 in every mode seen |
+| 0, 1 | P | windows on fetch, the same word (§1195, below) |
+| 2..9 | X | any of them maps X (§1188: entries 4..9 measured with one word) |
+| 10..17 | Y | any of them maps Y (§1188: entries 13..17 likewise) |
 
-**+4.** For entries 2 and 10, `0x22020000 + 0x100 * +4` is the host-view base of X and Y
-(0x22030000, 0x22038000; §2). Entries 3, 11 and 12 do not fit that reading: 11's value moves with
-the mode (0x123, 0x151, 0x135, 0x12C) and 12's is 4. Its meaning is unknown.
+An address two live entries of its space cover stores nowhere and reads 0 (§1188): a wide entry 10
+over the parameter block's block 0x1FB hides Y:0xFD80..0xFDFF from entry 12.
 
 ### The four modes
 
-The host picks mode 0 for AAC streams and mode 1 for MP3 (measured by watching the host on
-tracks of each format). Modes 3 and 5 are not identified.
+The host picks mode 0 for one stream format and mode 1 for another (measured by watching the
+host on tracks of each format). Modes 3 and 5 are not identified.
 
 | Mode | X | 16-bit Y | Y window (32-bit) | Table words 2 / 3 / 10 / 11 |
 |---|---|---|---|---|
@@ -703,6 +885,82 @@ Every mode adds entry 12 (C013F7FB): Y:0xFD80..0xFDFF. Modes 0 and 1's entries 2
 were read off the engine after the host configured it, and mode 3's table was read live
 (fact 960). The maps of modes 0, 1 and 3 are measured by store and read-back (facts 960, 961).
 Mode 5's words are decoded from the host's setup only, and its map is unmeasured.
+
+### Tables of the host's own
+
+The modes are conventions, not engine states. Fact 1185: after a mode-0 configure, the host wrote
+entry 10 = C600DE00 (16-bit Y blocks 0..0x6F) and entry 11 = 0, then armed. Stores to Y:0x2F00 and
+Y:0x2F10, which mode 0 drops, landed. A codec can therefore be given the map it needs, up to the
+SRAM behind X and Y (chapter 11), if its host writes that table before the arm.
+
+### How far a table reaches
+
+One 128 KB SRAM holds P, X and Y (fact 1186):
+
+    host address of X:a = 0x22020000 + ((0x10000 + 4a) mod 0x20000)
+    host address of Y:a = 0x22020000 + ((0x18000 + 2a) mod 0x20000)
+
+The last-block field reaches block 0x1FF (address 0xFFFF), and the table only decides which addresses
+a program may touch. With entry 10 = C600FE00 (blocks 0..0x7E) Y runs to 0x3F7F, the top below the
+parameter block's halfwords. With blocks 0..0x1FF, Y:0x4000..0xBFFF are P's lanes (Y:0x4000 is lane 0,
+row 0, so a store there overwrites q0) and Y:0xC000..0xFFFF are X's cells, low half first. X past
+0x1FFF reaches Y's cells (X:0x2000 is Y:0 and Y:1), then P, then wraps (X:0x8100 is X:0x100).
+
+- **Spare P is data.** A program shorter than 16K syllables leaves the top rows of each lane's first half unused.
+  Lane n's rows R and up are Y:0x4000 + 0x2000n + 2R .. 0x4000 + 0x2000n + 0x1FFF, so a wide table turns
+  them into Y. The program must keep its stores off its own rows.
+- **Y:0xFD80..0xFDFF is entry 12's.** Entry 12 places it at 0x2203FF00, where entry 10's formula
+  would put 0xFD80 at 0x22037B00. An entry 10 that also covers block 0x1FB makes those addresses
+  doubly covered, and they store nowhere (§1188): keep wide tables below block 0x1FB.
+
+### P windows
+
+Entries 0 and 1 take the same descriptor word, read for fetch (§1195):
+
+- **Stock: no live P entry.** With e0 = e1 = 0, as every mode leaves them, the engine fetches all of
+  q0..0x7FFF where it lies.
+- **A live entry (a = 1, c = 0) moves its blocks.** Blocks are 0x80 syllables, first..last. A q in
+  them is fetched from q + 0x40 * base (0x100 * base P bytes at 4 a syllable), mod 0x8000; b is
+  ignored. Bases 0x80, 0x100 and 0x180 run q0 from q0x2000, 0x4000 and 0x6000; 0x200 wraps back to
+  q0. The base applies under the +0x98C and the +0x984 arm alike.
+- **Live entries restrict fetch.** e0 and e1 union. Outside every live entry the fetch is undefined:
+  the run sometimes ends and sometimes runs away. Under two of them the address drops and the
+  program runs away. Read by this rule, fact 1188's words C003E1F0 (first block past last) and
+  85808240 (blocks 0x40..0x41) stopped the program because q0 lay in no window.
+- **a = 1 with c = 1** delivers nothing usable: the pc creeps some 18 syllables past the arm
+  (0x40 to 0x49, 0x4B, 0x52), the block's stores never land, and the run never completes.
+- **Code in X and Y's SRAM.** q0x4000..0x7FFF lie at 0x22030000 + lane n at +0x4000n, row
+  2(q/8) + q%2, as q0..0x3FFF do at 0x22020000. Under the stock table an arm at q0x4040 runs code
+  the host wrote at 0x22030040.., mode 0's X:0x10 on. Data stores there rewrite code (§1191).
+
+### Bytes and cells
+
+A store writes min(cell, 3) bytes of its value, little-endian, and never byte 3 (§1191, §1192).
+A Y read is 16 bits, sign-extended; an X read takes its cell's bytes.
+
+| Cell | A store writes | A read gives |
+|---|---|---|
+| X, 4 bytes | bytes 0..2, the 24-bit value; byte 3 is never written | bytes 0..2 |
+| X, 2 bytes (b set on an X entry) | bytes 0..1, the low 16 bits | the 2 bytes, zero-extended (0x8011 reads 0x008011) |
+| Y, 4 bytes (a window) | bytes 0..2, byte 3 kept | bytes 0..1, sign-extended; bytes 2 and 3 are ignored |
+| Y, 2 bytes | exactly its 2 bytes; the neighbours are untouched | the 2 bytes, sign-extended (0x8011 reads 0xFF8011) |
+
+So where two lines share SRAM, a store through one shows through the other a byte at a time: an
+X store of 0x123456 under a 2-byte Y line over the same bytes reads back through Y as 0x3456 and,
+at the next address, 0x12 under whatever byte 3 held.
+
+### Stores over code
+
+A store into P's SRAM lands at once: the host reads the new syllable straight after (§1191). Whether
+the program runs it depends on distance. The engine has already fetched up to 20 syllables past
+the store's last syllable: a rewrite that close runs as the old code, and one 21 or more syllables
+on runs new. The window counts syllables, not bundles (seven 3-syllable bundles, 21 syllables, see
+the rewrite; six, 18, do not). Nothing measured makes such stores illegal; they are only late.
+
+A taken jump refetches (§1192): a rewrite 10 syllables past the store runs new when a jump lands on
+it, and so does one 9 syllables on reached by a jump back. A conditional jump not taken keeps the
+fetched syllables, even one whose target lies elsewhere (§1193): the refetch follows the jump being
+taken, not the jump bundle.
 
 ### What a program sees
 
@@ -723,21 +981,50 @@ Mode 5's words are decoded from the host's setup only, and its map is unmeasured
 
 ### In x17
 
-- `.mode N` (N = 0, 1, 3 or 5) in an image source records the mode; the image carries it as a
-  kind-5 section. With it, `.xdata` must sit in that mode's X map and `.ydata` in its 16-bit Y
-  range (ASSEMBLY.md).
-- `x17 play` runs with the mode the x17i records, or `--mode N` (default 0). Its X and Y maps drop
-  stores and read 0 outside the table's entries 2 and 3 (X) and 10, 11 and 12 (Y).
+- x17 models the table, not the modes: X and Y go through the descriptor words with this
+  chapter's rules (an address no live entry covers, or two entries cover, stores nowhere and
+  reads 0). The four modes are presets of that table, and `x17 map --mode N` prints their lines.
+- Under a table whose lines share SRAM, with each other or with P, x17 keeps the 128 KB SRAM byte
+  by byte. A store writes its cell's bytes as above, and every other X / Y address and P syllable
+  over those bytes sees them; a P rewrite runs once 21 syllables lie between it and the store, or
+  a taken jump has refetched. A table with no shared bytes keeps each address's word on its own, which
+  gives the same results faster.
+- `.mode N` (N = 0, 1, 3 or 5) in an image source picks a preset; the image carries it as a
+  kind-5 section. `.map` lines give a table of the source's own, in byuu's board format:
+
+      .map x address=0000-1fff base=0x10000
+      .map x address=2000-247f base=0x1d000
+      .map y address=0000-25ff
+
+  Keys: `address=LO-HI` (hex, whole 0x80-address blocks), `base=` (the SRAM offset of LO, a multiple
+  of 0x100), `cells=2|4` (X defaults to 4, Y to 2), `entry=N` (X 2..9, Y 10..17). x17 numbers the
+  entries it is not given, lowest free first, and places a line without a base: a Y line from
+  address 0 at 0x18000, where the host keeps its ring; the rest first fit in free SRAM from 0x10000
+  up, then from 0, past every lane's program rows. It adds the parameter block (entry 12, Y:0xFD80..
+  0xFDFF at 0x1FF00) unless a line covers it. It refuses what no table can say (two lines over the
+  same addresses, ranges off block edges, a line past the SRAM's end, more lines than entries) with
+  E0032. Lines that share SRAM bytes, or land on the program's rows, are legal: x17 warns and keeps
+  them. The image carries the 18 words as a kind-6 section; `x17 map` prints any x17i's, source's
+  or mode's table as `.map` lines with their words and host ranges.
+- `.xdata` and `.ydata` must sit in the map. `x17 play` runs under the x17i's table, or
+  `--mode N` (default 0) for an image without one.
+- Under a table, P is q0..0x7FFF through entries 0 and 1 as above. Past the x17i's program a run
+  fetches what X and Y stores or the host left in those bytes, at once (the 21-syllable window is
+  modelled for the program's own rows only). Where nothing was ever written it runs away past
+  q0x3FFF (§1184) and ends below it (a test's short program). Outside every
+  window the run fails with NoFetch, under two it runs away, and a = 1 with c = 1 ends it at the
+  arm with no store and no completion. `.map p address=LO-HI [base=B] [entry=0|1]` writes a window: LO..HI
+  in syllables, B the P byte offset (4 a syllable) LO is fetched from, 4*LO unless given. A pass
+  whose entry no window covers, or two do, gets a warning.
+- A pass may run to row 0x1FFF: rows 0x1000 on load into the SRAM's second half, over X and Y, and
+  a map line there warns as it does over the first half's rows. Loading rows over X or Y replaces
+  their words with the code's bytes; `.org ROW, skip` leaves the rows between unloaded, so far code
+  can sit past the data without wiping it. Under a table, a never-written
+  syllable past q0x3FFF runs away, as zeros do on silicon (§1184).
 
 ### Open
 
-- Whether a table the host writes itself takes effect, so that a codec could get a larger map
-  than its mode's (sosumi Q32). Probe: write mode 1 with entry 10's last block raised, store and
-  read back past 0x177F.
-- Flags a and c, and what +4 selects. Probe: one entry at a time, change a field and redo fact
-  960's store and read-back.
-- Mode 5's map: table-only. Probe: fact 961's round trip.
-- How the host sees modes 1, 3 and 5's windows.
+- How the host sees modes 1, 3 and 5's windows; mode 5's map is table-only.
 - Mode numbers other than 0, 1, 3 and 5: the host leaves the table as its template, with no X
   entry and no parameter block. Undefined.
 
@@ -754,10 +1041,13 @@ reference.
 Programs must avoid all of these. The emulator refuses each one (`UnknownForm`) rather than
 guessing.
 
-- Head low5 0x1A-0x1F; ops 0-3 of the x16 ALU (they wedge).
+- Head low5 0x1A-0x1F: the engine stops before the head issues, whatever bits 29-31 hold, so
+  no length is observable (§1224).
+- Ops 0-3 of the x16 ALU (they wedge).
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
-- Modulo or bit-reversed modes outside agu_xr's wrap-once.
+- A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
+- Modulo or bit-reversed modes outside agu_xr's wrap-once (none among x02's fns, §1219).
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.
