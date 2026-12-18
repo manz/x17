@@ -5719,7 +5719,11 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const a_idx: u32 = (head >> 25) & 0x1F;
     if (a_idx == 0) return;
     const sd: u32 = (head >> 21) & 0xF;
-    if (sd != 0 and (s1 >> 16) & 0xF != 6) state.s[sd] = (state.readX(state.readA(a_idx)) orelse 0) & M24;
+    // mk111: with the second 60449000 the s write takes # too (s1 <- 0x50 beside A16 <- 0x50,
+    // not X:[old A16]).  Only that second.
+    if (sd != 0 and s1 == 0x60449000) {
+        state.s[sd] = imm;
+    } else if (sd != 0 and (s1 >> 16) & 0xF != 6) state.s[sd] = (state.readX(state.readA(a_idx)) orelse 0) & M24;
     state.setA(a_idx, imm);
 }
 
