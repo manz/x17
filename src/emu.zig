@@ -6255,19 +6255,22 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         return;
     }
     // 1229: in mode 0xE w1[23:20] is the shift amount; the write ignores p1.
-    if (r != null and dest_s != 0 and mode != 0xE) {
+    const writes = if (r == null or dest_s == 0 or mode == 0xE) true else blk: {
         const p1 = state.p[1] == 1;
-        const writes = switch ((w1 >> 20) & 0xF) {
+        break :blk switch ((w1 >> 20) & 0xF) {
             0, 1, 3 => !p1,
             2, 5, 7 => p1,
             6, 9 => true,
             else => return RunError.UnknownForm,
         };
-        if (!writes) return;
-    }
-    if (r) |x| state.s[dest_s] = @truncate(@as(u64, @bitCast(x)) & M24);
+    };
+    if (writes) if (r) |x| {
+        state.s[dest_s] = @truncate(@as(u64, @bitCast(x)) & M24);
+    };
     // 647: with w3[23:20] = 0xE the bundle sets p<w2[17:14]> <- 1, whatever the result; p15
-    // too (1222, op 23 under presets 0 and 1).  Other w3[23:20] values leave p alone (OPEN).
+    // too (1222, op 23 under presets 0 and 1), and also when the p1 condition holds the ALU
+    // write back (a longer program: cond 7 at p1 = 0 left s5, set p10).  Other w3[23:20] values
+    // leave p alone (OPEN).
     const pk = (w2 >> 14) & 0xF;
     if ((bundle[3] >> 20) & 0xF == 0xE) state.p[pk] = 1;
 }
