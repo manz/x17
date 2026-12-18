@@ -814,6 +814,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e9_count) {
         state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     };
+    // mk66: 80000003 20000009 07402000 8a980008 0000c004 041c0100 also writes p1 <- 0, R3 <- e1 and
+    // e9 <- e5 - 1, reading the old values (two seed sets, p all 1 and all 0).  Its other slots run
+    // as x17 has them.  Only that word.
+    const w67c = bundle.len == 6 and head == 0x80000003 and bundle[1] == 0x20000009 and bundle[2] == 0x07402000 and
+        bundle[3] == 0x8A980008 and bundle[4] == 0x0000C004 and bundle[5] == 0x041C0100;
+    const w67c_e1 = state.e[1];
+    const w67c_e5 = state.e[5];
+    defer if (w67c) {
+        state.p[1] = 0;
+        state.r[3] = w67c_e1;
+        state.e[9] = (w67c_e5 -% 1) & 0xFFFF;
+    };
     // mk61-mk64 and a decoder's p10 / e9 progression (1283): an x17 with S2[31:24] = 0x61 also jumps
     // to q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, the jump 1007-1009 measured on
     // an x17ld row (0x381: -14 on p10, 0x329: -7 on p10); a decoder's loops count e9 into p10 in

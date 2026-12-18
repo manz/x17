@@ -10579,3 +10579,15 @@ test "three words load A1 <- head[20:5] and clear one s (mk65)" {
         try testing.expectEqual(@as(u32, 0), st.s[c[3]]);
     }
 }
+
+test "the x03 at 0x67C clears p1, R3 <- e1, e9 <- e5 - 1 (mk66)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[1] = 1;
+    st.e[1] = 0x7F8;
+    st.e[5] = 0x1050;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80000003, 0x20000009, 0x07402000, 0x8A980008, 0x0000C004, 0x041C0100 });
+    try testing.expectEqual(@as(u8, 0), st.p[1]);
+    try testing.expectEqual(@as(u32, 0x7F8), st.r[3]);
+    try testing.expectEqual(@as(u32, 0x104F), st.e[9]);
+}
