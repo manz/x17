@@ -4333,7 +4333,10 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
         if (d != 0) state.s[d] = (s2 >> 25) & 7;
     } else if (!imm_mux) try x16Alu(state, s1, s2);
     const dest: u32 = (h >> 21) & 0xF;
-    if (h >> 31 == 1 and (s1 >> 3) & 1 == 0) state.setA(2 * (s1 & 7) + 1, (h >> 5) & 0xFFFF);
+    // 1303: the X read below uses A as it stood before this word's A write (an AAC decoder's
+    // 0x2FB loads X:[old A11] = 0x5000 while it sets A11 <- #h[20:5]; memory matched).
+    const a_write = h >> 31 == 1 and (s1 >> 3) & 1 == 0;
+    defer if (a_write) state.setA(2 * (s1 & 7) + 1, (h >> 5) & 0xFFFF);
     if (dest == 0) return;
     const src: u32 = (s1 >> 12) & 7;
     const v: u32 = switch (src) {

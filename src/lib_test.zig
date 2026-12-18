@@ -10609,3 +10609,17 @@ test "the 0x61 jump form with k = 1 runs on under p1 and jumps (1283)" {
     try testing.expect(!st.stop_now);
     try testing.expectEqual(@as(?i32, -4), st.pending_jmp_offset);
 }
+
+test "x16 ld reads X through A before its own A write (1303)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(11, 0x18E7);
+    try st.putX(testing.allocator, 0x18E7, 0x5000);
+    try st.putX(testing.allocator, 0x1921, 0x6016);
+    st.s[3] = 0x7154;
+    st.s[5] = 0x5154;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9CA32436, 0x00045335, 0x0A0000B8 });
+    try testing.expectEqual(@as(u32, 0x5000), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x1921), st.readA(11));
+    try testing.expectEqual(@as(u32, 0xC2A8), st.s[3]);
+}
