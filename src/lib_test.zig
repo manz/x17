@@ -11010,3 +11010,16 @@ test "1d201016 00145590 ea1a2b00 adds s9 into s5 and loads s9 from X:[A11] (mk58
     try testing.expectEqual(@as(u32, 0x6015), st.s[9]);
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
+
+test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (mk105-mk108)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[5] = 0x263DD;
+    st.s[9] = 0x6015;
+    st.setA(11, 0x19F0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C });
+    try testing.expectEqual(@as(u32, 0x2C3F2), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x6015), st.s[9]);
+    try testing.expectEqual(@as(u8, 1), st.p[10]);
+    try testing.expectEqual(@as(u32, 0x1A1A), st.a[11]);
+}

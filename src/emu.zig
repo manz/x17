@@ -1255,8 +1255,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // (0, 2, 0)) lets q + 4 .. q + 0x1B run once (a bundle starting there and running past
     // completes; one starting at q + 0x1C does not), then the core stalls: in kits for good
     // (stream fed or not, R8 / e8 / s8 0 or 3, an x02 at the end), while a longer program went on
-    // past it.  What releases it is OPEN; x17 runs on, as that program did.  Only that word.
-    if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) return;
+    // past it.  What releases it is OPEN; x17 runs on, as that program did.  mk105-mk108: the
+    // word itself writes s5 <- s5 + s9, p10 <- 1 and A<2 * S1[2:0] + h[31]> = A11 <- #h[20:5] =
+    // 0x1A1A (the next bundle's X:[A11] load then read that cell), s9 left alone; with it in
+    // front, a longer program's counted jump (1337) ran its full count.  Only that word.
+    if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) {
+        state.s[5] = (state.s[5] +% state.s[9]) & M24;
+        state.p[10] = 1;
+        state.setA(11, (head >> 5) & 0xFFFF);
+        return;
+    }
     // 1072: 078081d5 c40aa800 starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
     // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
     // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
@@ -4462,7 +4470,7 @@ fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
     const imm_mux: bool = (s1 >> 25) & 3 == 3;
-    // 431, mk104: head[30:27] = 7 with op 5 at S1[15] = 1 writes a & 7 (a = s<S2[28:25]>),
+    // 431, 1339 (mk104): head[30:27] = 7 with op 5 at S1[15] = 1 writes a & 7 (a = s<S2[28:25]>),
     // not a + 1 (431's 6 was #S2[27:25] only by its operand); its other ops are OPEN.
     const h7 = (h >> 27) & 0xF == 7 and (s1 >> 15) & 1 == 1 and (s1 >> 16) & 7 == 5;
     // 404: head[30:27] = 3 keeps the S1 op; measured on a + b (op 4) and a + 1 (op 5, S1[15]).
@@ -10270,7 +10278,7 @@ test "lda sets A1..A30, A16 included (fact 1202)" {
     }
 }
 
-test "x16ld head 7 op 5 writes s<S2[28:25]> & 7 (431, mk104)" {
+test "x16ld head 7 op 5 writes s<S2[28:25]> & 7 (431, 1339, mk104)" {
     for ([_][3]u32{ .{ 0x120000b8, 9, 0x8 }, .{ 0x120000b8, 9, 0x1234 }, .{ 0x0c0000b8, 6, 0xABCDEF } }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
