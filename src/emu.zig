@@ -194,6 +194,9 @@ pub const State = struct {
     break_at: ?usize = null,
     /// Arrivals at break_at to run through before stopping (`--stop-skip`).
     break_skip: u64 = 0,
+    /// `x17 play --override-at`: called once, before the bundle at `at` runs, after `skip`
+    /// earlier arrivals there.
+    override: ?Override = null,
     /// runFrom returns Breakpoint once this many bundles have run in total (`--stop-after`).
     break_after: ?u64 = null,
     /// Bundles run by every runFrom on this state.
@@ -645,6 +648,8 @@ fn stSecond(w: u32) bool {
 }
 
 pub const BundlePhase = enum { before, after };
+pub const Override = struct { at: usize, skip: u64, ctx: *anyopaque, f: *const fn (ctx: *anyopaque, state: *State) void };
+
 pub const BundleHook = struct { ctx: *anyopaque, f: *const fn (ctx: *anyopaque, phase: BundlePhase, pc: usize, bundle: []const u32) void };
 
 /// The X / Y reads of one bundle, in order; past `items.len` only counted.
@@ -6877,6 +6882,10 @@ fn x17EJump(state: *State, bundle: []const u32) RunError!void {
     if ((bundle[0] >> 13) & 0xF != 0xE or bundle[1] & 0x1F != 3) return RunError.UnknownForm;
     const sel: u32 = (bundle[2] >> 12) & 0xF;
     if (sel == 0 or state.p[sel] != 0) state.pending_jmp_offset = 0xE;
+    // 1332 (mk96): 80a5d7f7 00fc0003 84013108 also loads e1 <- #h[20:5] (0x2EBF), taken or
+    // not; e2 / e3 untouched.  Which field names e1 is OPEN (S1[16:15] is 0 here; S2[17:16] and
+    // S2[9:8] both read 1).  Only that word.
+    if (bundle[0] == 0x80A5D7F7 and bundle[1] == 0x00FC0003 and bundle[2] == 0x84013108) state.e[1] = (bundle[0] >> 5) & 0xFFFF;
 }
 
 fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -8583,6 +8592,13 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         state.bundle_end = i + len - 1;
         const pc_at_bundle = i;
         state.pc = i;
+        if (state.override) |*o| if (o.at == i) {
+            if (o.skip == 0) {
+                const ov = o.*;
+                state.override = null;
+                ov.f(ov.ctx, state);
+            } else o.skip -= 1;
+        };
         if (atBreak(state, i)) return RunError.Breakpoint;
         state.bundles_total += 1;
         if (state.profile) |p| if (i < p.len) {
