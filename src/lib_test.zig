@@ -11062,3 +11062,13 @@ test "44029556 0a100058 0000be00 loads A16 <- 0x14AA beside its jump (1343)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x44029556, 0x0A100058, 0x0000BE00 });
     try testing.expectEqual(@as(u32, 0x14AA), st.a[16]);
 }
+
+test "440295f6 70178008 00000108 loads s7 <- X:[A16], then A16 <- 0x14AF (1344)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(16, 0x14AA);
+    try st.putX(testing.allocator, 0x14AA, 4);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x440295F6, 0x70178008, 0x00000108 });
+    try testing.expectEqual(@as(u32, 4), st.s[7]);
+    try testing.expectEqual(@as(u32, 0x14AF), st.a[16]);
+}
