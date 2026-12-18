@@ -800,15 +800,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
-    // mk58: 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes s5 <- s5 + s9 and s9 <- 0
-    // (linear seeds fit other pairs too; the accumulate-and-clear is taken).  Its other slots run
-    // as x17 has them.  Only that word.
+    // mk58: 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes s5 <- s5 + s9 (old s9).
+    // Its s9 is the mux-5 read X:[A<xi = 11>] the bundle already does: mk58's 0 was an unwritten
+    // X cell, and in a longer program it loaded X:[0x19EE] = 0x6015 (silicon s9 at the next
+    // bundle).  Only that word.
     const w333 = bundle.len == 3 and head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00;
     const s5_pre = state.s[5];
     const s9_pre = state.s[9];
     defer if (w333) {
         state.s[5] = (s5_pre +% s9_pre) & M24;
-        state.s[9] = 0;
     };
     // mk57: 0084fc42 00000008 00000000 00200000 02562848 c0024204 also writes e1 <- the value it
     // writes R4 (0x109F under two seed sets).  mk57, mk59: 20001817 68000501 00140066 and 40041817

@@ -10997,3 +10997,16 @@ test "1018's x17sty row also writes e<2 * S1[2:0] + h[31]> (1335, mk98)" {
         try testing.expectEqual(@as(?u32, 0x523), st.y_mem.get(0x7A0));
     }
 }
+
+test "1d201016 00145590 ea1a2b00 adds s9 into s5 and loads s9 from X:[A11] (mk58, silicon 0x333)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[5] = 0x213DD;
+    st.s[9] = 0x5000;
+    st.setA(11, 0x19EE);
+    try st.putX(testing.allocator, 0x19EE, 0x6015);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 });
+    try testing.expectEqual(@as(u32, 0x263DD), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x6015), st.s[9]);
+    try testing.expectEqual(@as(u32, 0x80), st.e[1]);
+}
