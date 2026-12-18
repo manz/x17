@@ -133,6 +133,7 @@ a violated distance gives a lost or wrong value, never a trap.
 | alu, then ptst on its result, then a conditional jump | none; the branch goes the right way both ways (§662) |
 | x02's A step (A<k> + 1), then a bundle using A<k> | none; steps chain back to back, and the x02's own X read uses the old A (§660) |
 | x16ld's A write, then a load through it | 2 instructions (§122) |
+| x16ld's own A write and its own X read through that A | none: the read uses the old A (§1303) |
 | x02, then an x02 reading its result; a shift, then an alu reading it; a store, then two `ldi` | none (§666). The old §46, §91 and §188 windows were a sticky wedge left by earlier runs, not hazards |
 | `x17.styr`'s R write, then a bundle reading that R | none: the next bundle sees it (§1168) |
 
@@ -311,7 +312,8 @@ Other rounding modes: unknown.
 q = e<k>: q, q+1, y-q, q-y, y-q±1 (§636); AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
 negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §149). agu_xr is the
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
-(§100, §157).
+(§100, §157). ystm's store-on e slot computes R<h[16:13]> + i (op 1010) and R<h[16:13]> - i
+(op 1011), i = {S[11:0], h[31:28]}; §868 measured them with R0, where they read as i and -i.
 
 **x03.agu's second A write (§1225).** A<w3[14:10]> <- T[fn](x = A<w3[4:0]>, r = R<w5[25:22]>)
 + i over 16 bits, all 32 fns w2[26:22] measured (with w3[18:15] = 0): fns 0-15 are agu_xr's
@@ -396,6 +398,16 @@ unknown.
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
+- **bcc's target and wide slots (§1278).** bcc lands at q + 4·off (+1 with head bit 30), plus
+  the first delay slot's excess over two syllables: a 4-syllable first slot moves it on by 2.
+  1- and 2-syllable slots move nothing.
+- **x16 jump predicate (§1279, §1294).** The x16 class-000 jump reads p<S1[27:24]>, or
+  p<S1[6:3]> when that field is 0; p0 always. S1[8:5] is not it (§917 retracted).
+- **Counted back-jumps (§1283, §1007).** An x17 with S2[31:24] = 0x61 jumps to
+  q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, beside its other slots, and runs on
+  under p1 (no stop, §968). Loops are built by putting a counter that writes the jump's p in
+  the body (an e9 or e1 countdown into p10 or p1: p <- new count > 0), so the body runs until
+  the count reaches 0. The two delay slots run on every pass.
 - **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
   index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
   x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
