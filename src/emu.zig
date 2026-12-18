@@ -2453,6 +2453,10 @@ fn x03EWalk(state: *const State, bundle: []const u32) RunError!?EWrite {
     // w0[22] wedged beside 0x1F94's plain row; beside a counted jr (w2[28] = 1, 0x464) it
     // changes nothing (922).
     if ((w0 >> 10) & 1 == 1 or ((w0 >> 22) & 1 == 1 and (bundle[2] >> 28) & 1 == 0)) return RunError.UnknownForm;
+    // 1316: op 000 with source s0 loads e<dst> <- Y:[e<dst>] (16 bits, the old e as the address:
+    // e8 = 0x2EC7 / 0x7C0 over Y = 0x456 / 0x123; an AAC decoder's 0x7D6).  Op 000 with another
+    // source is unmeasured.
+    if ((w0 >> 23) & 7 == 0 and (w0 >> 26) & 0xF == 0) return .{ .dest = dest, .value = (state.getY(state.e[dest]) orelse 0) & 0xFFFF };
     return .{ .dest = dest, .value = try walkOp((w0 >> 23) & 7, state.s[(w0 >> 26) & 0xF]) };
 }
 

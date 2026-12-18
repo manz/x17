@@ -10729,3 +10729,13 @@ test "AAC 0x7BD writes p1 <- !p2 (1315, mk80 / mk81)" {
         try testing.expectEqual(c[1], st.p[1]);
     }
 }
+
+test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[3] = 1;
+    st.e[8] = 0x2EC7;
+    try st.putY(testing.allocator, 0x2EC7, 0x456);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x0E080040, 0x10000000, 0x40000000, 0x00000000, 0x0020C010 });
+    try testing.expectEqual(@as(u32, 0x456), st.e[8]);
+}
