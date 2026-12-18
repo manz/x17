@@ -6450,6 +6450,11 @@ fn execX19Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_r != 0) state.r[dest_r] = v;
     state.s[(bundle[0] >> 21) & 0xF] = s_val;
+    // 1346: x19k's A slot (885) runs here too: A<{w1[2:0], head[31]}> <- #head[20:5] while
+    // w1[3] = 0, after the reads (80c00019 02142005 01000010 00000004 cleared A11, 1340's word
+    // loaded A11 <- 0x1A1A).
+    const a_idx: u32 = ((w1 & 7) << 1) | (bundle[0] >> 31);
+    if ((w1 >> 3) & 1 == 0 and a_idx != 0) state.setA(a_idx, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// x19agu's s<head[24:21]> source, mux w1[14:12] (fact 532): 0 zero, 1 the AGU value, 4
