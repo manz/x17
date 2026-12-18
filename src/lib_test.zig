@@ -11036,3 +11036,12 @@ test "x0e code 9 takes its # from S[23:20]: s7 <- 8 - s7 beside s5 <- #0x480 (13
         try testing.expectEqual(@as(u32, 0x480), st.s[5]);
     }
 }
+
+test "x19alu's 647 p write lands when cond holds back the ALU write (0x396)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    // mode 0xB op 28 (a + 1) into s5, cond 7 (writes only while p1 = 1); w3[23:20] = 0xE sets p10.
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000399, 0x05705800, 0x80168101, 0x81E80000 });
+    try testing.expectEqual(@as(u8, 1), st.p[10]);
+    try testing.expectEqual(@as(u32, 0), st.s[5]);
+}
