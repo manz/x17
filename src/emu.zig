@@ -2209,6 +2209,26 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
         return;
     }
     const k: u32 = (bundle[5] >> 14) & 0xF;
+    // mk59: c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (jump on p10 clear, counter into
+    // p10) ran its body once from p10 = 0 on silicon: its jump reads the counter's new p10, not the
+    // old one (675's one-pass-late read does not hold for it).  Only that word.
+    const reads_new = bundle.len == 6 and bundle[0] == 0xC0000003 and bundle[1] == 0xC0000002 and bundle[2] == 0xB0174000 and
+        bundle[3] == 0x8080000B and bundle[4] == 0x00004000 and bundle[5] == 0x001E8000;
+    if (reads_new) {
+        const e_n: u32 = (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
+        const ec: u32 = ((bundle[4] & 7) << 1) | (bundle[3] >> 31);
+        if (ec != 0) state.e[ec] = e_n;
+        const pd_n: u32 = (w2 >> 13) & 0xF;
+        if (pd_n != 0) state.p[pd_n] = if (ec == 0) 1 else @intFromBool(sx16(e_n) > 0);
+        const p_now = k == 0 or state.p[k] != 0;
+        const off11n: u32 = (bundle[1] >> 18) & 0x7FF;
+        const offn: i32 = @as(i32, @bitCast(off11n << 21)) >> 21;
+        if (p_now == sense) {
+            if (offn == 0) return RunError.RunawayProgram;
+            state.pending_jmp_offset = offn;
+        }
+        return;
+    }
     // p0 reads 1 here whatever it holds (682).
     const p_set = k == 0 or state.p[k] != 0;
     const taken = p_set == sense;

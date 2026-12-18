@@ -10538,3 +10538,14 @@ test "the ystm pair writes e2 <- R4 - 3 / R4 - 9; 0x333's word also does s5 += s
     try testing.expectEqual(@as(u32, 0), st.s[9]);
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
+
+test "the x03 counter at 0x33C reads its own new p10: one pass from p10 = 0 (mk59)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x7F8;
+    st.setA(11, 0x2B0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xC0000003, 0xC0000002, 0xB0174000, 0x8080000B, 0x00004000, 0x001E8000 });
+    try testing.expectEqual(@as(u32, 0x7F7), st.e[1]);
+    try testing.expectEqual(@as(u8, 1), st.p[10]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+}
