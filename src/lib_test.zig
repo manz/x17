@@ -10498,3 +10498,20 @@ test "840410f6 00f50300 f7428020: s3 <- s11 << 2, e15 <- e10, A1 <- 0x2087 (mk55
         try testing.expectEqual(@as(u32, 0x2087), st.readA(1));
     }
 }
+
+test "the 6-word x02 0084fc42 .. c0024204 writes e1 as well as R4 (mk57)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x7F8;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0084FC42, 0x00000008, 0x00000000, 0x00200000, 0x02562848, 0xC0024204 });
+    try testing.expectEqual(st.r[4], st.e[1]);
+}
+
+test "20001817 68000501 00140066 also sets p9 (mk57)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[4] = 0x3004;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x20001817, 0x68000501, 0x00140066 });
+    try testing.expectEqual(@as(u8, 1), st.p[9]);
+    try testing.expectEqual(@as(u32, 0x3007), st.e[2]);
+}

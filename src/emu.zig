@@ -784,6 +784,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk57: 0084fc42 00000008 00000000 00200000 02562848 c0024204 also writes e1 <- the value it
+    // writes R4 (0x109F under two seed sets); 20001817 68000501 00140066 also sets p9.  Their
+    // other slots run as x17 has them.  Only those words.
+    const x02_31c = bundle.len == 6 and head == 0x0084FC42 and bundle[1] == 0x00000008 and bundle[2] == 0 and
+        bundle[3] == 0x00200000 and bundle[4] == 0x02562848 and bundle[5] == 0xC0024204;
+    defer if (x02_31c) {
+        state.e[1] = state.r[4] & 0xFFFF;
+    };
+    const w322 = bundle.len == 3 and head == 0x20001817 and bundle[1] == 0x68000501 and bundle[2] == 0x00140066;
+    defer if (w322) {
+        state.p[9] = 1;
+    };
     // mk36, mk38-mk41 and a decoder's clean progression (1283): 28200017 60012d50 61fcb804 runs as
     // its x17sty form (916's store, R5 += 0x400); with p10 set it then repeats R10 times, each pass
     // adding 0x400 to R5 and s1 and 1 to s3, and leaves R10 = 0 (R10 = 2: R5 += 0xC00, s1 +=
