@@ -10798,3 +10798,17 @@ test "an AAC routine's x18 repeat runs e11 down to -k (1320, mk86)" {
         try testing.expectEqual(c.e6, st.e[6]);
     }
 }
+
+test "x03 mode 1 with no counter destination jumps like mode 0 (1322, mk85)" {
+    for ([_]u8{ 0, 1 }) |p1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[3] = 0x323;
+        st.r[3] = 0x3003;
+        st.p[1] = p1;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00680000, 0x18000000, 0x40180000, 0x00000818, 0x30204000 });
+        try testing.expectEqual(@as(u32, 0), st.s[3]);
+        try testing.expectEqual(@as(u32, 0), st.r[3]);
+        try testing.expectEqual(if (p1 == 1) @as(?i32, 0x1A) else null, st.pending_jmp_offset);
+    }
+}

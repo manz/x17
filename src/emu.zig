@@ -2317,7 +2317,15 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
         if (taken) state.pending_jmp_offset = off;
         return;
     }
-    // the counter on modes 1-4, 6, 7 is unmeasured
+    // the counter on modes 1-4, 6, 7 is unmeasured.  1322 (mk85): mode 1 with no counter
+    // destination (e index 0, p<w2[16:13]> = p0) jumps like mode 0 (an AAC decoder's 0x18C9:
+    // +0x1A on p1 set skipped part of the kit's dump under p all 1 only).
+    const no_counter = ((bundle[4] & 7) << 1) | (bundle[3] >> 31) == 0 and (w2 >> 13) & 0xF == 0;
+    if (mode == 1 and no_counter) {
+        if (off == 0 and taken) return RunError.RunawayProgram;
+        if (taken) state.pending_jmp_offset = off;
+        return;
+    }
     if (mode != 0) return RunError.UnknownForm;
     const e_new: u32 = (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
     const ec_dest: u32 = ((bundle[4] & 7) << 1) | (bundle[3] >> 31);
