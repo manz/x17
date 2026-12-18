@@ -784,6 +784,85 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk58: 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes s5 <- s5 + s9 and s9 <- 0
+    // (linear seeds fit other pairs too; the accumulate-and-clear is taken).  Its other slots run
+    // as x17 has them.  Only that word.
+    const w333 = bundle.len == 3 and head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00;
+    const s5_pre = state.s[5];
+    const s9_pre = state.s[9];
+    defer if (w333) {
+        state.s[5] = (s5_pre +% s9_pre) & M24;
+        state.s[9] = 0;
+    };
+    // mk57: 0084fc42 00000008 00000000 00200000 02562848 c0024204 also writes e1 <- the value it
+    // writes R4 (0x109F under two seed sets).  mk57, mk59: 20001817 68000501 00140066 and 40041817
+    // 68000581 00140066 count e9 down into p10 (e9 0x1090 -> 0x108F set it, as 1046 / 1263's
+    // counters; a count reaching 0 is unmeasured).  Their other slots run as x17 has them.  Only
+    // those words.
+    const x02_31c = bundle.len == 6 and head == 0x0084FC42 and bundle[1] == 0x00000008 and bundle[2] == 0 and
+        bundle[3] == 0x00200000 and bundle[4] == 0x02562848 and bundle[5] == 0xC0024204;
+    defer if (x02_31c) {
+        state.e[1] = state.r[4] & 0xFFFF;
+    };
+    // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).
+    const w367 = bundle.len == 3 and head == 0xC40289D6 and bundle[1] == 0x13004000 and bundle[2] == 0x8000000C;
+    defer if (w367) {
+        state.e[1] = state.r[8] & 0xFFFF;
+    };
+    const e9_count = bundle.len == 3 and bundle[2] == 0x00140066 and
+        ((head == 0x20001817 and bundle[1] == 0x68000501) or (head == 0x40041817 and bundle[1] == 0x68000581));
+    defer if (e9_count) {
+        state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
+    };
+    // mk67: 00000018 48800010 000380c4 04000001 (e1 -= 1, e2 += 1) also writes p1 <- (new e1 > 0,
+    // signed 16): set from e1 = 2, clear from 1 and 0.  Its other slots run as x17 has them.
+    const x18_cnt = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0x48800010 and bundle[2] == 0x000380C4 and bundle[3] == 0x04000001;
+    defer if (x18_cnt) {
+        state.p[1] = @intFromBool(sx16(state.e[1]) > 0);
+    };
+    // mk66: 80000003 20000009 07402000 8a980008 0000c004 041c0100 also writes p1 <- 0, R3 <- e1 and
+    // e9 <- e5 - 1, reading the old values (two seed sets, p all 1 and all 0).  Its other slots run
+    // as x17 has them.  Only that word.
+    const w67c = bundle.len == 6 and head == 0x80000003 and bundle[1] == 0x20000009 and bundle[2] == 0x07402000 and
+        bundle[3] == 0x8A980008 and bundle[4] == 0x0000C004 and bundle[5] == 0x041C0100;
+    const w67c_e1 = state.e[1];
+    const w67c_e5 = state.e[5];
+    defer if (w67c) {
+        state.p[1] = 0;
+        state.r[3] = w67c_e1;
+        state.e[9] = (w67c_e5 -% 1) & 0xFFFF;
+    };
+    // mk61-mk64 and a decoder's p10 / e9 progression (1283): an x17 with S2[31:24] = 0x61 also jumps
+    // to q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, the jump 1007-1009 measured on
+    // an x17ld row (0x381: -14 on p10, 0x329: -7 on p10); a decoder's loops count e9 into p10 in
+    // their bodies (0x373, 0x322), so the jump runs the body until e9 reaches 0.  Its other slots
+    // run as x17 has them.
+    const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
+    defer if (x17_jump) {
+        const k: u32 = (bundle[1] >> 3) & 0xF;
+        if (k == 0 or state.p[k] != 0) {
+            const f: u32 = (bundle[2] >> 14) & 0x3FF;
+            state.pending_jmp_offset = @as(i32, @bitCast(f << 22)) >> 22;
+        }
+    };
+    // mk55: 840410f6 00f50300 f7428020 writes s3 <- s11 << 2, e15 <- e10 and A1 <- #h[20:5] =
+    // 0x2087, under two seed sets and a decoder's state (s3 = 4 from s11 = 1).  (s10 + s12) << 1
+    // fits the same three points; s11 << 2 is taken as the simpler.  Only that word.
+    if (bundle.len == 3 and head == 0x840410F6 and bundle[1] == 0x00F50300 and bundle[2] == 0xF7428020) {
+        const s11 = state.s[11];
+        const e10 = state.e[10];
+        state.s[3] = (s11 << 2) & M24;
+        state.e[15] = e10;
+        state.setA(1, (head >> 5) & 0xFFFF);
+        return;
+    }
+    // 1297: 44dfb076 007610b0 e0d60000 writes e7 <- #h[20:5] = 0xFD83 and s6 <- 0, nothing else,
+    // under two seed sets.  Only that word.
+    if (bundle.len == 3 and head == 0x44DFB076 and bundle[1] == 0x007610B0 and bundle[2] == 0xE0D60000) {
+        state.e[7] = (head >> 5) & 0xFFFF;
+        state.s[6] = 0;
+        return;
+    }
     // mk43, mk45: 9c85d055 20838c00 stores Y:[e1] <- s4 (16 bits), then e1 <- #h[20:5] = 0x2E82
     // and s4 <- 1, under two seed sets.  Only that word.
     if (bundle.len == 2 and head == 0x9C85D055 and bundle[1] == 0x20838C00) {
@@ -1139,6 +1218,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.e[3] = (state.r[2] +% 0x1E00) & 0xFFFF;
             return;
         }
+        // mk65: 42029050 / 42029030 / 42029070 with 60248100 / 60248080 / 60248180 load A<h[29:25]> =
+        // A1 <- #h[20:5] (0x1482 / 0x1481 / 0x1483, whatever A1 held) and clear s<S2[8:7]> (s2 / s1 /
+        // s3), nothing else.  Only those three words.
+        if ((head == 0x42029050 and bundle[1] == 0x60248100) or (head == 0x42029030 and bundle[1] == 0x60248080) or
+            (head == 0x42029070 and bundle[1] == 0x60248180))
+        {
+            state.setA((head >> 25) & 0x1F, (head >> 5) & 0xFFFF);
+            state.s[(bundle[1] >> 7) & 3] = 0;
+            return;
+        }
         // 1272: two words measured whole, any p: 00200010 60848030 (a class-011 pair) leaves
         // s1 = 0 and e6 = 0; 00000010 a0062220 (class-101 agu10r) leaves e1 = old e1 - 1.
         if (head == 0x00200010 and bundle[1] == 0x60848030) {
@@ -1299,8 +1388,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const s2_class: u32 = (bundle[2] >> 29) & 0x7;
         const s2_mode: u32 = (bundle[2] >> 16) & 0x1F;
         const s1_class16: u32 = (bundle[1] >> 29) & 0x7;
-        // mk42, mk44: 80025036 01300000 80000000 (S1[20] set) is no call: a decoder on silicon ran
-        // on with no register changed (923's measured call has S1[20] = 0).  Only that word.
+        // mk42, mk44: 80025036 01300000 80000000 (S1[20] set) is no call: kits never reached its
+        // call target, and a decoder on silicon ran on (923's measured call has S1[20] = 0).  The
+        // decoder readings come from halt probes that can catch a later arrival, so this is
+        // provisional.  Only that word.
         if (head == 0x80025036 and bundle[1] == 0x01300000 and bundle[2] == 0x80000000) return;
         if ((bundle[1] >> 21) & 7 == 1 and bundle[2] >> 31 == 1 and (bundle[2] >> 29) & 1 == 0) return x16Call(state, bundle);
         if (s2_class == 0b110 and s1_class16 == 0 and s2_mode <= 7) return execX16Mul(gpa, state, bundle);
@@ -2145,6 +2236,26 @@ fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
         return;
     }
     const k: u32 = (bundle[5] >> 14) & 0xF;
+    // mk59: c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (jump on p10 clear, counter into
+    // p10) ran its body once from p10 = 0 on silicon: its jump reads the counter's new p10, not the
+    // old one (675's one-pass-late read does not hold for it).  Only that word.
+    const reads_new = bundle.len == 6 and bundle[0] == 0xC0000003 and bundle[1] == 0xC0000002 and bundle[2] == 0xB0174000 and
+        bundle[3] == 0x8080000B and bundle[4] == 0x00004000 and bundle[5] == 0x001E8000;
+    if (reads_new) {
+        const e_n: u32 = (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
+        const ec: u32 = ((bundle[4] & 7) << 1) | (bundle[3] >> 31);
+        if (ec != 0) state.e[ec] = e_n;
+        const pd_n: u32 = (w2 >> 13) & 0xF;
+        if (pd_n != 0) state.p[pd_n] = if (ec == 0) 1 else @intFromBool(sx16(e_n) > 0);
+        const p_now = k == 0 or state.p[k] != 0;
+        const off11n: u32 = (bundle[1] >> 18) & 0x7FF;
+        const offn: i32 = @as(i32, @bitCast(off11n << 21)) >> 21;
+        if (p_now == sense) {
+            if (offn == 0) return RunError.RunawayProgram;
+            state.pending_jmp_offset = offn;
+        }
+        return;
+    }
     // p0 reads 1 here whatever it holds (682).
     const p_set = k == 0 or state.p[k] != 0;
     const taken = p_set == sense;
@@ -3037,13 +3148,16 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // gives the stale latch.  h[26] = 1 with the store on: s[20] = 0 is AGU10B, 1 AGU10.
     const store_on = (sw >> 16) & 3 == 3;
     const i: u32 = ((sw & 0xFFF) << 4) | (h >> 28);
-    // 868: with the store on, h[26] = h[27] = 0 runs op h[20:17] on the immediate: 1000 / 1010
-    // i, 1011 -i, 0010 0, 1110 x + 1; e<h[12:9]> takes it.  Other ops, h[27] = 1 (a Y word),
-    // and the R / A / e side slots (S[28:25], h[24:21], S[24:21]) are OPEN there.
+    // 868: with the store on, h[26] = h[27] = 0 runs op h[20:17] on the immediate: 1000 i, 1010
+    // y + i, 1011 y - i (y = R<h[16:13]>; 868 measured them with R0, hence its i / -i; mk58, mk60:
+    // R4 - 3, R4 - 9, R8 + 0x96, R8 + 0x83, R8 - 0x92 under two seed sets), 0010 0, 1110 x + 1;
+    // e<h[12:9]> takes it.  Other ops, h[27] = 1 (a Y word), and the R / A / e side slots
+    // (S[28:25], h[24:21], S[24:21]) are OPEN there.
     if (store_on and (h >> 26) & 3 == 0) {
         const v: u32 = switch ((h >> 17) & 0xF) {
-            0b1000, 0b1010 => i & 0xFFFF,
-            0b1011 => (0 -% i) & 0xFFFF,
+            0b1000 => i & 0xFFFF,
+            0b1010 => (y +% i) & 0xFFFF,
+            0b1011 => (y -% i) & 0xFFFF,
             0b0010 => 0,
             0b1110 => (x +% 1) & 0xFFFF,
             else => return RunError.UnknownForm,
@@ -3733,10 +3847,12 @@ fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 fn x16Jump(state: *State, bundle: []const u32) RunError!void {
     if ((bundle[0] >> 21) & 0xF != 0 or (bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
-    // 1271, mk32: the predicate is p<S1[27:24]> (p0 always): 00008496 0b000006 00003c00 is taken
-    // iff p11, 44029556 0a100058 0000be00 iff p10 (only p2, its S1[8:5], set: falls through,
-    // retracting 917's p<S1[8:5]>).
-    const p_sel: u32 = (bundle[1] >> 24) & 0xF;
+    // 1271, 1279, 1294: the predicate is p<S1[27:24]>, or p<S1[6:3]> when that field is 0 (p0
+    // always): 00008496 0b000006 00003c00 is taken iff p11, 44029556 0a100058 0000be00 iff p10
+    // (only p2, its S1[8:5], set: falls through, retracting 917's p<S1[8:5]>), 9c000016 00180033
+    // 880c1c04 iff p6 (S1[27:24] = 0, S1[6:3] = 6; a binary split of p1..p15, mk50).
+    const hi: u32 = (bundle[1] >> 24) & 0xF;
+    const p_sel: u32 = if (hi != 0) hi else (bundle[1] >> 3) & 0xF;
     if (p_sel != 0 and state.p[p_sel] == 0) return;
     state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
@@ -6734,8 +6850,11 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 801's k = 1 under p1 "stores again" was measured as a stop, retracted by 916: refused
     // under R mux 2.  968 ran one with R mux 0 (20003017 600105d1 61fe7800) under p1 = 1: it
     // stores and runs on.
-    if (stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0 and r_mode != 0) return RunError.UnknownForm;
-    const stops = stop_form and (s1 & 7 != 1 or state.p[1] != 0);
+    // 1283: S2[31:24] = 0x61 is the back-jump form (q + sx10(S2[23:14]) on p<S1[6:3]>, run in
+    // executeSlots): a k = 1 word of that form runs on under p1, as 968's did, and is not refused.
+    const jump_form = s2 >> 24 == 0x61;
+    if (!jump_form and stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0 and r_mode != 0) return RunError.UnknownForm;
+    const stops = !jump_form and stop_form and (s1 & 7 != 1 or state.p[1] != 0);
     // e<2*S1[2:0] + h[31]> <- AGU10[S1[10:7]](x = e<k>), written after the store (fact 658,
     // 429), measured with R mux 0 (fns x and x+1).  Under mux 2 it takes the R slot's AGU
     // result instead (801, measured on the stop form); elsewhere under a nonzero mux: refused.
@@ -8582,6 +8701,12 @@ fn isHaltBundle(bundle: []const u32) bool {
 
 fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
+    // 1295: 5d5e016d (row 010, h[18:15] = 12) left p7 = 0 in every kit: s8 = 0 / 1 / 2, s4 and s12
+    // odd or even (mk51, mk52); 824's "x even" does not hold for it.  Only that word.
+    if (head == 0x5D5E016D) {
+        state.p[7] = 0;
+        return;
+    }
     const p_dest: u32 = (head >> 26) & 0xF;
     const cond: u32 = (head >> 21) & 0x1F;
     const a_s: u32 = (head >> 11) & 0xF;
