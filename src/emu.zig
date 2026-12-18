@@ -2172,6 +2172,12 @@ fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
         c.yd = v;
         c.e_dest = (w1 >> 3) & 0xF;
         c.e_val = v;
+    } else if ((w5 >> 26) & 3 == 0 and w5 >> 30 == 3 and (w5 >> 17) & 1 == 1 and (w1 >> 3) & 0xF != 0 and (w4 >> 2) & 1 == 0) {
+        // 1345: the same copy with the immediate source (w5[31:30] = 3, R's #h[26:11]):
+        // 000001c2 c0000008 0001c000 00000000 00160868 c0020628 cleared e1 (# = 0) in a longer
+        // program, as a later bundle's copy of e1 showed.
+        c.e_dest = (w1 >> 3) & 0xF;
+        c.e_val = (h >> 11) & 0xFFFF;
     }
     return c;
 }

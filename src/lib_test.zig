@@ -11072,3 +11072,11 @@ test "440295f6 70178008 00000108 loads s7 <- X:[A16], then A16 <- 0x14AF (1344)"
     try testing.expectEqual(@as(u32, 4), st.s[7]);
     try testing.expectEqual(@as(u32, 0x14AF), st.a[16]);
 }
+
+test "an x02 with w5[17] copies its #h[26:11] R source into e<w1[6:3]> without an R dest (1345)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x2EC0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x000001C2, 0xC0000008, 0x0001C000, 0x00000000, 0x00160868, 0xC0020628 });
+    try testing.expectEqual(@as(u32, 0), st.e[1]);
+}
