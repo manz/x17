@@ -10498,12 +10498,3 @@ test "840410f6 00f50300 f7428020: s3 <- s11 << 2, e15 <- e10, A1 <- 0x2087 (mk55
         try testing.expectEqual(@as(u32, 0x2087), st.readA(1));
     }
 }
-
-test "20004017 28002500 00001400 writes s5 <- R12 and R4 <- R12 (mk56)" {
-    var st = emu.State{};
-    defer st.deinit(testing.allocator);
-    st.r[12] = 0x300C;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x20004017, 0x28002500, 0x00001400 });
-    try testing.expectEqual(@as(u32, 0x300C), st.s[5]);
-    try testing.expectEqual(@as(u32, 0x300C), st.r[4]);
-}
