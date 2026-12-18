@@ -10549,3 +10549,23 @@ test "the x03 counter at 0x33C reads its own new p10: one pass from p10 = 0 (mk5
     try testing.expectEqual(@as(u8, 1), st.p[10]);
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
 }
+
+test "ystm's store-on op 1010 / 1011 is R<h[16:13]> + / - i (868, mk58, mk60)" {
+    for ([_][3]u32{ .{ 0x60150450, 0x40177009, 0x3008 + 0x96 }, .{ 0x30150450, 0x40171008, 0x3008 + 0x83 }, .{ 0x20170450, 0x40175009, 0x3008 - 0x92 }, .{ 0x30168450, 0x40173000, 0x3004 - 3 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[8] = 0x3008;
+        st.r[4] = 0x3004;
+        try emu.executeBundle(testing.allocator, &st, &.{ c[0], c[1] });
+        try testing.expectEqual(c[2], st.e[2]);
+    }
+}
+
+test "c40289d6 13004000 8000000c writes e1 as well as R8 (mk60)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x7F8;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xC40289D6, 0x13004000, 0x8000000C });
+    try testing.expectEqual(@as(u32, 0x144E), st.e[1]);
+    try testing.expectEqual(@as(u32, 0x144E), st.r[8]);
+}

@@ -784,15 +784,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
-    // mk58: the ystm pair 30168450 / 90168450 40173000 write e2 <- R4 - 3 / R4 - 9 (x17's ystm read
-    // the old e2), under two seed sets; 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes
-    // s5 <- s5 + s9 and s9 <- 0 (linear seeds fit other pairs too; the accumulate-and-clear is
-    // taken).  Their other slots run as x17 has them.  Only those words.
-    const ystm_r4: ?u32 = if (bundle.len == 2 and bundle[1] == 0x40173000 and head == 0x30168450) 3 else if (bundle.len == 2 and bundle[1] == 0x40173000 and head == 0x90168450) 9 else null;
-    const r4_pre = state.r[4];
-    defer if (ystm_r4) |d| {
-        state.e[2] = (r4_pre -% d) & 0xFFFF;
-    };
+    // mk58: 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes s5 <- s5 + s9 and s9 <- 0
+    // (linear seeds fit other pairs too; the accumulate-and-clear is taken).  Its other slots run
+    // as x17 has them.  Only that word.
     const w333 = bundle.len == 3 and head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00;
     const s5_pre = state.s[5];
     const s9_pre = state.s[9];
@@ -809,6 +803,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         bundle[3] == 0x00200000 and bundle[4] == 0x02562848 and bundle[5] == 0xC0024204;
     defer if (x02_31c) {
         state.e[1] = state.r[4] & 0xFFFF;
+    };
+    // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).
+    const w367 = bundle.len == 3 and head == 0xC40289D6 and bundle[1] == 0x13004000 and bundle[2] == 0x8000000C;
+    defer if (w367) {
+        state.e[1] = state.r[8] & 0xFFFF;
     };
     const e9_count = bundle.len == 3 and bundle[2] == 0x00140066 and
         ((head == 0x20001817 and bundle[1] == 0x68000501) or (head == 0x40041817 and bundle[1] == 0x68000581));
@@ -3121,13 +3120,16 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // gives the stale latch.  h[26] = 1 with the store on: s[20] = 0 is AGU10B, 1 AGU10.
     const store_on = (sw >> 16) & 3 == 3;
     const i: u32 = ((sw & 0xFFF) << 4) | (h >> 28);
-    // 868: with the store on, h[26] = h[27] = 0 runs op h[20:17] on the immediate: 1000 / 1010
-    // i, 1011 -i, 0010 0, 1110 x + 1; e<h[12:9]> takes it.  Other ops, h[27] = 1 (a Y word),
-    // and the R / A / e side slots (S[28:25], h[24:21], S[24:21]) are OPEN there.
+    // 868: with the store on, h[26] = h[27] = 0 runs op h[20:17] on the immediate: 1000 i, 1010
+    // y + i, 1011 y - i (y = R<h[16:13]>; 868 measured them with R0, hence its i / -i; mk58, mk60:
+    // R4 - 3, R4 - 9, R8 + 0x96, R8 + 0x83, R8 - 0x92 under two seed sets), 0010 0, 1110 x + 1;
+    // e<h[12:9]> takes it.  Other ops, h[27] = 1 (a Y word), and the R / A / e side slots
+    // (S[28:25], h[24:21], S[24:21]) are OPEN there.
     if (store_on and (h >> 26) & 3 == 0) {
         const v: u32 = switch ((h >> 17) & 0xF) {
-            0b1000, 0b1010 => i & 0xFFFF,
-            0b1011 => (0 -% i) & 0xFFFF,
+            0b1000 => i & 0xFFFF,
+            0b1010 => (y +% i) & 0xFFFF,
+            0b1011 => (y -% i) & 0xFFFF,
             0b0010 => 0,
             0b1110 => (x +% 1) & 0xFFFF,
             else => return RunError.UnknownForm,
