@@ -5571,7 +5571,10 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // 1307: beside that A load, s<h[24:21]> <- X:[A<h[29:25]>] read through the old A (1303's
     // order): an MP3 decoder's 0x2CF loads s1 <- X:[A5 = 4] = 0x500E, 0x2D1 s3 <- X:[A11 = 0].
     // S[19:16] = 6 keeps 1023's immediate there instead.
+    // h[29:25] = 0 (A0) is unmeasured, and an MP3 decoder's 0x101 (00800050 62466800) leaves A0
+    // at 0: neither runs there.
     const a_idx: u32 = (head >> 25) & 0x1F;
+    if (a_idx == 0) return;
     const sd: u32 = (head >> 21) & 0xF;
     if (sd != 0 and (s1 >> 16) & 0xF != 6) state.s[sd] = (state.readX(state.readA(a_idx)) orelse 0) & M24;
     state.setA(a_idx, imm);
