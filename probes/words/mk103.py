@@ -3,9 +3,10 @@
 1336: 9c034359 00080595 52000110 0000002c; kits 101 / 101b / 102 never got past q + 0x1C
 (R8 / e8 / s8 = 0 or 3 changed nothing).  Where it ran in a longer program the body ran once and
 went on; there the stream was on and the body ended inside a six-word x02 at q + 0x1A
-(00000442 20000000 00000001 00180000 001e0848 c00007c4).  Body: s3 += s4 (s4 = 1, s3 = 0), nops,
-[that x02 at q + 0x1A]; after it the result stores.  Slot 0 = passes, slot 1 = 0x456 once past
-the loop (8 bytes).  NAME.stream is fed with sm1run -s (enable: ldi s12, #1; ldi s14, #4;
+(00000442 20000000 00000001 00180000 001e0848 c00007c4).  Body: s3 += s4 (s4 = 1, s3 = 0), s3 into
+slot 0 (inside the body, so it lands whether the loop ends, stalls or runs on), nops, [that x02 at
+q + 0x1A]; after it 0x456 into slot 1.  Slot 0 = passes (1: one pass then a stall; more: a loop),
+slot 1 = 0x456 once past the loop (8 bytes).  NAME.stream is fed with sm1run -s (enable: ldi s12, #1; ldi s14, #4;
 ld0e.sen, as mk75).
   ctl       neither
   str       stream on and fed (12 34 .. F0 repeated)
@@ -34,13 +35,13 @@ def enable():
 def kit(stream, x02):
     w = K.seeds() + K.asm(*K.p_all(0)) + (enable() if stream else [])
     w += K.asm("ldi s3, #0", "ldi s4, #1", "ldi s5, #0x456") + [K.NOP, K.NOP]
-    body = K.asm("alu s3, s3, s4, #14")
+    body = K.asm("alu s3, s3, s4, #14") + K.out_s(3, 0)
     if x02:
         body += [K.NOP] * (0x16 - len(body)) + X02
     else:
         body += [K.NOP] * (0x18 - len(body))
     w += LOOP + body + [K.NOP, K.NOP]
-    return w + K.out_s(3, 0) + K.out_s(5, 1)
+    return w + K.out_s(5, 1)
 
 
 def main(out):
