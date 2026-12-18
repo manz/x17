@@ -1251,6 +1251,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[6] = (state.e[3] +% 1) & 0xFFFF;
         return;
     }
+    // mk101: 9c034359 00080595 52000110 0000002c (x19 classes (0, 2, 0)) starts a zero-overhead
+    // loop over q + 4 .. q + 0x1C (4-syllable stores ending at q + 0x1C ran, at q + 0x1D did
+    // not); in a kit frame it never exits.  Only that word.
+    if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) {
+        state.zol = .{ .start = state.pc + 4, .end = state.pc + 0x1D };
+        return;
+    }
     // 1072: 078081d5 c40aa800 starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
     // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
     // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
@@ -11497,6 +11504,17 @@ test "a bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     state.p[2] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x478081D0, 0x000101FF });
     try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
+}
+
+test "9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C (mk101)" {
+    var prog: [0x20]u32 = undefined;
+    prog[0..4].* = .{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C };
+    for (4..0x20) |k| prog[k] = 0x40000005;
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.RunawayProgram, runFrom(testing.allocator, &state, &prog, 0, 200));
+    try testing.expectEqual(@as(usize, 4), state.zol.?.start);
+    try testing.expectEqual(@as(usize, 0x1D), state.zol.?.end);
 }
 
 test "078081d5's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
