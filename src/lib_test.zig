@@ -10462,11 +10462,26 @@ test "ptst 5d5e016d clears p7 whatever s8 holds (1295)" {
     }
 }
 
-test "44dfb076 007610b0 e0d60000 writes e7 <- 0xFD83 and s6 <- 0 (mk54)" {
+test "44dfb076 007610b0 e0d60000 writes e7 <- 0xFD83 and s6 <- 0 (1297)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[6] = 0x623;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x44DFB076, 0x007610B0, 0xE0D60000 });
     try testing.expectEqual(@as(u32, 0xFD83), st.e[7]);
     try testing.expectEqual(@as(u32, 0), st.s[6]);
+}
+
+test "28200017 60012d50 61fcb804 repeats R10 times on p10 (1283, provisional)" {
+    for ([_]struct { p10: u8, r5: u32, s1: u32, s3: u32, r10: u32 }{ .{ .p10 = 1, .r5 = 0xC00, .s1 = 0xC80, .s3 = 2, .r10 = 0 }, .{ .p10 = 0, .r5 = 0x400, .s1 = 0x480, .s3 = 0, .r10 = 2 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x480;
+        st.r[10] = 2;
+        st.p[10] = c.p10;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x28200017, 0x60012D50, 0x61FCB804 });
+        try testing.expectEqual(c.r5, st.r[5]);
+        try testing.expectEqual(c.s1, st.s[1]);
+        try testing.expectEqual(c.s3, st.s[3]);
+        try testing.expectEqual(c.r10, st.r[10]);
+    }
 }

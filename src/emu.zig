@@ -784,7 +784,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
-    // mk54: 44dfb076 007610b0 e0d60000 writes e7 <- #h[20:5] = 0xFD83 and s6 <- 0, nothing else,
+    // mk36, mk38-mk41 and a decoder's clean progression (1283): 28200017 60012d50 61fcb804 runs as
+    // its x17sty form (916's store, R5 += 0x400); with p10 set it then repeats R10 times, each pass
+    // adding 0x400 to R5 and s1 and 1 to s3, and leaves R10 = 0 (R10 = 2: R5 += 0xC00, s1 +=
+    // 0x800, s3 += 2).  Provisional: kits with p10 set never ended, so what ends the repeat on
+    // silicon is OPEN.  Only that word.
+    const rep381 = bundle.len == 3 and head == 0x28200017 and bundle[1] == 0x60012D50 and bundle[2] == 0x61FCB804 and state.p[10] != 0;
+    const rep_n: u32 = state.r[10] & 0xFFFF;
+    defer if (rep381) {
+        state.r[5] = (state.r[5] +% 0x400 *% rep_n) & 0xFFFF;
+        state.s[1] = (state.s[1] +% 0x400 *% rep_n) & M24;
+        state.s[3] = (state.s[3] +% rep_n) & M24;
+        state.r[10] = 0;
+    };
+    // 1297: 44dfb076 007610b0 e0d60000 writes e7 <- #h[20:5] = 0xFD83 and s6 <- 0, nothing else,
     // under two seed sets.  Only that word.
     if (bundle.len == 3 and head == 0x44DFB076 and bundle[1] == 0x007610B0 and bundle[2] == 0xE0D60000) {
         state.e[7] = (head >> 5) & 0xFFFF;
