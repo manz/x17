@@ -1255,8 +1255,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // (0, 2, 0)) lets q + 4 .. q + 0x1B run once (a bundle starting there and running past
     // completes; one starting at q + 0x1C does not), then the core stalls: in kits for good
     // (stream fed or not, R8 / e8 / s8 0 or 3, an x02 at the end), while a longer program went on
-    // past it.  What releases it is OPEN; x17 runs on, as that program did.  Only that word.
-    if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) return;
+    // past it.  What releases it is OPEN; x17 runs on, as that program did.  mk105-mk108: the
+    // word itself writes s5 <- s5 + s9, p10 <- 1 and A<2 * S1[2:0] + h[31]> = A11 <- #h[20:5] =
+    // 0x1A1A (the next bundle's X:[A11] load then read that cell), s9 left alone; with it in
+    // front, a longer program's counted jump (1337) ran its full count.  Only that word.
+    if (bundle.len == 4 and head == 0x9C034359 and bundle[1] == 0x00080595 and bundle[2] == 0x52000110 and bundle[3] == 0x0000002C) {
+        state.s[5] = (state.s[5] +% state.s[9]) & M24;
+        state.p[10] = 1;
+        state.setA(11, (head >> 5) & 0xFFFF);
+        return;
+    }
     // 1072: 078081d5 c40aa800 starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
     // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
     // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
