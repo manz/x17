@@ -3627,8 +3627,10 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 
 fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
-    // offset [25:11]: unsigned 15-bit in syllables; pred [29:26]: 4-bit.
-    const off: i32 = @intCast((head >> 11) & 0x7FFF);
+    // offset [25:11] in syllables; pred [29:26]: 4-bit.  1310: the offset is signed: 0x780 jumps
+    // back 0x80 (mk72's kit looped from q - 0x80; an AAC decoder's 0x78E loops back to 0x70E).
+    // Read as sx11([21:11]); widths 8..11 all fit, and [25:22] past them is unmeasured.
+    const off: i32 = @as(i32, @bitCast(((head >> 11) & 0x7FF) << 21)) >> 21;
     const pred_idx: u32 = (head >> 26) & 0xF;
     if (state.p[pred_idx] != 0) state.pending_jmp_offset = off;
 }

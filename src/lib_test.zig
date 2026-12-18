@@ -10677,3 +10677,11 @@ test "x0e loads A<2 * S[3:0]> like ld0e (1309)" {
     try testing.expectEqual(@as(u32, 0x41D), st.readA(12));
     try testing.expectEqual(@as(u32, 0), st.readA(13));
 }
+
+test "br's offset is signed: 0x780 jumps back 0x80 (1310)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[1] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{0x043C0008});
+    try testing.expectEqual(@as(?i32, -0x80), st.pending_jmp_offset);
+}
