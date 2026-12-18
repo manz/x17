@@ -10896,3 +10896,16 @@ test "x14A stores X:[old A] <- s<S[7:4]> as ytst does (1330)" {
     try testing.expectEqual(@as(?u32, 1), st.x_mem.get(0x1497));
     try testing.expectEqual(@as(u32, 0x1498), st.readA(1));
 }
+
+test "x02's Y-side e copy runs without an R destination (1331, mk94)" {
+    for ([_][2]u32{ .{ 0x7E0, 0x1234 }, .{ 0x7E1, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = 0x2EB7;
+        st.e[3] = c[0];
+        try st.putY(testing.allocator, 0x7E0, 0x1234);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x00000008, 0x06806000, 0x18000000, 0x0000C868, 0x30821000 });
+        try testing.expectEqual(c[1], st.e[1]);
+        try testing.expectEqual(c[0], st.e[3]);
+    }
+}

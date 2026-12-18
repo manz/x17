@@ -2139,6 +2139,14 @@ fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
             2 => wrapOnce(state, aguXrEval((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), state.r[(w5 >> 22) & 0xF]), if (aguWraps((w2 >> 22) & 0x1F)) (w3 >> 15) & 0xF else 0),
             else => return RunError.UnknownForm,
         };
+    } else if ((w5 >> 26) & 3 == 0 and w5 >> 30 == 0 and (w5 >> 17) & 1 == 1 and (w1 >> 3) & 0xF != 0 and (w4 >> 2) & 1 == 0) {
+        // 1331 (mk94): 863's e copy of the Y side runs without an R destination too:
+        // 00000002 00000008 06806000 18000000 0000c868 30821000 (R<w3[22:19]> = R0) loaded
+        // e1 <- Y:[e3] (0x1234 / 0).
+        const v = x02YSide(state, bundle) & 0xFFFF;
+        c.yd = v;
+        c.e_dest = (w1 >> 3) & 0xF;
+        c.e_val = v;
     }
     return c;
 }
