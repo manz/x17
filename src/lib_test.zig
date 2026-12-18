@@ -10709,3 +10709,12 @@ test "428215af 20838202 stores Y:[e1] <- the old s4 first (1313, mk77)" {
     try testing.expectEqual(@as(u32, 0x456), st.s[4]);
     try testing.expectEqual(@as(u32, 0x10AD), st.e[2]);
 }
+
+test "an AAC x02 loads e2 with head[26:11] (1314, mk79)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[2] = 0x13BE;
+    st.s[5] = 0x14EC;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00A75C02, 0x20000110, 0x00000000, 0x03000000, 0x40021028, 0xE0020604 });
+    try testing.expectEqual(@as(u32, 0x14EB), st.e[2]);
+}

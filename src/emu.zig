@@ -1596,6 +1596,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const common = try x02Common(state, bundle);
         const handled = try execX02Mode(gpa, state, bundle);
         try common.apply(gpa, state);
+        // 1314 (mk79): 00a75c02 20000110 00000000 03000000 40021028 e0020604 (an AAC decoder's 0x1F60)
+        // also loads e2 <- #head[26:11] = 0x14EB, whatever e2 and s5 held (two seed sets).  Which
+        // field names e2 is OPEN.  Only that word.
+        if (head == 0x00A75C02 and bundle[1] == 0x20000110 and bundle[2] == 0 and bundle[3] == 0x03000000 and
+            bundle[4] == 0x40021028 and bundle[5] == 0xE0020604) state.e[2] = (head >> 11) & 0xFFFF;
         if (handled) return;
     }
     // 1056: 0x1E24 (00000002 40000110 03060000 100309a3 000a1808 00001e00), any p:
