@@ -784,6 +784,22 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e1_imm) {
         state.e[(bundle[1] >> 20) & 0xF] = (head >> 5) & 0xFFFF;
     };
+    // mk58: the ystm pair 30168450 / 90168450 40173000 write e2 <- R4 - 3 / R4 - 9 (x17's ystm read
+    // the old e2), under two seed sets; 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes
+    // s5 <- s5 + s9 and s9 <- 0 (linear seeds fit other pairs too; the accumulate-and-clear is
+    // taken).  Their other slots run as x17 has them.  Only those words.
+    const ystm_r4: ?u32 = if (bundle.len == 2 and bundle[1] == 0x40173000 and head == 0x30168450) 3 else if (bundle.len == 2 and bundle[1] == 0x40173000 and head == 0x90168450) 9 else null;
+    const r4_pre = state.r[4];
+    defer if (ystm_r4) |d| {
+        state.e[2] = (r4_pre -% d) & 0xFFFF;
+    };
+    const w333 = bundle.len == 3 and head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00;
+    const s5_pre = state.s[5];
+    const s9_pre = state.s[9];
+    defer if (w333) {
+        state.s[5] = (s5_pre +% s9_pre) & M24;
+        state.s[9] = 0;
+    };
     // mk57: 0084fc42 00000008 00000000 00200000 02562848 c0024204 also writes e1 <- the value it
     // writes R4 (0x109F under two seed sets); 20001817 68000501 00140066 also sets p9.  Their
     // other slots run as x17 has them.  Only those words.

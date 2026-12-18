@@ -10515,3 +10515,22 @@ test "20001817 68000501 00140066 also sets p9 (mk57)" {
     try testing.expectEqual(@as(u8, 1), st.p[9]);
     try testing.expectEqual(@as(u32, 0x3007), st.e[2]);
 }
+
+test "the ystm pair writes e2 <- R4 - 3 / R4 - 9; 0x333's word also does s5 += s9, s9 <- 0 (mk58)" {
+    for ([_][2]u32{ .{ 0x30168450, 0x3001 }, .{ 0x90168450, 0x2FFB } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[4] = 0x3004;
+        st.e[2] = 0x1020;
+        try emu.executeBundle(testing.allocator, &st, &.{ c[0], 0x40173000 });
+        try testing.expectEqual(c[1], st.e[2]);
+    }
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[5] = 0x523;
+    st.s[9] = 0x923;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 });
+    try testing.expectEqual(@as(u32, 0xE46), st.s[5]);
+    try testing.expectEqual(@as(u32, 0), st.s[9]);
+    try testing.expectEqual(@as(u32, 0x80), st.e[1]);
+}
