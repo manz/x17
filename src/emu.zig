@@ -1324,7 +1324,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         }
         // 891: head class 010 with a class-000 second and S[28:25] = 5 is its own A / s form;
         // ytst keeps the rest.
-        if (head >> 29 == 0b010 and bundle[1] >> 29 == 0 and (bundle[1] >> 25) & 0xF == 5) return execX14A(state, bundle);
+        if (head >> 29 == 0b010 and bundle[1] >> 29 == 0 and (bundle[1] >> 25) & 0xF == 5) return execX14A(gpa, state, bundle);
         if (head & 0xA0000000 == 0) {
             if (bundle[1] >> 29 == 0b100) return execYagu(state, bundle);
             if (bundle[1] >> 30 == 0b11) return execYpair(state, bundle);
@@ -3342,7 +3342,7 @@ fn tstCond(sel: u5, a: u16) bool {
 /// A<head[28:25]> <- #head[20:5] (S[10] = 1; 0 takes R2 instead, OPEN) and s<head[24:21]> <-
 /// sx16 fn S[20:17] of e<S[24:21]>: 0 e, 2 e + 1, 4 e - 1, 8 zero.  Only the measured mux
 /// S[28:25] = 5 with S[31:29] = 0 runs; S[11] = 1 sets p1.  Reads before writes.
-fn execX14A(state: *State, bundle: []const u32) RunError!void {
+fn execX14A(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
     if ((sw >> 25) & 0xF != 5 or sw >> 29 != 0 or (sw >> 10) & 1 == 0) return RunError.UnknownForm;
@@ -3356,6 +3356,13 @@ fn execX14A(state: *State, bundle: []const u32) RunError!void {
     } & 0xFFFF;
     const dest_a: u32 = (h >> 25) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
+    // 1330: ytst's X store (625) runs here too: with S[8] and S[3] set, X:[A<{S[2:0], h[31:30]}>]
+    // <- s<S[7:4]>, the A read before this word's A write (42229314 0a200738 stored s3 = 1 at
+    // X:[old A1] while loading A1 <- #h[20:5]).
+    if ((sw >> 8) & 1 == 1 and (sw >> 3) & 1 == 1) {
+        const ai: u32 = ((sw & 7) << 2) | (h >> 30);
+        state.putX(gpa, state.readA(ai), state.s[(sw >> 4) & 0xF] & M24) catch return RunError.OutOfMemory;
+    }
     if (dest_a != 0) state.setA(dest_a, (h >> 5) & 0xFFFF);
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
     if ((sw >> 11) & 1 == 1) state.p[1] = 1;
