@@ -10669,3 +10669,11 @@ test "yagu loads A<h[29:25]> with its immediate (1308)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x0B000094, 0x8AC00D08 });
     try testing.expectEqual(@as(u32, 4), st.readA(5));
 }
+
+test "x0e loads A<2 * S[3:0]> like ld0e (1309)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1D0083AE, 0x04040006 });
+    try testing.expectEqual(@as(u32, 0x41D), st.readA(12));
+    try testing.expectEqual(@as(u32, 0), st.readA(13));
+}
