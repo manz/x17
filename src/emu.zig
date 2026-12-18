@@ -814,18 +814,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e9_count) {
         state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     };
-    // mk36, mk38-mk41 and a decoder's clean progression (1283): 28200017 60012d50 61fcb804 runs as
-    // its x17sty form (916's store, R5 += 0x400); with p10 set it then repeats R10 times, each pass
-    // adding 0x400 to R5 and s1 and 1 to s3, and leaves R10 = 0 (R10 = 2: R5 += 0xC00, s1 +=
-    // 0x800, s3 += 2).  Provisional: kits with p10 set never ended, so what ends the repeat on
-    // silicon is OPEN.  Only that word.
-    const rep381 = bundle.len == 3 and head == 0x28200017 and bundle[1] == 0x60012D50 and bundle[2] == 0x61FCB804 and state.p[10] != 0;
-    const rep_n: u32 = state.r[10] & 0xFFFF;
-    defer if (rep381) {
-        state.r[5] = (state.r[5] +% 0x400 *% rep_n) & 0xFFFF;
-        state.s[1] = (state.s[1] +% 0x400 *% rep_n) & M24;
-        state.s[3] = (state.s[3] +% rep_n) & M24;
-        state.r[10] = 0;
+    // mk61-mk64 and a decoder's p10 / e9 progression (1283): an x17 with S2[31:24] = 0x61 also jumps
+    // to q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, the jump 1007-1009 measured on
+    // an x17ld row (0x381: -14 on p10, 0x329: -7 on p10); a decoder's loops count e9 into p10 in
+    // their bodies (0x373, 0x322), so the jump runs the body until e9 reaches 0.  Its other slots
+    // run as x17 has them.
+    const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
+    defer if (x17_jump) {
+        const k: u32 = (bundle[1] >> 3) & 0xF;
+        if (k == 0 or state.p[k] != 0) {
+            const f: u32 = (bundle[2] >> 14) & 0x3FF;
+            state.pending_jmp_offset = @as(i32, @bitCast(f << 22)) >> 22;
+        }
     };
     // mk55: 840410f6 00f50300 f7428020 writes s3 <- s11 << 2, e15 <- e10 and A1 <- #h[20:5] =
     // 0x2087, under two seed sets and a decoder's state (s3 = 4 from s11 = 1).  (s10 + s12) << 1

@@ -10471,18 +10471,16 @@ test "44dfb076 007610b0 e0d60000 writes e7 <- 0xFD83 and s6 <- 0 (1297)" {
     try testing.expectEqual(@as(u32, 0), st.s[6]);
 }
 
-test "28200017 60012d50 61fcb804 repeats R10 times on p10 (1283, provisional)" {
-    for ([_]struct { p10: u8, r5: u32, s1: u32, s3: u32, r10: u32 }{ .{ .p10 = 1, .r5 = 0xC00, .s1 = 0xC80, .s3 = 2, .r10 = 0 }, .{ .p10 = 0, .r5 = 0x400, .s1 = 0x480, .s3 = 0, .r10 = 2 } }) |c| {
-        var st = emu.State{};
-        defer st.deinit(testing.allocator);
-        st.s[1] = 0x480;
-        st.r[10] = 2;
-        st.p[10] = c.p10;
-        try emu.executeBundle(testing.allocator, &st, &.{ 0x28200017, 0x60012D50, 0x61FCB804 });
-        try testing.expectEqual(c.r5, st.r[5]);
-        try testing.expectEqual(c.s1, st.s[1]);
-        try testing.expectEqual(c.s3, st.s[3]);
-        try testing.expectEqual(c.r10, st.r[10]);
+test "an x17 with S2[31:23] = 0x0C3 jumps by sx(S2[22:14]) on p<S1[6:3]> (1283)" {
+    for ([_]struct { w: [3]u32, off: i32 }{ .{ .w = .{ 0x28200017, 0x60012D50, 0x61FCB804 }, .off = -14 }, .{ .w = .{ 0x20003017, 0x600105D1, 0x61FE7800 }, .off = -7 } }) |c| {
+        for ([_]u8{ 0, 1 }) |p10| {
+            var st = emu.State{};
+            defer st.deinit(testing.allocator);
+            st.p[10] = p10;
+            st.e[2] = 0x700;
+            try emu.executeBundle(testing.allocator, &st, &c.w);
+            try testing.expectEqual(if (p10 == 1) @as(?i32, c.off) else null, st.pending_jmp_offset);
+        }
     }
 }
 
