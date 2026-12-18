@@ -3181,6 +3181,10 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (y_on) state.putY(gpa, y_addr, y_val) catch return RunError.OutOfMemory;
     if (x_on) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;
     if (r_dest != 0) state.r[r_dest] = r_val;
+    // 1333: 889e1001 00000500 f000c000 20000100 00000000 c0200900 00000000 (an x01) also writes
+    // e1 with the value it writes R1 (silicon e1 0x2EBF -> 0x13C2 beside R1 0 -> 0x13C2).  Its
+    // e fields (w4[12:9], w1[6:3]) are 0: which field names e1 is OPEN.  Only that word.
+    if (r_dest != 0 and std.mem.eql(u32, bundle, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 })) state.e[r_dest] = r_val;
     // 842: this selector makes the rest of the run execute each bundle twice.
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
     // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.

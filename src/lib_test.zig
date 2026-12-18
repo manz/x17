@@ -10950,3 +10950,13 @@ test "an override applies on its arrival, after the skipped ones" {
     try testing.expectEqual(@as(u32, 1), ctx.hits);
     try testing.expectEqual(@as(u32, 0x77), st2.s[2]);
 }
+
+test "an x01 writes e1 with its R1 value (1333)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x2EBF;
+    st.e[2] = 0x13BE;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 });
+    try testing.expectEqual(st.r[1], st.e[1]);
+    try testing.expect(st.r[1] != 0);
+}
