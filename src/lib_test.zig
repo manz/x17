@@ -10923,3 +10923,30 @@ test "a 927 jump word also loads e1 from its head (1332, mk96)" {
         try testing.expectEqual(if (p3 == 1) @as(?i32, 0xE) else null, st.pending_jmp_offset);
     }
 }
+
+test "an override applies on its arrival, after the skipped ones" {
+    const gpa = testing.allocator;
+    const Ctx = struct {
+        hits: u32 = 0,
+        fn f(ctx: *anyopaque, state: *emu.State) void {
+            const c: *@This() = @ptrCast(@alignCast(ctx));
+            c.hits += 1;
+            state.s[2] = 0x77;
+        }
+    };
+    var ctx: Ctx = .{};
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    // q0 ldi s1; q1 nop; q2 jmp back to q0 on p1, delay nops; p1 cleared after two passes.
+    st.override = .{ .at = 1, .skip = 1, .ctx = &ctx, .f = Ctx.f };
+    const prog = [_]u32{ 0x40000005, 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 16);
+    try testing.expectEqual(@as(u32, 0), ctx.hits); // one arrival at q1, skipped
+    try testing.expectEqual(@as(u32, 0), st.s[2]);
+    var st2 = emu.State{};
+    defer st2.deinit(gpa);
+    st2.override = .{ .at = 1, .skip = 0, .ctx = &ctx, .f = Ctx.f };
+    _ = try emu.runFrom(gpa, &st2, &prog, 0, 16);
+    try testing.expectEqual(@as(u32, 1), ctx.hits);
+    try testing.expectEqual(@as(u32, 0x77), st2.s[2]);
+}

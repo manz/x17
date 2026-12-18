@@ -77,6 +77,13 @@ pub const Options = struct {
     /// Registers set after the X / Y writes, before the first packet: a warm engine's state
     /// (fact 1109: a packet's run inherits the last one's registers).
     warm_regs: []const RegSet = &.{},
+    /// `--override-at`: at this decoder q's (override_skip + 1)-th arrival, before it runs, set
+    /// these registers and X / Y words (to restart a comparison from a measured state).
+    override_at: ?usize = null,
+    override_skip: u64 = 0,
+    override_regs: []const RegSet = &.{},
+    override_x: []const host_mod.Param = &.{},
+    override_y: []const host_mod.Param = &.{},
     /// Play the image this many times on one engine: each later track reconfigures the host
     /// and reruns the init passes on the state the last track left (silicon resets only P,
     /// the x17i's X / Y sections and the stream enable, fact 958).
@@ -455,6 +462,17 @@ fn loadData(gpa: std.mem.Allocator, state: *emu.State, prog: []u32, img: *const 
 /// One register a warm start sets: bank 's', 'e', 'r', 'a' or 'p', its index and value.
 pub const RegSet = struct { bank: u8, idx: u8, value: u32 };
 
+const OverrideCtx = struct {
+    gpa: std.mem.Allocator,
+    opts: *const Options,
+    fn apply(ctx: *anyopaque, state: *emu.State) void {
+        const c: *OverrideCtx = @ptrCast(@alignCast(ctx));
+        applyRegs(state, c.opts.override_regs);
+        for (c.opts.override_x) |w| state.hostPutX(c.gpa, w.addr, w.value & 0xFFFFFF) catch {};
+        for (c.opts.override_y) |w| state.hostPutY(c.gpa, w.addr, w.value & 0xFFFF) catch {};
+    }
+};
+
 fn applyRegs(state: *emu.State, regs: []const RegSet) void {
     for (regs) |r| switch (r.bank) {
         's' => state.s[r.idx] = r.value & 0xFFFFFF,
@@ -509,6 +527,9 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     if (opts.poison == null or opts.p_entry != 0) for (1..16) |k| {
         h.state.p[k] = @intCast((opts.p_entry >> @intCast(k)) & 1);
     };
+
+    var ov_ctx: OverrideCtx = .{ .gpa = gpa, .opts = &opts };
+    if (opts.override_at) |q| h.state.override = .{ .at = q, .skip = opts.override_skip, .ctx = &ov_ctx, .f = OverrideCtx.apply };
 
     var res: Result = .{ .pcm = &.{}, .packets = 0, .bundles = 0, .waits = 0, .trap = null };
     defer if (opts.dump) |w| if (res.trap) |t| writeDump(gpa, w, &h.state, t) catch {};
@@ -1732,4 +1753,22 @@ test "play --trace prints the jump a bundle sets and the link a call opens" {
     defer r.deinit(gpa);
     const text = out.written();
     try testing.expect(std.mem.indexOf(u8, text, " jump->0x108") != null);
+}
+
+test "play --override-at sets registers and memory at a q's arrival" {
+    const gpa = testing.allocator;
+    var img = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        ldi s1, #1
+        \\        x17.halt
+    );
+    defer img.deinit(gpa);
+    const regs = [_]RegSet{.{ .bank = 's', .idx = 2, .value = 0x77 }};
+    const xs = [_]host_mod.Param{.{ .addr = 0x10, .value = 0x123 }};
+    var r = try play(gpa, &img, &.{ "a", "b" }, .{ .override_at = decode_entry, .override_skip = 1, .override_regs = &regs, .override_x = &xs, .stop_at = decode_entry, .stop_skip = 1 });
+    defer r.deinit(gpa);
+    const t = r.trap orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(?usize, 1), t.packet);
 }

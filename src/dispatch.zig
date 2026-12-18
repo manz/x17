@@ -508,6 +508,9 @@ const play_params = clap.parseParamsComptime(
     \\    --restart-each       every packet's run enters at the arm entry on its own packet; the --packet-end-at wait ends it
     \\    --warm-host <str>    a 64 KiB mode-0 host view of X and Y (0x22030000..) written before the first packet, before -x / -y
     \\    --warm-regs <str>    JSON {"regs": {"s1": .., "e2": .., "A3": .., "R4": .., "p": "p1..p15 bits"}} set before the first packet
+    \\    --override-at <usize> with --override: apply it before the bundle at this decoder q runs
+    \\    --override-skip <usize> with --override-at: run through this many arrivals first
+    \\    --override <str>     JSON as --warm-regs, plus optional "x" / "y": {"ADDR": VALUE} words
     \\    --profile <usize>    print the decoder's hot list, N rows per table: packets, P use, functions, blocks, bundles
     \\    --slots <usize>      probe what each decoder bundle reads and writes; print N rows of nops to drop, delay slots to fill, pointer steps to carry and neighbours to pair
     \\    --debug <str>        sidecar for --profile and --slots labels and lines (default: the image path with .json)
@@ -564,6 +567,31 @@ fn readWarmRegs(gpa: std.mem.Allocator, path: []const u8, list: *std.ArrayList(p
     }
 }
 
+/// `--override`'s optional "x" / "y" objects: {"ADDR": VALUE}, ADDR decimal or 0x-hex.
+fn readOverrideMem(gpa: std.mem.Allocator, path: []const u8, xs: *std.ArrayList(host_mod.Param), ys: *std.ArrayList(host_mod.Param), out: *Writer) !void {
+    const bytes = try readFileMax(gpa, path, 64 * 1024 * 1024);
+    defer gpa.free(bytes);
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, bytes, .{});
+    defer parsed.deinit();
+    if (parsed.value != .object) return;
+    for ([_]struct { key: []const u8, list: *std.ArrayList(host_mod.Param) }{ .{ .key = "x", .list = xs }, .{ .key = "y", .list = ys } }) |m| {
+        const v = parsed.value.object.get(m.key) orelse continue;
+        if (v != .object) {
+            try out.print("play: --override: \"{s}\" is not an object\n", .{m.key});
+            return error.InvalidArgument;
+        }
+        var it = v.object.iterator();
+        while (it.next()) |kv| {
+            const addr = std.fmt.parseInt(u32, kv.key_ptr.*, 0) catch {
+                try out.print("play: --override: bad address '{s}'\n", .{kv.key_ptr.*});
+                return error.InvalidArgument;
+            };
+            if (kv.value_ptr.* != .integer) return error.InvalidArgument;
+            try m.list.append(gpa, .{ .addr = addr, .value = @intCast(kv.value_ptr.integer & 0xFFFFFF) });
+        }
+    }
+}
+
 fn appendPreload(gpa: std.mem.Allocator, list: *std.ArrayList(host_mod.Param), s: []const u8, flag: []const u8, out: *Writer) !void {
     const eq = std.mem.indexOfScalar(u8, s, '=') orelse {
         try out.print("play: bad {s} '{s}', want BASE=FILE\n", .{ flag, s });
@@ -608,7 +636,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--override-at Q --override FILE [--override-skip K]] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -645,6 +673,20 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var regs: std.ArrayList(play_mod.RegSet) = .empty;
     defer regs.deinit(gpa);
     if (parsed.args.@"warm-regs") |path| try readWarmRegs(gpa, path, &regs, out);
+    var ov_regs: std.ArrayList(play_mod.RegSet) = .empty;
+    defer ov_regs.deinit(gpa);
+    var ov_x: std.ArrayList(host_mod.Param) = .empty;
+    defer ov_x.deinit(gpa);
+    var ov_y: std.ArrayList(host_mod.Param) = .empty;
+    defer ov_y.deinit(gpa);
+    if (parsed.args.override) |path| {
+        try readWarmRegs(gpa, path, &ov_regs, out);
+        try readOverrideMem(gpa, path, &ov_x, &ov_y, out);
+    }
+    if ((parsed.args.override != null) != (parsed.args.@"override-at" != null)) {
+        try out.writeAll("play: --override and --override-at go together\n");
+        return error.InvalidArgument;
+    }
     for (parsed.args.@"preload-y") |s| try appendPreload(gpa, &writes, s, "--preload-y", out);
     for (parsed.args.y) |s| try writes.append(gpa, parseYWrite(s) orelse {
         try out.print("play: bad -y '{s}', want ADDR=VALUE\n", .{s});
@@ -740,6 +782,11 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .configure_arm = parsed.args.@"configure-arm" != 0,
         .restart_each = parsed.args.@"restart-each" != 0,
         .warm_regs = regs.items,
+        .override_at = parsed.args.@"override-at",
+        .override_skip = parsed.args.@"override-skip" orelse 0,
+        .override_regs = ov_regs.items,
+        .override_x = ov_x.items,
+        .override_y = ov_y.items,
         .profile = if (parsed.args.profile != null) &prof else null,
         .slots = if (parsed.args.slots != null) &an else null,
     });
