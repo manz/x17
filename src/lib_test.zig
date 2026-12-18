@@ -10567,3 +10567,15 @@ test "c40289d6 13004000 8000000c writes e1 as well as R8 (mk60)" {
     try testing.expectEqual(@as(u32, 0x144E), st.e[1]);
     try testing.expectEqual(@as(u32, 0x144E), st.r[8]);
 }
+
+test "three words load A1 <- head[20:5] and clear one s (mk65)" {
+    for ([_][4]u32{ .{ 0x42029050, 0x60248100, 0x1482, 2 }, .{ 0x42029030, 0x60248080, 0x1481, 1 }, .{ 0x42029070, 0x60248180, 0x1483, 3 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(1, 0x1237);
+        st.s[c[3]] = 0x555;
+        try emu.executeBundle(testing.allocator, &st, &.{ c[0], c[1] });
+        try testing.expectEqual(c[2], st.readA(1));
+        try testing.expectEqual(@as(u32, 0), st.s[c[3]]);
+    }
+}

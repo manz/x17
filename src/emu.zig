@@ -1200,6 +1200,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.e[3] = (state.r[2] +% 0x1E00) & 0xFFFF;
             return;
         }
+        // mk65: 42029050 / 42029030 / 42029070 with 60248100 / 60248080 / 60248180 load A<h[29:25]> =
+        // A1 <- #h[20:5] (0x1482 / 0x1481 / 0x1483, whatever A1 held) and clear s<S2[8:7]> (s2 / s1 /
+        // s3), nothing else.  Only those three words.
+        if ((head == 0x42029050 and bundle[1] == 0x60248100) or (head == 0x42029030 and bundle[1] == 0x60248080) or
+            (head == 0x42029070 and bundle[1] == 0x60248180))
+        {
+            state.setA((head >> 25) & 0x1F, (head >> 5) & 0xFFFF);
+            state.s[(bundle[1] >> 7) & 3] = 0;
+            return;
+        }
         // 1272: two words measured whole, any p: 00200010 60848030 (a class-011 pair) leaves
         // s1 = 0 and e6 = 0; 00000010 a0062220 (class-101 agu10r) leaves e1 = old e1 - 1.
         if (head == 0x00200010 and bundle[1] == 0x60848030) {
