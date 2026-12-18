@@ -6997,6 +6997,9 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         }
         state.e[2] = 0x108E;
         state.s[1] = 1;
+        // 1324: the last follower (00200030 64460800) is 1021's pair: R1 <- Y:[e2] beside the
+        // s1 write (a decoder's R1 0 -> 4 = Y:0x108E across it on silicon).
+        state.r[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
         // 1284: the cycle ends with p1 clear (a decoder's p1 1 -> 0 across it on silicon).
         state.p[1] = 0;
         // 1272: the first follower steps e1 down (its effect alone, mk25).

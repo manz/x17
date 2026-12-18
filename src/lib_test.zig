@@ -10153,6 +10153,7 @@ test "a k = 1 stop under p1 followed by 1259's four words stores four times and 
         st.p[12] = p12;
         st.e[2] = 0x7E0;
         st.s[1] = 0x1234;
+        try st.putY(gpa, 0x108E, 4);
         const prog = [_]u32{
             0x00000017, 0x20010109, 0x60003800, // the stop, k = 1
             0x00000010, 0xA0062220, 0x40000005,
@@ -10171,6 +10172,7 @@ test "a k = 1 stop under p1 followed by 1259's four words stores four times and 
         try testing.expect(st.halted);
         try testing.expectEqual(@as(?usize, null), st.spin_at);
         try testing.expectEqual(@as(u8, 0), st.p[1]); // 1284
+        try testing.expectEqual(@as(u32, 4), st.r[1]); // 1324: R1 <- Y:[0x108E]
     }
 }
 
