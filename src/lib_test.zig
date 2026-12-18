@@ -10662,3 +10662,10 @@ test "pair with S[6:3] = 0 loads s<h[24:21]> from X through the old A (1307)" {
     try testing.expectEqual(@as(u32, 0x500E), st.s[1]);
     try testing.expectEqual(@as(u32, 0x1D3), st.readA(5));
 }
+
+test "yagu loads A<h[29:25]> with its immediate (1308)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0B000094, 0x8AC00D08 });
+    try testing.expectEqual(@as(u32, 4), st.readA(5));
+}

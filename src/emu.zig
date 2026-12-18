@@ -3108,6 +3108,10 @@ fn execYagu(state: *State, bundle: []const u32) RunError!void {
     }
     state.e[k] = v;
     if (sw & 0xF != 0) state.r[sw & 0xF] = v;
+    // 1308: A<h[29:25]> <- #h[20:5], 1305's pair field (an MP3 decoder's 0x2B7, 0b000094
+    // 8ac00d08: A5 <- 4).  A0 is left out: unmeasured.
+    const a_dest: u32 = (h >> 25) & 0x1F;
+    if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
 }
 
 /// ypair, low5 0x14 with a class-11x second and S[25] (fact 105):
