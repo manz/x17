@@ -10461,3 +10461,12 @@ test "ptst 5d5e016d clears p7 whatever s8 holds (1295)" {
         try testing.expectEqual(@as(u8, 0), st.p[7]);
     }
 }
+
+test "44dfb076 007610b0 e0d60000 writes e7 <- 0xFD83 and s6 <- 0 (mk54)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[6] = 0x623;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x44DFB076, 0x007610B0, 0xE0D60000 });
+    try testing.expectEqual(@as(u32, 0xFD83), st.e[7]);
+    try testing.expectEqual(@as(u32, 0), st.s[6]);
+}
