@@ -10812,3 +10812,10 @@ test "x03 mode 1 with no counter destination jumps like mode 0 (1322, mk85)" {
         try testing.expectEqual(if (p1 == 1) @as(?i32, 0x1A) else null, st.pending_jmp_offset);
     }
 }
+
+test "AAC 0x455 sets p4 (1323)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1C629618, 0x08010A42, 0xC0030082, 0x06000001 });
+    try testing.expectEqual(@as(u8, 1), st.p[4]);
+}

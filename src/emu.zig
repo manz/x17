@@ -829,6 +829,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[6] = (state.e[6] +% extra) & 0xFFFF;
         state.e[11] = (state.e[11] -% extra) & 0xFFFF;
     };
+    // 1323: 1c629618 08010a42 c0030082 06000001 (an AAC decoder's 0x455) writes p4 <- 1 from all-zero
+    // and seeded registers, p all 0 and all 1, p1..p3 untouched; x17's slots changed nothing.  It
+    // may be a compare true in every measured frame: OPEN.  Only that word.
+    const x18_p4 = bundle.len == 4 and head == 0x1C629618 and bundle[1] == 0x08010A42 and bundle[2] == 0xC0030082 and bundle[3] == 0x06000001;
+    defer if (x18_p4) {
+        state.p[4] = 1;
+    };
     // mk67: 00000018 48800010 000380c4 04000001 (e1 -= 1, e2 += 1) also writes p1 <- (new e1 > 0,
     // signed 16): set from e1 = 2, clear from 1 and 0.  Its other slots run as x17 has them.
     const x18_cnt = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0x48800010 and bundle[2] == 0x000380C4 and bundle[3] == 0x04000001;
