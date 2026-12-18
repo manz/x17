@@ -60,6 +60,8 @@ pub const State = struct {
     /// bundles (fact 94): the jmp bundle sets delay = 2, the two
     /// following bundles run, then i jumps to `jump_target`.
     jump_delay: u8 = 0,
+    /// 1325: the pending jump runs one delay bundle, not two.
+    jump_one_slot: bool = false,
     jump_target: usize = 0,
     /// Set by a jmp/br/bcc instruction to request a jump.  Measured in
     /// syllables relative to the jmp bundle's own syllable position; null
@@ -1735,6 +1737,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     if (low5 == 0x03 and bundle.len >= 6) {
         try x03CondJump(state, bundle);
+        // 1325: 0d5001c3 00240040 18190000 00000000 00000000 80008030 (jump +9 on p2 set) runs one
+        // delay bundle when taken: of the two bundles after it, only the first ran in a kit with
+        // p all 1, both with p all 0.  Only that word.
+        if (state.pending_jmp_offset != null and bundle[0] == 0x0D5001C3 and bundle[1] == 0x00240040 and
+            bundle[2] == 0x18190000 and bundle[3] == 0 and bundle[4] == 0 and bundle[5] == 0x80008030) state.jump_one_slot = true;
         try x03RYRead(state, bundle);
         const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
         if (w4_mode == 5) {
@@ -8656,7 +8663,8 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             // delay slots stops first); it is checked there.
             if (target_i64 < 0) return RunError.UnknownBundleLength;
             state.jump_target = @intCast(target_i64);
-            state.jump_delay = 2;
+            state.jump_delay = if (state.jump_one_slot) 1 else 2;
+            state.jump_one_slot = false;
             state.pending_jmp_offset = null;
         } else if (state.jump_delay > 0) {
             state.jump_delay -= 1;
