@@ -797,6 +797,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[3] = (state.s[3] +% rep_n) & M24;
         state.r[10] = 0;
     };
+    // mk56: 20004017 28002500 00001400 writes s5 <- R12 and R4 <- R12 and nothing else, under two
+    // seed sets.  Only that word.
+    if (bundle.len == 3 and head == 0x20004017 and bundle[1] == 0x28002500 and bundle[2] == 0x00001400) {
+        const r12 = state.r[12];
+        state.s[5] = r12;
+        state.r[4] = r12;
+        return;
+    }
     // mk55: 840410f6 00f50300 f7428020 writes s3 <- s11 << 2, e15 <- e10 and A1 <- #h[20:5] =
     // 0x2087, under two seed sets and a decoder's state (s3 = 4 from s11 = 1).  (s10 + s12) << 1
     // fits the same three points; s11 << 2 is taken as the simpler.  Only that word.
