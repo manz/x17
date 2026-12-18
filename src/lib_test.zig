@@ -10591,3 +10591,14 @@ test "the x03 at 0x67C clears p1, R3 <- e1, e9 <- e5 - 1 (mk66)" {
     try testing.expectEqual(@as(u32, 0x7F8), st.r[3]);
     try testing.expectEqual(@as(u32, 0x104F), st.e[9]);
 }
+
+test "00000018 48800010 000380c4 04000001 counts e1 into p1 (mk67)" {
+    for ([_][3]u32{ .{ 2, 1, 1 }, .{ 1, 0, 0 }, .{ 0, 0xFFFF, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000018, 0x48800010, 0x000380C4, 0x04000001 });
+        try testing.expectEqual(c[1], st.e[1]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[1]);
+    }
+}

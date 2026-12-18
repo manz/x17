@@ -814,6 +814,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (e9_count) {
         state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     };
+    // mk67: 00000018 48800010 000380c4 04000001 (e1 -= 1, e2 += 1) also writes p1 <- (new e1 > 0,
+    // signed 16): set from e1 = 2, clear from 1 and 0.  Its other slots run as x17 has them.
+    const x18_cnt = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0x48800010 and bundle[2] == 0x000380C4 and bundle[3] == 0x04000001;
+    defer if (x18_cnt) {
+        state.p[1] = @intFromBool(sx16(state.e[1]) > 0);
+    };
     // mk66: 80000003 20000009 07402000 8a980008 0000c004 041c0100 also writes p1 <- 0, R3 <- e1 and
     // e9 <- e5 - 1, reading the old values (two seed sets, p all 1 and all 0).  Its other slots run
     // as x17 has them.  Only that word.
