@@ -10886,3 +10886,13 @@ test "op 0x22 at m 2 into s0 waits on an empty stream (1329)" {
     try emu.executeBundle(testing.allocator, &st, &.{0x41085445});
     try testing.expect(!st.stream_starved);
 }
+
+test "x14A stores X:[old A] <- s<S[7:4]> as ytst does (1330)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(1, 0x1497);
+    st.s[3] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x42229314, 0x0A200738 });
+    try testing.expectEqual(@as(?u32, 1), st.x_mem.get(0x1497));
+    try testing.expectEqual(@as(u32, 0x1498), st.readA(1));
+}
