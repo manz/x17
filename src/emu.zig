@@ -60,6 +60,10 @@ pub const State = struct {
     /// bundles (fact 94): the jmp bundle sets delay = 2, the two
     /// following bundles run, then i jumps to `jump_target`.
     jump_delay: u8 = 0,
+    /// 1326: 649's A0 latch, the previous bundle's result as a tst of A0 reads it; set only by
+    /// the words measured to feed it.
+    a0_now: u32 = 0,
+    a0_prev: u32 = 0,
     /// 1325: the pending jump runs one delay bundle, not two.
     jump_one_slot: bool = false,
     jump_target: usize = 0,
@@ -766,6 +770,8 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 2026-11-06: lda A0 then a readback gives 0; an x19mac A0 source reads 0).
     state.setA(0, 0);
     defer state.setA(0, 0);
+    state.a0_prev = state.a0_now;
+    state.a0_now = 0;
     const head = bundle[0];
     state.xd_pre = state.xd;
     state.x_read_last = state.x_read_now;
@@ -830,6 +836,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const extra: u32 = @intCast(x18_rep_n - 1);
         state.e[6] = (state.e[6] +% extra) & 0xFFFF;
         state.e[11] = (state.e[11] -% extra) & 0xFFFF;
+    };
+    // 1326: a0200017 60300002 80202004 also writes s1 <- R1 + 3 (R1 = 0 / 0x11 / 0x30 gave 3 /
+    // 0x14 / 0x33; no other register moved it), and A0 reads that result afterwards (649's latch:
+    // a following tst of A0 - 2 gave p9 = 0 with s1 = 0x14).  The 3's field is OPEN.  Only that
+    // word.
+    const s1_r1p3 = bundle.len == 3 and head == 0xA0200017 and bundle[1] == 0x60300002 and bundle[2] == 0x80202004;
+    const s1_r1p3_v: u32 = (state.r[1] +% 3) & M24;
+    defer if (s1_r1p3) {
+        state.s[1] = s1_r1p3_v;
+        state.a0_now = s1_r1p3_v & 0xFFFF;
     };
     // 1323: 1c629618 08010a42 c0030082 06000001 writes p4 <- 1 from all-zero and
     // seeded registers, p all 0 and all 1, p1..p3 untouched; x17's slots changed nothing.  It
@@ -3291,7 +3307,9 @@ fn execTst(state: *State, bundle: []const u32) RunError!void {
     const sel: u5 = @intCast((h >> 21) & 0x1F);
     if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
     const k: u32 = (bundle[1] >> 3) & 7;
-    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(state.readA(hk) -% k)));
+    // 1326: A0 here is 649's latch of the previous bundle's result (0 unless a measured word set it).
+    const a: u32 = if (hk == 0) state.a0_prev else state.readA(hk);
+    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(a -% k)));
 }
 
 /// Fact 375's 32 conditions on a 16-bit signed v; the +1 / -1 forms wrap at 16 bits.
