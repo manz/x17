@@ -820,12 +820,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (x02_31c) {
         state.e[1] = state.r[4] & 0xFFFF;
     };
-    // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).  1327:
-    // s9 takes the same value (silicon s9 0xFFFF -> 0x144E beside R8 0 -> 0x144E; x17 wrote 0).
+    // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).  Its s9
+    // stays as x17 has it: 1327's s9 <- 0x144E was a probe reading e1 through s9 (a later probe
+    // that keeps s9 saw 1 -> 0 here).
     const w367 = bundle.len == 3 and head == 0xC40289D6 and bundle[1] == 0x13004000 and bundle[2] == 0x8000000C;
     defer if (w367) {
         state.e[1] = state.r[8] & 0xFFFF;
-        state.s[9] = state.r[8] & 0xFFFF;
     };
     const e9_count = bundle.len == 3 and bundle[2] == 0x00140066 and
         ((head == 0x20001817 and bundle[1] == 0x68000501) or (head == 0x40041817 and bundle[1] == 0x68000581));
@@ -1255,7 +1255,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // (0, 2, 0)) lets q + 4 .. q + 0x1B run once (a bundle starting there and running past
     // completes; one starting at q + 0x1C does not), then the core stalls: in kits for good
     // (stream fed or not, R8 / e8 / s8 0 or 3, an x02 at the end), while a longer program went on
-    // past it.  What releases it is OPEN; x17 runs on, as that program did.  mk105-mk108: the
+    // past it.  What releases it is OPEN; x17 runs on, as that program did.  1340 (mk105-mk109): the
     // word itself writes s5 <- s5 + s9, p10 <- 1 and A<2 * S1[2:0] + h[31]> = A11 <- #h[20:5] =
     // 0x1A1A (the next bundle's X:[A11] load then read that cell), s9 left alone; with it in
     // front, a longer program's counted jump (1337) ran its full count.  Only that word.

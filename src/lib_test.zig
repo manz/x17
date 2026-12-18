@@ -10577,10 +10577,11 @@ test "c40289d6 13004000 8000000c writes e1 as well as R8 (mk60)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.e[1] = 0x7F8;
+    st.s[9] = 1;
     try emu.executeBundle(testing.allocator, &st, &.{ 0xC40289D6, 0x13004000, 0x8000000C });
     try testing.expectEqual(@as(u32, 0x144E), st.e[1]);
     try testing.expectEqual(@as(u32, 0x144E), st.r[8]);
-    try testing.expectEqual(@as(u32, 0x144E), st.s[9]); // 1327
+    try testing.expectEqual(@as(u32, 0), st.s[9]); // silicon 1 -> 0 (1327's 0x144E was e1)
 }
 
 test "three words load A1 <- head[20:5] and clear one s (mk65)" {
@@ -11011,7 +11012,7 @@ test "1d201016 00145590 ea1a2b00 adds s9 into s5 and loads s9 from X:[A11] (mk58
     try testing.expectEqual(@as(u32, 0x80), st.e[1]);
 }
 
-test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (mk105-mk108)" {
+test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (1340, mk105-mk109)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[5] = 0x263DD;
