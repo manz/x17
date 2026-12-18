@@ -10762,3 +10762,15 @@ test "AAC 0x823 sets p1 (1318)" {
     try testing.expectEqual(@as(u8, 1), st.p[1]);
     try testing.expectEqual(@as(u32, 0x1030), st.s[5]);
 }
+
+test "st.y's R copy reads R<head[28:25]> (1319)" {
+    for ([_][2]u32{ .{ 0x2CC5DA8F, 6 }, .{ 0x38C5DA6F, 12 }, .{ 0x36C5DA4F, 11 }, .{ 0x22C5DA2F, 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        for (1..16) |k| st.r[k] = @intCast(0x100 + k);
+        st.s[6] = 0x77;
+        st.e[1] = 0x2ED4;
+        try emu.executeBundle(testing.allocator, &st, &.{ c[0], 0x20C38202 });
+        try testing.expectEqual(0x100 + c[1], st.s[6]);
+    }
+}

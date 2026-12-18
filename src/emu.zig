@@ -6625,12 +6625,13 @@ fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const w = bundle[1];
         // 935: with S[3:0] = 4 and S[9] = 0 (0x1F5B), s<head[24:21]> <- e<S[8:5]> as it stood
         // before the bundle.  Other S[3:0] values give other words (OPEN, not modelled).
-        // 989: S[3:0] = 2 with S[9] = 1 and S[8:5] = 0 (0x13BA, head[24:21] = 6) copies R6, as
-        // it stood before the bundle; whether R's index follows the s dest is unmeasured.
+        // 989: S[3:0] = 2 with S[9] = 1 and S[8:5] = 0 (0x13BA, head[24:21] = 6) copies an R, as
+        // it stood before the bundle.  1319: the R is R<head[28:25]> (an AAC store chain's four
+        // heads gave R6, R12, R11, R1 into s6), not the s dest's index.
         const s_copy: ?u32 = if (w >> 29 == 1 and w & 0xF == 4 and (w >> 9) & 1 == 0)
             state.e[(w >> 5) & 0xF]
-        else if (w >> 29 == 1 and w & 0x3EF == 0x202 and (head >> 21) & 0xF == 6)
-            state.r[6]
+        else if (w >> 29 == 1 and w & 0x3EF == 0x202)
+            state.r[(head >> 25) & 0xF]
         else
             null;
         defer if (s_copy) |v| {
