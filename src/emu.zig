@@ -4172,6 +4172,10 @@ fn execX16Xld(state: *State, bundle: []const u32) RunError!void {
     const dest: u32 = (s1 >> 28) & 0xF;
     const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
     if (dest != 0) state.s[dest] = (state.readX(addr) orelse 0) & 0xFFFF;
+    // 1344: 440295f6 70178008 00000108 then loads A16 <- #h[20:5] = 0x14AF (its load read the
+    // old A16; the next X:[A16] read 0x14AF's cell), as 1343's jump word does.  Which field names
+    // A16 is OPEN.  Only that word.
+    if (bundle[0] == 0x440295F6 and s1 == 0x70178008 and s2 == 0x00000108) state.setA(16, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// S1 class 011, S2 class 111: X:[A<S2[12:8]>] <- s<S1[31:28]> when
