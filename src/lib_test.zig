@@ -11090,3 +11090,17 @@ test "x19agu loads A<{w1[2:0], h[31]}> <- #h[20:5] while w1[3] = 0 (1346)" {
     try testing.expectEqual(@as(u32, 0), st.a[11]);
     try testing.expectEqual(@as(u32, 0x2EC0), st.s[6]);
 }
+
+test "xld10 with S[6:3] = 0 loads A<h[29:25]> <- #h[20:5] after its load (1347)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(4, 0x14A9);
+    try st.putX(testing.allocator, 0x14A9, 7);
+    try st.putX(testing.allocator, 0x14AA, 4);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08029550, 0x60248281 });
+    try testing.expectEqual(@as(u32, 7), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x14AA), st.a[4]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08029570, 0x60248181 });
+    try testing.expectEqual(@as(u32, 4), st.s[3]);
+    try testing.expectEqual(@as(u32, 0x14AB), st.a[4]);
+}
