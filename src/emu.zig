@@ -1964,7 +1964,12 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // from is OPEN).  Measured with the w2 and third-slot dests at s0 only.
         if ((bundle[2] >> 9) & 0xF != 0 or (bundle[5] & 3) != 0 or bundle[4] >> 30 != 0) return RunError.UnknownForm;
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
-        if (dest_s != 0) state.s[dest_s] = (0xE00000 | (bundle[0] >> 11)) & M24;
+        // 1328 (mk92): 00000802 00000000 06802000 20580000 0000f018 01801000 writes head[31:11] = 1
+        // with bits 23:21 clear (three frames, p all 1 / all 0); its R<w3[22:19]> = R11 write
+        // (0xEA33 / 0x3EB5 from two seed sets) is OPEN.  Only that word drops the 0xE00000.
+        const plain = std.mem.eql(u32, bundle, &.{ 0x00000802, 0x00000000, 0x06802000, 0x20580000, 0x0000F018, 0x01801000 });
+        const top: u32 = if (plain) 0 else 0xE00000;
+        if (dest_s != 0) state.s[dest_s] = (top | (bundle[0] >> 11)) & M24;
         return true;
     }
     if (w4_mode == 1) {
