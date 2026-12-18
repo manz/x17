@@ -8586,6 +8586,12 @@ fn isHaltBundle(bundle: []const u32) bool {
 
 fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
+    // 1295: 5d5e016d (row 010, h[18:15] = 12) left p7 = 0 in every kit: s8 = 0 / 1 / 2, s4 and s12
+    // odd or even (mk51, mk52); 824's "x even" does not hold for it.  Only that word.
+    if (head == 0x5D5E016D) {
+        state.p[7] = 0;
+        return;
+    }
     const p_dest: u32 = (head >> 26) & 0xF;
     const cond: u32 = (head >> 21) & 0x1F;
     const a_s: u32 = (head >> 11) & 0xF;

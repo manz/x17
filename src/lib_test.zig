@@ -10450,3 +10450,14 @@ test "an x16 jump with S1[27:24] = 0 takes its p from S1[6:3]: 9c000016 00180033
         try testing.expectEqual(c.off, st.pending_jmp_offset);
     }
 }
+
+test "ptst 5d5e016d clears p7 whatever s8 holds (1295)" {
+    for ([_]u32{ 0, 1, 2 }) |s8| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[8] = s8;
+        st.p[7] = 1;
+        try emu.executeBundle(testing.allocator, &st, &.{0x5D5E016D});
+        try testing.expectEqual(@as(u8, 0), st.p[7]);
+    }
+}
