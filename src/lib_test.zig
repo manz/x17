@@ -10909,3 +10909,17 @@ test "x02's Y-side e copy runs without an R destination (1331, mk94)" {
         try testing.expectEqual(c[0], st.e[3]);
     }
 }
+
+test "a 927 jump word also loads e1 from its head (1332, mk96)" {
+    for ([_]u8{ 0, 1 }) |p3| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = 0x111;
+        st.e[2] = 0x222;
+        st.p[3] = p3;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x80A5D7F7, 0x00FC0003, 0x84013108 });
+        try testing.expectEqual(@as(u32, 0x2EBF), st.e[1]);
+        try testing.expectEqual(@as(u32, 0x222), st.e[2]);
+        try testing.expectEqual(if (p3 == 1) @as(?i32, 0xE) else null, st.pending_jmp_offset);
+    }
+}
