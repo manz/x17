@@ -1712,11 +1712,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         return;
     }
     // 1127, 1129: 0x6BB jumps to q + 0x123B (w1[30:18], relative: W 0x2000 and 0x2100 both)
-    // and loads e6 <- 0x4453 whatever W and s1 hold (source OPEN); nothing else moves.  Its
+    // and loads e6, nothing else moving.  1321: e6 <- R2 + 0x1451 (1127's 0x4453 was the R2
+    // seed 0x3002 + 0x1451; all-zero registers give 0x1451, as silicon's decoder shows).  Its
     // delay slots are unmeasured: fact 94's two.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 })) {
         state.pending_jmp_offset = 0x123B;
-        state.e[6] = 0x4453;
+        state.e[6] = (state.r[2] +% 0x1451) & 0xFFFF;
         return;
     }
     // 1110, 1111: 0x155F jumps to q - 10 on p7 (the x03 layout) and sets e9 <- e2 + R6,
@@ -11017,9 +11018,14 @@ test "0x6BB jumps +0x123B loading e6, 0x6ED jumps -5 on p2 with e2 - R2 (facts 1
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[6] = 0x1060;
+    state.r[2] = 0x3002;
     try executeBundle(testing.allocator, &state, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 });
     try testing.expectEqual(@as(?i32, 0x123B), state.pending_jmp_offset);
-    try testing.expectEqual(@as(u32, 0x4453), state.e[6]);
+    try testing.expectEqual(@as(u32, 0x4453), state.e[6]); // 1127's seeded frame: R2 + 0x1451
+    var z = State{};
+    defer z.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &z, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 });
+    try testing.expectEqual(@as(u32, 0x1451), z.e[6]); // 1321
     var b = State{};
     defer b.deinit(testing.allocator);
     b.e[2] = 0x1020;
