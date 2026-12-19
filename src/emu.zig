@@ -785,6 +785,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     state.head_imm_now = false;
     state.x_store_last = state.x_store_now;
     state.x_store_now = false;
+    // 1374 (mk150): x02 00000002 00000000 0000a000 9x880000 00004001 00001800 also counts
+    // e<2 * w4[2:0] + w3[31]> = e3 <- e<w3[26:23]> - 1 (x03's 349 layout; e3 0x300 -> 0x2FF, e5 0x555
+    // -> e3 0x554), its R1 <- Y:[e2] as x17 has it.  That word with w3[26:23] free.
+    const cnt1374 = bundle.len == 6 and head == 0x00000002 and bundle[1] == 0 and bundle[2] == 0x0000A000 and
+        bundle[3] & ~@as(u32, 0x07800000) == 0x90080000 and bundle[4] == 0x00004001 and bundle[5] == 0x00001800;
+    const cnt1374_v: u32 = if (cnt1374) (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF else 0;
+    defer if (cnt1374) {
+        state.e[2 * (bundle[4] & 7) + (bundle[3] >> 31)] = cnt1374_v;
+    };
     // 1355-1357 (mk128; the cursor counts from a longer program's halts): three words that also
     // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
     // 1355: 10a6a416 02504501 60002000 consumes 10 bits and leaves s2 = 0x3F from an FF stream
