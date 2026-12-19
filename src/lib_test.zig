@@ -11148,3 +11148,12 @@ test "30a72404's x04 jump: e4 <- R6 + #h[26:11], s7 / R6 <- Y:[e1], e1 kept (135
         try testing.expectEqual(@as(u32, 0x1111), st.r[6]);
     }
 }
+
+test "30a72404's x04 jump reads 8 stream bits into s6 (1354, mk126)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.stream_on = true;
+    try st.stream.appendSlice(testing.allocator, &.{ 0x12, 0x34 });
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x30A72404, 0x00A0051A, 0x10000000, 0x08300000, 0x80000838, 0x3300001D });
+    try testing.expectEqual(@as(u32, 0x12), st.s[6]);
+}
