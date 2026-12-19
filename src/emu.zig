@@ -9596,8 +9596,8 @@ fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // old s1 to the old e5, as 1363).
     if ((w1 >> 15) & 3 == 3) {
         const src: u32 = (w1 >> 21) & 0x1F;
-        if (src > 15) return RunError.UnknownForm;
-        state.putY(gpa, state.e[(w1 >> 17) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
+        // A source past s15 (b820100f 2a2bed24: 17) is unmeasured: no store, as before 1378.
+        if (src <= 15) state.putY(gpa, state.e[(w1 >> 17) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
     }
     const p_dest: u32 = (w1 >> 25) & 0xF;
     if (p_dest != 0) {
