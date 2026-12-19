@@ -4638,9 +4638,11 @@ fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const x_e: u32 = (s1 >> 21) & 0xF;
     const y_r: u32 = (s1 >> 13) & 0xF;
     const fn_op: u32 = (s1 >> 17) & 0xF;
-    if (dest_e != 0) state.e[dest_e] = imm;
+    // 1373: x is read before the bundle's e write (0005da93 284cc500: e2 <- #0x2ED4 and R4 <- e2 +
+    // R6 took the old e2 = 0 on silicon, not 0x2ED4).
     const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
     const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
+    if (dest_e != 0) state.e[dest_e] = imm;
     const v = try agu10Eval(fn_op, x_val, y_val);
     if (dest_r != 0) state.r[dest_r] = v;
 }
