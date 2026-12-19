@@ -838,6 +838,19 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[9] = 1;
         return;
     }
+    // 1403 (mk183): AAC 0xA1C's x03 (190281e3 00180118 18012000 21800000 00004832 30324000), 1402's
+    // sibling: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1 (all read first), p9 <- 1, no jump,
+    // with p all clear, all set and the program's.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 })) {
+        const e3: u32 = state.e[3];
+        const e4: u32 = state.e[4];
+        state.s[5] = state.s[6];
+        state.s[6] = 0;
+        state.e[3] = (e4 +% 1) & 0xFFFF;
+        state.e[4] = (e3 -% 1) & 0xFFFF;
+        state.p[9] = 1;
+        return;
+    }
     const a8_1397 = state.p[9] != 0 and std.mem.eql(u32, bundle, &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 });
     const a8_1397_v: u32 = (2 * state.readA(10)) & 0xFFFF;
     defer if (a8_1397) state.setA(8, a8_1397_v);
@@ -11801,6 +11814,24 @@ test "AAC 0xA16's x03 crosses e3 / e4, clears s6, sets p9 (1402)" {
     defer all.deinit(testing.allocator);
     all.p = @splat(1);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &all, &w));
+}
+
+test "AAC 0xA1C's x03: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1, p9 (1403)" {
+    const w = [_]u32{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x5000;
+    state.e[4] = 0x1234;
+    state.s[5] = 0x523;
+    state.s[6] = 0x623;
+    state.p = @splat(1);
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 0x1235), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x4FFF), state.e[4]);
+    try testing.expectEqual(@as(u32, 0x623), state.s[5]);
+    try testing.expectEqual(@as(u32, 0), state.s[6]);
+    try testing.expectEqual(@as([16]u8, @splat(1)), state.p);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
 test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
