@@ -821,6 +821,23 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (set) state.pending_jmp_offset = 0x32;
         return;
     }
+    // 1402 (mk181, mk182): AAC 0xA16's x03 (00000003 00300120 78012000 9a000000 00004831
+    // 30324000) writes s6 <- 0, e3 <- e4 - 1, e4 <- e3 + 1 (both read first) and p9 <- 1, no jump,
+    // with p all clear, the program's p and the program's p plus any one of p5 / p7 / p11 / p15.
+    // With p all set it also cleared p1..p8 / p10..p15 and moved e1: that part, needing two or
+    // more of those four p (or another), is OPEN and refused.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 })) {
+        var n: u32 = 0;
+        for ([_]u4{ 5, 7, 11, 15 }) |k| n += @intFromBool(state.p[k] != 0);
+        if (n >= 2) return RunError.UnknownForm;
+        const e3: u32 = state.e[3];
+        const e4: u32 = state.e[4];
+        state.s[6] = 0;
+        state.e[3] = (e4 -% 1) & 0xFFFF;
+        state.e[4] = (e3 +% 1) & 0xFFFF;
+        state.p[9] = 1;
+        return;
+    }
     const a8_1397 = state.p[9] != 0 and std.mem.eql(u32, bundle, &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 });
     const a8_1397_v: u32 = (2 * state.readA(10)) & 0xFFFF;
     defer if (a8_1397) state.setA(8, a8_1397_v);
@@ -11761,6 +11778,29 @@ test "AAC 0x9D4's word: s7 <- e5, A8 <- 0x17F, jumps q + 0x32 with its p set (14
     defer clear.deinit(testing.allocator);
     try executeBundle(testing.allocator, &clear, &w);
     try testing.expectEqual(@as(?i32, null), clear.pending_jmp_offset);
+}
+
+test "AAC 0xA16's x03 crosses e3 / e4, clears s6, sets p9 (1402)" {
+    const w = [_]u32{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x5000;
+    state.e[4] = 0x1234;
+    state.s[6] = 0x623;
+    for ([_]u4{ 1, 2, 3, 4, 6, 8, 10, 12, 13, 14, 5 }) |k| state.p[k] = 1;
+    const p_before = state.p;
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(u32, 0x1233), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x5001), state.e[4]);
+    try testing.expectEqual(@as(u32, 0), state.s[6]);
+    var want = p_before;
+    want[9] = 1;
+    try testing.expectEqual(want, state.p);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    var all = State{};
+    defer all.deinit(testing.allocator);
+    all.p = @splat(1);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &all, &w));
 }
 
 test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
