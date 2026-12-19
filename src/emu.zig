@@ -851,6 +851,33 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[9] = 1;
         return;
     }
+    // 1404 (mk184, mk185): AAC 0xA22's x03 (990281e3 a0000119 180d2000 1a000006 00004832
+    // 303e4000) runs steps of s5 <- s6, s6 <- Y:[e3], e3 += 1, e4 -= 1, A6 += 1 (old values read):
+    // one step then p9 <- 1 when p9 is clear; max(e4, 1) + 1 steps then p9 <- 0 when p9 is set
+    // (e4 0 gave 2, 2 gave 3, 0x1040 / 0x1234 gave e4 + 1).  Measured with positive Y words and e4
+    // >= 0: a final s5 / s6 word with bit 15 set (its extension) and a negative e4 are refused.
+    if (std.mem.eql(u32, bundle, &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 })) {
+        const looping = state.p[9] != 0;
+        if (looping and sx16(state.e[4]) < 0) return RunError.UnknownForm;
+        const n: u32 = if (looping) @max(state.e[4], 1) + 1 else 1;
+        var s5: u32 = state.s[5];
+        var s6: u32 = state.s[6];
+        var e3: u32 = state.e[3];
+        for (0..n) |_| {
+            s5 = s6;
+            s6 = (state.getY(e3) orelse 0) & 0xFFFF;
+            e3 = (e3 +% 1) & 0xFFFF;
+        }
+        const fresh: u32 = @min(n, 2);
+        if (s6 & 0x8000 != 0 or (fresh == 2 and s5 & 0x8000 != 0)) return RunError.UnknownForm;
+        state.s[5] = s5;
+        state.s[6] = s6;
+        state.e[3] = e3;
+        state.e[4] = (state.e[4] -% n) & 0xFFFF;
+        state.setA(6, (state.readA(6) +% n) & 0xFFFF);
+        state.p[9] = @intFromBool(!looping);
+        return;
+    }
     // 1405 (mk184): AAC 0xA28's 1e000019 500d0603 00cc0000 00030030 does A6 <- A6 + 1, nothing else
     // moving, with p all clear and the program's.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) {
@@ -11844,6 +11871,33 @@ test "AAC 0xA1C's x03: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1, p9 (1403)"
     try testing.expectEqual(@as(u32, 0), state.s[6]);
     try testing.expectEqual(@as([16]u8, @splat(1)), state.p);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0xA22's x03 shifts Y:[e3] through s6 / s5, looping on p9 (1404, mk185)" {
+    const w = [_]u32{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 };
+    const cases = [_]struct { p9: u8, e4: u32, s5: u32, s6: u32, e3: u32, e4_out: u32, a6: u32, p9_out: u8 }{
+        .{ .p9 = 0, .e4 = 2, .s5 = 0x666, .s6 = 0x1110, .e3 = 0x1011, .e4_out = 1, .a6 = 0x261, .p9_out = 1 },
+        .{ .p9 = 1, .e4 = 0, .s5 = 0x1110, .s6 = 0x1111, .e3 = 0x1012, .e4_out = 0xFFFE, .a6 = 0x262, .p9_out = 0 },
+        .{ .p9 = 1, .e4 = 2, .s5 = 0x1111, .s6 = 0x1112, .e3 = 0x1013, .e4_out = 0xFFFF, .a6 = 0x263, .p9_out = 0 },
+    };
+    for (cases) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        for (0..0x40) |i| try state.putY(testing.allocator, 0x1000 + @as(u32, @intCast(i)), 0x1100 + @as(u32, @intCast(i)));
+        state.e[3] = 0x1010;
+        state.e[4] = c.e4;
+        state.setA(6, 0x260);
+        state.s[5] = 0x555;
+        state.s[6] = 0x666;
+        state.p[9] = c.p9;
+        try executeBundle(testing.allocator, &state, &w);
+        try testing.expectEqual(c.s5, state.s[5]);
+        try testing.expectEqual(c.s6, state.s[6]);
+        try testing.expectEqual(c.e3, state.e[3]);
+        try testing.expectEqual(c.e4_out, state.e[4]);
+        try testing.expectEqual(c.a6, state.readA(6));
+        try testing.expectEqual(c.p9_out, state.p[9]);
+    }
 }
 
 test "AAC 0xA28 steps A6, 0xA2D loads e4 <- 0x43CB (1405, 1406)" {
