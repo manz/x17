@@ -11173,3 +11173,17 @@ test "three words read the stream: 10 bits / s2, 1 bit / s3, 2 bits / A8 + e9 (1
     try testing.expectEqual(@as(u32, 3), st.e[9]);
     try testing.expectEqual(@as(usize, 13), st.stream_bit);
 }
+
+test "x16 mux 0 with head[31] = 1 writes e and A from s<S2[28:25]> (1358, mk129)" {
+    for ([_][3]u32{ .{ 0x9C000016, 0xEC100000, 0x623 }, .{ 0x9C000A16, 0xEC100000, 0x623 }, .{ 0x9C000016, 0xF2100000, 0x923 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[6] = 0x623;
+        st.s[9] = 0x923;
+        st.e[1] = 0x1010;
+        st.setA(1, 0x210);
+        try emu.executeBundle(testing.allocator, &st, &.{ c[0], 0x00150000, c[1] });
+        try testing.expectEqual(c[2], st.e[1]);
+        try testing.expectEqual(c[2], st.a[1]);
+    }
+}

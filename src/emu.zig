@@ -4464,6 +4464,17 @@ fn execX16AluX(state: *State, bundle: []const u32) RunError!void {
     // 0x14E9 and 0 measured) beside the ALU result in s<S1[11:8]>.  A<2 * S1[2:0] + head[31]>
     // (S1[3] = 0) took 0 with # = 0 and v = 0, so which it takes is OPEN: refused otherwise.
     if (src == 0 and (s2 >> 19) & 1 == 0 and (bundle[0] >> 21) & 0xF == 0) {
+        // 1358 (mk129): with head[31] = 1 both writes take the a operand s<S2[28:25]> instead of
+        // # (9c000016 00150000 ec100000: e1 = A1 = s6 = 0x623 / 0x123, s9 with S2[28:25] = 9;
+        // # = 0x50 ignored).
+        if (bundle[0] >> 31 == 1) {
+            const av: u32 = state.s[(s2 >> 25) & 0xF] & 0xFFFF;
+            const de: u32 = (s1 >> 20) & 0xF;
+            if (de != 0 and (s2 >> 20) & 1 == 1) state.e[de] = av;
+            const da: u32 = ((s1 & 7) << 1) | 1;
+            if ((s1 >> 3) & 1 == 0) state.setA(da, av);
+            return;
+        }
         const imm: u32 = (bundle[0] >> 5) & 0xFFFF;
         const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
         const a_on = (s1 >> 3) & 1 == 0 and dest_a != 0;
