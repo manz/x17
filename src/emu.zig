@@ -869,6 +869,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.pending_jmp_offset = 0x60;
         return;
     }
+    // 1410 (mk188): AAC 0xA3B's 0000000f a0205828 (0xA32's second delay bundle) clears R11 and e5,
+    // nothing else moving, with the program's p.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x0000000F, 0xA0205828 })) {
+        state.r[11] = 0;
+        state.e[5] = 0;
+        return;
+    }
     // 1404 (mk184, mk185): AAC 0xA22's x03 (990281e3 a0000119 180d2000 1a000006 00004832
     // 303e4000) runs steps of s5 <- s6, s6 <- Y:[e3], e3 += 1, e4 -= 1, A6 += 1 (old values read):
     // one step then p9 <- 1 when p9 is clear; max(e4, 1) + 1 steps then p9 <- 0 when p9 is set
@@ -11956,6 +11963,18 @@ test "AAC 0xA32: s7 <- 0x1F, e3 <- 0, jumps to q + 0x60 (1409, mk187)" {
     try testing.expectEqual(@as(u32, 0x3003), state.r[3]);
     try testing.expectEqual(@as(u32, 0x2ECC), state.e[5]);
     try testing.expectEqual(@as(?i32, 0x60), state.pending_jmp_offset);
+}
+
+test "AAC 0xA3B clears R11 and e5 (1410, mk188)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[11] = 0x300B;
+    state.e[5] = 0x1050;
+    state.r[3] = 0x1030;
+    try executeBundle(testing.allocator, &state, &.{ 0x0000000F, 0xA0205828 });
+    try testing.expectEqual(@as(u32, 0), state.r[11]);
+    try testing.expectEqual(@as(u32, 0), state.e[5]);
+    try testing.expectEqual(@as(u32, 0x1030), state.r[3]);
 }
 
 test "AAC 0xA95: A6 <- R3, e2 <- 0x2A70, e9 - 1, p4 (1407, mk186)" {
