@@ -73,6 +73,8 @@ pub const State = struct {
     loop1379_count: u32 = 0,
     /// 1380: an e6 count ran since the last c0400668 (its p5 write needs one).
     loop1379_seen: bool = false,
+    /// 1381: the next bundle is a taken c0400668's delay slot, whose e writes are dropped.
+    slot1381: bool = false,
     jump_target: usize = 0,
     /// Set by a jmp/br/bcc instruction to request a jump.  Measured in
     /// syllables relative to the jmp bundle's own syllable position; null
@@ -766,7 +768,15 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
 pub const empty_link: usize = 0x2FB;
 
 pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    try executeSlots(gpa, state, bundle);
+    // 1381: the delay slot of a taken c0400668 runs, but its e writes do not land (the loop's
+    // stores kept walking from the body's e3 on silicon; the slot's e3 only showed after the
+    // fall-through run of the same bundle).
+    if (state.slot1381) {
+        state.slot1381 = false;
+        const e_keep = state.e;
+        try executeSlots(gpa, state, bundle);
+        state.e = e_keep;
+    } else try executeSlots(gpa, state, bundle);
     // 1202: a slot read an A that a call or return moved to a value not yet modelled.
     if (state.a_undef_read != null) {
         state.a_undef_read = null;
@@ -1131,6 +1141,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (taken) {
             state.pending_jmp_offset = -8;
             state.jump_one_slot = true;
+            state.slot1381 = true;
+        } else if (in_loop) {
+            // 1381: leaving the loop stores the last read once more at e3, without a step (0x31
+            // cells from 0x30 passes on silicon; kit 154's slot_nop: 4 cells, e3 + 3).
+            state.putY(gpa, state.e[3], state.s[1] & 0xFFFF) catch return RunError.OutOfMemory;
         }
         // 1380 (mk156): p5 ends the loop cleared (1 -> 0, armed or not; no other p moved): written
         // with the branch's decision here, after an e6 count or an arm only (1125's c0400668 alone

@@ -11427,3 +11427,21 @@ test "c0400668 writes p5 <- taken after a count, and nothing alone (1380, mk156,
     try emu.executeBundle(testing.allocator, &st, &.{0xC0400668});
     try testing.expectEqual(@as(u8, 0), st.p[5]);
 }
+
+test "1379's loop drops its delay slot's e writes and stores once more on exit (1381)" {
+    const gpa = testing.allocator;
+    var prog: [0x20]u32 = undefined;
+    const body = [_]u32{ 0x00000019, 0x00100129, 0x00000400, 0xE4000403, 0x00000018, 0x88C00050, 0x800380D9, 0x06000000, 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403, 0xC0400668, 0xA014A610, 0x4014026F };
+    @memcpy(prog[0..15], &body);
+    for (15..0x20) |k| prog[k] = 0x40000005;
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    st.e[2] = 0x300;
+    st.e[3] = 0x400;
+    st.e[6] = 3;
+    st.r[5] = 4;
+    for (0..16) |k| try st.putY(gpa, @intCast(0x300 + k), @intCast(0x100 + k));
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 200);
+    for (0..4) |k| try testing.expectEqual(@as(?u32, @intCast(0x100 + k)), st.getY(@intCast(0x400 + k)));
+    try testing.expectEqual(@as(u32, 0x26FE), st.e[3]); // the fall-through run of the slot bundle
+}
