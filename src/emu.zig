@@ -1584,7 +1584,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (low5 == 0x16 and bundle.len >= 3) {
         // 1315 (mk80, mk81): 003801d6 18a82040 a042a100 writes p1 <- !p2 and nothing else visible (two seed sets; p all 1 / all 0; each p cleared alone).  Which
         // fields name p1 and p2 is OPEN.  Only that word.
+        // 1390 (mk163): it also writes e2 <- e2 + R10 and R5 <- the same sum (16 bits; 0x1020 +
+        // 0x5A31), in any p; no other e or R moves.
         if (head == 0x003801D6 and bundle[1] == 0x18A82040 and bundle[2] == 0xA042A100) {
+            const sum: u32 = (state.e[2] +% state.r[10]) & 0xFFFF;
+            state.e[2] = sum;
+            state.r[5] = sum;
             state.p[1] = @intFromBool(state.p[2] == 0);
             return;
         }

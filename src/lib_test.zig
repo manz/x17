@@ -10748,6 +10748,26 @@ test "003801d6 18a82040 a042a100 writes p1 <- !p2 (1315, mk80 / mk81)" {
     }
 }
 
+test "003801d6 18a82040 a042a100 writes e2 and R5 <- e2 + R10 in any p (1390, mk163)" {
+    for ([_]u8{ 0, 1 }) |p| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        for (1..16) |k| {
+            st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+            st.r[k] = 0x3000 + @as(u32, @intCast(k));
+            st.p[k] = p;
+        }
+        st.r[10] = 0x5A31;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x003801D6, 0x18A82040, 0xA042A100 });
+        try testing.expectEqual(@as(u32, 0x6A51), st.e[2]);
+        try testing.expectEqual(@as(u32, 0x6A51), st.r[5]);
+        try testing.expectEqual(@as(u32, 0x5A31), st.r[10]);
+        try testing.expectEqual(@as(u32, 0x1030), st.e[3]);
+        try testing.expectEqual(@as(u32, 0x3004), st.r[4]);
+        try testing.expectEqual(1 - p, st.p[1]);
+    }
+}
+
 test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
