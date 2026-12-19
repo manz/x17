@@ -10845,6 +10845,37 @@ test "the 000180ee x18 sets p2 from the e11 it leaves (1383, mk158)" {
     }
 }
 
+test "the 1384 st pairs store at e<w[20:17]> and write e9 <- the head address (mk159)" {
+    const gpa = testing.allocator;
+    const w1 = [_]u32{ 0x20029E8F, 0x20658001 };
+    const w2 = [_]u32{ 0x20029EAF, 0x20B38001 };
+    const w3 = [_]u32{ 0x20029ECF, 0x20F38001 };
+    const n = [_]u32{0x40000005};
+    const tail = [_]u32{ 0x40000005, 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    const Cell = struct { a: u32, v: u32 };
+    const Case = struct { prog: []const u32, e9: u32, cells: []const Cell };
+    for ([_]Case{
+        .{ .prog = &(w1 ++ tail), .e9 = 0x14F4, .cells = &.{.{ .a = 0x1020, .v = 0x323 }} },
+        .{ .prog = &(w1 ++ w2 ++ tail), .e9 = 0x14F5, .cells = &.{ .{ .a = 0x1020, .v = 0x323 }, .{ .a = 0x14F4, .v = 0x523 } } },
+        .{ .prog = &(w1 ++ n ++ n ++ n ++ w2 ++ tail), .e9 = 0x14F5, .cells = &.{ .{ .a = 0x1020, .v = 0x323 }, .{ .a = 0x14F4, .v = 0x523 } } },
+        .{ .prog = &(w1 ++ w2 ++ w3 ++ tail), .e9 = 0x14F6, .cells = &.{ .{ .a = 0x1020, .v = 0x323 }, .{ .a = 0x14F4, .v = 0x523 }, .{ .a = 0x14F5, .v = 0x723 } } },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        for (1..16) |k| {
+            st.s[k] = 0x100 * @as(u32, @intCast(k)) + 0x23;
+            st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+        }
+        st.e[1] = 0x1234;
+        _ = try emu.runFrom(gpa, &st, c.prog, 0, 64);
+        try testing.expectEqual(@as(u32, 0x1234), st.e[1]);
+        try testing.expectEqual(@as(u32, 0x1020), st.e[2]);
+        try testing.expectEqual(c.e9, st.e[9]);
+        for (c.cells) |cell| try testing.expectEqual(@as(?u32, cell.v), st.getY(cell.a));
+        try testing.expectEqual(@as(?u32, null), st.getY(0x1090));
+    }
+}
+
 test "x03 mode 1 with no counter destination jumps like mode 0 (1322, mk85)" {
     for ([_]u8{ 0, 1 }) |p1| {
         var st = emu.State{};
