@@ -71,6 +71,8 @@ pub const State = struct {
     loop1379: bool = false,
     /// 1379 (mk155): the pass count 00023a97 0086ca00 80030300 arms for the next c0400668 loop.
     loop1379_count: u32 = 0,
+    /// 1380: an e6 count ran since the last c0400668 (its p5 write needs one).
+    loop1379_seen: bool = false,
     jump_target: usize = 0,
     /// Set by a jmp/br/bcc instruction to request a jump.  Measured in
     /// syllables relative to the jmp bundle's own syllable position; null
@@ -1121,6 +1123,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // ran 0x30 passes and left e6 = 0xFFFF: that word arms a pass count of e6 + 1, which the
     // branch counts down in place of the e6 test.
     if (bundle.len == 1 and head == 0xC0400668) {
+        const in_loop = state.loop1379_count > 0 or state.loop1379_seen;
         const taken = if (state.loop1379_count > 0) blk: {
             state.loop1379_count -= 1;
             break :blk state.loop1379_count > 0;
@@ -1130,14 +1133,17 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.jump_one_slot = true;
         }
         // 1380 (mk156): p5 ends the loop cleared (1 -> 0, armed or not; no other p moved): written
-        // with the branch's decision here.  Which field names p5 is OPEN.
-        state.p[5] = @intFromBool(taken);
+        // with the branch's decision here, after an e6 count or an arm only (1125's c0400668 alone
+        // moved no p).  Which field names p5 is OPEN.
+        if (in_loop) state.p[5] = @intFromBool(taken);
         state.loop1379 = false;
+        state.loop1379_seen = false;
         return;
     }
     const cnt1379 = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0x88C00050 and bundle[2] == 0x800380D9 and bundle[3] == 0x06000000;
     defer if (cnt1379) {
         state.loop1379 = sx16(state.e[6]) > 0;
+        state.loop1379_seen = true;
     };
     const arm1379 = bundle.len == 3 and head == 0x00023A97 and bundle[1] == 0x0086CA00 and bundle[2] == 0x80030300;
     defer if (arm1379) {
