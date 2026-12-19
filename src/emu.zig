@@ -1493,7 +1493,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (head == 0x0002F1B6 and bundle[1] == 0x40140000 and bundle[2] == 0xE0376101) return x16YSave(gpa, state, bundle);
         // 783: head[31] with head[30:25] 0x20-0x22, S1 class 000 with S1[18]: the stream read.
         const code16: u32 = (head >> 25) & 0x3F;
-        if (s2_class == 0b111 and s1_class16 == 0 and head >> 31 == 1 and code16 >= 0x20 and code16 <= 0x22 and (bundle[1] >> 18) & 1 == 1) return execStreamRead(state, bundle);
+        if (s2_class == 0b111 and s1_class16 == 0 and code16 >= 0x20 and code16 <= 0x22 and (bundle[1] >> 18) & 1 == 1 and (head >> 31 == 1 or (head == 0x40000016 and bundle[1] & ~@as(u32, 0xF) == 0x00040000))) return execStreamRead(state, bundle);
         // 778: S1[18] with S2 & 0xE0050000 = 0xE0040000 is b16 under S1 classes other than
         // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
         if (s2_class == 0b111 and s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
@@ -4466,7 +4466,9 @@ fn execStreamRead(state: *State, bundle: []const u32) RunError!void {
     if (k >= 8) return RunError.UnknownForm;
     const count: usize = ((s2 >> 4) & 0xF) + 1;
     if (count > 13) return RunError.UnknownForm;
-    const dest: u32 = 2 * k + 1;
+    // 1349 (mk118): with h[31] = 0 the read lands in A<2k> (40000016 00040002 e0000000 read one
+    // bit into A4, A5 untouched); measured with that head only.
+    const dest: u32 = 2 * k + (h >> 31);
     // With the enable off (783, or dropped by a configure, 958) the read is unmeasured:
     // silicon's ~18 s packets hint at a wait, but x17 keeps A <- 0.
     if ((h >> 25) & 0x3F != 0x20 or !state.stream_on) {
@@ -6904,11 +6906,13 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 }
 
 /// 1016: x17 a0200017 60300002 80202004 lands q + 4 * S1[3:0] + head[31:30] whatever
-/// p, R1 or R2 hold; S2[3:0] is inert.  Taken as a jump after two delay bundles, the sled's two
-/// nops (its delay slots are not measured).  Only that word shape is admitted.
+/// p, R1 or R2 hold; S2[3:0] is inert.  1350 (mk119): with the landing at q + 0xA every syllable
+/// from q + 3 to q + 9 runs first (seven one-syllable adds all landed), so nothing is skipped and
+/// the landing is reached by falling through.  Whether a farther landing (S1[3:0] > 2) skips
+/// anything is OPEN; x17 falls through there too.  Only that word shape is admitted.
 fn x17Skip(state: *State, bundle: []const u32) RunError!void {
-    const off: u32 = ((bundle[1] & 0xF) << 2) | (bundle[0] >> 30);
-    state.pending_jmp_offset = @intCast(off);
+    _ = state;
+    _ = bundle;
 }
 
 /// S2 class 101.  S1[22:20] = 011 is the stop, with its S2[1] store.  Otherwise four slots, reads before writes (fact
@@ -10717,18 +10721,17 @@ test "the getb x19 reads w1[23:20] + 1 stream bits into s<w1[27:24]> (facts 1014
     try testing.expectEqual(@as(usize, 9), state.stream_bit);
 }
 
-test "x17 a0200017 jumps q + 4 * S1[3:0] + head[31:30] (fact 1016)" {
+test "x17 a0200017 runs every syllable up to its landing q + 0xA (1016, 1350, mk119)" {
+    // The word, then seven one-syllable adds s3 += s5 (q + 3 .. q + 9): all seven run.
+    var prog: [0x10]u32 = undefined;
+    prog[0..3].* = .{ 0xA0200017, 0x60300002, 0x80202004 };
+    for (3..0x10) |k| prog[k] = 0x40000005;
+    for (3..0xA) |k| prog[k] = 0x540199C5;
     var state = State{};
     defer state.deinit(testing.allocator);
-    for ([_]struct { h: u32, s1: u32, off: i32 }{
-        .{ .h = 0xA0200017, .s1 = 0x60300002, .off = 0xA },
-        .{ .h = 0x60200017, .s1 = 0x60300002, .off = 9 },
-        .{ .h = 0xA0200017, .s1 = 0x60300004, .off = 0x12 },
-    }) |c| {
-        state.pending_jmp_offset = null;
-        try executeBundle(testing.allocator, &state, &.{ c.h, c.s1, 0x80202004 });
-        try testing.expectEqual(@as(?i32, c.off), state.pending_jmp_offset);
-    }
+    state.s[5] = 1;
+    _ = try runFrom(testing.allocator, &state, &prog, 0, 64);
+    try testing.expectEqual(@as(u32, 7), state.s[3]);
 }
 
 test "x17sty op 0xE at n = 0 passes a beside its Y store (fact 1018)" {
