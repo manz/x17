@@ -11415,3 +11415,15 @@ test "c0400668 loops the copy body while e6 > 0, one delay slot (1379, mk153)" {
         try testing.expectEqual(c[3], st.s[3]);
     }
 }
+
+test "c0400668 writes p5 <- taken after a count, and nothing alone (1380, mk156, 1125)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[5] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{0xC0400668});
+    try testing.expectEqual(@as(u8, 1), st.p[5]);
+    st.e[6] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000018, 0x88C00050, 0x800380D9, 0x06000000 });
+    try emu.executeBundle(testing.allocator, &st, &.{0xC0400668});
+    try testing.expectEqual(@as(u8, 0), st.p[5]);
+}
