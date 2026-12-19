@@ -1129,6 +1129,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.pending_jmp_offset = -8;
             state.jump_one_slot = true;
         }
+        // 1380 (mk156): p5 ends the loop cleared (1 -> 0, armed or not; no other p moved): written
+        // with the branch's decision here.  Which field names p5 is OPEN.
+        state.p[5] = @intFromBool(taken);
         state.loop1379 = false;
         return;
     }
