@@ -864,6 +864,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.a22_needs_a28 = false;
         if (!std.mem.eql(u32, bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) return RunError.UnknownForm;
     }
+    // 1413 (mk196): AAC 0x9D9's 9c000016 00850003 feb50007 (0x9D4's second delay bundle) stores
+    // Y:[e5] <- s7 and writes e8 <- s15, nothing else in the watched Y written.  A7 <- 0 (x17's
+    // earlier reading) was not in the readout and is dropped.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x9C000016, 0x00850003, 0xFEB50007 })) {
+        state.putY(gpa, state.e[5], state.s[7] & 0xFFFF) catch return RunError.OutOfMemory;
+        state.e[8] = state.s[15] & 0xFFFF;
+        return;
+    }
     // 1408 (mk187): AAC 0xA13's 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5]
     // (0x2A70), e4 <- e4 - 1 and p9 <- 1, with p all clear and the program's.  No ladder was run, so
     // it is taken not to jump (the program falls into 0xA16).  Only that word.
@@ -948,7 +956,8 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(6, state.r[3] & 0xFFFF);
         state.e[2] = (bundle[0] >> 5) & 0xFFFF;
         state.e[9] = (state.e[9] -% 1) & 0xFFFF;
-        state.p[4] = 1;
+        // mk196: p4 <- (new e9 > 0, signed): 0x108F / 0x3FD set it, 0 and 0xFFFF clear it.
+        state.p[4] = @intFromBool(sx16(state.e[9]) > 0);
         return;
     }
     const a8_1397 = state.p[9] != 0 and std.mem.eql(u32, bundle, &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 });
@@ -11964,6 +11973,30 @@ test "AAC 0xA22's x03 shifts Y:[e3] through s6 / s5, looping on p9 (1404, mk185)
         try testing.expectEqual(c.e4_out, state.e[4]);
         try testing.expectEqual(c.a6, state.readA(6));
         try testing.expectEqual(c.p9_out, state.p[9]);
+    }
+}
+
+test "AAC 0x9D9 stores Y:[e5] <- s7, e8 <- s15 (1413, mk196)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[5] = 0x2ECC;
+    state.e[8] = 0x2EC9;
+    state.s[7] = 0x723;
+    state.s[15] = 0xF23;
+    try executeBundle(testing.allocator, &state, &.{ 0x9C000016, 0x00850003, 0xFEB50007 });
+    try testing.expectEqual(@as(?u32, 0x723), state.getY(0x2ECC));
+    try testing.expectEqual(@as(u32, 0xF23), state.e[8]);
+    try testing.expectEqual(@as(u32, 0x2ECC), state.e[5]);
+}
+
+test "AAC 0xA95's p4 is the decremented e9 > 0 (1407, mk196)" {
+    for ([_][2]u32{ .{ 0x3FE, 1 }, .{ 1, 0 }, .{ 0, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[9] = c[0];
+        state.p[4] = 1;
+        try executeBundle(testing.allocator, &state, &.{ 0x4C054E17, 0xC037281E, 0x81699200 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[4]);
     }
 }
 
