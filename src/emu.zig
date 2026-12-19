@@ -1316,6 +1316,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[1] = 1;
         return;
     }
+    // 1398 (mk177): AAC 0x92A's 00000016 01181848 80012800 clears R3; every other s / e / R / A
+    // and p kept, with p all clear, all set and the program's.  A Y / X side effect is OPEN.
+    // Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x01181848, 0x80012800 })) {
+        state.r[3] = 0;
+        return;
+    }
     // 1126: 00000016 54640000 4002e740 clears e6 and R7.  1388 (mk161): it also sets p1, from any
     // e6 (0x13CE, 0, 0x8000), R7 (0x3007, 0) and p (all set, all clear); no other p moves.  Only
     // that word.
@@ -11660,6 +11667,28 @@ test "c0400668 changes nothing and 00000016 54640000 clears e6 and R7 (facts 112
     try testing.expectEqual(@as(u32, 0), state.r[7]);
     try testing.expectEqual(@as(u32, 0x1050), state.e[5]);
     try testing.expectEqual(@as(u32, 0x3008), state.r[8]);
+}
+
+test "00000016 01181848 80012800 clears R3 and nothing else (AAC 0x92A, 1398)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for (1..16) |k| {
+        state.s[k] = 0x100 * @as(u32, @intCast(k)) + 0x23;
+        state.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+        state.setA(k, 0x200 + 0x10 * @as(u32, @intCast(k)));
+        state.r[k] = 0x3000 + @as(u32, @intCast(k));
+        state.p[k] = @intCast(k & 1);
+    }
+    const before = state;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x01181848, 0x80012800 });
+    try testing.expectEqual(@as(u32, 0), state.r[3]);
+    var want = before.r;
+    want[3] = 0;
+    try testing.expectEqual(want, state.r);
+    try testing.expectEqual(before.s, state.s);
+    try testing.expectEqual(before.e, state.e);
+    try testing.expectEqual(before.p, state.p);
+    try testing.expectEqual(before.readA(12), state.readA(12));
 }
 
 test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
