@@ -1445,6 +1445,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.e[1] = e1;
             return;
         }
+        // AAC 0x18E3: 80000010 30f87c05 (h[31] set, a class-001 second with S[14] = 1, which ldi2
+        // refuses) runs on silicon as an always-taken jump to q + 0x14 after two slots: markers
+        // landed there and never at the fall-through, and all 65 registers read agreed before
+        // it.  Any other effect is OPEN.  Only that word.
+        if (head == 0x80000010 and bundle[1] == 0x30F87C05) {
+            state.pending_jmp_offset = 0x14;
+            return;
+        }
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         if (s_class == 0b101) return execAgu10r(gpa, state, bundle);
         if (s_class == 0b001) return execLdi2(gpa, state, bundle);

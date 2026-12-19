@@ -10839,6 +10839,16 @@ test "x04 189dd004 .. 41000000 writes e8 <- R3 before + 0x13BA (1394, mk168)" {
     }
 }
 
+test "80000010 30f87c05 jumps to q + 0x14 (AAC 0x18E3)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for (1..16) |k| st.r[k] = 0x3000 + @as(u32, @intCast(k));
+    const before = st.r;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80000010, 0x30F87C05 });
+    try testing.expectEqual(@as(?i32, 0x14), st.pending_jmp_offset);
+    try testing.expectEqual(before, st.r);
+}
+
 test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
