@@ -11314,3 +11314,18 @@ test "989e59c1's x01 writes e5 with the value it writes R6 (1370)" {
     try testing.expect(st.r[6] != 0x80);
     try testing.expectEqual(st.r[6] & 0xFFFF, st.e[5]);
 }
+
+test "1370's x01 runs an A lane: A<w3[24:20]> <- A<w3[9:5]> - w4[23:17] (1371, mk149)" {
+    for ([_][5]u32{
+        .{ 0xC0500020, 0x00B40000, 5, 0x210, 0x1B6 },
+        .{ 0xC0500020, 0x00B60000, 5, 0x210, 0x1B5 },
+        .{ 0xC0600020, 0x00B40000, 6, 0x210, 0x1B6 },
+        .{ 0xC0500020, 0x00B40000, 5, 0x68, 0xE },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(1, c[3]);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x989E59C1, 0x00000502, 0xA8010280, c[0], c[1], 0x00200900, 0x00000000 });
+        try testing.expectEqual(c[4], st.a[c[2]]);
+    }
+}

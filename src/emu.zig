@@ -3010,6 +3010,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (x01 and (w4 >> 9) & 0xF != 0) return RunError.UnknownForm;
     const imm: u32 = (h >> 11) & 0xFFFF;
     const r_y_pre: u32 = state.r[(h >> 27) & 0xF];
+    const a_lane_src: u32 = state.readA((w3 >> 5) & 0x1F);
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
     // A fresh Y read through sub-mux 11 sets yd (after 595), committed with the writes.
@@ -3259,6 +3260,15 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // value it writes R6 (silicon e5 0x80 -> 0x13CB beside R6 0 -> 0x13CB).  Which field names e5
     // is OPEN (1333's sibling landed in e1 beside R1).  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x989E59C1, 0x00000502, 0xA8010280, 0xC0500020, 0x00B40000, 0x00200900, 0x00000000 })) state.e[5] = r_val & 0xFFFF;
+    // 1371 (mk148, mk149): that word also runs an A lane: A<w3[24:20]> <- A<w3[9:5]> - w4[23:17]
+    // (A1 0x210 / 0x300 / 0x68 gave 0x1B6 / 0x2A6 / 0xE; i 0x5B, source A2 and destination A6 moved
+    // as their fields).  Measured on that word with those three fields varied only.
+    if (h == 0x989E59C1 and w1 == 0x00000502 and w2 == 0xA8010280 and w3 & ~@as(u32, 0x01F003E0) == 0xC0000000 and
+        w4 & ~@as(u32, 0x00FE0000) == 0 and w5 == 0x00200900 and w6 == 0)
+    {
+        const ad: u32 = (w3 >> 20) & 0x1F;
+        if (ad != 0) state.setA(ad, (a_lane_src -% ((w4 >> 17) & 0x7F)) & 0xFFFF);
+    }
     // 1359 (mk130): 100031c1 4e54058a 00024280 80000003 00000081 00001800 00000000 (an x01 whose
     // R slot loads R12 <- Y:[e4]) also writes its Y address e<w4[8:5]> = e4 <- R<head[30:27]> -
     // #head[26:11] (w1[10:7] = 11, 508's y - i): R2 0x3002 gave 0x2FFC / 0x2FF2 for # = 6 / 0x10,
