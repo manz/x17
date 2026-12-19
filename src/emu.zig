@@ -1295,11 +1295,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[1] = 1;
         return;
     }
-    // 1126: 00000016 54640000 4002e740 clears e6 and R7 and nothing else.  Only
+    // 1126: 00000016 54640000 4002e740 clears e6 and R7.  1388 (mk161): it also sets p1, from any
+    // e6 (0x13CE, 0, 0x8000), R7 (0x3007, 0) and p (all set, all clear); no other p moves.  Only
     // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
         state.e[6] = 0;
         state.r[7] = 0;
+        state.p[1] = 1;
         return;
     }
     // 1088, 1090, 1102, 1105, 1107, 1108: head & 0xFFF07E1F == 0x8010200B is
@@ -11587,6 +11589,24 @@ test "c0400668 changes nothing and 00000016 54640000 clears e6 and R7 (facts 112
     try testing.expectEqual(@as(u32, 0), state.r[7]);
     try testing.expectEqual(@as(u32, 0x1050), state.e[5]);
     try testing.expectEqual(@as(u32, 0x3008), state.r[8]);
+}
+
+test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
+    for ([_]u8{ 0, 1 }) |p| {
+        for ([_]u32{ 0x13CE, 0, 0x8000 }) |e6| {
+            var state = State{};
+            defer state.deinit(testing.allocator);
+            for (1..16) |k| state.p[k] = p;
+            state.e[6] = e6;
+            state.r[7] = 0x3007;
+            try executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x54640000, 0x4002E740 });
+            var want: [16]u8 = @splat(p);
+            want[0] = 1;
+            want[1] = 1;
+            try testing.expectEqual(want, state.p);
+            try testing.expectEqual(@as(u32, 0), state.e[6]);
+        }
+    }
 }
 
 test "00000019 c5d80000 jumps back 0xE8A and 80000019 60004200 sets e1, clears p6 (facts 1119, 1124)" {
