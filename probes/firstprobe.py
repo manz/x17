@@ -22,6 +22,10 @@ BASE + STRIDE * i:
   4. p7 <- (saved copy > s0); s9, s10, s12, s13, s14 <- SAVE (ldy: 16 bits, sign-extended, so a
      24-bit value outside +-0x8000 comes back wrong); R6, A13, e1 <- the SPEC values.  Then the
      displaced syllables, and a jmp back to Q + NDISP.
+REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
+(x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
+leaves A15 changed, so the run is off the program's path afterwards: a diagnostic of what the stream
+holds at Q, first arrival only.
 Environment: IMAGE, BASE (0x980), STRIDE (0x40), SEQ (0x900), FLAG (0x900), SAVE (0x90A),
 INIT_Q (0x108), INIT_NDISP (4), INIT_E1 (0xfd80), POISON ("e6=0x5a06,..."; e2..e15 only: the
 init stub loads them, to tell values the run computes from ones left by an earlier run).
@@ -64,8 +68,15 @@ def put(k, addr):
     return K.store(k, addr) + [K.NOP]
 
 
+def getb(n):
+    assert 1 <= n <= 13, "getb reads 1 to 13 bits"
+    return [0xC0000016, 0x00040007, 0xE0000000 | (n - 1) << 4, K.NOP]
+
+
 def emit(spec, slot, base):
     name = spec.lower()
+    if name.startswith("getb"):
+        return getb(int(name[4:])) + out("a15", slot, base)
     assert name not in ("e1", "r6", "a13"), "%s is the stub's own" % spec
     if name in CELL:
         return load(9, CELL[name]) + out_s(9, slot, base)
