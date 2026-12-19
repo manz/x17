@@ -7915,8 +7915,16 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const pd: u32 = (s1 >> 4) & 0xF;
         if (pd != 0) state.p[pd] = 0;
         const r_dest: u32 = (s2 >> 5) & 0xF;
+        // 1365 (mk136-mk138): aba00017 0310a812 26000104 writes s<S1[22:19]> <- s<S2[28:25]> << s1
+        // (s3 1 / 3 with s1 4 / 5 / 6 gave 0x10 / 0x20 / 0x40 / 0x60; s1 = 0x123 gave 0, 1020's frame
+        // too).  Which field names s1 is OPEN: only that word; the rest of op 2 keeps 1020's 0.
+        const shl: u32 = blk: {
+            if (!(h == 0xABA00017 and s1 == 0x0310A812 and s2 == 0x26000104)) break :blk 0;
+            const sh: u32 = state.s[1] & M24;
+            break :blk if (sh >= 24) 0 else (state.s[(s2 >> 25) & 0xF] << @intCast(sh)) & M24;
+        };
         if (r_dest != 0) state.r[r_dest] = imm;
-        if (dest_s != 0) state.s[dest_s] = 0;
+        if (dest_s != 0) state.s[dest_s] = shl;
         return;
     }
     // op 5 is b - a.  Other ops await a measurement.
