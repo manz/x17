@@ -11133,3 +11133,18 @@ test "9ca5d6d5 20a39400 sets s5 <- 1 and e1 <- #h[20:5] (1352, mk121)" {
     try testing.expectEqual(@as(u32, 1), st.s[5]);
     try testing.expectEqual(@as(u32, 0x2EB6), st.e[1]);
 }
+
+test "30a72404's x04 jump: e4 <- R6 + #h[26:11], s7 / R6 <- Y:[e1], e1 kept (1353, mk122, mk123)" {
+    for ([_][2]u32{ .{ 0, 0x14E4 }, .{ 0x100, 0x15E4 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[1] = 0x10B1;
+        st.r[6] = c[0];
+        try st.putY(testing.allocator, 0x10B1, 0x1111);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x30A72404, 0x00A0051A, 0x10000000, 0x08300000, 0x80000838, 0x3300001D });
+        try testing.expectEqual(c[1], st.e[4]);
+        try testing.expectEqual(@as(u32, 0x10B1), st.e[1]);
+        try testing.expectEqual(@as(u32, 0x1111), st.s[7]);
+        try testing.expectEqual(@as(u32, 0x1111), st.r[6]);
+    }
+}

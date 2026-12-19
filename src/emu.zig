@@ -2701,6 +2701,7 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w5 = bundle[5];
     const rsel: u32 = (w5 >> 26) & 3;
     const yd: u32 = (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF;
+    const r_y_pre: u32 = state.r[(head >> 27) & 0xF];
     const dest_r: u32 = (w3 >> 19) & 0xF;
     const r_val: u32 = if (dest_r == 0) 0 else switch (rsel) {
         // fact 522: w5[30] = 1 in mode w1[13:11] = 4 routes the low half of
@@ -2734,12 +2735,18 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const x_val: u32 = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
     if (xst) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;
     if (dest_r != 0) state.r[dest_r] = r_val;
+    // 1353 (mk122, mk123): 30a72404 00a0051a 10000000 08300000 80000838 3300001d (the 940 jump
+    // form) writes e4 <- R<head[30:27]> + #head[26:11] (R6 = 0 / 0x100 gave 0x14E4 / 0x15E4) and
+    // leaves its Y address e1 alone (1311's e write does not run there).  Which field names e4 is
+    // OPEN.  Only that word.
+    const w590 = head == 0x30A72404 and w1 == 0x00A0051A and w2 == 0x10000000 and w3 == 0x08300000 and w4 == 0x80000838 and w5 == 0x3300001D;
     if (dest_s != 0 and rsel == 0) {
         state.s[dest_s] = yd;
         // 1311 (mk73): the address e takes the loaded word too: e4 <- Y:[e4] beside s7 (V = 0x700
         // and 0x12A6 both gave e4 = 0x1357; e6 untouched).  Measured with w3[30:27] = 4.
-        state.e[(w3 >> 27) & 0xF] = yd;
+        if (!w590) state.e[(w3 >> 27) & 0xF] = yd;
     }
+    if (w590) state.e[4] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
 }
 
 /// 0x10 with a class-100 second (fact 269, 283): the head is a 0x05
