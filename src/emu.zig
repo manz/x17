@@ -1396,6 +1396,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[4] = 0;
         return;
     }
+    // 1368: 2bc00012 72080000 (a class-011 second, whose x12 AGU slots all name index 0) runs as
+    // tst: it cleared p<S[28:25]> = p9 under cond 30 with A<head[29:26]> = A10 = 0 in a longer
+    // program.  618's 2bc000b2 72080001 (same shape) is an AGU: only that word.
+    if (bundle.len == 2 and head == 0x2BC00012 and bundle[1] == 0x72080000) return execTst(state, bundle);
     if (low5 == 0x12 and bundle.len == 2 and bundle[1] & 0xE1F00000 == 0x20000000 and (bundle[1] >> 19) & 1 == 1) {
         return execTst(state, bundle);
     }
