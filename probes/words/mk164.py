@@ -6,7 +6,6 @@ Each file: seeds (A_k = 0x200 + 0x10k, s5 0x523, R1 0x3001), then A7 = 0x777, p1
 three nops; slots 0..14 = A1..A15, 15 = s5, 16 = R1, 17 = p4.  Read 72 bytes.
   w_p0 / w_p1   c0a294b4 42000043 (the program's), p all 0 / all 1
   s2_p0         c0a294b4 42000042 (S[2:0] = 2: A5 by the rule)
-  h0_p0         40a294b4 42000043 (h[31] = 0: A6 by the rule)
 
     python3 -I mk164.py [OUTDIR]
 """
@@ -18,7 +17,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
 W = [0xC0A294B4, 0x42000043]
-CASES = (("w_p0", W, 0), ("w_p1", W, 1), ("s2_p0", [0xC0A294B4, 0x42000042], 0), ("h0_p0", [0x40A294B4, 0x42000043], 0))
+CASES = (("w_p0", W, 0), ("w_p1", W, 1), ("s2_p0", [0xC0A294B4, 0x42000042], 0))
 
 
 def kit(word, p):
