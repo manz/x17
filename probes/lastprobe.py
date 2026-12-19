@@ -31,25 +31,27 @@ for kv in filter(None, os.environ.get("SCRATCH", "").split(",")):
     SCRATCH[k] = int(v, 0)
 
 
-def out_s(k, slot):
-    w = K.store(k, BASE + 2 * slot) + [K.NOP]
+def out_s(k, slot, base=None):
+    base = BASE if base is None else base
+    w = K.store(k, base + 2 * slot) + [K.NOP]
     w += K.asm("ldi s13, #8", "alu s14, s13, s%d, #6" % k) + [K.NOP]
-    return w + K.store(14, BASE + 2 * slot + 1) + [K.NOP]
+    return w + K.store(14, base + 2 * slot + 1) + [K.NOP]
 
 
-def out(spec, slot):
+def out(spec, slot, base=None):
     kind, k = spec[0].lower(), int(spec[1:])
     if kind == "s":
         assert k not in (13, 14), "s13 / s14 are out_s's scratch"
-        return out_s(k, slot)
+        return out_s(k, slot, base)
     if kind == "e":
-        return [(0x2D25D9CF & ~(0xF << 21)) | 9 << 21, 0x20000004 | k << 5, K.NOP] + out_s(9, slot)
+        return [(0x2D25D9CF & ~(0xF << 21)) | 9 << 21, 0x20000004 | k << 5, K.NOP] + out_s(9, slot, base)
     if kind == "r":
-        return [0x2D45D9CF & ~(0xF << 25) | k << 25, 0x20000202, K.NOP] + out_s(10, slot)
+        return [0x2D45D9CF & ~(0xF << 25) | k << 25, 0x20000202, K.NOP] + out_s(10, slot, base)
     if kind == "a":
-        return [k << 28 | 0x01500017, 0x40000000, 0x400000C0, K.NOP, 0x2D45D9CF, 0x20000202, K.NOP] + out_s(10, slot)
+        a_copy = [k << 28 | 0x01500017, 0x40000000, 0x400000C0, K.NOP, 0x2D45D9CF, 0x20000202, K.NOP]
+        return a_copy + out_s(10, slot, base)
     if kind == "p":
-        return [0x9D82942E, 0x00240006 | k << 24, K.NOP] + out_s(12, slot)
+        return [0x9D82942E, 0x00240006 | k << 24, K.NOP] + out_s(12, slot, base)
     raise SystemExit("bad register spec %r" % spec)
 
 
