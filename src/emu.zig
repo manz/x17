@@ -879,6 +879,17 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[13] = (state.e[15] +% state.r[1]) & 0xFFFF;
         return;
     }
+    // 1415 (mk198): AAC 0xAEA's x03 (078001c3 00000050 01464000 56100001 00004006 80302410) writes
+    // R2 <- s1, e10 <- s1, A3 <- A1 and p2 <- 1, no jump, with p all clear and the program's
+    // (either p6 / p7 order).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 })) {
+        const s1 = state.s[1];
+        state.r[2] = s1 & 0xFFFF;
+        state.e[10] = s1 & 0xFFFF;
+        state.setA(3, state.readA(1));
+        state.p[2] = 1;
+        return;
+    }
     // 1408 (mk187): AAC 0xA13's 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5]
     // (0x2A70), e4 <- e4 - 1 and p9 <- 1, with p all clear and the program's.  No ladder was run, so
     // it is taken not to jump (the program falls into 0xA16).  Only that word.
@@ -11993,6 +12004,19 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try executeBundle(testing.allocator, &state, &.{ 0xA2000010, 0xBE07636D });
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0xAEA: R2 <- s1, e10 <- s1, A3 <- A1, p2 (1415, mk198)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x123;
+    state.setA(1, 0x210);
+    try executeBundle(testing.allocator, &state, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 });
+    try testing.expectEqual(@as(u32, 0x123), state.r[2]);
+    try testing.expectEqual(@as(u32, 0x123), state.e[10]);
+    try testing.expectEqual(@as(u32, 0x210), state.readA(3));
+    try testing.expectEqual(@as(u8, 1), state.p[2]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
