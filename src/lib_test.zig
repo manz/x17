@@ -10858,10 +10858,9 @@ test "an x03 jump that runs one delay bundle (1325)" {
     }
 }
 
-test "an x17 writes s1 <- R1; a following tst reads R1 + 3 through A0 (1326, 1348)" {
-    // A0 - 2 <= 0 sets p9: R1 = 0 gives A0 = 3 (p9 0), R1 = 0x11 gives 0x14 (p9 0); with no
-    // latch (a tst after any other word) A0 reads 0 and p9 is set.
-    for ([_][2]u32{ .{ 0, 0 }, .{ 0x11, 0 } }) |c| {
+test "an x17 writes s1 <- R1 and a following tst reads R1 through A0 (1348, mk117)" {
+    // A0 - 2 <= 0 sets p9: R1 = 0 / 2 set it, 3 / 0x11 clear it.
+    for ([_][2]u32{ .{ 0, 1 }, .{ 2, 1 }, .{ 3, 0 }, .{ 0x11, 0 } }) |c| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
         st.r[1] = c[0];
