@@ -11348,3 +11348,17 @@ test "x13 agu reads x before its e write (1373)" {
     try testing.expectEqual(@as(u32, 0x2ED4), st.e[2]);
     try testing.expectEqual(@as(u32, 0), st.r[4]);
 }
+
+test "x02 00000002 .. 9x880000 00004001 counts e3 <- e<w3[26:23]> - 1 (1374, mk150)" {
+    for ([_][2]u32{ .{ 0x91880000, 0x2FF }, .{ 0x92880000, 0x554 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[3] = 0x300;
+        st.e[5] = 0x555;
+        st.e[2] = 0x100;
+        try st.putY(testing.allocator, 0x100, 0x123);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x00000000, 0x0000A000, c[0], 0x00004001, 0x00001800 });
+        try testing.expectEqual(c[1], st.e[3]);
+        try testing.expectEqual(@as(u32, 0x123), st.r[1]);
+    }
+}
