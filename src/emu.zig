@@ -2995,6 +2995,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 0x01 also writes e<w4[12:9]>, value OPEN (fact 669): refused when nonzero.
     if (x01 and (w4 >> 9) & 0xF != 0) return RunError.UnknownForm;
     const imm: u32 = (h >> 11) & 0xFFFF;
+    const r_y_pre: u32 = state.r[(h >> 27) & 0xF];
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
     // A fresh Y read through sub-mux 11 sets yd (after 595), committed with the writes.
@@ -3240,6 +3241,12 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // e1 with the value it writes R1 (silicon e1 0x2EBF -> 0x13C2 beside R1 0 -> 0x13C2).  Its
     // e fields (w4[12:9], w1[6:3]) are 0: which field names e1 is OPEN.  Only that word.
     if (r_dest != 0 and std.mem.eql(u32, bundle, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 })) state.e[r_dest] = r_val;
+    // 1359 (mk130): 100031c1 4e54058a 00024280 80000003 00000081 00001800 00000000 (an x01 whose
+    // R slot loads R12 <- Y:[e4]) also writes its Y address e<w4[8:5]> = e4 <- R<head[30:27]> -
+    // #head[26:11] (w1[10:7] = 11, 508's y - i): R2 0x3002 gave 0x2FFC / 0x2FF2 for # = 6 / 0x10,
+    // and a longer program's R2 0x12A6 gave 0x12A0.  Only that word, any #.
+    if (x01 and h & 0xF80007FF == 0x100001C1 and std.mem.eql(u32, bundle[1..7], &.{ 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 }))
+        state.e[(w4 >> 5) & 0xF] = (r_y_pre -% imm) & 0xFFFF;
     // 842: this selector makes the rest of the run execute each bundle twice.
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
     // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
