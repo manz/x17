@@ -7913,7 +7913,12 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
         if (dest_a != 0) state.setA(dest_a, imm);
         const pd: u32 = (s1 >> 4) & 0xF;
-        if (pd != 0) state.p[pd] = 0;
+        // 1366 (mk142-mk145): for aba00017 0310a812 26000104 the p is cond 13 ("ge") on
+        // R<S2[4:1]> - A10, 16-bit signed (R2 0x100 against A10 0xFF / 0x101: 1 / 0; 0x7FFF / 0x8000
+        // against 0: 1 / 0); 1020's zeros had seeded A10 = 0x2A0.  Which field names A10 is OPEN.
+        const w1366 = h == 0xABA00017 and s1 == 0x0310A812 and s2 == 0x26000104;
+        const p1366: u8 = @intFromBool(sx16((state.r[(s2 >> 1) & 0xF] -% state.readA(10)) & 0xFFFF) >= 0);
+        if (pd != 0) state.p[pd] = if (w1366) p1366 else 0;
         const r_dest: u32 = (s2 >> 5) & 0xF;
         // 1365 (mk136-mk138): aba00017 0310a812 26000104 writes s<S1[22:19]> <- s<S2[28:25]> << s1
         // (s3 1 / 3 with s1 4 / 5 / 6 gave 0x10 / 0x20 / 0x40 / 0x60; s1 = 0x123 gave 0, 1020's frame

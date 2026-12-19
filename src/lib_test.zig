@@ -11260,3 +11260,14 @@ test "1020's word writes s2 <- s3 << s1 (1365, mk138)" {
         try testing.expectEqual(c[2], st.s[2]);
     }
 }
+
+test "1020's word sets p1 <- R2 - A10 >= 0, 16-bit signed (1366, mk145)" {
+    for ([_][3]u32{ .{ 0x100, 0xFF, 1 }, .{ 0x100, 0x101, 0 }, .{ 0x7FFF, 0, 1 }, .{ 0x8000, 0, 0 }, .{ 0, 0x2A0, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[2] = c[0];
+        st.setA(10, c[1]);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xABA00017, 0x0310A812, 0x26000104 });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[1]);
+    }
+}
