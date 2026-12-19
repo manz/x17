@@ -2776,8 +2776,12 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // R<head[30:27]> - #head[26:11] (w1[10:7] = 11, the "y - i" row: R2 0x500 gave 0x4F8, a
     // longer program's 0x12A6 gave 0x129E) beside its s7 / e4 <- Y:[e4].  Which field names e2 is
     // OPEN.  Only that word.
-    if (head == 0x10004004 and w1 == 0x00000582 and w2 == 0x00100000 and w3 == 0x20000000 and w4 == 0x00000839 and w5 == 0x32060000)
+    // 1362 (mk133): it also loads A8 <- that Y word (0x4321 from Y:[e4]); 1353's jump word, with
+    // the same w4[11:8] = 8 but w4[0] = 0, leaves A8.  Which field enables it is OPEN.
+    if (head == 0x10004004 and w1 == 0x00000582 and w2 == 0x00100000 and w3 == 0x20000000 and w4 == 0x00000839 and w5 == 0x32060000) {
         state.e[2] = (r_y_pre -% ((head >> 11) & 0xFFFF)) & 0xFFFF;
+        state.setA(8, yd);
+    }
 }
 
 /// 0x10 with a class-100 second (fact 269, 283): the head is a 0x05
