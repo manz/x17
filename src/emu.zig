@@ -9462,10 +9462,12 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         state.p[7] = 0;
         return;
     }
-    // 1412 (mk194): 549a096d (AAC 0x1761, row 001, h[18:15] = 4) set p5 for (s1, s0) = (0x64, 0),
-    // (0, 0), (-5, 0) (s0 reads 0 whatever is loaded), p5 clear or set before.  Only that word.
+    // 1412 (mk194), 1420 (mk209 - mk211): 549a096d (AAC 0x1761) is p5 <- (s1 != s3), not a
+    // compare with s0: s3 0x64 against s1 0x64 left p5 0, 0x63 / 0x65 / 0x100 / -0x64 set it, and
+    // s1 -0x64 against 0x64 set it (kit 194's p5 1 had s3 at its seed).  p5 clear or set before.
+    // Only that word.
     if (head == 0x549A096D) {
-        state.p[5] = 1;
+        state.p[5] = @intFromBool(state.s[1] & M24 != state.s[3] & M24);
         return;
     }
     const p_dest: u32 = (head >> 26) & 0xF;
@@ -12207,13 +12209,19 @@ test "AAC 0xA16 .. 0xA28: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk19
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &dead, &.{0x40000005}));
 }
 
-test "ptst 549a096d sets p5 (AAC 0x1761, 1412, mk194)" {
-    for ([_]u32{ 0x64, 0, 0xFFFFFB }) |a| {
+test "ptst 549a096d is p5 <- s1 != s3 (AAC 0x1761, 1412, 1420, mk194, mk211)" {
+    const cases = [_][3]u32{
+        .{ 0x64, 0x323, 1 }, .{ 0, 0x323, 1 },       .{ 0xFFFFFB, 0x323, 1 }, // kit 194, s3 its seed
+        .{ 0x64, 0x64, 0 },  .{ 0x64, 0x63, 1 },     .{ 0x64, 0x65, 1 },
+        .{ 0x64, 0x100, 1 }, .{ 0x64, 0xFFFF9C, 1 }, .{ 0xFFFF9C, 0x64, 1 },
+    };
+    for (cases) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
-        state.s[1] = a;
+        state.s[1] = c[0];
+        state.s[3] = c[1];
         try executeBundle(testing.allocator, &state, &.{0x549A096D});
-        try testing.expectEqual(@as(u8, 1), state.p[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[5]);
     }
 }
 
