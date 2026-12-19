@@ -11157,3 +11157,19 @@ test "30a72404's x04 jump reads 8 stream bits into s6 (1354, mk126)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x30A72404, 0x00A0051A, 0x10000000, 0x08300000, 0x80000838, 0x3300001D });
     try testing.expectEqual(@as(u32, 0x12), st.s[6]);
 }
+
+test "three words read the stream: 10 bits / s2, 1 bit / s3, 2 bits / A8 + e9 (1355-1357, mk128)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.stream_on = true;
+    try st.stream.appendSlice(testing.allocator, &.{ 0xFF, 0xFF, 0xFF });
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10A6A416, 0x02504501, 0x60002000 });
+    try testing.expectEqual(@as(u32, 0x3F), st.s[2]);
+    try testing.expectEqual(@as(usize, 10), st.stream_bit);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x40600034, 0x4A000010 });
+    try testing.expectEqual(@as(u32, 1), st.s[3]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x40000016, 0x00940004, 0xE0100010 });
+    try testing.expectEqual(@as(u32, 3), st.a[8]);
+    try testing.expectEqual(@as(u32, 3), st.e[9]);
+    try testing.expectEqual(@as(usize, 13), st.stream_bit);
+}
