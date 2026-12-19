@@ -11280,3 +11280,14 @@ test "a class-011 pair with an e destination writes s<h[24:21]> <- # too (1367, 
     try testing.expectEqual(@as(u32, 0x50), st.s[3]);
     try testing.expectEqual(@as(u32, 0x50), st.e[6]);
 }
+
+test "2bc00012 72080000 runs as tst: p9 <- A10 != 0 (1368; the A10 = 5 row is the tst rule, unmeasured here)" {
+    for ([_][2]u32{ .{ 0, 0 }, .{ 5, 1 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[9] = 1;
+        st.setA(10, c[0]);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x2BC00012, 0x72080000 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[9]);
+    }
+}
