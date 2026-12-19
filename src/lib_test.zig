@@ -11304,3 +11304,13 @@ test "ste's s mux on a class-001 second: 2 is e<w1[8:5]> before the e write (136
         try testing.expectEqual(@as(u32, 0x2EC7), st.e[5]);
     }
 }
+
+test "989e59c1's x01 writes e5 with the value it writes R6 (1370)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[5] = 0x80;
+    st.r[3] = 0x1234;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x989E59C1, 0x00000502, 0xA8010280, 0xC0500020, 0x00B40000, 0x00200900, 0x00000000 });
+    try testing.expect(st.r[6] != 0x80);
+    try testing.expectEqual(st.r[6] & 0xFFFF, st.e[5]);
+}
