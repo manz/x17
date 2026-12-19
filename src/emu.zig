@@ -889,6 +889,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 3 and e11 0x10 / 0x7B..0x7D measured).  After anything else it runs once.  The mechanism
     // is OPEN.  Only that word.
     const x18_rep = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0xC9800020 and bundle[2] == 0x000180EE and bundle[3] == 0x0C000101;
+    // 1383 (mk158): that word leaves p2 <- (e11 > 0, signed) from the e11 its last pass wrote
+    // (0xFFFF, 0xFFFD, 0xFFFE gave 0; 2 gave 1), from p all set and all clear.  Declared before
+    // the repeat's defer so it runs after it.  With p all set it also ran one pass more than 1320
+    // gives (4 from e11 3 alone, 4 after A + B from e11 1); which p arms that is OPEN.
+    defer if (x18_rep) {
+        state.p[2] = @intFromBool(sx16(state.e[11]) > 0);
+    };
     const x18_rep_n: i64 = sx16(state.e[11]) + state.e11_dec_run;
     defer if (x18_rep and state.e11_dec_run > 0 and x18_rep_n > 1) {
         const extra: u32 = @intCast(x18_rep_n - 1);
@@ -1180,7 +1187,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     {
         const e6n: u32 = (state.e[6] +% 1) & 0xFFFF;
         const e11n: u32 = (state.e[11] -% 1) & 0xFFFF;
-        if (sx16(e6n) <= 0 or sx16(e11n) <= 0) return RunError.UnknownForm;
+        // 1383 (mk158): the 000180ee word measured e11 down through 0 to negative; its p2 is set
+        // in executeSlots' x18_rep defer.
+        const c_word = bundle[2] == 0x000180EE;
+        if (sx16(e6n) <= 0 or (!c_word and sx16(e11n) <= 0)) return RunError.UnknownForm;
         state.e[6] = e6n;
         state.e[11] = e11n;
         state.p[2] = 1;
@@ -6910,12 +6920,29 @@ fn execX19Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     _ = gpa;
 }
 
+/// The st pairs 1384 measured (mk159): their e0 is OPEN.
+fn isSt1384(b: []const u32) bool {
+    return b.len == 2 and ((b[0] == 0x20029E8F and b[1] == 0x20658001) or
+        (b[0] == 0x20029EAF and b[1] == 0x20B38001) or (b[0] == 0x20029ECF and b[1] == 0x20F38001));
+}
+
 /// st (fact 21, 47, 65, 75): Y:[head[20:5]] <- the lane's V; a second
 /// syllable with [16:15] = 11 is a wr, Y:[e<[20:17]>] <- reg[25:21] (16 reads 0),
 /// its address read before st's own e1 <- [20:5].
 fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
     const addr: u32 = (head >> 5) & 0xFFFF;
+    // 1384 (mk159): these pairs store Y:[e<w[20:17]>] <- s<w[24:21]> (e as it stood before the
+    // bundle) and write e9 <- the head address; e1 and e2 kept, nops between them change nothing.
+    // Their seconds have S[3:0] = 1 where the e1-writing st.wr has 0; whether that field picks
+    // e9, and what e0 does, is OPEN.  Only those words.
+    if (isSt1384(bundle)) {
+        const w = bundle[1];
+        const v: u32 = state.s[(w >> 21) & 0xF] & 0xFFFF;
+        state.putY(gpa, try yAddrE(state, (w >> 17) & 0xF), v) catch return RunError.OutOfMemory;
+        state.e[9] = addr;
+        return;
+    }
     // sel [22:21] (fact 21-22): before the store, 1 sets V2 and 2 sets
     // V1 and V3 to the previous store's address; 3 does nothing.
     switch ((head >> 21) & 3) {
@@ -9045,7 +9072,7 @@ fn updateE0(state: *State, b: []const u32) void {
         state.e0_known = true;
         return;
     }
-    if (low5 == 0x0F and b.len == 2 and h >> 29 == 1 and b[1] & 0xE0018000 == 0x20018000) {
+    if (low5 == 0x0F and b.len == 2 and h >> 29 == 1 and b[1] & 0xE0018000 == 0x20018000 and !isSt1384(b)) {
         state.e0_known = true; // execStY wrote it (65)
         return;
     }
