@@ -80,8 +80,6 @@ pub const State = struct {
     /// syllables relative to the jmp bundle's own syllable position; null
     /// when no jump requested this bundle.  runLinear consumes it.
     pending_jmp_offset: ?i32 = null,
-    /// 1397: an A8 value that lands when the pending jump fires (after its delay bundles).
-    jump_a8: ?u32 = null,
     /// 1072: a zero-overhead loop (078081d5 c40aa800): reaching `end` goes back to `start`; a jump that
     /// lands outside [start, end) leaves it.  No count is known: frames never exit (unmeasured).
     zol: ?struct { start: usize, end: usize } = null,
@@ -792,11 +790,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (bundle.len == 0) return;
     // 1397 (mk174-mk176): AAC 0x914's 7-syllable with its delay bundles (0x91B x17.ms, 0x91E
     // pcond) leaves A8 <- 2 * A10 (A_k = 1 << k gave 0x800; A all 0 gave 0; s / e / R inert).
-    // 0x91E's pcond still reads the old A8 (p9 agreed on silicon at 0x92A), so the write is
-    // modelled as landing when 0x914's jump (on p9) fires.  Which of the three words carries it,
-    // and A8 when the jump is not taken, are OPEN.
-    if (state.p[9] != 0 and std.mem.eql(u32, bundle, &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 }))
-        state.jump_a8 = (2 * state.readA(10)) & 0xFFFF;
+    // It lands before 0x91E's pcond reads A8: silicon's p9 at 0x92A is 1 (R2 0 >= A8 0).
+    // Modelled at the end of 0x914's bundle; which of the three words carries it, and A8 when
+    // 0x914's jump (on p9) is not taken, are OPEN.
+    const a8_1397 = state.p[9] != 0 and std.mem.eql(u32, bundle, &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 });
+    const a8_1397_v: u32 = (2 * state.readA(10)) & 0xFFFF;
+    defer if (a8_1397) state.setA(8, a8_1397_v);
     // A0 reads 0 and writes to it have no visible effect, like R0 (silicon probe
     // 2026-11-06: lda A0 then a readback gives 0; an x19mac A0 source reads 0).
     state.setA(0, 0);
@@ -1318,9 +1317,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1398 (mk177): AAC 0x92A's 00000016 01181848 80012800 clears R3; every other s / e / R / A
     // and p kept, with p all clear, all set and the program's.  A Y / X side effect is OPEN.
-    // Only that word.
+    // 1399 (mk178): it also jumps to q + 0x94 after two slots when p9 is set (p all set took
+    // it, p all clear and x17's p with p9 clear did not; silicon's program p differs only in
+    // p9 and lands at 0x9BE).  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000016, 0x01181848, 0x80012800 })) {
         state.r[3] = 0;
+        if (state.p[9] != 0) state.pending_jmp_offset = 0x94;
         return;
     }
     // 1126: 00000016 54640000 4002e740 clears e6 and R7.  1388 (mk161): it also sets p1, from any
@@ -9091,10 +9093,6 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                     state.a_undef |= State.a_call_moved;
                     state.call_pending_moves = false;
                 }
-                if (state.jump_a8) |v| {
-                    state.setA(8, v);
-                    state.jump_a8 = null;
-                }
                 if (state.jump_target > p_len) return RunError.UnknownBundleLength;
                 i = state.jump_target;
             }
@@ -11484,18 +11482,21 @@ test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0xC0400669}));
 }
 
-test "AAC 0x914's group lands A8 <- 2 * A10 when its jump fires, after 0x91E reads A8 (1397)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.setA(10, 0x123);
-    state.setA(8, 1);
-    state.p[9] = 1; // 0x914 jumps on p9 (ctl 3, w4[31:28])
-    var prog: [0x18]u32 = @splat(0x40000005);
+test "AAC 0x914's group writes A8 <- 2 * A10 before 0x91E reads it (1397)" {
     const group = [_]u32{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004, 0x00000017, 0x77018000, 0xA0000042, 0x81248EAC };
-    @memcpy(prog[0..group.len], &group);
-    _ = try runLinear(testing.allocator, &state, &prog);
-    try testing.expectEqual(@as(u32, 0x246), state.readA(8));
-    try testing.expectEqual(@as(u8, 0), state.p[9]); // 0x91E: R2 0 >= old A8 1 is false
+    for ([_]u32{ 0, 0x123 }) |a10| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(10, a10);
+        state.setA(8, 1);
+        state.p[9] = 1; // 0x914 jumps on p9 (ctl 3, w4[31:28])
+        var prog: [0x18]u32 = @splat(0x40000005);
+        @memcpy(prog[0..group.len], &group);
+        _ = try runLinear(testing.allocator, &state, &prog);
+        try testing.expectEqual(2 * a10, state.readA(8));
+        // 0x91E: p9 <- R2 0 >= A8, the new A8 (silicon's p9 1 at 0x92A with A10 0).
+        try testing.expectEqual(@as(u8, @intFromBool(a10 == 0)), state.p[9]);
+    }
 }
 
 test "x19 10a28819 jumps +0x123B loading e6, 10000016 jumps -5 on p2 with e2 - R2 (facts 1127-1131)" {
@@ -11689,6 +11690,16 @@ test "00000016 01181848 80012800 clears R3 and nothing else (AAC 0x92A, 1398)" {
     try testing.expectEqual(before.e, state.e);
     try testing.expectEqual(before.p, state.p);
     try testing.expectEqual(before.readA(12), state.readA(12));
+}
+
+test "00000016 01181848 80012800 jumps to q + 0x94 on p9 (AAC 0x92A, 1399)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x01181848, 0x80012800 });
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[9] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x01181848, 0x80012800 });
+    try testing.expectEqual(@as(?i32, 0x94), state.pending_jmp_offset);
 }
 
 test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
