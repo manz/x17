@@ -10810,6 +10810,19 @@ test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166)" {
     }
 }
 
+test "x17 00000017 36030080 40002c06 writes e3 <- e4 + R3 (1395, mk167)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for (1..16) |k| {
+        st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+        st.r[k] = 0x3000 + @as(u32, @intCast(k));
+    }
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000017, 0x36030080, 0x40002C06 });
+    try testing.expectEqual(@as(u32, 0x4043), st.e[3]);
+    try testing.expectEqual(@as(u32, 0x1040), st.e[4]);
+    try testing.expectEqual(@as(u32, 0x3003), st.r[3]);
+}
+
 test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
