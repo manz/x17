@@ -976,6 +976,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return;
     }
+    // 1417 (mk201, mk202): AAC 0xA93's b0a07fd3 20001200 writes e9 <- #head[20:5] (0x3FE) and A1
+    // <- 0x2C0 (A1 0x210 / 0x500 / 0 before; e9 0x1090 / 0x2ED3), no jump (ladder, p all clear
+    // and the program's).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0xB0A07FD3, 0x20001200 })) {
+        state.e[9] = (bundle[0] >> 5) & 0xFFFF;
+        state.setA(1, 0x2C0);
+        return;
+    }
     // 1407 (mk186): AAC 0xA95's 4c054e17 c037281e 81699200 writes A6 <- R3, e2 <- #head[20:5]
     // (0x2A70), e9 <- e9 - 1 and p4 <- 1, no jump, with p all clear and the program's.  Only that
     // word.
@@ -12013,6 +12021,17 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try executeBundle(testing.allocator, &state, &.{ 0xA2000010, 0xBE07636D });
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0xA93: e9 <- 0x3FE, A1 <- 0x2C0 (1417, mk202)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[9] = 0x2ED3;
+    state.setA(1, 0x500);
+    try executeBundle(testing.allocator, &state, &.{ 0xB0A07FD3, 0x20001200 });
+    try testing.expectEqual(@as(u32, 0x3FE), state.e[9]);
+    try testing.expectEqual(@as(u32, 0x2C0), state.readA(1));
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
