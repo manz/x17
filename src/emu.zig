@@ -6928,6 +6928,11 @@ fn x17Skip(state: *State, bundle: []const u32) RunError!void {
 fn x17JumpP8(state: *State, bundle: []const u32) RunError!void {
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
     if (off == 0) return RunError.UnknownForm;
+    // 1351: the class-101 e slot (410-413) runs beside the jump: e<{S2[0], S1[31:29]}> <-
+    // #h[20:5] before the delay slots (00021697 31088000 a1d5dc02 loaded e1 <- 0x10B4; the
+    // store in its slot used it).
+    const e_idx: u32 = ((bundle[2] & 1) << 3) | (bundle[1] >> 29);
+    if (e_idx != 0) state.e[e_idx] = (bundle[0] >> 5) & 0xFFFF;
     if (state.p[8] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
 
