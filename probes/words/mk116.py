@@ -13,7 +13,7 @@ Read 4 bytes.
 Also 0x472's x0e 00a0000e 00041002 (1309: A<2 * S[3:0]> = A4 <- #h[20:5] = 0), which left A4 = 1
 in that program.  A4 = 0x300 before; slot 0 = A4 (via R6 / s10).
   a4_imm0      as found
-  a4_imm41d    head 00a0838e (# = 0x41D, 1309's measured value)
+  a4_imm41d    head 00a083ae (# = 0x41D, 1309's measured value)
 
     python3 -I mk116.py [OUTDIR]
 """
