@@ -11212,3 +11212,16 @@ test "28f64690 46860000 loads e3 / R3 / A7 <- Y:[e4], then e4 <- R2 - 2 (1360)" 
     try testing.expectEqual(@as(u32, 0x31), st.r[3]);
     try testing.expectEqual(@as(u32, 0x12A4), st.e[4]);
 }
+
+test "10004004's x04 writes e2 <- R2 - # beside s7 / e4 <- Y:[e4] (1361, mk132)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x300;
+    st.e[2] = 0x1020;
+    st.r[2] = 0x500;
+    try st.putY(testing.allocator, 0x300, 0x31);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10004004, 0x00000582, 0x00100000, 0x20000000, 0x00000839, 0x32060000 });
+    try testing.expectEqual(@as(u32, 0x4F8), st.e[2]);
+    try testing.expectEqual(@as(u32, 0x31), st.e[4]);
+    try testing.expectEqual(@as(u32, 0x31), st.s[7]);
+}
