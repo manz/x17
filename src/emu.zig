@@ -819,7 +819,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
     // 1355: 10a6a416 02504501 60002000 consumes 10 bits and leaves s2 = 0x3F from an FF stream
     // (which 6 of the 10 land is OPEN: the first 6 taken).  1356: 40600034 4a000010 reads 1 bit
-    // into s3.  1357: 40000016 00940004 e0100010 (getb with h[31] = 0 and S1[23:20] = 9) reads
+    // (1389: into p1, inverted; s3 takes 1).  1357: 40000016 00940004 e0100010 (getb with h[31] = 0 and S1[23:20] = 9) reads
     // S2[7:4] + 1 = 2 bits into A<2 * S1[3:0]> = A8 and e<S1[23:20]> = e9.
     const rd1355 = bundle.len == 3 and head == 0x10A6A416 and bundle[1] == 0x02504501 and bundle[2] == 0x60002000;
     const rd1356 = bundle.len == 2 and head == 0x40600034 and bundle[1] == 0x4A000010;
@@ -834,7 +834,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (rd1355) {
         state.s[2] = rd_v;
     } else if (rd1356) {
-        state.s[3] = rd_v;
+        // 1389 (mk162): s3 <- 1 whatever the bit (the #0x1), and p1 <- NOT the bit over the yagu's
+        // p1 <- 1 (00, FF, 6a streams; p1 seeded 0 and 1).  The one-bit cursor step is 1356's.
+        state.s[3] = 1;
+        state.p[1] = @intFromBool(rd_v == 0);
     };
     // 1252: 01a2f2b7 020c0000 80500604 (an x17 with an S2 of class 100) writes s<h[24:21]> = s13
     // <- A1 and nothing else; no jump, no stop (flow files).  mk18: 0102f2d7 (h[24:21] = 8,

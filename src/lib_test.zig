@@ -11263,6 +11263,29 @@ test "three words read the stream: 10 bits / s2, 1 bit / s3, 2 bits / A8 + e9 (1
     try testing.expectEqual(@as(usize, 13), st.stream_bit);
 }
 
+test "40600034 4a000010 writes s3 <- 1 and p1 <- NOT its stream bit (1389, mk162)" {
+    for ([_]u8{ 0x00, 0xFF, 0x6A }) |byte| {
+        for ([_]u8{ 0, 1 }) |p1| {
+            var st = emu.State{};
+            defer st.deinit(testing.allocator);
+            st.stream_on = true;
+            try st.stream.appendSlice(testing.allocator, &.{ byte, byte });
+            st.s[1] = 0x123;
+            st.s[3] = 0x323;
+            st.e[1] = 0x1010;
+            st.e[2] = 0x1020;
+            st.p[1] = p1;
+            try emu.executeBundle(testing.allocator, &st, &.{ 0x40600034, 0x4A000010 });
+            try testing.expectEqual(@as(u32, 1), st.s[3]);
+            try testing.expectEqual(@as(u8, @intFromBool(byte >> 7 == 0)), st.p[1]);
+            try testing.expectEqual(@as(u32, 0x123), st.s[1]);
+            try testing.expectEqual(@as(u32, 0x1010), st.e[1]);
+            try testing.expectEqual(@as(u32, 0x1020), st.e[2]);
+            try testing.expectEqual(@as(usize, 1), st.stream_bit);
+        }
+    }
+}
+
 test "x16 mux 0 with head[31] = 1 writes e and A from s<S2[28:25]> (1358, mk129)" {
     for ([_][3]u32{ .{ 0x9C000016, 0xEC100000, 0x623 }, .{ 0x9C000A16, 0xEC100000, 0x623 }, .{ 0x9C000016, 0xF2100000, 0x923 } }) |c| {
         var st = emu.State{};
