@@ -1525,6 +1525,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (high3 == 0b100 or high3 == 0b101) return execAset0b(state, head);
     }
     // jr2 (302, 303, 617): 0x11 + a class-100 second with w1[23:21] = 001.
+    // 1386 (mk160): c0903c51 20200003 stores Y:[e1] <- s3 and moves no register.  Only that word.
+    if (bundle.len == 2 and head == 0xC0903C51 and bundle[1] == 0x20200003) {
+        state.putY(gpa, state.e[1], state.s[3] & 0xFFFF) catch return RunError.OutOfMemory;
+        return;
+    }
     if (low5 == 0x11 and bundle.len == 2 and bundle[1] >> 29 == 0b100 and (bundle[1] >> 21) & 7 == 1) return execJr2(gpa, state, bundle);
     // The class-05 ALU word with its [25:19] modifiers (fact 65-67).
     if (low5 == 0x05 and (head >> 30) == 1) return execAlu(gpa, state, head);
@@ -1645,7 +1650,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         }
         // 879: head code 0x0E with S1 mux 110 is its own shape (s / e / A slots).
         if (s1_class16 == 0 and s2_class == 0b111 and code16 == 0x0E and (bundle[1] >> 12) & 7 == 6) return execX16Esa(state, bundle);
-        if (s1_class16 == 0 and s2_class == 0b111) return execX16AluX(state, bundle);
+        if (s1_class16 == 0 and s2_class == 0b111) return execX16AluX(gpa, state, bundle);
         if (s1_class16 == 0 and s2_class == 0b000) return execX16Ld(state, bundle);
         if (s2_class == 0b011) return execX16Agu(gpa, state, bundle);
         if (s2_class == 0b001) {
@@ -4572,9 +4577,15 @@ fn execX16Esa(state: *State, bundle: []const u32) RunError!void {
 
 /// S2 class 111: S2[13] latches xi <- S2[12:8]; source S1[14:12] = 101 with
 /// S2[19] reads X:[A<xi>] into s<head[24:21]> (fact 116).
-fn execX16AluX(state: *State, bundle: []const u32) RunError!void {
+fn execX16AluX(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
+    // 1385 (mk160): these mux-0 words (S2[18] set) also store Y:[e<S2[24:21]>] <- s<S1[11:8]>,
+    // both as they stood before the bundle (the ALU's dest before its write; e1 before the
+    // # write).  Whether S2[18] is the store's enable is OPEN.  Only those words.
+    const st1385 = (bundle[0] == 0x38029D36 and s1 == 0x00158700 and s2 == 0xF2370077) or
+        (bundle[0] == 0x38029D16 and s1 == 0x00158500 and s2 == 0xEE370075);
+    if (st1385) state.putY(gpa, state.e[(s2 >> 21) & 0xF], state.s[(s1 >> 8) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
     if ((s2 >> 13) & 1 == 1) state.x16_xi = (s2 >> 8) & 0x1F;
     try x16AluPost(state, (bundle[0] >> 25) & 0x3F, s1, s2);
     const src: u32 = (s1 >> 12) & 7;
