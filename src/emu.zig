@@ -9537,7 +9537,9 @@ fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // moving e2 (0xE0, 0, 8, 3, 5 landed where silicon had them).
     // Fact 47 measured the store with w1[14:0] = 0 only; words with other low bits (66a5dacf 20a78202,
     // 80a5d82f 20b18084, a025d8cf 202b80c4) stored where silicon has no such word: left out.
-    if ((w1 >> 15) & 3 == 3 and w1 & 0x7FFF == 0) {
+    // 1364: the ste words with second 20a78202 store too (s5 at Y:[old e3] in a longer program,
+    // 0 / 1 / 4 as silicon's halts show).
+    if ((w1 >> 15) & 3 == 3 and (w1 & 0x7FFF == 0 or w1 == 0x20A78202)) {
         const src: u32 = (w1 >> 21) & 0x1F;
         if (src > 15) return RunError.UnknownForm;
         state.putY(gpa, state.e[(w1 >> 17) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
@@ -9551,6 +9553,10 @@ fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const dest: u32 = ((w1 & 1) << 3) | (bundle[0] >> 29);
     if (dest != 0) {
         state.e[dest] = (bundle[0] >> 5) & 0xFFFF;
+        // 1364 (mk135): with seconds 20000202 / 20a78202, s<h[24:21]> <- R<h[28:25]> beside the e
+        // load (R1 / R3 / R12 / R11 seeds landed in s5), after the store reads s.  Only those seconds.
+        const hs: u32 = (bundle[0] >> 21) & 0xF;
+        if (hs != 0 and (w1 == 0x20000202 or w1 == 0x20A78202)) state.s[hs] = state.r[(bundle[0] >> 25) & 0xF];
         return;
     }
     state.s[(bundle[0] >> 21) & 0xF] = (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF;
