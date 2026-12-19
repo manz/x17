@@ -10788,6 +10788,28 @@ test "pc14 c0a294b4 4200004x writes A<2 * S[2:0] + h[31]> <- #h[20:5] (1391, mk1
     }
 }
 
+test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166)" {
+    for ([_]u32{ 0x1010, 0, 0x8000 }) |e1| {
+        for ([_]u8{ 0, 1 }) |p| {
+            var st = emu.State{};
+            defer st.deinit(testing.allocator);
+            for (1..16) |k| {
+                st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+                st.r[k] = 0x3000 + @as(u32, @intCast(k));
+                st.p[k] = p;
+            }
+            st.p[1] = 1;
+            st.e[1] = e1;
+            try emu.executeBundle(testing.allocator, &st, &.{ 0x23A00032, 0x22780000 });
+            try testing.expectEqual(e1, st.r[3]);
+            try testing.expectEqual(@as(u8, 0), st.p[1]);
+            try testing.expectEqual(p, st.p[2]);
+            try testing.expectEqual(@as(u32, 0x3004), st.r[4]);
+            try testing.expectEqual(@as(u32, 0x1020), st.e[2]);
+        }
+    }
+}
+
 test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

@@ -1516,6 +1516,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[3] = 0;
         return;
     }
+    // 1393 (mk166): 23a00032 22780000 is the x12 AGU's R3 <- e1 plus p1 <- 0, for e1 0, 0x1010
+    // and 0x8000 and any p; no e or other R moves.  With 1115 it fits p<h[8:5]> (the AGU's x
+    // index: e1 -> p1, e3 -> p3) <- 0 under S[20:19] = 11: OPEN.  Only that word.
+    if (bundle.len == 2 and head == 0x23A00032 and bundle[1] == 0x22780000) {
+        try execX12Agu(gpa, state, bundle);
+        state.p[1] = 0;
+        return;
+    }
     if (low5 == 0x12 and bundle.len >= 2) {
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         // S class 011 runs as 001 (618).
