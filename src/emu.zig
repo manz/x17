@@ -844,15 +844,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[6] = (state.e[6] +% extra) & 0xFFFF;
         state.e[11] = (state.e[11] -% extra) & 0xFFFF;
     };
-    // 1348 (mk116): a0200017 60300002 80202004 also writes s1 <- R1 (R1 = 0x100 gave 0x100 after an
-    // ldi #3, an ldi #0x40, a nop, and with every other register zeroed), voiding 1326's s1 <- R1
-    // + 3.  1326's A0 latch (649: a following tst of A0 - 2 gave p9 = 0 from R1 = 0 / 0x11) is
-    // kept as R1 + 3: what the tst reads is OPEN.  Only that word.
+    // 1348 (mk116, mk117): a0200017 60300002 80202004 also writes s1 <- R1 (R1 = 0x100 gave 0x100
+    // after an ldi #3, an ldi #0x40, a nop, and with every other register zeroed), and a following
+    // tst of A0 - 2 reads R1 through 649's latch (p9 1 from R1 = 0 / 2, 0 from 3 / 0x11).  1326's
+    // + 3, in s1 and in the latch, is void.  Only that word.
     const s1_r1p3 = bundle.len == 3 and head == 0xA0200017 and bundle[1] == 0x60300002 and bundle[2] == 0x80202004;
     const s1_r1_v: u32 = state.r[1] & M24;
     defer if (s1_r1p3) {
         state.s[1] = s1_r1_v;
-        state.a0_now = (s1_r1_v +% 3) & 0xFFFF;
+        state.a0_now = s1_r1_v & 0xFFFF;
     };
     // 1334: 9ca5d6f5 20a38c00 (the shape of 9c85d055 20838c00, whose s4 <- 1 mk43 / mk45
     // measured) also sets s<h[24:21]> = s5 <- 1 beside its Y store and e1 load.  Only that word.
