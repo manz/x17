@@ -22,9 +22,9 @@ _spec.loader.exec_module(M140)
 GROUPS = (("s1_4", range(1, 5)), ("s5_8", range(5, 9)), ("s9_12", range(9, 13)), ("s13_15", range(13, 16)))
 
 
-def kit(seeded):
+def kit(seeded, r2=0):
     R = dict(M140.R)
-    R[2] = 0
+    R[2] = r2
     w = K.seeds() + K.asm("ldi s9, #5") + K.store(9, 0x129E) + [K.NOP]
     lines = ["lde e%d, #%#x" % (k, M140.E.get(k, 0)) for k in range(1, 16)] + ["rimm R%d, #%#x" % (k, R.get(k, 0)) for k in range(1, 16)]
     lines += ["lda A%d, #%#x" % (k, M140.A.get(k, 0)) for k in range(1, 16) if k not in seeded]
