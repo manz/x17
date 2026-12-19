@@ -9529,13 +9529,15 @@ fn aguXrEval(fn_op: u32, x: u32, r: u32) u32 {
 /// 0x0F with a class-001 second (fact 279, 552): e<{w1[0], head[31:29]}> <- #head[20:5];
 /// with that index 0, s<head[24:21]> <- e<w1[20:17]>, + 1 when w1[2].  Fact 827: p<w1[28:25]>
 /// <- 1 iff R<head[28:25]> and R<w1[12:9]> are both 0 (no 16- or 24-bit sum).  1363: with
-/// w1[16:15] = 11 it also stores Y:[e<w1[20:17]>] <- s<w1[25:21]> (16 bits), e read before the
+/// w1[16:15] = 11 and w1[14:0] = 0 it also stores Y:[e<w1[20:17]>] <- s<w1[25:21]> (16 bits), e read before the
 /// bundle's e write, as fact 47's wr syllable.
 fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const w1 = bundle[1];
     // 1363: five 4002xxxf 20x58000 words in a longer program stored s2 / s3 / s4 at Y:[e2] before
     // moving e2 (0xE0, 0, 8, 3, 5 landed where silicon had them).
-    if ((w1 >> 15) & 3 == 3) {
+    // Fact 47 measured the store with w1[14:0] = 0 only; words with other low bits (66a5dacf 20a78202,
+    // 80a5d82f 20b18084, a025d8cf 202b80c4) stored where silicon has no such word: left out.
+    if ((w1 >> 15) & 3 == 3 and w1 & 0x7FFF == 0) {
         const src: u32 = (w1 >> 21) & 0x1F;
         if (src > 15) return RunError.UnknownForm;
         state.putY(gpa, state.e[(w1 >> 17) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
