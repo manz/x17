@@ -3424,6 +3424,9 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // <- the Y word, as 1359's x01 does.  Only that word.
     if (h == 0x28F64690 and sw == 0x46860000) state.e[(h >> 5) & 0xF] = (y -% i) & 0xFFFF;
     if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = e_val;
+    // 1376: on 890's fn 10 read the side slot e<S[24:21]> takes y + i too (a0142010 40440274:
+    // e2 <- R1 0xE0 + 0x274A = 0x282A on silicon, with e<h[12:9]> = e0).
+    if (fn10_read and (sw >> 21) & 0xF != 0) state.e[(sw >> 21) & 0xF] = e_val;
     if ((sw >> 25) & 0xF != 0) state.r[(sw >> 25) & 0xF] = v;
     // 897: A<h[25:21]> mirrors the e write (A1 = e4 measured), as lde's A slot (882).
     const dest_a: u32 = (h >> 21) & 0x1F;

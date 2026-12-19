@@ -11372,3 +11372,12 @@ test "the 1374 x02 counter sets p5 <- new count > 0 (1375)" {
         try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[5]);
     }
 }
+
+test "ystm's fn 10 read writes y + i to e<S[24:21]> too (1376)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0xE0;
+    st.e[2] = 0x129C;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xA0142010, 0x40440274 });
+    try testing.expectEqual(@as(u32, 0x282A), st.e[2]);
+}
