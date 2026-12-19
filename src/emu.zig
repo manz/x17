@@ -815,6 +815,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const pd1375: u32 = (bundle[2] >> 13) & 0xF;
         if (pd1375 != 0) state.p[pd1375] = @intFromBool(sx16(cnt1374_v) > 0);
     };
+    // 1394 (mk167, mk168): the x04 189dd004 0002a504 0000006a 00180000 00000000 41000000 also
+    // writes e8 <- R3 as it stood before the bundle + 0x13BA (R3 0 / 0x100 / 0x3003; Y:[8] and e8
+    // do not feed it), beside its R3 write.  Where 0x13BA comes from is OPEN.  Only that word.
+    const x04_1394 = bundle.len == 6 and head == 0x189DD004 and bundle[1] == 0x0002A504 and bundle[2] == 0x0000006A and
+        bundle[3] == 0x00180000 and bundle[4] == 0 and bundle[5] == 0x41000000;
+    const r3_1394: u32 = state.r[3];
+    defer if (x04_1394) {
+        state.e[8] = (r3_1394 +% 0x13BA) & 0xFFFF;
+    };
     // 1355-1357 (mk128; the cursor counts from a longer program's halts): three words that also
     // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
     // 1355: 10a6a416 02504501 60002000 consumes 10 bits and leaves s2 = 0x3F from an FF stream

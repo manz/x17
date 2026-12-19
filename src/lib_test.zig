@@ -10823,6 +10823,22 @@ test "x17 00000017 36030080 40002c06 writes e3 <- e4 + R3 (1395, mk167)" {
     try testing.expectEqual(@as(u32, 0x3003), st.r[3]);
 }
 
+test "x04 189dd004 .. 41000000 writes e8 <- R3 before + 0x13BA (1394, mk168)" {
+    for ([_][2]u32{ .{ 0, 0x13BA }, .{ 0x100, 0x14BA }, .{ 0x3003, 0x43BD } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        for (1..16) |k| {
+            st.s[k] = 0x100 * @as(u32, @intCast(k)) + 0x23;
+            st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
+            st.r[k] = 0x3000 + @as(u32, @intCast(k));
+        }
+        st.r[3] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000 });
+        try testing.expectEqual(c[1], st.e[8]);
+        try testing.expectEqual(@as(u32, 0x1CC9), st.r[3]);
+    }
+}
+
 test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
