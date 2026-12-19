@@ -29,7 +29,7 @@ LDI, PTST, BR = 0xF2200C8B, 0x549A096D, 0x14012808
 BODY = [0x402016C7, 0x7C0279C6, 0x406CC0A7, 0xA2000010, 0xBE07636D, 0x404003AA, 0x4C2E2107, 0x491B816D]
 SLOTS = [0x9C05D935, 0x24000506, 0x40003BA9]
 PROG_P = (1, 2, 3, 4, 6, 8, 10, 12, 13, 14)
-OUT = 0x100
+OUT = 0x180
 AHEAD = 0x20
 STATE = ["ldi s%d, #0" % k for k in (1, 2, 3, 5, 6, 9, 10, 11, 13, 14, 15)] + [
     "ldi s4, #4", "ldi s7, #0x1f", "ldi s8, #1", "lde e5, #0", "lde e6, #0x31", "lde e8, #0x64",
