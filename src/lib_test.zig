@@ -11236,3 +11236,12 @@ test "ste with w1[16:15] = 11 stores s<w1[25:21]> at Y:[old e<w1[20:17]>] (1363)
     try testing.expectEqual(@as(?u32, 5), st.getY(0x129E));
     try testing.expectEqual(@as(u32, 0x10D0), st.e[2]);
 }
+
+test "ste's wr store needs w1[14:0] = 0 (1363)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[3] = 0x2ED6;
+    try st.putY(testing.allocator, 0x2ED6, 1);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x78A5DA8F, 0x20A78202 });
+    try testing.expectEqual(@as(?u32, 1), st.getY(0x2ED6));
+}
