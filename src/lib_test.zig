@@ -11187,3 +11187,16 @@ test "x16 mux 0 with head[31] = 1 writes e and A from s<S2[28:25]> (1358, mk129)
         try testing.expectEqual(c[2], st.a[1]);
     }
 }
+
+test "an x01 Y load writes its address e <- R<head[30:27]> - # (1359, mk130)" {
+    for ([_][2]u32{ .{ 0x100031C1, 0x2FFC }, .{ 0x100081C1, 0x2FF2 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[2] = 0x3002;
+        st.e[4] = 0x300;
+        try st.putY(testing.allocator, 0x300, 0x1234);
+        try emu.executeBundle(testing.allocator, &st, &.{ c[0], 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 });
+        try testing.expectEqual(@as(u32, 0x1234), st.r[12]);
+        try testing.expectEqual(c[1], st.e[4]);
+    }
+}
