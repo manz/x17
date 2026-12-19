@@ -2740,6 +2740,10 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // leaves its Y address e1 alone (1311's e write does not run there).  Which field names e4 is
     // OPEN.  Only that word.
     const w590 = head == 0x30A72404 and w1 == 0x00A0051A and w2 == 0x10000000 and w3 == 0x08300000 and w4 == 0x80000838 and w5 == 0x3300001D;
+    // 1354 (mk126, mk127): that word also reads the next 8 stream bits into s6 (FF / 00 / 12 34..
+    // gave 0xFF / 0 / 0x12; the word alone, without its slots or landing).  Which fields give the
+    // count and the s is OPEN.  Like getb, too few bits queued waits (784).
+    if (w590) state.s[6] = streamBits(state, 8) orelse return;
     if (dest_s != 0 and rsel == 0) {
         state.s[dest_s] = yd;
         // 1311 (mk73): the address e takes the loaded word too: e4 <- Y:[e4] beside s7 (V = 0x700
