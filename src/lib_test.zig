@@ -11271,3 +11271,12 @@ test "1020's word sets p1 <- R2 - A10 >= 0, 16-bit signed (1366, mk145)" {
         try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[1]);
     }
 }
+
+test "a class-011 pair with an e destination writes s<h[24:21]> <- # too (1367, mk146)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[3] = 0x777;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00600A10, 0x6044D030 });
+    try testing.expectEqual(@as(u32, 0x50), st.s[3]);
+    try testing.expectEqual(@as(u32, 0x50), st.e[6]);
+}

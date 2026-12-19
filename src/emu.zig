@@ -5800,6 +5800,10 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const e_dest: u32 = (s1 >> 3) & 0xF;
     if (e_dest != 0) {
         state.e[e_dest] = imm;
+        // 1367 (mk146): s<h[24:21]> <- # beside it (00600010 / 00600a10 6044d030: s3 = e6 = 0 / 0x50),
+        // as 1342's A-destination sibling.
+        const sd_e: u32 = (head >> 21) & 0xF;
+        if (sd_e != 0) state.s[sd_e] = imm;
         return;
     }
     // 1307: beside that A load, s<h[24:21]> <- X:[A<h[29:25]>] read through the old A (1303's
