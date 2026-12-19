@@ -53,11 +53,11 @@ def out(spec, slot):
     raise SystemExit("bad register spec %r" % spec)
 
 
-def counter():
+def counter(cnt=CNT):
     # Seven bundles after the last st.wr before a Y load (804's stall rule, taken for ldy too).
-    w = K.asm("lde e1, #%#x" % CNT) + [K.NOP] * 7 + K.asm("ldy s13, e1") + [K.NOP, K.NOP]
+    w = K.asm("lde e1, #%#x" % cnt) + [K.NOP] * 7 + K.asm("ldy s13, e1") + [K.NOP, K.NOP]
     w += K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP]
-    return w + K.store(13, CNT) + [K.NOP]
+    return w + K.store(13, cnt) + [K.NOP]
 
 
 def restore():
