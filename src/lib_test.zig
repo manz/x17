@@ -11248,3 +11248,15 @@ test "ste 20a78202 stores s5 at Y:[old e3], then s5 <- R<h[28:25]> (1363, 1364, 
     try testing.expectEqual(@as(u32, 0x2ED4), st.e[3]);
     try testing.expectEqual(@as(u32, 4), st.s[5]);
 }
+
+test "1020's word writes s2 <- s3 << s1 (1365, mk138)" {
+    for ([_][3]u32{ .{ 1, 4, 0x10 }, .{ 1, 5, 0x20 }, .{ 1, 6, 0x40 }, .{ 3, 5, 0x60 }, .{ 1, 0x123, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[3] = c[0];
+        st.s[1] = c[1];
+        st.s[2] = 0x777;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xABA00017, 0x0310A812, 0x26000104 });
+        try testing.expectEqual(c[2], st.s[2]);
+    }
+}
