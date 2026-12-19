@@ -11445,3 +11445,15 @@ test "1379's loop drops its delay slot's e writes and stores once more on exit (
     for (0..4) |k| try testing.expectEqual(@as(?u32, @intCast(0x100 + k)), st.getY(@intCast(0x400 + k)));
     try testing.expectEqual(@as(u32, 0x26FE), st.e[3]); // the fall-through run of the slot bundle
 }
+
+test "x02 mode 1's A slot from source index A0 writes 0 (1382, mk157)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(2, 0x55);
+    st.s[1] = 0x400;
+    st.r[1] = 0xE0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x00000310, 0x00040000, 0x10080000, 0x00000808, 0xC1040800 });
+    try testing.expectEqual(@as(u32, 0), st.a[2]);
+    try testing.expectEqual(@as(u32, 0), st.s[1]);
+    try testing.expectEqual(@as(u32, 0), st.r[1]);
+}

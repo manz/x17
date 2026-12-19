@@ -2115,7 +2115,10 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // with an A dest are unmeasured here: refused.
         const a_dest: u32 = (bundle[2] >> 17) & 0x1F;
         if (a_dest != 0 and a_fn != 0 and a_fn != 26) return RunError.UnknownForm;
-        const a_val: u32 = aguXrEval(a_fn, state.readA(bundle[3] & 0x1F), r_k);
+        // 1382 (mk157): with source index A0 the slot writes 0, not 0 + 1 (00000002 00000310 00040000
+        // 10080000 00000808 c1040800 left A2 = 0 from 0x55 and from 0).
+        const a_src: u32 = bundle[3] & 0x1F;
+        const a_val: u32 = if (a_src == 0) 0 else aguXrEval(a_fn, state.readA(a_src), r_k);
         const s_pre = state.s;
         defer if (p_val) |v| {
             state.p[p_dest] = v;
