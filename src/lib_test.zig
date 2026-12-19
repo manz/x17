@@ -11115,3 +11115,11 @@ test "getb with h[31] = 0 reads into A<2k> (1349, mk118)" {
     try testing.expectEqual(@as(u32, 1), st.a[4]);
     try testing.expectEqual(@as(u32, 0x310), st.a[5]);
 }
+
+test "922's p8 jump also loads e<{S2[0], S1[31:29]}> <- #h[20:5] (1351)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[1] = 0x10B8;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00021697, 0x31088000, 0xA1D5DC02 });
+    try testing.expectEqual(@as(u32, 0x10B4), st.e[1]);
+}
