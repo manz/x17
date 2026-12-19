@@ -11224,4 +11224,5 @@ test "10004004's x04 writes e2 <- R2 - # beside s7 / e4 <- Y:[e4] (1361, mk132)"
     try testing.expectEqual(@as(u32, 0x4F8), st.e[2]);
     try testing.expectEqual(@as(u32, 0x31), st.e[4]);
     try testing.expectEqual(@as(u32, 0x31), st.s[7]);
+    try testing.expectEqual(@as(u32, 0x31), st.a[8]); // 1362, mk133
 }
