@@ -889,6 +889,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 3 and e11 0x10 / 0x7B..0x7D measured).  After anything else it runs once.  The mechanism
     // is OPEN.  Only that word.
     const x18_rep = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0xC9800020 and bundle[2] == 0x000180EE and bundle[3] == 0x0C000101;
+    // 1383 (mk158): that word leaves p2 <- (e11 > 0, signed) from the e11 its last pass wrote
+    // (0xFFFF, 0xFFFD, 0xFFFE gave 0; 2 gave 1), from p all set and all clear.  Declared before
+    // the repeat's defer so it runs after it.  With p all set it also ran one pass more than 1320
+    // gives (4 from e11 3 alone, 4 after A + B from e11 1); which p arms that is OPEN.
+    defer if (x18_rep) {
+        state.p[2] = @intFromBool(sx16(state.e[11]) > 0);
+    };
     const x18_rep_n: i64 = sx16(state.e[11]) + state.e11_dec_run;
     defer if (x18_rep and state.e11_dec_run > 0 and x18_rep_n > 1) {
         const extra: u32 = @intCast(x18_rep_n - 1);
@@ -1180,7 +1187,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     {
         const e6n: u32 = (state.e[6] +% 1) & 0xFFFF;
         const e11n: u32 = (state.e[11] -% 1) & 0xFFFF;
-        if (sx16(e6n) <= 0 or sx16(e11n) <= 0) return RunError.UnknownForm;
+        // 1383 (mk158): the 000180ee word measured e11 down through 0 to negative; its p2 is set
+        // in executeSlots' x18_rep defer.
+        const c_word = bundle[2] == 0x000180EE;
+        if (sx16(e6n) <= 0 or (!c_word and sx16(e11n) <= 0)) return RunError.UnknownForm;
         state.e[6] = e6n;
         state.e[11] = e11n;
         state.p[2] = 1;

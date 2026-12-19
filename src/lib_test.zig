@@ -10817,6 +10817,34 @@ test "an x18 repeat runs e11 down to -k (1320, mk86)" {
     }
 }
 
+test "the 000180ee x18 sets p2 from the e11 it leaves (1383, mk158)" {
+    const gpa = testing.allocator;
+    const xa = [_]u32{ 0x00000018, 0xC9800020, 0x004180EE, 0x0C000101 };
+    const xb = [_]u32{ 0x00000018, 0xC9800020, 0x002180EE, 0x0C000101 };
+    const xc = [_]u32{ 0x00000018, 0xC9800020, 0x000180EE, 0x0C000101 };
+    const tail = [_]u32{ 0x40000005, 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    // p all set: c ran 4 passes and abc 4 (1383's OPEN arm), so only b and ab are kept from it.
+    const Case = struct { prog: []const u32, p: u8, e6: u32, e11: u32, p2: u8 };
+    for ([_]Case{
+        .{ .prog = &(xb ++ tail), .p = 1, .e6 = 0x1061, .e11 = 2, .p2 = 1 },
+        .{ .prog = &(xa ++ xb ++ tail), .p = 1, .e6 = 0x1062, .e11 = 1, .p2 = 1 },
+        .{ .prog = &(xc ++ tail), .p = 0, .e6 = 0x1061, .e11 = 2, .p2 = 1 },
+        .{ .prog = &(xa ++ xb ++ xc ++ tail), .p = 0, .e6 = 0x1065, .e11 = 0xFFFE, .p2 = 0 },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.e[1] = 0x1010;
+        st.e[6] = 0x1060;
+        st.e[11] = 3;
+        for (1..16) |k| st.p[k] = c.p;
+        _ = try emu.runFrom(gpa, &st, c.prog, 0, 64);
+        try testing.expectEqual(c.e6, st.e[6]);
+        try testing.expectEqual(c.e11, st.e[11]);
+        try testing.expectEqual(c.p2, st.p[2]);
+        try testing.expectEqual(@as(u32, 0x1010), st.e[1]);
+    }
+}
+
 test "x03 mode 1 with no counter destination jumps like mode 0 (1322, mk85)" {
     for ([_]u8{ 0, 1 }) |p1| {
         var st = emu.State{};
