@@ -976,6 +976,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return;
     }
+    // 1418 (mk203): AAC 0xAA7's 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 ->
+    // 0x63).  Only that word.
+    if (bundle.len == 1 and bundle[0] == 0x4C2E2107) {
+        state.s[3] = (state.e[8] -% state.r[1]) & M24;
+        return;
+    }
+    // 1419 (mk203): AAC 0xAAA's 9c05d935 24000506 sets p2, no jump (ladder, p all clear and the
+    // program's); e13 <- #head[20:5] (0x2EC9) is x17's earlier reading, not in kit 203's slots.
+    // Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x9C05D935, 0x24000506 })) {
+        state.e[13] = (bundle[0] >> 5) & 0xFFFF;
+        state.p[2] = 1;
+        return;
+    }
     // 1417 (mk201, mk202): AAC 0xA93's b0a07fd3 20001200 writes e9 <- #head[20:5] (0x3FE) and A1
     // <- 0x2C0 (A1 0x210 / 0x500 / 0 before; e9 0x1090 / 0x2ED3), no jump (ladder, p all clear
     // and the program's).  Only that word.
@@ -12021,6 +12035,24 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try executeBundle(testing.allocator, &state, &.{ 0xA2000010, 0xBE07636D });
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0xAA7: s3 <- e8 - R1 (1418, mk203)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[8] = 0x64;
+    state.r[1] = 1;
+    try executeBundle(testing.allocator, &state, &.{0x4C2E2107});
+    try testing.expectEqual(@as(u32, 0x63), state.s[3]);
+}
+
+test "AAC 0xAAA: p2 <- 1, e13 <- 0x2EC9 (1419, mk203)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x9C05D935, 0x24000506 });
+    try testing.expectEqual(@as(u8, 1), state.p[2]);
+    try testing.expectEqual(@as(u32, 0x2EC9), state.e[13]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
