@@ -2045,6 +2045,10 @@ fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.s[s_dest] = if (src == 0) @intFromBool(bit == 0) else (h >> 5) & 0xFFFF;
     }
     if (p_dest != 0) state.p[p_dest] = bit;
+    // 1391 (mk164): c0a294b4 with 42000043 / 42000042 also writes A<2 * S[2:0] + h[31]> (A7 / A5)
+    // <- #h[20:5] = 0x14A5, in any p; no other A moves.  Whether other pc14 words carry it is
+    // OPEN.  Only those words.
+    if (h == 0xC0A294B4 and (sw == 0x42000043 or sw == 0x42000042)) state.setA(2 * (sw & 7) + (h >> 31), (h >> 5) & 0xFFFF);
 }
 
 /// A class-011 pc14's p write is measured only for group 0 code 0, which sets it (487: the
