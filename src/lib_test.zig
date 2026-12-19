@@ -11362,3 +11362,13 @@ test "x02 00000002 .. 9x880000 00004001 counts e3 <- e<w3[26:23]> - 1 (1374, mk1
         try testing.expectEqual(@as(u32, 0x123), st.r[1]);
     }
 }
+
+test "the 1374 x02 counter sets p5 <- new count > 0 (1375)" {
+    for ([_][2]u32{ .{ 0x31, 1 }, .{ 1, 0 }, .{ 0, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[3] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x00000000, 0x0000A000, 0x91880000, 0x00004001, 0x00001800 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[5]);
+    }
+}
