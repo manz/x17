@@ -3255,6 +3255,10 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // e1 with the value it writes R1 (silicon e1 0x2EBF -> 0x13C2 beside R1 0 -> 0x13C2).  Its
     // e fields (w4[12:9], w1[6:3]) are 0: which field names e1 is OPEN.  Only that word.
     if (r_dest != 0 and std.mem.eql(u32, bundle, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 })) state.e[r_dest] = r_val;
+    // 1370: 989e59c1 00000502 a8010280 c0500020 00b40000 00200900 00000000 also writes e5 with the
+    // value it writes R6 (silicon e5 0x80 -> 0x13CB beside R6 0 -> 0x13CB).  Which field names e5
+    // is OPEN (1333's sibling landed in e1 beside R1).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x989E59C1, 0x00000502, 0xA8010280, 0xC0500020, 0x00B40000, 0x00200900, 0x00000000 })) state.e[5] = r_val & 0xFFFF;
     // 1359 (mk130): 100031c1 4e54058a 00024280 80000003 00000081 00001800 00000000 (an x01 whose
     // R slot loads R12 <- Y:[e4]) also writes its Y address e<w4[8:5]> = e4 <- R<head[30:27]> -
     // #head[26:11] (w1[10:7] = 11, 508's y - i): R2 0x3002 gave 0x2FFC / 0x2FF2 for # = 6 / 0x10,
