@@ -10858,7 +10858,7 @@ test "an x03 jump that runs one delay bundle (1325)" {
     }
 }
 
-test "an x17 writes s1 <- R1 + 3 and a following tst reads it through A0 (1326)" {
+test "an x17 writes s1 <- R1; a following tst reads R1 + 3 through A0 (1326, 1348)" {
     // A0 - 2 <= 0 sets p9: R1 = 0 gives A0 = 3 (p9 0), R1 = 0x11 gives 0x14 (p9 0); with no
     // latch (a tst after any other word) A0 reads 0 and p9 is set.
     for ([_][2]u32{ .{ 0, 0 }, .{ 0x11, 0 } }) |c| {
@@ -10866,7 +10866,7 @@ test "an x17 writes s1 <- R1 + 3 and a following tst reads it through A0 (1326)"
         defer st.deinit(testing.allocator);
         st.r[1] = c[0];
         try emu.executeBundle(testing.allocator, &st, &.{ 0xA0200017, 0x60300002, 0x80202004 });
-        try testing.expectEqual(c[0] + 3, st.s[1]);
+        try testing.expectEqual(c[0], st.s[1]);
         try emu.executeBundle(testing.allocator, &st, &.{ 0x43A00012, 0x32080010 });
         try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[9]);
     }
