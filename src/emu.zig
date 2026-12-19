@@ -861,11 +861,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[9] = 1;
         return;
     }
-    // 1409 (mk187): AAC 0xA32's seven syllables write s7 <- 0x1F and e3 <- 0 and jump to q + 0x60
-    // (ladder: two delay bundles run), nothing else moving, with the program's p.  Only that word.
+    // 1409 (mk187, mk189): AAC 0xA32's seven syllables write s7 <- 0x1F and e3 <- Y:[e3] (0x4321 /
+    // 0x5555 from known Y; 0 in kit 187) and jump to q + 0x60 (ladder: two delay bundles run),
+    // nothing else moving, with the program's p.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x0000F800, 0x01800018, 0x00000000, 0x00000003, 0x40100060, 0x00000010, 0x0000700C })) {
         state.s[7] = 0x1F;
-        state.e[3] = 0;
+        state.e[3] = (state.getY(state.e[3]) orelse 0) & 0xFFFF;
         state.pending_jmp_offset = 0x60;
         return;
     }
@@ -11951,15 +11952,16 @@ test "AAC 0xA13: A6 <- A12, e3 <- 0x2A70, e4 - 1, p9 (1408, mk187)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "AAC 0xA32: s7 <- 0x1F, e3 <- 0, jumps to q + 0x60 (1409, mk187)" {
+test "AAC 0xA32: s7 <- 0x1F, e3 <- Y:[e3], jumps to q + 0x60 (1409, mk189)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[3] = 0x2EC7;
+    try state.putY(testing.allocator, 0x2EC7, 0x4321);
     state.r[3] = 0x3003;
     state.e[5] = 0x2ECC;
     try executeBundle(testing.allocator, &state, &.{ 0x0000F800, 0x01800018, 0x00000000, 0x00000003, 0x40100060, 0x00000010, 0x0000700C });
     try testing.expectEqual(@as(u32, 0x1F), state.s[7]);
-    try testing.expectEqual(@as(u32, 0), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x4321), state.e[3]);
     try testing.expectEqual(@as(u32, 0x3003), state.r[3]);
     try testing.expectEqual(@as(u32, 0x2ECC), state.e[5]);
     try testing.expectEqual(@as(?i32, 0x60), state.pending_jmp_offset);
