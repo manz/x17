@@ -23,7 +23,8 @@ BASE + STRIDE * i:
      24-bit value outside +-0x8000 comes back wrong); R6, A13, e1 <- the SPEC values.  Then the
      displaced syllables, and a jmp back to Q + NDISP.
 Environment: IMAGE, BASE (0x980), STRIDE (0x40), SEQ (0x900), FLAG (0x900), SAVE (0x90A),
-INIT_Q (0x108), INIT_NDISP (4), INIT_E1 (0xfd80).
+INIT_Q (0x108), INIT_NDISP (4), INIT_E1 (0xfd80), POISON ("e6=0x5a06,..."; e2..e15 only: the
+init stub loads them, to tell values the run computes from ones left by an earlier run).
 """
 import os
 import sys
@@ -45,6 +46,7 @@ CELL = {name: SAVE + k for k, name in enumerate(SAVED)}
 INIT_Q = int(os.environ.get("INIT_Q", "0x108"), 0)
 INIT_NDISP = int(os.environ.get("INIT_NDISP", "4"), 0)
 INIT_E1 = int(os.environ.get("INIT_E1", "0xfd80"), 0)
+POISON = [kv.split("=") for kv in filter(None, os.environ.get("POISON", "").split(","))]
 
 P7_TO_S12 = [0x9D82942E, 0x00240006 | 7 << 24]
 # ptst p7 <- s13 <= s0: row 101 = c 20 (b = s0), h[18:15] 0 keeps the row's <=; op 0xB as 549a096d.
@@ -109,7 +111,11 @@ def init(n, t, disp):
     w = K.asm("ldi s9, #0") + [K.NOP] + put(9, SEQ)
     for i in range(1, n + 1):
         w += put(9, FLAG + i)
-    w += K.asm("lde e1, #%#x" % INIT_E1) + [K.NOP] + list(disp)
+    lines = []
+    for reg, v in POISON:
+        assert reg[0] == "e" and 2 <= int(reg[1:]) <= 15, "POISON takes e2..e15"
+        lines.append("lde %s, #%#x" % (reg, int(v, 0)))
+    w += K.asm(*lines, "lde e1, #%#x" % INIT_E1) + [K.NOP] + list(disp)
     return w + [0x4020000B | (((INIT_Q + INIT_NDISP) - (t + len(w))) & 0xFFFF) << 5, K.NOP, K.NOP]
 
 
