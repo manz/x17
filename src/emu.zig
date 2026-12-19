@@ -976,6 +976,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return;
     }
+    // 1421 (mk214): AAC 0x1770's 026003f7 4283ca00 8c0a0ac0 writes s3 <- 0x1F, A1 <- A1 + 1 and
+    // e10 <- e10 + 0x20, no jump (fifteen bundles after it ran once each; e7 1 / 3 / 5 alike).
+    // In kit 212 / 213's readout frame, with the readout twelve nops on, it hung whatever s / e /
+    // R held: that effect is OPEN.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 })) {
+        state.s[3] = 0x1F;
+        state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
+        state.e[10] = (state.e[10] +% 0x20) & 0xFFFF;
+        return;
+    }
     // 1418 (mk203): AAC 0xAA7's 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 ->
     // 0x63).  Only that word.
     if (bundle.len == 1 and bundle[0] == 0x4C2E2107) {
@@ -12037,6 +12047,19 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try executeBundle(testing.allocator, &state, &.{ 0xA2000010, 0xBE07636D });
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0x1770: s3 <- 0x1F, A1 + 1, e10 + 0x20 (1421, mk214)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x1023;
+    state.setA(1, 0x210);
+    state.e[10] = 0x10A0;
+    try executeBundle(testing.allocator, &state, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 });
+    try testing.expectEqual(@as(u32, 0x1F), state.s[3]);
+    try testing.expectEqual(@as(u32, 0x211), state.readA(1));
+    try testing.expectEqual(@as(u32, 0x10C0), state.e[10]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
