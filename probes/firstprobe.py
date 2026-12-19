@@ -3,7 +3,7 @@ shared sequence number giving the order the q's were first reached.
 
     python3 -I firstprobe.py T0 SPEC... -- REG... > patches.txt
 
-SPEC is Q:NDISP[:E1[:R6[:A13]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
+SPEC is Q:NDISP[:E1[:R6[:A13[:N]]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
 bundles, >= 3, no branch, not a delay slot), and the values e1 / R6 / A13 hold at Q (default 0)
 that the stub puts back.  R6 / A13 only move when REG names an r or a register.
 Prints one line per patch, "Q T HEX...", for chikuma's stubpatch.py Q T HEX.  Stubs are laid out
@@ -12,16 +12,19 @@ from T0, then the init patch at INIT_Q.  INIT_Q is 0x108, decoder code run once 
 
 Stub i (1-based) uses cells SEQ, FLAG + i and SAVE..SAVE + 5, and writes its slots at
 BASE + STRIDE * i:
-  1. Y:SAVE.. <- s9, s10, s12, s13, s14 and p7 (copied through s12).  The stub borrows p7 for its
-     test.
-  2. s13 <- Y:[FLAG + i]; ptst p7 <- s13 <= s0 (row 101; s0 reads 0); jmp mode 2 on p7 clear,
+  1. Y:SAVE.. <- s9, s10, s12, s13, s14 and p7 (as 0 / 1 through s12, by a jmp on p7).  The stub
+     borrows p7 for its test.
+  2. s13 <- Y:[FLAG + i] + 1, stored back; ptst p7 <- s13 - N <= s0 (row 101; s0 reads 0); jmp mode 2 on p7 clear,
      past step 3.
-  3. First arrival only: Y:[FLAG + i] <- 1; SEQ <- SEQ + 1; slot 0 <- SEQ; then each REG at
+     Y:[FLAG + i] counts every arrival; arrivals 1..N record (N from SPEC, default 1), so the
+     slots hold arrival min(N, total) and FLAG + i the total.
+  3. Recording arrivals: SEQ <- SEQ + 1; slot 0 <- SEQ; then each REG at
      slots 1.. as kitlib's halfword pairs.  s9..s14 and p7 are read from SAVE; e1 is the stub's
      own value.
   4. p7 <- (saved copy > s0); s9, s10, s12, s13, s14 <- SAVE (ldy: 16 bits, sign-extended, so a
-     24-bit value outside +-0x8000 comes back wrong); R6, A13, e1 <- the SPEC values.  Then the
-     displaced syllables, and a jmp back to Q + NDISP.
+     24-bit value outside +-0x8000 comes back wrong); e1 <- the SPEC value (R6, A13 too, on
+     recording arrivals with an r / a / p / getb slot).  Then the displaced syllables, and a jmp back
+     to Q + NDISP.
 REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
 (x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
 leaves A15 changed, so the run is off the program's path afterwards: a diagnostic of what the stream
@@ -52,7 +55,6 @@ INIT_NDISP = int(os.environ.get("INIT_NDISP", "4"), 0)
 INIT_E1 = int(os.environ.get("INIT_E1", "0xfd80"), 0)
 POISON = [kv.split("=") for kv in filter(None, os.environ.get("POISON", "").split(","))]
 
-P7_TO_S12 = [0x9D82942E, 0x00240006 | 7 << 24]
 # ptst p7 <- s13 <= s0: row 101 = c 20 (b = s0), h[18:15] 0 keeps the row's <=; op 0xB as 549a096d.
 PTST_FIRST = 0x4000000D | 7 << 26 | 20 << 21 | 0 << 15 | 13 << 11 | 0xB << 5
 # ptst p7 <- s12 > s0: h[18:15] = 3, 823's >.
@@ -87,33 +89,42 @@ def save():
     w = []
     for name in ("s9", "s10", "s12", "s13", "s14"):
         w += put(int(name[1:]), CELL[name])
-    return w + P7_TO_S12 + [K.NOP] + put(12, CELL["p7"])
+    # s12 <- p7 by a jump on it, not out_p's copy (ld0e s12, #0x14a1 also writes A13 <- 0x14A1):
+    # ldi s12 #1, jmp mode 3 (p7 set) over ldi s12 #0.
+    w += K.asm("ldi s12, #1") + [0x4000000B | 7 << 26 | 3 << 21 | 4 << 5, K.NOP, K.NOP]
+    return w + K.asm("ldi s12, #0") + put(12, CELL["p7"])
 
 
-def restore(e1, r6, a13):
+def restore(e1):
     w = load(12, CELL["p7"]) + [PTST_RESTORE, K.NOP]
     for name in ("s9", "s10", "s14", "s12", "s13"):
         w += load(int(name[1:]), CELL[name])
-    return w + K.asm("rimm R6, #%#x" % r6, "lda A13, #%#x" % a13, "lde e1, #%#x" % e1) + [K.NOP]
+    return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
 
 
-def first_body(i, regs):
+def first_body(i, regs, r6, a13):
     base = BASE + STRIDE * i
-    w = K.asm("ldi s9, #1") + [K.NOP] + put(9, FLAG + i)
-    w += load(13, SEQ) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP] + put(13, SEQ)
+    w = load(13, SEQ) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP] + put(13, SEQ)
     w += K.asm("ldi s14, #0", "alu s9, s13, s14, #0x1") + [K.NOP] + out_s(9, 0, base)
     for slot, spec in enumerate(regs, 1):
         w += emit(spec, slot, base)
+    # out's r / a copies go through R6 (getbN's A15 read included) and its p copy (ld0e) writes
+    # A13: put them back here, on the recording arrivals only, so the others leave R6 / A13 alone.
+    if any(spec[0].lower() in "rap" and spec.lower() != "p7" for spec in regs):
+        w += K.asm("rimm R6, #%#x" % r6, "lda A13, #%#x" % a13) + [K.NOP]
     return w
 
 
 def stub(i, spec, t, regs, disp):
-    q, ndisp, e1, r6, a13 = spec
-    w = save() + load(13, FLAG + i) + [PTST_FIRST, K.NOP, K.NOP]
+    q, ndisp, e1, r6, a13, nth = spec
+    # FLAG + i <- arrivals so far + 1; record while the old count < nth (s13 = count + 1 - nth <= 0).
+    w = save() + load(13, FLAG + i) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP]
+    w += put(13, FLAG + i) + K.asm("ldi s14, #%d" % -nth, "alu s13, s13, s14, #0x1") + [K.NOP]
+    w += [PTST_FIRST, K.NOP, K.NOP]
     jmp_at = len(w)
-    w += [0, K.NOP, K.NOP] + first_body(i, regs)
+    w += [0, K.NOP, K.NOP] + first_body(i, regs, r6, a13)
     w[jmp_at] = 0x4000000B | 7 << 26 | 2 << 21 | ((len(w) - jmp_at) & 0xFFFF) << 5
-    w += restore(e1, r6, a13) + list(disp)
+    w += restore(e1) + list(disp)
     back = (q + ndisp) - (t + len(w))
     return w + [0x4020000B | (back & 0xFFFF) << 5, K.NOP, K.NOP]
 
@@ -131,9 +142,9 @@ def init(n, t, disp):
 
 
 def parse(spec):
-    parts = [int(x, 0) for x in spec.split(":")] + [0, 0, 0]
+    parts = [int(x, 0) for x in spec.split(":")] + [0, 0, 0, 0]
     assert parts[1] >= 3, "the patch overwrites three syllables"
-    return tuple(parts[:5])
+    return tuple(parts[:5]) + (parts[5] or 1,)
 
 
 def plan(t0, specs, regs):
