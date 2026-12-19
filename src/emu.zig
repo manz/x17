@@ -879,6 +879,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[13] = (state.e[15] +% state.r[1]) & 0xFFFF;
         return;
     }
+    // 1416 (mk199, mk200): AAC 0xAF0's 70848017 43000140 41fb4644 writes R2 <- 0xEF60 and A9 <- old
+    // R2 + 0x270 (R2 0x3002 / 0x1234 / 0), and on p2 alone jumps to q - 0x13 after its two slots
+    // (ladder: s9 0xB, s3 / s4 set); the other p fall through.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x70848017, 0x43000140, 0x41FB4644 })) {
+        state.setA(9, (state.r[2] +% 0x270) & 0xFFFF);
+        state.r[2] = 0xEF60;
+        if (state.p[2] != 0) state.pending_jmp_offset = -0x13;
+        return;
+    }
     // 1415 (mk198): AAC 0xAEA's x03 (078001c3 00000050 01464000 56100001 00004006 80302410) writes
     // R2 <- s1, e10 <- s1, A3 <- A1 and p2 <- 1, no jump, with p all clear and the program's
     // (either p6 / p7 order).  Only that word.
@@ -12005,6 +12014,20 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0xAF0: R2 <- 0xEF60, A9 <- R2 + 0x270, jump back on p2 (1416, mk200)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[2] = 0x1234;
+    try executeBundle(testing.allocator, &state, &.{ 0x70848017, 0x43000140, 0x41FB4644 });
+    try testing.expectEqual(@as(u32, 0xEF60), state.r[2]);
+    try testing.expectEqual(@as(u32, 0x14A4), state.readA(9));
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[2] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x70848017, 0x43000140, 0x41FB4644 });
+    try testing.expectEqual(@as(u32, 0xF1D0), state.readA(9));
+    try testing.expectEqual(@as(?i32, -0x13), state.pending_jmp_offset);
 }
 
 test "AAC 0xAEA: R2 <- s1, e10 <- s1, A3 <- A1, p2 (1415, mk198)" {
