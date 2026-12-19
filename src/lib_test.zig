@@ -11226,3 +11226,13 @@ test "10004004's x04 writes e2 <- R2 - # beside s7 / e4 <- Y:[e4] (1361, mk132)"
     try testing.expectEqual(@as(u32, 0x31), st.s[7]);
     try testing.expectEqual(@as(u32, 0x31), st.a[8]); // 1362, mk133
 }
+
+test "ste with w1[16:15] = 11 stores s<w1[25:21]> at Y:[old e<w1[20:17]>] (1363)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[2] = 0x129E;
+    st.s[3] = 5;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x40021A0F, 0x20658000 });
+    try testing.expectEqual(@as(?u32, 5), st.getY(0x129E));
+    try testing.expectEqual(@as(u32, 0x10D0), st.e[2]);
+}
