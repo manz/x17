@@ -976,6 +976,19 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return;
     }
+    // 1422 (mk215): AAC 0x177A's 840c3592 a0128510 writes A1 <- A1 + 1 and e10 <- e10 + 0x20, no
+    // jump, as 0x1770 (1421) does.  One seed.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x840C3592, 0xA0128510 })) {
+        state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
+        state.e[10] = (state.e[10] +% 0x20) & 0xFFFF;
+        return;
+    }
+    // 1423 (mk215): AAC 0x1784's 02c02012 a0000003 writes A6 <- 0, no jump.  One seed.  Only that
+    // word.
+    if (std.mem.eql(u32, bundle, &.{ 0x02C02012, 0xA0000003 })) {
+        state.setA(6, 0);
+        return;
+    }
     // 1421 (mk214): AAC 0x1770's 026003f7 4283ca00 8c0a0ac0 writes s3 <- 0x1F, A1 <- A1 + 1 and
     // e10 <- e10 + 0x20, no jump (fifteen bundles after it ran once each; e7 1 / 3 / 5 alike).
     // In kit 212 / 213's readout frame, with the readout twelve nops on, it hung whatever s / e /
@@ -12048,6 +12061,19 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0x177A: A1 + 1, e10 + 0x20; 0x1784: A6 <- 0 (1422, 1423, mk215)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(1, 0x210);
+    state.setA(6, 0x260);
+    state.e[10] = 0x10A0;
+    try executeBundle(testing.allocator, &state, &.{ 0x840C3592, 0xA0128510 });
+    try executeBundle(testing.allocator, &state, &.{ 0x02C02012, 0xA0000003 });
+    try testing.expectEqual(@as(u32, 0x211), state.readA(1));
+    try testing.expectEqual(@as(u32, 0x10C0), state.e[10]);
+    try testing.expectEqual(@as(u32, 0), state.readA(6));
 }
 
 test "AAC 0x1770: s3 <- 0x1F, A1 + 1, e10 + 0x20 (1421, mk214)" {
