@@ -11200,3 +11200,15 @@ test "an x01 Y load writes its address e <- R<head[30:27]> - # (1359, mk130)" {
         try testing.expectEqual(c[1], st.e[4]);
     }
 }
+
+test "28f64690 46860000 loads e3 / R3 / A7 <- Y:[e4], then e4 <- R2 - 2 (1360)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x12A0;
+    st.r[2] = 0x12A6;
+    try st.putY(testing.allocator, 0x12A0, 0x31);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x28F64690, 0x46860000 });
+    try testing.expectEqual(@as(u32, 0x31), st.e[3]);
+    try testing.expectEqual(@as(u32, 0x31), st.r[3]);
+    try testing.expectEqual(@as(u32, 0x12A4), st.e[4]);
+}
