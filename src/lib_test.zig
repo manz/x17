@@ -11381,3 +11381,15 @@ test "ystm's fn 10 read writes y + i to e<S[24:21]> too (1376)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0xA0142010, 0x40440274 });
     try testing.expectEqual(@as(u32, 0x282A), st.e[2]);
 }
+
+test "ste a025d8cf 202b80c4 stores the old s1 at the old e5 (1378, mk152)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[1] = 0x123;
+    st.e[5] = 0x300;
+    st.e[6] = 0x600;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xA025D8CF, 0x202B80C4 });
+    try testing.expectEqual(@as(?u32, 0x123), st.getY(0x300));
+    try testing.expectEqual(@as(u32, 0x2EC6), st.e[5]);
+    try testing.expectEqual(@as(u32, 0x600), st.s[1]);
+}
