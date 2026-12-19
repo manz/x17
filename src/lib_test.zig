@@ -11393,3 +11393,25 @@ test "ste a025d8cf 202b80c4 stores the old s1 at the old e5 (1378, mk152)" {
     try testing.expectEqual(@as(u32, 0x2EC6), st.e[5]);
     try testing.expectEqual(@as(u32, 0x600), st.s[1]);
 }
+
+test "c0400668 loops the copy body while e6 > 0, one delay slot (1379, mk153)" {
+    const gpa = testing.allocator;
+    for ([_][4]u32{ .{ 0, 0x401, 0xFFFF, 8 }, .{ 1, 0x401, 0, 8 }, .{ 3, 0x403, 0, 10 } }) |c| {
+        var prog: [0x20]u32 = undefined;
+        const body = [_]u32{ 0x00000019, 0x00100129, 0x00000400, 0xE4000403, 0x00000018, 0x88C00050, 0x800380D9, 0x06000000, 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403, 0xC0400668 };
+        @memcpy(prog[0..13], &body);
+        for (13..21) |k| prog[k] = 0x540199C5; // alu s3, s3, s5, #14
+        for (21..0x20) |k| prog[k] = 0x40000005;
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.e[2] = 0x300;
+        st.e[3] = 0x400;
+        st.e[6] = c[0];
+        st.s[5] = 1;
+        for (0..16) |k| try st.putY(gpa, @intCast(0x300 + k), 1);
+        _ = try emu.runFrom(gpa, &st, &prog, 0, 200);
+        try testing.expectEqual(c[1], st.e[3]);
+        try testing.expectEqual(c[2], st.e[6]);
+        try testing.expectEqual(c[3], st.s[3]);
+    }
+}
