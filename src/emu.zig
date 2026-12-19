@@ -3375,6 +3375,10 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (store_on) {
         state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
     }
+    // 1360: 28f64690 46860000 (h[26] = 0, a fresh read, fn h[20:17] = 11) also writes its address
+    // e<h[8:5]> = e4 <- y - i = R2 - 2 (0x12A6 -> 0x12A4 in a longer program), beside e3 / R3 / A7
+    // <- the Y word, as 1359's x01 does.  Only that word.
+    if (h == 0x28F64690 and sw == 0x46860000) state.e[(h >> 5) & 0xF] = (y -% i) & 0xFFFF;
     if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = e_val;
     if ((sw >> 25) & 0xF != 0) state.r[(sw >> 25) & 0xF] = v;
     // 897: A<h[25:21]> mirrors the e write (A1 = e4 measured), as lde's A slot (882).
