@@ -791,8 +791,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const cnt1374 = bundle.len == 6 and head == 0x00000002 and bundle[1] == 0 and bundle[2] == 0x0000A000 and
         bundle[3] & ~@as(u32, 0x07800000) == 0x90080000 and bundle[4] == 0x00004001 and bundle[5] == 0x00001800;
     const cnt1374_v: u32 = if (cnt1374) (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF else 0;
+    // 1375: with x03's p rule too (915, 922): p<w2[16:13]> = p5 <- (new count > 0, signed 16)
+    // (silicon p5 0 -> 1 with the count 0x30).
     defer if (cnt1374) {
         state.e[2 * (bundle[4] & 7) + (bundle[3] >> 31)] = cnt1374_v;
+        const pd1375: u32 = (bundle[2] >> 13) & 0xF;
+        if (pd1375 != 0) state.p[pd1375] = @intFromBool(sx16(cnt1374_v) > 0);
     };
     // 1355-1357 (mk128; the cursor counts from a longer program's halts): three words that also
     // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
