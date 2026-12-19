@@ -11339,3 +11339,12 @@ test "3034c0b0 4ca60008 writes e5 <- R6 + 0x83 before clearing R6 (1372)" {
     try testing.expectEqual(@as(u32, 0x144E), st.e[5]);
     try testing.expectEqual(@as(u32, 0), st.r[6]);
 }
+
+test "x13 agu reads x before its e write (1373)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[4] = 0x7F;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0005DA93, 0x284CC500 });
+    try testing.expectEqual(@as(u32, 0x2ED4), st.e[2]);
+    try testing.expectEqual(@as(u32, 0), st.r[4]);
+}
