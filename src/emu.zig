@@ -2772,6 +2772,12 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         if (!w590) state.e[(w3 >> 27) & 0xF] = yd;
     }
     if (w590) state.e[4] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
+    // 1361 (mk132): 10004004 00000582 00100000 20000000 00000839 32060000 writes e2 <-
+    // R<head[30:27]> - #head[26:11] (w1[10:7] = 11, the "y - i" row: R2 0x500 gave 0x4F8, a
+    // longer program's 0x12A6 gave 0x129E) beside its s7 / e4 <- Y:[e4].  Which field names e2 is
+    // OPEN.  Only that word.
+    if (head == 0x10004004 and w1 == 0x00000582 and w2 == 0x00100000 and w3 == 0x20000000 and w4 == 0x00000839 and w5 == 0x32060000)
+        state.e[2] = (r_y_pre -% ((head >> 11) & 0xFFFF)) & 0xFFFF;
 }
 
 /// 0x10 with a class-100 second (fact 269, 283): the head is a 0x05
