@@ -11103,3 +11103,15 @@ test "xld10 with S[6:3] = 0 loads A<h[29:25]> <- #h[20:5] after its load (1347)"
     try testing.expectEqual(@as(u32, 4), st.s[3]);
     try testing.expectEqual(@as(u32, 0x14AB), st.a[4]);
 }
+
+test "getb with h[31] = 0 reads into A<2k> (1349, mk118)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.stream_on = true;
+    try st.stream.appendSlice(testing.allocator, &.{ 0xFF, 0xFF });
+    st.setA(4, 0x300);
+    st.setA(5, 0x310);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x40000016, 0x00040002, 0xE0000000 });
+    try testing.expectEqual(@as(u32, 1), st.a[4]);
+    try testing.expectEqual(@as(u32, 0x310), st.a[5]);
+}
