@@ -9404,6 +9404,12 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         state.p[7] = 0;
         return;
     }
+    // 1412 (mk194): 549a096d (AAC 0x1761, row 001, h[18:15] = 4) set p5 for (s1, s0) = (0x64, 0),
+    // (0, 0), (-5, 0) (s0 reads 0 whatever is loaded), p5 clear or set before.  Only that word.
+    if (head == 0x549A096D) {
+        state.p[5] = 1;
+        return;
+    }
     const p_dest: u32 = (head >> 26) & 0xF;
     const cond: u32 = (head >> 21) & 0x1F;
     const a_s: u32 = (head >> 11) & 0xF;
@@ -12048,6 +12054,16 @@ test "AAC 0xA16 .. 0xA28: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk19
     dead.p[9] = 1;
     for ([_][]const u32{ &a16, &a1c, &a22 }) |b| try executeBundle(testing.allocator, &dead, b);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &dead, &.{0x40000005}));
+}
+
+test "ptst 549a096d sets p5 (AAC 0x1761, 1412, mk194)" {
+    for ([_]u32{ 0x64, 0, 0xFFFFFB }) |a| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[1] = a;
+        try executeBundle(testing.allocator, &state, &.{0x549A096D});
+        try testing.expectEqual(@as(u8, 1), state.p[5]);
+    }
 }
 
 test "AAC 0xA28 steps A6, 0xA2D loads e4 <- R3 + 0x13C8 (1405, 1406)" {
