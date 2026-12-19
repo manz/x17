@@ -66,6 +66,11 @@ pub const State = struct {
     a0_prev: u32 = 0,
     /// 1325: the pending jump runs one delay bundle, not two.
     jump_one_slot: bool = false,
+    /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
+    /// the c0400668 that closes its loop (which clears it).
+    loop1379: bool = false,
+    /// 1379 (mk155): the pass count 00023a97 0086ca00 80030300 arms for the next c0400668 loop.
+    loop1379_count: u32 = 0,
     jump_target: usize = 0,
     /// Set by a jmp/br/bcc instruction to request a jump.  Measured in
     /// syllables relative to the jmp bundle's own syllable position; null
@@ -1107,8 +1112,34 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     if (bundle.len == 1 and head == 0xC682AD45) return;
     // 1125, 1126: c0400668 changes no register, p or Y word and falls through (to
-    // the next word).  Only that word.
-    if (bundle.len == 1 and head == 0xC0400668) return;
+    // the next word).  1379 (mk151, mk153): after the e6 count of 00000018 88c00050 800380d9
+    // 06000000 it jumps back 8 syllables (to that count) while the count left e6 > 0 (signed 16),
+    // with one delay slot run on each taken branch (e6 0 / 1 / 3: 1 / 1 / 3 passes, 0 / 0 / 2 slot
+    // runs); 1125's frame, with no count before it, fell through with e6 = 0x1060.  Which p or
+    // latch carries the count's flag is OPEN.  Only that word.
+    // mk155: after 00023a97 0086ca00 80030300 (e6 <- 0x2F, from a 0x30 field), the loop instead
+    // ran 0x30 passes and left e6 = 0xFFFF: that word arms a pass count of e6 + 1, which the
+    // branch counts down in place of the e6 test.
+    if (bundle.len == 1 and head == 0xC0400668) {
+        const taken = if (state.loop1379_count > 0) blk: {
+            state.loop1379_count -= 1;
+            break :blk state.loop1379_count > 0;
+        } else state.loop1379;
+        if (taken) {
+            state.pending_jmp_offset = -8;
+            state.jump_one_slot = true;
+        }
+        state.loop1379 = false;
+        return;
+    }
+    const cnt1379 = bundle.len == 4 and head == 0x00000018 and bundle[1] == 0x88C00050 and bundle[2] == 0x800380D9 and bundle[3] == 0x06000000;
+    defer if (cnt1379) {
+        state.loop1379 = sx16(state.e[6]) > 0;
+    };
+    const arm1379 = bundle.len == 3 and head == 0x00023A97 and bundle[1] == 0x0086CA00 and bundle[2] == 0x80030300;
+    defer if (arm1379) {
+        state.loop1379_count = (state.e[6] + 1) & 0xFFFF;
+    };
     // 1127-1131: 10000016 00000391 61fee001 writes e2 <- e2 - R2 (operands read first)
     // and jumps to q - 5 after two delay bundles if p2 (only p2 of p1..p15 decides); no p
     // moves.  Only that word.
