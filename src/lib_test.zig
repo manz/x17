@@ -11329,3 +11329,13 @@ test "1370's x01 runs an A lane: A<w3[24:20]> <- A<w3[9:5]> - w4[23:17] (1371, m
         try testing.expectEqual(c[4], st.a[c[2]]);
     }
 }
+
+test "3034c0b0 4ca60008 writes e5 <- R6 + 0x83 before clearing R6 (1372)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[6] = 0x13CB;
+    st.e[5] = 0x13CB;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x3034C0B0, 0x4CA60008 });
+    try testing.expectEqual(@as(u32, 0x144E), st.e[5]);
+    try testing.expectEqual(@as(u32, 0), st.r[6]);
+}

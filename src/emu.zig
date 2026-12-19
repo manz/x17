@@ -1299,7 +1299,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (low5 == 0x10 and bundle.len >= 2) {
         // 1317 (mk83): 3034c0b0 4ca60008 writes R6 <- 0 and A1 <- 0 and leaves p2 / p3 (the ystm
         // path cleared them and loaded A1 from Y); that Y cell and the old A1 do not feed it.  A Y store beside it is unmeasured.  Only that word.
+        // 1372: it also writes its address e<h[8:5]> = e5 <- y + i = R6 + 0x83 (fn h[20:17] = 10,
+        // R6 read before its clear; silicon e5 0x13CB -> 0x144E), as 1360's ystm wrote y - i.
         if (head == 0x3034C0B0 and bundle[1] == 0x4CA60008) {
+            state.e[5] = (state.r[6] +% 0x83) & 0xFFFF;
             state.r[6] = 0;
             state.setA(1, 0);
             return;
