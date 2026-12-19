@@ -162,6 +162,12 @@ pub const State = struct {
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,
+    /// 1411: extra steps AAC 0xA16's x03 leaves for 0xA22's loop (1 entered with p9 clear, 2 with
+    /// p9 set); 0xA22 consumes it.
+    a22_bump: u2 = 0,
+    /// 1411: 0xA22's loop ran after 0xA16 entered with p9 set; silicon only completes when 0xA28's
+    /// bundle comes next, so any other bundle is refused.
+    a22_needs_a28: bool = false,
     /// When set, called with each bundle whose alu sub saturated (1209; `x17 play --trace-sat`).
     on_sat: ?UnknownHook = null,
     /// Set by a saturating alu sub while on_sat is set; runFrom reports and clears it.
@@ -832,6 +838,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (n >= 2) return RunError.UnknownForm;
         const e3: u32 = state.e[3];
         const e4: u32 = state.e[4];
+        state.a22_bump = if (state.p[9] != 0) 2 else 1;
         state.s[6] = 0;
         state.e[3] = (e4 -% 1) & 0xFFFF;
         state.e[4] = (e3 +% 1) & 0xFFFF;
@@ -850,6 +857,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (e3 -% 1) & 0xFFFF;
         state.p[9] = 1;
         return;
+    }
+    // 1411 (mk192, mk193): after 0xA16 entered with p9 set, 0xA22's loop only completes on silicon
+    // when 0xA28's bundle follows (0xA22 then nops never reaches the readout).
+    if (state.a22_needs_a28) {
+        state.a22_needs_a28 = false;
+        if (!std.mem.eql(u32, bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) return RunError.UnknownForm;
     }
     // 1408 (mk187): AAC 0xA13's 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5]
     // (0x2A70), e4 <- e4 - 1 and p9 <- 1, with p all clear and the program's.  No ladder was run, so
@@ -883,9 +896,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // (e4 0 gave 2, 2 gave 3, 0x1040 / 0x1234 gave e4 + 1).  Measured with positive Y words and e4
     // >= 0: a final s5 / s6 word with bit 15 set (its extension) and a negative e4 are refused.
     if (std.mem.eql(u32, bundle, &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 })) {
+        // 1411 (mk188, mk192, mk193): after 0xA16 / 0xA1C the loop runs e4 + 1 + bump steps (e4
+        // signed: kit 193's E 1 reaches it at -1 and runs 2), bump 1 if 0xA16 saw p9 clear, 2 if set.
         const looping = state.p[9] != 0;
-        if (looping and sx16(state.e[4]) < 0) return RunError.UnknownForm;
-        const n: u32 = if (looping) @max(state.e[4], 1) + 1 else 1;
+        const bump = state.a22_bump;
+        state.a22_bump = 0;
+        if (looping and bump == 2) state.a22_needs_a28 = true;
+        const n: u32 = if (!looping) 1 else if (bump == 0) blk: {
+            if (sx16(state.e[4]) < 0) return RunError.UnknownForm;
+            break :blk @max(state.e[4], 1) + 1;
+        } else blk: {
+            const m = sx16(state.e[4]) + 1 + bump;
+            if (m < 1) return RunError.UnknownForm;
+            break :blk @intCast(m);
+        };
         var s5: u32 = state.s[5];
         var s6: u32 = state.s[6];
         var e3: u32 = state.e[3];
@@ -11990,6 +12014,40 @@ test "AAC 0xA95: A6 <- R3, e2 <- 0x2A70, e9 - 1, p4 (1407, mk186)" {
     try testing.expectEqual(@as(u32, 0x108F), state.e[9]);
     try testing.expectEqual(@as(u8, 1), state.p[4]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0xA16 .. 0xA28: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk193)" {
+    const a16 = [_]u32{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 };
+    const a1c = [_]u32{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 };
+    const a22 = [_]u32{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 };
+    const a28 = [_]u32{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 };
+    const cases = [_]struct { p9: u8, e: u32, e3: u32, a6: u32 }{
+        .{ .p9 = 0, .e = 0x20, .e3 = 0x2A92, .a6 = 0x4A1 },
+        .{ .p9 = 1, .e = 0x20, .e3 = 0x2A93, .a6 = 0x4A2 },
+        .{ .p9 = 1, .e = 5, .e3 = 0x2A78, .a6 = 0x487 },
+        .{ .p9 = 1, .e = 1, .e3 = 0x2A74, .a6 = 0x483 },
+    };
+    for (cases) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        for (0..0x40) |i| try state.putY(testing.allocator, 0x2A70 + @as(u32, @intCast(i)), 0x1100 + @as(u32, @intCast(i)));
+        state.e[3] = 0x2A70;
+        state.e[4] = c.e;
+        state.setA(6, 0x480);
+        state.p[9] = c.p9;
+        for ([_][]const u32{ &a16, &a1c, &a22, &a28 }) |b| try executeBundle(testing.allocator, &state, b);
+        try testing.expectEqual(c.e3, state.e[3]);
+        try testing.expectEqual(c.a6, state.readA(6));
+        try testing.expectEqual(c.e3 - 0x1971, state.s[6]);
+        try testing.expectEqual(@as(u8, 0), state.p[9]);
+    }
+    var dead = State{};
+    defer dead.deinit(testing.allocator);
+    dead.e[3] = 0x2A70;
+    dead.e[4] = 0x20;
+    dead.p[9] = 1;
+    for ([_][]const u32{ &a16, &a1c, &a22 }) |b| try executeBundle(testing.allocator, &dead, b);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &dead, &.{0x40000005}));
 }
 
 test "AAC 0xA28 steps A6, 0xA2D loads e4 <- R3 + 0x13C8 (1405, 1406)" {
