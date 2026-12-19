@@ -11291,3 +11291,16 @@ test "2bc00012 72080000 runs as tst: p9 <- A10 != 0 (1368; the A10 = 5 row is th
         try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[9]);
     }
 }
+
+test "ste's s mux on a class-001 second: 2 is e<w1[8:5]> before the e write (1369, mk147)" {
+    for ([_][2]u32{ .{ 0x200000A4, 0x300 }, .{ 0x20000064, 0x333 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.s[1] = 0x777;
+        st.e[5] = 0x300;
+        st.e[3] = 0x333;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xA025D8EF, c[0] });
+        try testing.expectEqual(c[1], st.s[1]);
+        try testing.expectEqual(@as(u32, 0x2EC7), st.e[5]);
+    }
+}

@@ -9573,11 +9573,22 @@ fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     }
     const dest: u32 = ((w1 & 1) << 3) | (bundle[0] >> 29);
     if (dest != 0) {
-        state.e[dest] = (bundle[0] >> 5) & 0xFFFF;
-        // 1364 (mk135): with seconds 20000202 / 20a78202, s<h[24:21]> <- R<h[28:25]> beside the e
-        // load (R1 / R3 / R12 / R11 seeds landed in s5), after the store reads s.  Only those seconds.
+        // 1364, 1369 (mk135, mk147): 757's s mux runs on class-001 seconds too: s<h[24:21]> <- by
+        // w1[2:1]: 1 R<h[28:25]> (R1 / R3 / R12 / R11 seeds landed in s5), 2 e<w1[8:5]> read before
+        // the e write (old e5 / e3).  Muxes 0 and 3 are unmeasured here: no s write.
         const hs: u32 = (bundle[0] >> 21) & 0xF;
-        if (hs != 0 and (w1 == 0x20000202 or w1 == 0x20A78202)) state.s[hs] = state.r[(bundle[0] >> 25) & 0xF];
+        // Index 0 names no source: 552's 4060246f 20060004 (mux 2, e0) kept s3.
+        const ri: u32 = (bundle[0] >> 25) & 0xF;
+        const ei: u32 = (w1 >> 5) & 0xF;
+        const mux_v: ?u32 = switch ((w1 >> 1) & 3) {
+            1 => if (ri != 0) state.r[ri] else null,
+            2 => if (ei != 0) state.e[ei] else null,
+            else => null,
+        };
+        state.e[dest] = (bundle[0] >> 5) & 0xFFFF;
+        if (hs != 0) if (mux_v) |v| {
+            state.s[hs] = v;
+        };
         return;
     }
     state.s[(bundle[0] >> 21) & 0xF] = (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF;
