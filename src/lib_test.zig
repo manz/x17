@@ -11123,3 +11123,13 @@ test "922's p8 jump also loads e<{S2[0], S1[31:29]}> <- #h[20:5] (1351)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00021697, 0x31088000, 0xA1D5DC02 });
     try testing.expectEqual(@as(u32, 0x10B4), st.e[1]);
 }
+
+test "9ca5d6d5 20a39400 sets s5 <- 1 and e1 <- #h[20:5] (1352, mk121)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[5] = 0x777;
+    st.e[1] = 0x40;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9CA5D6D5, 0x20A39400 });
+    try testing.expectEqual(@as(u32, 1), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x2EB6), st.e[1]);
+}

@@ -854,11 +854,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[1] = s1_r1_v;
         state.a0_now = s1_r1_v & 0xFFFF;
     };
-    // 1334: 9ca5d6f5 20a38c00 (the shape of 9c85d055 20838c00, whose s4 <- 1 mk43 / mk45
-    // measured) also sets s<h[24:21]> = s5 <- 1 beside its Y store and e1 load.  Only that word.
-    const s5_one = bundle.len == 2 and head == 0x9CA5D6F5 and bundle[1] == 0x20A38C00;
+    // 1334, 1352 (mk121): 9ca5d6f5 20a38c00 and 9ca5d6d5 20a39400 (the shape of 9c85d055
+    // 20838c00, whose s4 <- 1 mk43 / mk45 measured) also set s<h[24:21]> = s5 <- the constant 1
+    // beside their Y store and e1 load (1 with Y scrubbed and every register zeroed).  Only those
+    // words.
+    const s5_one = bundle.len == 2 and ((head == 0x9CA5D6F5 and bundle[1] == 0x20A38C00) or
+        (head == 0x9CA5D6D5 and bundle[1] == 0x20A39400));
     defer if (s5_one) {
-        state.s[5] = 1;
+        state.s[(head >> 21) & 0xF] = 1;
     };
     // 1323: 1c629618 08010a42 c0030082 06000001 writes p4 <- 1 from all-zero and
     // seeded registers, p all 0 and all 1, p1..p3 untouched; x17's slots changed nothing.  It
