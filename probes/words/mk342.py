@@ -6,7 +6,7 @@ The word alone in census.py's frame: seed set A / B, p all 0 / 1, dump halves _a
 _b (16 bytes); single-pK files (oK: p all 0 but pK, xK: p all 1 but pK; _a, A seeds) for the
 case it jumps on one side.  No marker 0x5A5 = it jumped.  Wipe first.
 
-    python3 -I mk340.py [OUTDIR]
+    python3 -I mk342.py [OUTDIR]
 """
 import os
 import sys
