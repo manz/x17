@@ -3,7 +3,7 @@ shared sequence number giving the order the q's were first reached.
 
     python3 -I firstprobe.py T0 SPEC... -- REG... > patches.txt
 
-SPEC is Q:NDISP[:E1[:R6[:A13[:N]]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
+SPEC is Q:NDISP[:E1[:R6[:A13[:N[:ONLY]]]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
 bundles, >= 3, no branch, not a delay slot), and the values e1 / R6 / A13 hold at Q (default 0)
 that the stub puts back.  R6 / A13 only move when REG names an r or a register.
 Prints one line per patch, "Q T HEX...", for chikuma's stubpatch.py Q T HEX.  Stubs are laid out
@@ -17,7 +17,9 @@ BASE + STRIDE * i:
   2. s13 <- Y:[FLAG + i] + 1, stored back; ptst p7 <- s13 - N <= s0 (row 101; s0 reads 0); jmp mode 2 on p7 clear,
      past step 3.
      Y:[FLAG + i] counts every arrival; arrivals 1..N record (N from SPEC, default 1), so the
-     slots hold arrival min(N, total) and FLAG + i the total.
+     slots hold arrival min(N, total) and FLAG + i the total.  ONLY = 1 records arrival N alone
+     (a second ptst p7 <- s13 - N < s0 jumps past step 3 on the earlier arrivals), so a getbN slot
+     leaves the earlier arrivals' stream alone.
   3. Recording arrivals: SEQ <- SEQ + 1; slot 0 <- SEQ; then each REG at
      slots 1.. as kitlib's halfword pairs.  s9..s14 and p7 are read from SAVE; e1 is the stub's
      own value.
@@ -57,6 +59,8 @@ POISON = [kv.split("=") for kv in filter(None, os.environ.get("POISON", "").spli
 
 # ptst p7 <- s13 <= s0: row 101 = c 20 (b = s0), h[18:15] 0 keeps the row's <=; op 0xB as 549a096d.
 PTST_FIRST = 0x4000000D | 7 << 26 | 20 << 21 | 0 << 15 | 13 << 11 | 0xB << 5
+# ptst p7 <- s13 < s0: h[18:15] = 2, 823's <.
+PTST_BEFORE = 0x4000000D | 7 << 26 | 20 << 21 | 2 << 15 | 13 << 11 | 0xB << 5
 # ptst p7 <- s12 > s0: h[18:15] = 3, 823's >.
 PTST_RESTORE = 0x4000000D | 7 << 26 | 20 << 21 | 3 << 15 | 12 << 11 | 0xB << 5
 STALL = 7  # bundles after the last st.wr before a Y load (804, as lastprobe's counter)
@@ -116,14 +120,21 @@ def first_body(i, regs, r6, a13):
 
 
 def stub(i, spec, t, regs, disp):
-    q, ndisp, e1, r6, a13, nth = spec
+    q, ndisp, e1, r6, a13, nth, only = spec
     # FLAG + i <- arrivals so far + 1; record while the old count < nth (s13 = count + 1 - nth <= 0).
     w = save() + load(13, FLAG + i) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP]
     w += put(13, FLAG + i) + K.asm("ldi s14, #%d" % -nth, "alu s13, s13, s14, #0x1") + [K.NOP]
     w += [PTST_FIRST, K.NOP, K.NOP]
-    jmp_at = len(w)
-    w += [0, K.NOP, K.NOP] + first_body(i, regs, r6, a13)
-    w[jmp_at] = 0x4000000B | 7 << 26 | 2 << 21 | ((len(w) - jmp_at) & 0xFFFF) << 5
+    jmps = [(len(w), 2)]
+    w += [0, K.NOP, K.NOP]
+    if only:
+        # ONLY: also past step 3 while s13 < 0 (an arrival before the Nth).
+        w += [PTST_BEFORE, K.NOP, K.NOP]
+        jmps.append((len(w), 3))
+        w += [0, K.NOP, K.NOP]
+    w += first_body(i, regs, r6, a13)
+    for at, mode in jmps:
+        w[at] = 0x4000000B | 7 << 26 | mode << 21 | ((len(w) - at) & 0xFFFF) << 5
     w += restore(e1) + list(disp)
     back = (q + ndisp) - (t + len(w))
     return w + [0x4020000B | (back & 0xFFFF) << 5, K.NOP, K.NOP]
@@ -142,9 +153,9 @@ def init(n, t, disp):
 
 
 def parse(spec):
-    parts = [int(x, 0) for x in spec.split(":")] + [0, 0, 0, 0]
+    parts = [int(x, 0) for x in spec.split(":")] + [0, 0, 0, 0, 0]
     assert parts[1] >= 3, "the patch overwrites three syllables"
-    return tuple(parts[:5]) + (parts[5] or 1,)
+    return tuple(parts[:5]) + (parts[5] or 1, parts[6])
 
 
 def plan(t0, specs, regs):
