@@ -1595,12 +1595,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[2] = 1;
         return;
     }
-    // 1417 (mk201, mk202): AAC 0xA93's b0a07fd3 20001200 writes e9 <- #head[20:5] (0x3FE) and A1
-    // <- 0x2C0 (A1 0x210 / 0x500 / 0 before; e9 0x1090 / 0x2ED3), no jump (ladder, p all clear
-    // and the program's).  Only that word.
+    // 1417 (mk201, mk202): AAC 0xA93's b0a07fd3 20001200 writes e9 <- #head[20:5] (0x3FE) and
+    // A1, no jump (ladder, p all clear and the program's).  1518 (mk372): A1 <- A12, not the
+    // constant 0x2C0 gen.py's A12 gave (shifted seeds: 0x160; packet 0's route: 0x480).
     if (std.mem.eql(u32, bundle, &.{ 0xB0A07FD3, 0x20001200 })) {
         state.e[9] = (bundle[0] >> 5) & 0xFFFF;
-        state.setA(1, 0x2C0);
+        state.setA(1, state.readA(12));
         return;
     }
     // 1407 (mk186): AAC 0xA95's 4c054e17 c037281e 81699200 writes A6 <- R3, e2 <- #head[20:5]
@@ -13185,14 +13185,15 @@ test "AAC 0xAAA: p2 <- 1, e13 <- 0x2EC9 (1419, mk203)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "AAC 0xA93: e9 <- 0x3FE, A1 <- 0x2C0 (1417, mk202)" {
+test "AAC 0xA93: e9 <- 0x3FE, A1 <- A12 (1417, 1518)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[9] = 0x2ED3;
     state.setA(1, 0x500);
+    state.setA(12, 0x160);
     try executeBundle(testing.allocator, &state, &.{ 0xB0A07FD3, 0x20001200 });
     try testing.expectEqual(@as(u32, 0x3FE), state.e[9]);
-    try testing.expectEqual(@as(u32, 0x2C0), state.readA(1));
+    try testing.expectEqual(@as(u32, 0x160), state.readA(1));
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
