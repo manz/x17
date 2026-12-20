@@ -833,9 +833,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1400 (mk179): AAC 0x9C4's x03 (00000003 06000000 10000000 28200000 00000000 00224000)
     // also jumps to q + 0x180 after two slots on a p that is clear: p all clear took it, p all set
     // and the program's p (p1..p4, p6, p8..p10, p12..p14 set) did not.  Which of those p is OPEN:
-    // a mix of them is refused.  Its load runs as before.
+    // a mix of them is refused.  Its load runs as before.  mk301: p6 clear and p7 set (packet 1's p)
+    // left it untaken too, so p6 / p7 are not the one.
     if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0x06000000, 0x10000000, 0x28200000, 0x00000000, 0x00224000 })) {
-        const set = pAllOrNone(state, &.{ 1, 2, 3, 4, 6, 8, 9, 10, 12, 13, 14 }) orelse return RunError.UnknownForm;
+        const set = pAllOrNone(state, &.{ 1, 2, 3, 4, 8, 9, 10, 12, 13, 14 }) orelse return RunError.UnknownForm;
         if (!set) state.pending_jmp_offset = 0x180;
     }
     // 1401 (mk180): AAC 0x9D4's 00e02ff8 48010004 41900001 00000200 writes s7 <- e5 and A8 <-
