@@ -11762,3 +11762,12 @@ test "AAC 0x1671 sets p1 and steps e13 down; 0x16D7 sets p2 and steps e10 down (
     try testing.expectEqual(@as(u8, 1), st.p[1]);
     try testing.expectEqual(@as(u8, 1), st.p[2]);
 }
+
+test "AAC 0xE09 sets p11, 0xEC8 sets p6 (1515)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0BCDB552, 0x36180068 });
+    try testing.expectEqual(@as(u8, 1), st.p[11]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
+    try testing.expectEqual(@as(u8, 1), st.p[6]);
+}

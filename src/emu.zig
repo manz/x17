@@ -820,6 +820,10 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     if (std.mem.eql(u32, bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 }) or
         std.mem.eql(u32, bundle, &.{ 0x08000012, 0xA0010511 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
     if (std.mem.eql(u32, bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
+    // 1515 (mk365): from p all clear, AAC 0xE09's 0bcdb552 36180068 sets p11 and 0xEC8's
+    // 04000019 00058c00 00000008 29d20000 sets p6 (gen.py and shifted seeds).
+    if (std.mem.eql(u32, bundle, &.{ 0x0BCDB552, 0x36180068 })) state.p[11] = 1;
+    if (std.mem.eql(u32, bundle, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 })) state.p[6] = 1;
     // 1493 (mk335): AAC 0xCAC's 0bcd20b2 23b80068 sets p1 beside its R13 write: from p all
     // clear, from each single pK and on zero seeds alike.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x23B80068 })) state.p[1] = 1;
