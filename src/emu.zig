@@ -806,6 +806,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1488 (mk330, mk333, mk334's split): AAC 0xBEB's 18000019 00045000 00000008 27a00000 writes
+    // p8 <- R12 != 0 (only R12 of s / e / A / R moved it; 1, 0x7FFF, 0x8000, 0xFFFF set it, 0
+    // cleared a preset 1).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x18000019, 0x00045000, 0x00000008, 0x27A00000 }))
+        state.p[8] = @intFromBool(state.r[12] & 0xFFFF != 0);
     // 1485 (mk329, mk330): AAC 0xC02's 00000003 00000000 0798e000 1860000c 0002c000 00200120 sets
     // p7 (from all p clear, on gen.py seeds and on zero seeds); no other p moves.
     if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 })) state.p[7] = 1;
@@ -14059,5 +14064,16 @@ test "AAC 0xC02 sets p7, 0xC08 ORs p3 into p8, 0xC0C writes p3 <- p7 & p8 (1485-
         try executeBundle(testing.allocator, &state, &.{ 0x9C029C95, 0x30004219 });
         try executeBundle(testing.allocator, &state, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0 });
         try testing.expectEqual(c[3] & c[0], state.p[3]);
+    }
+}
+
+test "AAC 0xBEB writes p8 <- R12 != 0 (1488)" {
+    for ([_][3]u32{ .{ 0, 1, 0 }, .{ 1, 0, 1 }, .{ 0x8000, 0, 1 }, .{ 0xFFFF, 0, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[12] = c[0];
+        state.p[8] = @intCast(c[1]);
+        try executeBundle(testing.allocator, &state, &.{ 0x18000019, 0x00045000, 0x00000008, 0x27A00000 });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[8]);
     }
 }
