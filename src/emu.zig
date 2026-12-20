@@ -804,6 +804,12 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1468 (mk280, mk281): AAC 0xA06's 7-syllable writes R3 <- e1 (e1 0x77, e2 0x66: 0x77; the old
+    // R3 does not enter) on top of A1 <- 0xFF.  With p9 set its frame never came back: refused.
+    if (std.mem.eql(u32, bundle, &.{ 0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000 })) {
+        if (state.p[9] != 0) return RunError.UnknownForm;
+        state.r[3] = state.e[1];
+    }
 }
 
 /// 1400, 1401: true when every p in `ps` is set, false when none is, null for a mix.
@@ -12457,6 +12463,17 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xA06: R3 <- e1, A1 <- 0xFF (1468, mk280, mk281)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x77;
+    state.e[2] = 0x66;
+    state.r[3] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x77), state.r[3]);
+    try testing.expectEqual(@as(u32, 0xFF), state.readA(1));
 }
 
 test "AAC 0x5E8 / 0x5EA: A10 <- 0, A6 <- 0 (1466, 1467, mk278)" {
