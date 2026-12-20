@@ -23,11 +23,12 @@ import mk180  # noqa: E402
 from mk175 import jmp17  # noqa: E402
 from mk177 import readout  # noqa: E402
 from mk212 import PROG_P, W1770  # noqa: E402
-from mk214 import OUT, inc  # noqa: E402
+from mk214 import inc  # noqa: E402
 from mk215 import WORDS  # noqa: E402
 from mk216 import M177D  # noqa: E402
 from mk220 import E11_E12, SEQ, Y_TABLE  # noqa: E402
 
+OUT = 0x180
 STATE = ("lde e13, #0x11f", "lde e3, #0x480", "lde e5, #0", "lde e7, #0", "lde e12, #0", "lde e10, #0")
 
 
