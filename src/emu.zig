@@ -1005,6 +1005,21 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[4] = @intFromBool(ne1 > 0);
         return;
     }
+    // 1437 (mk224): AAC 0xB1B's x03 (1c833543 00000140 18008000 c0800000 00004838 30310000) writes
+    // e1 <- e1 - 1, e8 <- e8 + 1 and p4 <- (new e1 > 0), and on the old p4 jumps to q + {w2[0],
+    // w1[31:18]} = q + 0 after two slots: a loop on itself (prog's p: e1 0x1010 -> 0xFFFF, e8 + 0x1011,
+    // its two slot markers 0x1011 each).  s6 / s7 there are OPEN.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x1C833543, 0x00000140, 0x18008000, 0xC0800000, 0x00004838, 0x30310000 })) {
+        if (state.p[4] != 0) {
+            const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
+            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+        }
+        state.e[1] = (state.e[1] -% 1) & 0xFFFF;
+        state.e[8] = (state.e[8] +% 1) & 0xFFFF;
+        const ne1: i16 = @bitCast(@as(u16, @intCast(state.e[1])));
+        state.p[4] = @intFromBool(ne1 > 0);
+        return;
+    }
     // 1430 (mk220): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7 <- e7 + 1, R2 <- old
     // e7 + 2 and s1 <- 0 (e7 3 -> 4, R2 5; e7 0 -> 1, R2 2 in the 0x1765 .. 0x176E run): Y:0x2869
     // holds band width - 1, and this makes e7 the width.  Only that word.
@@ -1038,10 +1053,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[5] = 1;
         return;
     }
-    // 1425 (mk215, mk216): AAC 0x1777's 1142a817 b20ce19c 40002c00 writes A5 <- A1 (seeds 0x210 and
-    // 0x300) and p5 <- 1, no jump.  Only that word.
+    // 1425 (mk215, mk216), 1436 (mk224): AAC 0x1777's 1142a817 b20ce19c 40002c00 writes A5 <- A1
+    // (seeds 0x210 and 0x300), e12 <- e12 + 1 (0x123 -> 0x124, R 0) and p5 <- 1, no jump.  Only
+    // that word.
     if (std.mem.eql(u32, bundle, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 })) {
         state.setA(5, state.readA(1));
+        state.e[12] = (state.e[12] +% 1) & 0xFFFF;
         state.p[5] = 1;
         return;
     }
@@ -1066,11 +1083,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.r[11] = (state.e[7] +% 1) & 0xFFFF;
         return;
     }
-    // 1422 (mk215): AAC 0x177A's 840c3592 a0128510 writes A1 <- A1 + 1 and e10 <- e10 + 0x20, no
-    // jump, as 0x1770 (1421) does.  One seed.  Only that word.
+    // 1422 (mk215), 1435 (mk224): AAC 0x177A's 840c3592 a0128510 writes A1 <- A1 + 1 and e10 <-
+    // e12, no jump, as 0x1770 (1421) does.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x840C3592, 0xA0128510 })) {
         state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-        state.e[10] = (state.e[10] +% 0x20) & 0xFFFF;
+        state.e[10] = state.e[12];
         return;
     }
     // 1423 (mk215): AAC 0x1784's 02c02012 a0000003 writes A6 <- 0, no jump.  One seed.  Only that
@@ -1079,14 +1096,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(6, 0);
         return;
     }
-    // 1421 (mk214): AAC 0x1770's 026003f7 4283ca00 8c0a0ac0 writes s3 <- 0x1F, A1 <- A1 + 1 and
-    // e10 <- e10 + 0x20, no jump (fifteen bundles after it ran once each; e7 1 / 3 / 5 alike).
+    // 1421 (mk214), 1435 (mk224): AAC 0x1770's 026003f7 4283ca00 8c0a0ac0 writes s3 <- 0x1F, A1 <-
+    // A1 + 1 and e10 <- e12 (kit 214's "+ 0x20" was e12's seed 0x10C0; e12 0x123 gave 0x123), no
+    // jump (fifteen bundles after it ran once each; e7 1 / 3 / 5 alike).
     // In kit 212 / 213's readout frame, with the readout twelve nops on, it hung whatever s / e /
     // R held: that effect is OPEN.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 })) {
         state.s[3] = 0x1F;
         state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-        state.e[10] = (state.e[10] +% 0x20) & 0xFFFF;
+        state.e[10] = state.e[12];
         return;
     }
     // 1418 (mk203): AAC 0xAA7's 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 ->
@@ -12153,6 +12171,25 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
+test "AAC 0x1777: e12 + 1; 0xB1B loops on itself (1436, 1437, mk224)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[12] = 0x123;
+    try executeBundle(testing.allocator, &state, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
+    try testing.expectEqual(@as(u32, 0x124), state.e[12]);
+    const b1b = [_]u32{ 0x1C833543, 0x00000140, 0x18008000, 0xC0800000, 0x00004838, 0x30310000 };
+    state.e[1] = 0x1010;
+    state.e[8] = 0x1080;
+    state.p[4] = 0;
+    try executeBundle(testing.allocator, &state, &b1b);
+    try testing.expectEqual(@as(u32, 0x100F), state.e[1]);
+    try testing.expectEqual(@as(u32, 0x1081), state.e[8]);
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    try executeBundle(testing.allocator, &state, &b1b);
+    try testing.expectEqual(@as(?i32, 0), state.pending_jmp_offset);
+}
+
 test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     var state = State{};
     defer state.deinit(testing.allocator);
@@ -12231,12 +12268,13 @@ test "AAC 0xAA4: p1 <- (new e11 > 0) (1429, mk217)" {
     }
 }
 
-test "AAC 0x177A: A1 + 1, e10 + 0x20; 0x1784: A6 <- 0 (1422, 1423, mk215)" {
+test "AAC 0x177A: A1 + 1, e10 <- e12; 0x1784: A6 <- 0 (1422, 1423, 1435, mk215, mk224)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.setA(1, 0x210);
     state.setA(6, 0x260);
     state.e[10] = 0x10A0;
+    state.e[12] = 0x10C0;
     try executeBundle(testing.allocator, &state, &.{ 0x840C3592, 0xA0128510 });
     try executeBundle(testing.allocator, &state, &.{ 0x02C02012, 0xA0000003 });
     try testing.expectEqual(@as(u32, 0x211), state.readA(1));
@@ -12244,12 +12282,13 @@ test "AAC 0x177A: A1 + 1, e10 + 0x20; 0x1784: A6 <- 0 (1422, 1423, mk215)" {
     try testing.expectEqual(@as(u32, 0), state.readA(6));
 }
 
-test "AAC 0x1770: s3 <- 0x1F, A1 + 1, e10 + 0x20 (1421, mk214)" {
+test "AAC 0x1770: s3 <- 0x1F, A1 + 1, e10 <- e12 (1421, 1435, mk214, mk224)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.s[3] = 0x1023;
     state.setA(1, 0x210);
     state.e[10] = 0x10A0;
+    state.e[12] = 0x10C0;
     try executeBundle(testing.allocator, &state, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 });
     try testing.expectEqual(@as(u32, 0x1F), state.s[3]);
     try testing.expectEqual(@as(u32, 0x211), state.readA(1));
