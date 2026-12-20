@@ -11757,6 +11757,25 @@ test "AAC 0xD69 sets p1 and does not jump on p8 (1509)" {
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
 }
 
+test "rimm's e and A slots (1522)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    // 0xBD4 080268af a0088128: S[22:20] 000, e5 <- e1 + 1, A4 <- #0x1345.
+    st.e[1] = 0x1010;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x080268AF, 0xA0088128 });
+    try testing.expectEqual(@as(u32, 0x1011), st.e[5]);
+    try testing.expectEqual(@as(u32, 0x1345), st.readA(4));
+    // 0xA3B 0000000f a0205828: S[22:20] 010, R11 and e5 <- #0.
+    st.r[11] = 0x300B;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0000000F, 0xA0205828 });
+    try testing.expectEqual(@as(u32, 0), st.r[11]);
+    try testing.expectEqual(@as(u32, 0), st.e[5]);
+    // 0x5E8 1400000f a0002000: A10 <- #0.
+    st.setA(10, 0x2A0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1400000F, 0xA0002000 });
+    try testing.expectEqual(@as(u32, 0), st.readA(10));
+}
+
 test "x12 AGU with S[19] is also a tst on A<h[29:26]> - S[5:3] (1521)" {
     // 0xCAE 0bc000d2 2af80388: R7 <- e6, p5 <- (A2 - 1 != 0); census 0x689 2be00132 24980000:
     // R4 <- e9, p2 <- (A10 == 0).

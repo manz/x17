@@ -801,8 +801,6 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
 
 /// Writes a generic decode misses, on top of its own (word-exact).
 fn afterSlots(state: *State, bundle: []const u32) RunError!void {
-    // 1466 (mk278): AAC 0x5E8's 1400000f a0002000 writes A10 <- 0 and nothing else.
-    if (std.mem.eql(u32, bundle, &.{ 0x1400000F, 0xA0002000 })) state.setA(10, 0);
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
@@ -819,13 +817,9 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1515 (mk365): from p all clear, AAC 0xEC8's 04000019 00058c00 00000008 29d20000 sets p6
     // (gen.py and shifted seeds).
     if (std.mem.eql(u32, bundle, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 })) state.p[6] = 1;
-    // 1517 (mk371): AAC 0x92D's 0000000f a0202828 also clears e5 beside its R5 (gen.py and shifted
-    // seeds, p all 0 and 1); 0x92F's 1de00017 00000a90 a0000098 sets p9 from p all clear.
-    if (std.mem.eql(u32, bundle, &.{ 0x0000000F, 0xA0202828 })) state.e[5] = 0;
+    // 1517 (mk371): AAC 0x92F's 1de00017 00000a90 a0000098 sets p9 from p all clear (0x92D's e5 is
+    // rimm's e slot, 1522).
     if (std.mem.eql(u32, bundle, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 })) state.p[9] = 1;
-    // 1489 (sweep of 0xBC2 .. 0xBE3, e split): AAC 0xBD4's 080268af a0088128 writes e5 <- e1 + 1
-    // (e1 0, 5, 0x100, 0x1010 gave 1, 6, 0x101, 0x1011; e0, e2 .. e5 moved nothing).
-    if (std.mem.eql(u32, bundle, &.{ 0x080268AF, 0xA0088128 })) state.e[5] = (state.e[1] +% 1) & 0xFFFF;
     // 1490 (same sweep): AAC 0xBDD's 88004804 00000581 0000c000 cae00000 00004002 03000000 also
     // steps e5 down by one beside its R12 <- Y:[e9].
     if (std.mem.eql(u32, bundle, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 }))
@@ -1151,13 +1145,6 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[7] = 0x1F;
         state.e[3] = (state.getY(state.e[3]) orelse 0) & 0xFFFF;
         state.pending_jmp_offset = 0x60;
-        return;
-    }
-    // 1410 (mk188): AAC 0xA3B's 0000000f a0205828 (0xA32's second delay bundle) clears R11 and e5,
-    // nothing else moving, with the program's p.  Only that word.
-    if (std.mem.eql(u32, bundle, &.{ 0x0000000F, 0xA0205828 })) {
-        state.r[11] = 0;
-        state.e[5] = 0;
         return;
     }
     // 1404 (mk184, mk185): AAC 0xA22's x03 (990281e3 a0000119 180d2000 1a000006 00004832
@@ -2124,12 +2111,6 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.r[8] = y0;
         state.p[1] = 1;
         state.p[8] = 0;
-        return;
-    }
-    // 1151: 0000000f a0202810 clears R5 and e2, in every frame.  Only that word.
-    if (std.mem.eql(u32, bundle, &.{ 0x0000000F, 0xA0202810 })) {
-        state.r[5] = 0;
-        state.e[2] = 0;
         return;
     }
     // 1398 (mk177): AAC 0x92A's 00000016 01181848 80012800 clears R3; every other s / e / R / A
@@ -10375,7 +10356,26 @@ fn execX0E(state: *State, bundle: []const u32) RunError!void {
 fn execRimm(state: *State, bundle: []const u32) RunError!void {
     try checkRimm(bundle);
     state.head_imm_now = true;
+    const h = bundle[0];
+    const sw = bundle[1];
+    const imm: u32 = (h >> 5) & 0xFFFF;
+    // 1522: the e slot by S[22:20]: 010 e<S[6:3]> <- #head[20:5] (0x92D a0202828 e5, 0xA3B
+    // a0205828 e5, a0202810 e2, all imm 0), 000 e<S[6:3]> <- e<S[18:15]> + 1 (0xBD4 a0088128 e5
+    // <- e1 + 1, 0xC94 a0090130 e6 <- e2 + 1); other codes write no e.  Operands read first.
+    const e_dest: u32 = (sw >> 3) & 0xF;
+    const e_val: ?u32 = switch ((sw >> 20) & 7) {
+        0b010 => imm,
+        0b000 => (state.e[(sw >> 15) & 0xF] +% 1) & 0xFFFF,
+        else => null,
+    };
     rimmWrite(state, bundle);
+    if (e_val) |v| if (e_dest != 0) {
+        state.e[e_dest] = v;
+    };
+    // 1522: with head[29] = 0, A<head[28:25]> <- #head[20:5] as st.x's (869) does (0x5E8
+    // 1400000f a0002000 A10, 0xBD4 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
+    const a_dest: u32 = (h >> 25) & 0xF;
+    if ((h >> 29) & 1 == 0 and a_dest != 0) state.setA(a_dest, imm);
 }
 
 /// 488: rimm's s<head[24:21]> write reads 0x0700 before any st.y and 0x5000 after (source
