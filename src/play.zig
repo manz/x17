@@ -102,11 +102,14 @@ pub const Options = struct {
 pub const Profile = struct {
     gpa: std.mem.Allocator,
     counts: []u64 = &.{},
+    /// bundles_total at each q's first run (0: never ran).
+    first: []u64 = &.{},
     per_packet: std.ArrayList(u64) = .empty,
     configure: u64 = 0,
 
     pub fn deinit(self: *Profile) void {
         self.gpa.free(self.counts);
+        self.gpa.free(self.first);
         self.per_packet.deinit(self.gpa);
     }
 
@@ -114,6 +117,9 @@ pub const Profile = struct {
         self.counts = try self.gpa.alloc(u64, len);
         @memset(self.counts, 0);
         state.profile = self.counts;
+        self.first = try self.gpa.alloc(u64, len);
+        @memset(self.first, 0);
+        state.profile_first = self.first;
     }
 };
 
@@ -132,9 +138,19 @@ fn writeState(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, s
     try jsonArray(w, "R", &st.r);
     try jsonArray(w, "A", &st.a);
     try jsonArray(w, "p", &st.p);
+    try writeFlow(w, st);
     try jsonMem(gpa, w, "x", &st.x_mem);
     try jsonMem(gpa, w, "y", &st.y_mem);
     try w.writeAll("}\n");
+}
+
+/// Call, return and loop state, to compare control flow with silicon's halts.
+fn writeFlow(w: *std.Io.Writer, st: *const emu.State) !void {
+    try w.print(",\"flow\":{{\"call4_base\":{d},\"call_base\":{d},\"call_pending\":{},\"link\":", .{ st.call4_base, st.call_base, st.call_pending });
+    if (st.link) |l| try w.print("{d}", .{l}) else try w.writeAll("null");
+    try w.writeAll(",\"zol\":");
+    if (st.zol) |z| try w.print("[{d},{d}]", .{ z.start, z.end }) else try w.writeAll("null");
+    try w.print(",\"loop1379\":{},\"loop1379_count\":{d},\"e11_dec_run\":{d}}}", .{ st.loop1379, st.loop1379_count, st.e11_dec_run });
 }
 
 fn jsonArray(w: *std.Io.Writer, name: []const u8, vals: anytype) !void {
@@ -514,6 +530,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     h.state.resume_after_wait = true;
     h.state.packet_end_at = opts.packet_end_at;
     h.restart_each = opts.restart_each;
+    h.calls_bare = opts.configure_arm;
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;
