@@ -806,6 +806,14 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1478 (mk310, mk311): AAC 0x42B's 1c029538 00000002 8500c0c0 60000009 writes p3 <- p8 & p10,
+    // not 921's p8 alone: after 0x423 / 0x425 / 0x429's tsts (p6 / p7 / p10 <- A15 != 0 / 1 / 4)
+    // and 0x427's p8 <- p6 & p7, p3 was clear for A15 0, 1 and 4 only.  921's kit left p10 at
+    // whatever an earlier kit had (the frame sets no p).  That p10 is the second operand is
+    // inferred from those eight rows.
+    if (std.mem.eql(u32, bundle, &.{ 0x1C029538, 0x00000002, 0x8500C0C0, 0x60000009 })) {
+        state.p[3] = state.p[8] & state.p[10];
+    }
     // 1476 (mk309): AAC 0x464's 0d5001c3 00240040 18190000 00000000 00000000 80008030 writes
     // e8 <- s3 and A12 <- s3 (s3's seed 0x323 in both, e8 0x2EBF or 0 before) beside p8 <- 1.
     // That s3 is the source is inferred from the seed (no other register held 0x323).
@@ -12565,6 +12573,20 @@ test "kit readout: k << 28 | 01500017 copies R6 <- A_k (1477)" {
     state.setA(5, 0x250);
     try executeBundle(testing.allocator, &state, &.{ 0x51500017, 0x40000000, 0x400000C0 });
     try testing.expectEqual(@as(u32, 0x250), state.r[6]);
+}
+
+test "AAC 0x42B / 0x443: p3 <- p8 & p10; the x00 jumps + 0x15A4 on p3 (1478, mk310, mk311)" {
+    for (0..4) |m| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[8] = @intCast(m & 1);
+        state.p[10] = @intCast(m >> 1);
+        try executeBundle(testing.allocator, &state, &.{ 0x1C029538, 0x00000002, 0x8500C0C0, 0x60000009 });
+        try testing.expectEqual(@as(u8, @intFromBool(m == 3)), state.p[3]);
+        state.pending_jmp_offset = null;
+        try executeBundle(testing.allocator, &state, &.{ 0, 0x56900000, 0, 0x60000003, 0x30000061, 0x00000010, 0 });
+        try testing.expectEqual(if (m == 3) @as(?i32, 0x15A4) else null, state.pending_jmp_offset);
+    }
 }
 
 test "AAC 0x464: e8 <- s3, A12 <- s3, p8 <- 1 (1476, mk309)" {

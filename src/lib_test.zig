@@ -3021,6 +3021,7 @@ test "x18 class 011 code 0x0E ANDs its p with p<w2[31:28]> (921)" {
             defer state.deinit(gpa);
             state.p[8] = c.p8;
             state.p[3] = pre;
+            state.p[10] = 1; // 1478: that word ANDs p10 in too; 921's kit had it from earlier runs
             try emu.executeBundle(gpa, &state, &.{ 0x1C029538, 0x00000002, 0x8500C0C0, 0x60000009 });
             try testing.expectEqual(c.p3, state.p[3]);
         }
