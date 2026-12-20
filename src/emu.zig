@@ -902,17 +902,24 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 0x914's jump (on p9) is not taken, are OPEN.
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
-    // Its target, and whether the add also lands when it jumps, are OPEN: taken is refused.
+    // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
+    // writing nothing kit 337 read.
     if (std.mem.eql(u32, bundle, &.{ 0x10808017, 0x20000000, 0x417E4611 })) {
-        if (state.p[9] != 0) return RunError.UnknownForm;
+        if (state.p[9] != 0) {
+            state.pending_jmp_offset = -0x207;
+            return;
+        }
         state.setA(1, (state.readA(1) +% state.r[8]) & 0xFFFF);
         return;
     }
     // 1495 (mk336, mk337): AAC 0xEA6's 00000017 96330060 41794408 jumps on !p4 (p4 alone) and
-    // otherwise writes e3 and s3 <- e3 + R4, nothing else.  Its target, and the writes when it
-    // jumps, are OPEN: taken is refused.
+    // otherwise writes e3 and s3 <- e3 + R4, nothing else.  1497 (mk338, mk339): taken it jumps
+    // to q - 0x21B (relative), writing nothing kit 337 read.
     if (std.mem.eql(u32, bundle, &.{ 0x00000017, 0x96330060, 0x41794408 })) {
-        if (state.p[4] == 0) return RunError.UnknownForm;
+        if (state.p[4] == 0) {
+            state.pending_jmp_offset = -0x21B;
+            return;
+        }
         const v = (state.e[3] +% state.r[4]) & 0xFFFFFF;
         state.e[3] = v & 0xFFFF;
         state.s[3] = v;
@@ -14136,7 +14143,7 @@ test "AAC 0xCAC sets p1 (1493)" {
     try testing.expectEqual(@as(u8, 1), state.p[1]);
 }
 
-test "AAC 0xEA0 adds R8 into A1 off p9, 0xEA6 adds R4 into e3 and s3 on p4 (1494, 1495)" {
+test "AAC 0xEA0 adds R8 into A1 or jumps - 0x207 on p9, 0xEA6 adds R4 or jumps - 0x21B on !p4 (1494-1497)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.setA(1, 0x210);
@@ -14150,5 +14157,12 @@ test "AAC 0xEA0 adds R8 into A1 off p9, 0xEA6 adds R4 into e3 and s3 on p4 (1494
     try testing.expectEqual(@as(u32, 0x4034), state.e[3]);
     try testing.expectEqual(@as(u32, 0x4034), state.s[3]);
     state.p[9] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x10808017, 0x20000000, 0x417E4611 }));
+    try executeBundle(testing.allocator, &state, &.{ 0x10808017, 0x20000000, 0x417E4611 });
+    try testing.expectEqual(@as(?i32, -0x207), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x3218), state.readA(1));
+    state.pending_jmp_offset = null;
+    state.p[4] = 0;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x96330060, 0x41794408 });
+    try testing.expectEqual(@as(?i32, -0x21B), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x4034), state.e[3]);
 }
