@@ -1136,12 +1136,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(12, state.r[11]);
         return;
     }
-    // 1473 (mk294 - mk299): AAC 0xB75's 00c5d899 02142000 25010016 09c63001 writes e1 <- 0x2EC4,
-    // s6 <- the old e1 and p4 <- (A12 > 1) (A12 0, 1: 0; 2, 5, 0x2C0: 1; e1, e4, X / Y[A12] do not
+    // 1473 (mk294 - mk299, mk303): AAC 0xB75's 00c5d899 02142000 25010016 09c63001 stores Y[e4] <-
+    // the old s6 (s6 7: 7; after 0xB72, R11), then writes e1 <- 0x2EC4, s6 <- the old e1 and p4 <- (A12 > 1) (A12 0, 1: 0; 2, 5, 0x2C0: 1; e1, e4, X / Y[A12] do not
     // enter).  A12 with bit 15 set is unmeasured (signed or not): refused.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 })) {
         const a12 = state.readA(12);
         if (a12 & 0x8000 != 0) return RunError.UnknownForm;
+        state.putY(gpa, state.e[4], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
         state.s[6] = state.e[1];
         state.e[1] = 0x2EC4;
         state.p[4] = @intFromBool(a12 > 1);
@@ -12574,7 +12575,9 @@ test "AAC 0xB72 / 0xB75 / 0xB79: the pass test (1471 - 1473, mk294 - mk299)" {
     for ([_][2]u32{ .{ 0, 0 }, .{ 1, 0 }, .{ 2, 1 }, .{ 0x2C0, 1 } }) |c| {
         state.setA(12, c[0]);
         state.e[1] = 3;
+        state.s[6] = 7;
         try executeBundle(testing.allocator, &state, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 });
+        try testing.expectEqual(@as(?u32, 7), state.getY(0x2ED7));
         try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[4]);
         try testing.expectEqual(@as(u32, 3), state.s[6]);
         try testing.expectEqual(@as(u32, 0x2EC4), state.e[1]);
