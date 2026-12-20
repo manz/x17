@@ -1105,6 +1105,19 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1469 (mk275, mk279, mk284 - mk292): AAC 0xB69's 005001c3 00480008 18006000 08000000 00000000
+    // 0020c010 writes e1 <- Y[e1] (0, 1, 0xFFFF loaded alike) and p3 <- 1, and on p3 (before its
+    // write) jumps to q + 0x12 ({w2[0], w1[31:18]}, 1434's field; 004c0008 gave + 0x13) after two
+    // slots.  With p3 clear it falls into 0xB6F .. 0xB7B (the program's path).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x005001C3, 0x00480008, 0x18006000, 0x08000000, 0x00000000, 0x0020C010 })) {
+        if (state.p[3] != 0) {
+            if (state.pending_jmp_offset != null) return RunError.UnknownForm;
+            state.pending_jmp_offset = 0x12;
+        }
+        state.e[1] = (state.getY(state.e[1]) orelse 0) & 0xFFFF;
+        state.p[3] = 1;
+        return;
+    }
     // 1465 (mk276): AAC 0xB7B's 0d0999cb writes p3 <- p3 & p8 (p8 clear: p3 1 -> 0; p8 set: no
     // change) and nothing else.  Only that word.
     if (bundle.len == 1 and bundle[0] == 0x0D0999CB) {
@@ -12485,6 +12498,20 @@ test "AAC 0x5E8 / 0x5EA: A10 <- 0, A6 <- 0 (1466, 1467, mk278)" {
     try testing.expectEqual(@as(u32, 0), state.readA(10));
     try executeBundle(testing.allocator, &state, &.{ 0x00200017, 0x50010003, 0xA0000044 });
     try testing.expectEqual(@as(u32, 0), state.readA(6));
+}
+
+test "AAC 0xB69: e1 <- Y[e1], p3 <- 1, jump + 0x12 on p3 (1469, mk284 - mk292)" {
+    for ([_]u8{ 0, 1 }) |p3| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try state.putY(testing.allocator, 0x2EC4, 0x77);
+        state.e[1] = 0x2EC4;
+        state.p[3] = p3;
+        try executeBundle(testing.allocator, &state, &.{ 0x005001C3, 0x00480008, 0x18006000, 0x08000000, 0x00000000, 0x0020C010 });
+        try testing.expectEqual(@as(u32, 0x77), state.e[1]);
+        try testing.expectEqual(@as(u8, 1), state.p[3]);
+        try testing.expectEqual(if (p3 != 0) @as(?i32, 0x12) else null, state.pending_jmp_offset);
+    }
 }
 
 test "AAC 0xB7B: p3 <- p3 & p8 (1465, mk276)" {
