@@ -8,7 +8,7 @@ and ends on what Y holds, which the kit frames don't.  Kit 216's frame (markers:
 unless noted; p as at 0xB1B (p0, p3..p6, p8, p10, p12..p14).  Read 276 bytes.
   b21_prog   0xB21 alone; e1 0x3FB, e2 0x2A70, e8 0x2A72, e9 0x3FD
   b21_alt    0xB21 alone; e1 0x100, e2 0x1234, e8 0x500, e9 0x77
-  b21_r      0xB21 alone; as b21_prog with Rk = 0x10 k
+  b21_r      0xB21 alone; as b21_prog with Rk = 0x10 k for k 1 .. 8
   b23_y      0xB23 alone in kit 226's frame (Y:0x2869 / 0x286A <- 0x3C), e1 0x2869
 
     python3 -I mk236.py [OUTDIR]
@@ -32,7 +32,7 @@ ALT = ("lde e1, #0x100", "lde e2, #0x1234", "lde e8, #0x500", "lde e9, #0x77")
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rk = tuple("rimm R%d, #%d" % (k, 0x10 * k) for k in range(1, 16))
+    rk = tuple("rimm R%d, #%d" % (k, 0x10 * k) for k in range(1, 9))
     files = (
         ("b21_prog", frame216(B21, ps=P_B0E, over=PROG)),
         ("b21_alt", frame216(B21, ps=P_B0E, over=ALT)),
