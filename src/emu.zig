@@ -980,6 +980,31 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return;
     }
+    // 1433 (mk220, mk222, mk223): AAC 0x1765's 84a00013 23ac6102 writes R1 <- e13 + R3 (e13 0x11F,
+    // R3 0x30: 0x14F; e5, the old R1 and p do not enter).  R3 is the band index there (0x1773).
+    // Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x84A00013, 0x23AC6102 })) {
+        state.r[1] = (state.e[13] +% state.r[3]) & 0xFFFF;
+        return;
+    }
+    // 1434 (mk222, mk223): AAC 0xB14's x00 (00000d40 001c0140 28010018 80800183 40000231 4f800018
+    // 00707062) writes e1 <- e8 - 1, e8 <- e1 + 1 (both old), A8 <- 0x2C0 and p4 <- (new e1 > 0),
+    // and on p4 alone (before its write) jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots.
+    // s7 (0x10AA with the seeds, 0 with e zero) is OPEN and not modelled.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 })) {
+        if (state.p[4] != 0) {
+            if (state.pending_jmp_offset != null) return RunError.UnknownForm; // a jump in a slot: unmeasured
+            const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
+            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+        }
+        const e1 = state.e[1];
+        state.e[1] = (state.e[8] -% 1) & 0xFFFF;
+        state.e[8] = (e1 +% 1) & 0xFFFF;
+        state.setA(8, 0x2C0);
+        const ne1: i16 = @bitCast(@as(u16, @intCast(state.e[1])));
+        state.p[4] = @intFromBool(ne1 > 0);
+        return;
+    }
     // 1430 (mk220): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7 <- e7 + 1, R2 <- old
     // e7 + 2 and s1 <- 0 (e7 3 -> 4, R2 5; e7 0 -> 1, R2 2 in the 0x1765 .. 0x176E run): Y:0x2869
     // holds band width - 1, and this makes e7 the width.  Only that word.
@@ -12126,6 +12151,26 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[13] = 0x11F;
+    state.r[3] = 0x30;
+    try executeBundle(testing.allocator, &state, &.{ 0x84A00013, 0x23AC6102 });
+    try testing.expectEqual(@as(u32, 0x14F), state.r[1]);
+    const b14 = [_]u32{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 };
+    state.e[1] = 0x1010;
+    state.e[8] = 0x1080;
+    try executeBundle(testing.allocator, &state, &b14);
+    try testing.expectEqual(@as(u32, 0x107F), state.e[1]);
+    try testing.expectEqual(@as(u32, 0x1011), state.e[8]);
+    try testing.expectEqual(@as(u32, 0x2C0), state.readA(8));
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    try executeBundle(testing.allocator, &state, &b14);
+    try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
 }
 
 test "AAC 0x176B: e7 + 1, R2 <- e7 + 2; 0xB0E jumps 13 on p4 (1430, 1431, mk220, mk221)" {
