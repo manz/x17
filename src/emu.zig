@@ -1081,6 +1081,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1456 (mk258, the 0xB27 fingerprint): AAC 0xB24's 1c007ff6 10870606 4c000140 reads no p and
+    // writes s6 <- -s6 (0x623 -> 0xFFF9DD, 0x1F -> 0xFFFFE1), A12 <- A8 (seed 0x280; 0x480 in the
+    // program run) and e8 <- 0x3FF.  No jump.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x1C007FF6, 0x10870606, 0x4C000140 })) {
+        state.s[6] = (0 -% state.s[6]) & M24;
+        state.setA(12, state.readA(8));
+        state.e[8] = 0x3FF;
+        return;
+    }
     // 1455 (mk256, mk257): AAC 0xB2D's 10c00137 9006a800 8c080839 reads no p and writes e5 <- e8 -
     // 1 (old e8: 0x1080 -> 0x107F, 0x2800 -> 0x27FF), e8 <- 9, A8 <- A8 + 1, s6 <- e3 + R6 (0x1030
     // + 0x46 = 0x1076) and p4 <- 1 (set from clear; a condition true on every input is not ruled
@@ -12353,6 +12362,17 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB24: s6 <- -s6, A12 <- A8, e8 <- 0x3FF (1456, mk258)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[6] = 0x1F;
+    state.setA(8, 0x480);
+    try executeBundle(testing.allocator, &state, &.{ 0x1C007FF6, 0x10870606, 0x4C000140 });
+    try testing.expectEqual(@as(u32, 0xFFFFE1), state.s[6]);
+    try testing.expectEqual(@as(u32, 0x480), state.readA(12));
+    try testing.expectEqual(@as(u32, 0x3FF), state.e[8]);
 }
 
 test "AAC 0xB2D: e5 <- e8 - 1, e8 <- 9, s6 <- e3 + R6 (1455, mk256, mk257)" {
