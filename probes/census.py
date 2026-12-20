@@ -17,7 +17,8 @@ Tier 1 (INDEX first) is the words the trace prints as "?" (no mnemonic), tier 2 
     python3 -I census.py diff OUTDIR SILICON.txt       words whose readout differs
 
 PRED.txt / SILICON.txt: one line per file, "NAME h0 h1 ..." (the halfwords of the read, as x17
-replay --read prints them), or "NAME timeout".
+replay --read prints them), or "NAME timeout".  Silicon's Y keeps the previous run's values: the
+runner wipes the result block to 0xEE first, and a readout without the marker counts as "jumped".
 """
 import os
 import re
@@ -144,6 +145,13 @@ def table(path):
     return rows
 
 
+def reached(row, half):
+    """The dump ran to its marker: a jump leaves the slots unwritten (x17: 0, silicon: the
+    runner's 0xEE wipe)."""
+    n = len(slot_names(half))
+    return row[0] != "timeout" and len(row) == 2 * n and K.value(int(row[-2], 16), int(row[-1], 16)) == MARK
+
+
 def diff(out, silicon):
     pred, sil = table(os.path.join(out, "PRED.txt")), table(silicon)
     bad = {}
@@ -152,6 +160,12 @@ def diff(out, silicon):
         if want is None or want == got:
             continue
         half = name.rsplit("_", 1)[1]
+        rw, rg = reached(want, half), reached(got, half)
+        if not (rw and rg):
+            if rw != rg:
+                what = ["x17 %s, silicon %s" % ("dumps" if rw else "jumps", "dumps" if rg else "jumps")]
+                bad.setdefault(name.split("_")[0], []).append("%s: %s" % (name, ", ".join(what)))
+            continue
         if "timeout" in (want[0], got[0]):
             what = ["x17 %s, silicon %s" % (" ".join(want[:1]), " ".join(got[:1]))]
         else:
