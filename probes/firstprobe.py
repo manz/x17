@@ -62,6 +62,14 @@ XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
 E1SAVE = os.environ.get("E1SAVE", "1") != "0"
 # R6SAVE=0: with E1SAVE, R6 is neither saved nor restored (left as the stub's own copies leave it).
 R6SAVE = os.environ.get("R6SAVE", "1") != "0"
+# Bisect knobs for the e1 save (each default on): S9PARK=0 skips the X park of s9 (s9 then comes
+# back as e1, and A13 is left alone); E1COPY=0 skips the s9 <- e1 copy and its store (e1 comes
+# back from SPEC); E1RESTORE=0 keeps the copy but restores e1 from SPEC; XAREG picks the A
+# register the park borrows (default 13).
+S9PARK = os.environ.get("S9PARK", "1") != "0"
+E1COPY = os.environ.get("E1COPY", "1") != "0"
+E1RESTORE = E1COPY and os.environ.get("E1RESTORE", "1") != "0"
+XAREG = int(os.environ.get("XAREG", "13"), 0)
 SAVED = ("s9", "s10", "s12", "s13", "s14", "p7", "e1", "r6")
 CELL = {name: SAVE + k for k, name in enumerate(SAVED)}
 INIT_Q = int(os.environ.get("INIT_Q", "0x108"), 0)
@@ -107,8 +115,13 @@ def save():
     # e1 and R6 differ between arrivals (a channel index, a pointer): keep the arrival's own.
     # Every Y store goes through e1, so first X:[A13 = XSAVE] <- s9 (A13 is the stub's own), s9 <- e1
     # (kitlib's out_e copy) to Y, then s9 back from X (dld, 524).
-    w = K.asm("lda A13, #%#x" % XSAVE, "stx A13, s9") + [K.NOP, 0x2D25D9CF, 0x20000004 | 1 << 5, K.NOP]
-    w += put(9, CELL["e1"]) + K.asm("dld s9, A13, s0, e0") + [K.NOP]
+    w = []
+    if S9PARK:
+        w += K.asm("lda A%d, #%#x" % (XAREG, XSAVE), "stx A%d, s9" % XAREG) + [K.NOP]
+    if E1COPY:
+        w += [0x2D25D9CF, 0x20000004 | 1 << 5, K.NOP] + put(9, CELL["e1"])
+    if S9PARK:
+        w += K.asm("dld s9, A%d, s0, e0" % XAREG) + [K.NOP]
     for name in ("s9", "s10", "s12", "s13", "s14"):
         w += put(int(name[1:]), CELL[name])
     # s10 <- R6 (out_r's copy), s10 already saved.
@@ -138,8 +151,11 @@ def restore(e1, a13):
         return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
     if R6SAVE:
         w += K.asm("lde e1, #%#x" % CELL["r6"]) + [K.NOP] * STALL + [0x4180022A, K.NOP, K.NOP]
-    # A13 pointed at XSAVE: back to the SPEC value (0 at the AAC route points in x17).
-    w += K.asm("lda A13, #%#x" % a13) + [K.NOP]
+    # The park's A pointed at XSAVE: back to the SPEC A13 (0 at the AAC route points in x17).
+    if S9PARK:
+        w += K.asm("lda A%d, #%#x" % (XAREG, a13)) + [K.NOP]
+    if not E1RESTORE:
+        return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
     return w + K.asm("lde e1, #%#x" % CELL["e1"]) + [K.NOP] * STALL + [0x40002229, K.NOP, K.NOP]
 
 
