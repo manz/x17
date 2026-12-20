@@ -1050,12 +1050,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1449 (mk237 - mk239): AAC 0xB0E .. 0xB23 run whole.  0xB0E's x03 (00000003 00340108 78008000
     // 14800000 00004834 30310000) jumps to 0xB1B on p4; 0xB14 (its first slot) and 0xB1B (its
-    // second) jump there too, and 0xB1B loops on itself over 0xB21 (e1 <- #0x2A70) and 0xB23 (e3 /
-    // s11 <- Y[e1]).  Laid out as in the program the block ends after e9 + 1 rounds with e8 = e2
+    // second) jump there too, and 0xB1B loops on itself over 0xB21 (e1 <- #0x2A70) and 0xB23 (e3 <-
+    // Y[e1]; the kits' s11 was their own planting value, kit 240).  Laid out as in the program the block ends after e9 + 1 rounds with e8 = e2
     // + e9 + 3 (e9 0x3FD: 0x2E70; 5: 0x2A78), e1 0x2A70, e3 Y[e2], A8 0x2C0 and p4 0; it stores
     // nothing (kit 238) and leaves s6 = the signed minimum of Y[e2 .. e8 - 1] (16-bit lines,
-    // 24-bit result: pow2 1, ramp 0x10, -1 .. -10: -8), s7 = Y[e8 - 1] and s11 = Y[e8 + 1]
-    // (16-bit).  How the rounds count past 0xB21's e1 write is OPEN, so the block is modelled by
+    // 24-bit result: pow2 1, ramp 0x10, -1 .. -10: -8) and s7 = Y[e8 - 1]; silicon's program
+    // run gave s6 = s7 = e3 = 0x1F, e8 0x2E70 at 0xB24.  How the rounds count past 0xB21's e1 write is OPEN, so the block is modelled by
     // its end state; with p4 clear it never ended (refused).  0xB0E alone (1431, 1432, kits 218
     // .. 222): e1 <- e2 + 1, e8 <- e9 - 1, p4 <- (new e8 > 0), jump 13 on p4.
     if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 })) {
@@ -1071,7 +1071,6 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[6] = @as(u32, @bitCast(min)) & 0xFFFFFF;
         const last: i16 = @bitCast(@as(u16, @intCast(state.getY((end -% 1) & 0xFFFF) orelse return RunError.UnknownForm)));
         state.s[7] = @as(u32, @bitCast(@as(i32, last))) & 0xFFFFFF;
-        state.s[11] = state.getY((end +% 1) & 0xFFFF) orelse return RunError.UnknownForm;
         state.e[3] = state.getY(base) orelse return RunError.UnknownForm;
         state.e[1] = 0x2A70;
         state.e[8] = end;
@@ -12327,7 +12326,6 @@ test "AAC 0xB0E .. 0xB23 whole: a signed minimum over Y[e2 ..] (1449, mk237 - mk
     try testing.expectEqual(@as(u32, 0x2A78), state.e[8]);
     try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[6]);
     try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[7]);
-    try testing.expectEqual(@as(u32, 0xFFF6), state.s[11]);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[3]);
     try testing.expectEqual(@as(u32, 0x2A70), state.e[1]);
     try testing.expectEqual(@as(u8, 0), state.p[4]);
