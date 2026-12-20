@@ -1081,6 +1081,17 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1454 (mk251 - mk255): AAC 0xB27's 00000122 00000108 40000000 08300000 18182838 80004a0c
+    // reads no p and writes e1 <- e1 + 1 (0x1010 -> 0x1011, 0x2A70 -> 0x2A71), R6 <- s6 + 3 (0x623
+    // -> 0x626, 0x1F -> 0x22) and s7 <- X[A12] (planted 0x2208 at A12 0x2C0 and 0x50C; A's, s,
+    // e and Y moves else kept it).  No jump.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000122, 0x00000108, 0x40000000, 0x08300000, 0x18182838, 0x80004A0C })) {
+        const x = state.getX(state.readA(12)) orelse return RunError.UnknownForm;
+        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
+        state.r[6] = (state.s[6] +% 3) & 0xFFFF;
+        state.s[7] = x & M24;
+        return;
+    }
     // 1424 (mk215, mk216): AAC 0x1773's 00000019 00040000 ae010ee3 15201980 writes R3 <- R3 + 1
     // (R3 5 -> 6 under its marker) and p5 <- 1, no jump.  Only that word.
     // 1447 (mk234, mk235): it also writes e14 <- e14 - 1 (0x55 -> 0x54; 3 -> 2 in sequence).
@@ -12330,6 +12341,19 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB27: e1 + 1, R6 <- s6 + 3, s7 <- X[A12] (1454, mk251 - mk255)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x2A70;
+    state.s[6] = 0x1F;
+    state.setA(12, 0x2C0);
+    try state.putX(testing.allocator, 0x2C0, 0x2208);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000122, 0x00000108, 0x40000000, 0x08300000, 0x18182838, 0x80004A0C });
+    try testing.expectEqual(@as(u32, 0x2A71), state.e[1]);
+    try testing.expectEqual(@as(u32, 0x22), state.r[6]);
+    try testing.expectEqual(@as(u32, 0x2208), state.s[7]);
 }
 
 test "AAC 0x176B: e7 + 1, R2 <- e7 + 1 (1430, 1444, mk220, mk231)" {
