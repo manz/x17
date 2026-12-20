@@ -4034,10 +4034,11 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             // 1234: partly painted words land here; the full paint runs as execX00Painted
             // (1237), and the rest of this MAC row stays refused.
             if ((w4 >> 17) & 1 == 0) return RunError.UnknownForm;
-            // 1524 (mk378): with w4[20] and w4[31] set, the word X:[A<w2[22:18]>] the bundle reads,
-            // 24 bits (AAC 0xB9A s7 <- X:[A4]: 0x316240, 0xC50A40 from seeded X); own-x00xd (both
-            // clear) reads xd.  Which of the two bits selects is OPEN (mk379).
-            if ((w4 >> 20) & 1 == 1) break :blk (state.readX(x_addr) orelse 0) & M24;
+            // 1524 (mk378, mk379): with the X port free (no X store, w5[2:1] != 11) the word
+            // X:[A<w2[22:18]>] the bundle reads, 24 bits (AAC 0xB9A s7 <- X:[A4]: 0x316240,
+            // 0xC50A40 from seeded X; w4[20] clear alike); own-x00xd, which stores X through
+            // that A, reads xd.  The X store as the selector is INFERRED from those two words.
+            if (!x_on) break :blk (state.readX(x_addr) orelse 0) & M24;
             break :blk state.xd & 0xFFFF;
         }
         if (mode == 0) break :blk 0;
