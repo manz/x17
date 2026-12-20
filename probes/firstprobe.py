@@ -30,7 +30,8 @@ BASE + STRIDE * i:
      A13 <- the SPEC value on recording arrivals with a p slot.  The e1 copy goes through s9, so
      s9 comes back as SPEC's S9 (default 0), not its own value.  Then the displaced syllables, and a jmp back
      to Q + NDISP.
-REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
+REG jpK (K 1..15) reads p<K> by a jump on it (ldi s12 #1, jmp mode 3 on p<K> over ldi s12 #0),
+leaving A13 alone.  REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
 (x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
 leaves A15 changed, so the run is off the program's path afterwards: a diagnostic of what the stream
 holds at Q, first arrival only.
@@ -113,6 +114,12 @@ def emit(spec, slot, base):
     if name.startswith("getb"):
         return getb(int(name[4:])) + out("a15", slot, base)
     assert name != "a13", "a13 is the stub's own"
+    if name.startswith("jp"):
+        # p<k> by a jump on it (save()'s p7 copy), not out_p's ld0e copy, which also writes A13.
+        k = int(name[2:])
+        assert 1 <= k <= 15, "jpK reads p1 .. p15"
+        w = K.asm("ldi s12, #1") + [0x4000000B | k << 26 | 3 << 21 | 4 << 5, K.NOP, K.NOP]
+        return w + K.asm("ldi s12, #0") + out_s(12, slot, base)
     if name in CELL:
         return load(9, CELL[name]) + out_s(9, slot, base)
     return out(spec, slot, base)
