@@ -10850,6 +10850,16 @@ test "80000010 30f87c05 jumps to q - 0xFEA (AAC 0x18E3, fact 1396)" {
     try testing.expectEqual(before, st.r);
 }
 
+test "80000010 30f87c05 stores s7 to Y:[e8] and leaves e8 (AAC 0x18E3, fact 1505)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x904;
+    st.s[7] = 0x723;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80000010, 0x30F87C05 });
+    try testing.expectEqual(@as(?u32, 0x723), st.getY(0x904));
+    try testing.expectEqual(@as(u32, 0x904), st.e[8]);
+}
+
 test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

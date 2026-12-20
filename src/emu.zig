@@ -2241,9 +2241,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         // = 1, which ldi2 refuses) jumps to q + 4 * sext14(S[13:0]) + 2 = q - 0xFEA after two
         // slots, with x17's p at 0x18E3 (p_prog only; kit 172 had it miss every other pad too).
         // 966's rule without the + 2; whether the + 2 holds for 966's words is OPEN.  Any other
-        // effect is OPEN.  Only that word.
+        // effect is OPEN.  Only that word.  1505 (mk357): it also stores s7 to Y:[e8], any p, e8
+        // unmoved (Y:0x904 <- 0x723, the s7 seed): the packet-0 Y:0x13BA <- 1.
         if (head == 0x80000010 and bundle[1] == 0x30F87C05) {
             state.pending_jmp_offset = (@as(i32, @bitCast(bundle[1] << 18)) >> 18) * 4 + 2;
+            state.putY(gpa, state.e[8], state.s[7] & 0xFFFF) catch return RunError.OutOfMemory;
             return;
         }
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
