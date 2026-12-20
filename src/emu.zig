@@ -1035,13 +1035,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[12] = (state.r[11] -% 1) & 0xFFFF;
         return;
     }
-    // 1430 (mk220): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7 <- e7 + 1, R2 <- old
-    // e7 + 2 and s1 <- 0 (e7 3 -> 4, R2 5; e7 0 -> 1, R2 2 in the 0x1765 .. 0x176E run): Y:0x2869
-    // holds band width - 1, and this makes e7 the width.  Only that word.
+    // 1430 (mk220), 1444 (mk227, mk231): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7
+    // <- e7 + 1, R2 <- old e7 + 1 and s1 <- 0 (the kits' R2 carried their marker's + 1: kit 231's
+    // marker-free pass gave R2 4 from Y 3, as silicon): Y:0x2869 holds band width - 1, and this
+    // makes e7 and R2 the width.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00200014, 0xB2E40F02 })) {
         const e7 = state.e[7];
         state.e[7] = (e7 +% 1) & 0xFFFF;
-        state.r[2] = (e7 +% 2) & 0xFFFF;
+        state.r[2] = (e7 +% 1) & 0xFFFF;
         state.s[1] = 0;
         return;
     }
@@ -1079,14 +1080,17 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1426 (mk215, mk216): AAC 0x177C's 40c00748: nothing visible in the 69 slots, no jump.
     if (bundle.len == 1 and bundle[0] == 0x40C00748) return;
-    // 1427 (mk216): AAC 0x177D's x00 ctl 1 (000001c0 .. 20000001 02000060 00200008 00000000)
-    // writes R1 <- e3 + 1 (seeds 0x1030 and 0x2000) and p2 <- 0 (p prog and all 0), with its
-    // relative jump to q + sx15({w2[0], w1[31:18]}) (f15 10 landed clean; 0xAB9 in the program).
-    // s6 / s12 kept (kit 215's readings were the stray bundle's).  Only that x00's w0, w3 .. w6.
+    // 1427 (mk216), 1445 (mk232): AAC 0x177D's x00 ctl 1 (000001c0 .. 20000001 02000060 00200008
+    // 00000000) writes p2 <- 0 (p prog and all 0) and R1 <- e3 (kit 216's "+ 1" was the R1 marker
+    // in its slot), with its relative jump to q + sx15({w2[0], w1[31:18]}).  The program's w1
+    // 0xCCF00318 also does e3 <- e3 + R2 first (R2 0x20: 0x480 -> 0x4A0, R1 0x4A0; R 0: no step;
+    // e7 4 / 9 alike), which f15-edited copies (w1 0x000C0318, 0x00280318) did not: which of
+    // w1[31:18] carries it is OPEN.  s6 / s12 kept.  Only that x00's w0, w3 .. w6.
     if (bundle.len == 7 and bundle[0] == 0x000001C0 and
         std.mem.eql(u32, bundle[3..], &.{ 0x20000001, 0x02000060, 0x00200008, 0x00000000 }))
     {
-        state.r[1] = (state.e[3] +% 1) & 0xFFFF;
+        if (bundle[1] == 0xCCF00318) state.e[3] = (state.e[3] +% state.r[2]) & 0xFFFF;
+        state.r[1] = state.e[3];
         state.p[2] = 0;
         const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
         state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
@@ -12246,14 +12250,14 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
 }
 
-test "AAC 0x176B: e7 + 1, R2 <- e7 + 2; 0xB0E jumps 13 on p4 (1430, 1431, mk220, mk221)" {
+test "AAC 0x176B: e7 + 1, R2 <- e7 + 1; 0xB0E jumps 13 on p4 (1430, 1431, mk220, mk221)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[7] = 3;
     state.s[1] = 0x64;
     try executeBundle(testing.allocator, &state, &.{ 0x00200014, 0xB2E40F02 });
     try testing.expectEqual(@as(u32, 4), state.e[7]);
-    try testing.expectEqual(@as(u32, 5), state.r[2]);
+    try testing.expectEqual(@as(u32, 4), state.r[2]);
     try testing.expectEqual(@as(u32, 0), state.s[1]);
     const b0e = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
     state.e[2] = 0x1020;
@@ -12283,8 +12287,10 @@ test "AAC 0x1773 .. 0x1786: the 0x1762 fall-through (1424 - 1428, mk215, mk216)"
     try testing.expectEqual(@as(u32, 0x300), state.readA(5));
     try testing.expectEqual(@as(u8, 1), state.p[5]);
     try executeBundle(testing.allocator, &state, &.{0x40C00748});
+    state.r[2] = 0x20;
     try executeBundle(testing.allocator, &state, &.{ 0x000001C0, 0xCCF00318, 0x00008243, 0x20000001, 0x02000060, 0x00200008, 0x00000000 });
-    try testing.expectEqual(@as(u32, 0x2001), state.r[1]);
+    try testing.expectEqual(@as(u32, 0x2020), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x2020), state.r[1]);
     try testing.expectEqual(@as(u8, 0), state.p[2]);
     try testing.expectEqual(@as(?i32, -0xCC4), state.pending_jmp_offset);
     state.pending_jmp_offset = null;
