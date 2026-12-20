@@ -940,6 +940,22 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (bundle[0] >> 5) & 0xFFFF;
         return;
     }
+    // 1503 (mk349, mk350): AAC 0xEC5's 10946890 4016010b writes A4 <- Y:[e4] (e4 read first; only
+    // e4 of e1..e15 addressed it) and e4 <- R3 + 0x10B1, whatever p, no jump.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x10946890, 0x4016010B })) {
+        const y = (state.getY(state.e[4]) orelse 0) & 0xFFFF;
+        state.e[4] = (state.r[3] +% 0x10B1) & 0xFFFF;
+        state.setA(4, y);
+        return;
+    }
+    // 1504 (mk349, mk350): AAC 0xEDE's 8016310b writes e8 and A12 <- Y:[e8] (only e8 addressed it;
+    // the shifted seeds' Y:0x900 0xFE1B landed in both), whatever p, no jump.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{0x8016310B})) {
+        const y = (state.getY(state.e[8]) orelse 0) & 0xFFFF;
+        state.e[8] = y;
+        state.setA(12, y);
+        return;
+    }
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
@@ -14256,4 +14272,19 @@ test "AAC 0x10E1 moves s5 to s3 and loads e4 <- 0x2ED8 (1502)" {
     try executeBundle(testing.allocator, &state, &.{ 0x5405DB10, 0xE00C5A9A });
     try testing.expectEqual(@as(u32, 0x523), state.s[3]);
     try testing.expectEqual(@as(u32, 0x2ED8), state.e[4]);
+}
+
+test "AAC 0xEC5 loads A4 <- Y:[e4], e4 <- R3 + 0x10B1; 0xEDE loads e8 and A12 <- Y:[e8] (1503, 1504)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.y_mem.put(testing.allocator, 0x900, 0x1234);
+    state.e[4] = 0x900;
+    state.r[3] = 0x3003;
+    try executeBundle(testing.allocator, &state, &.{ 0x10946890, 0x4016010B });
+    try testing.expectEqual(@as(u32, 0x1234), state.readA(4));
+    try testing.expectEqual(@as(u32, 0x40B4), state.e[4]);
+    state.e[8] = 0x900;
+    try executeBundle(testing.allocator, &state, &.{0x8016310B});
+    try testing.expectEqual(@as(u32, 0x1234), state.e[8]);
+    try testing.expectEqual(@as(u32, 0x1234), state.readA(12));
 }
