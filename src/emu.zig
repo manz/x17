@@ -789,11 +789,21 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         try executeSlots(gpa, state, bundle);
         state.e = e_keep;
     } else try executeSlots(gpa, state, bundle);
+    try afterSlots(state, bundle);
     // 1202: a slot read an A that a call or return moved to a value not yet modelled.
     if (state.a_undef_read != null) {
         state.a_undef_read = null;
         return RunError.UndefinedA;
     }
+}
+
+/// Writes a generic decode misses, on top of its own (word-exact).
+fn afterSlots(state: *State, bundle: []const u32) RunError!void {
+    // 1466 (mk278): AAC 0x5E8's 1400000f a0002000 writes A10 <- 0 and nothing else.
+    if (std.mem.eql(u32, bundle, &.{ 0x1400000F, 0xA0002000 })) state.setA(10, 0);
+    // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
+    // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
+    if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
 }
 
 /// 1400, 1401: true when every p in `ps` is set, false when none is, null for a mix.
@@ -12447,6 +12457,17 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0x5E8 / 0x5EA: A10 <- 0, A6 <- 0 (1466, 1467, mk278)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(10, 0x2A0);
+    state.setA(6, 0x880);
+    try executeBundle(testing.allocator, &state, &.{ 0x1400000F, 0xA0002000 });
+    try testing.expectEqual(@as(u32, 0), state.readA(10));
+    try executeBundle(testing.allocator, &state, &.{ 0x00200017, 0x50010003, 0xA0000044 });
+    try testing.expectEqual(@as(u32, 0), state.readA(6));
 }
 
 test "AAC 0xB7B: p3 <- p3 & p8 (1465, mk276)" {
