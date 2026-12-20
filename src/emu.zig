@@ -900,6 +900,17 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // It lands before 0x91E's pcond reads A8: silicon's p9 at 0x92A is 1 (R2 0 >= A8 0).
     // Modelled at the end of 0x914's bundle; which of the three words carries it, and A8 when
     // 0x914's jump (on p9) is not taken, are OPEN.
+    // 1498 (mk340, mk341): AAC 0xECC's 609e1017 00000d32 6001e004 never jumps and writes e4 and
+    // R1 <- (R12 + 0x13C2) & 0xFFFF (0x13C2 = w0[26:11]; R12 0xFFFF gave 0x13C1; e7 inert),
+    // whatever p.  With p6 set it also keeps some of the next bundles' writes from landing (s9 /
+    // s10 / s12 / e1 lost, s13 / s14 not): refused.
+    if (std.mem.eql(u32, bundle, &.{ 0x609E1017, 0x00000D32, 0x6001E004 })) {
+        if (state.p[6] != 0) return RunError.UnknownForm;
+        const v = (state.r[12] +% ((bundle[0] >> 11) & 0xFFFF)) & 0xFFFF;
+        state.e[4] = v;
+        state.r[1] = v;
+        return;
+    }
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
@@ -14165,4 +14176,15 @@ test "AAC 0xEA0 adds R8 into A1 or jumps - 0x207 on p9, 0xEA6 adds R4 or jumps -
     try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x96330060, 0x41794408 });
     try testing.expectEqual(@as(?i32, -0x21B), state.pending_jmp_offset);
     try testing.expectEqual(@as(u32, 0x4034), state.e[3]);
+}
+
+test "AAC 0xECC writes e4 and R1 <- R12 + 0x13C2, 16 bits, off p6 (1498)" {
+    for ([_][2]u32{ .{ 0, 0x13C2 }, .{ 0x100, 0x14C2 }, .{ 0x7FFF, 0x93C1 }, .{ 0xFFFF, 0x13C1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[12] = c[0];
+        try executeBundle(testing.allocator, &state, &.{ 0x609E1017, 0x00000D32, 0x6001E004 });
+        try testing.expectEqual(c[1], state.e[4]);
+        try testing.expectEqual(c[1], state.r[1]);
+    }
 }
