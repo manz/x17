@@ -7,8 +7,8 @@ Read 276 bytes.
   a_x       0xB3A alone; A12 0x480, A8 0x481, s6 0x55
   a_x8      0xB3A alone; A12 0x700, A8 0x480, s6 0x55
   pair_x    0xB36, 0xB3A; s6 0x55, e3 0x1F, R6 0xFFE4 (0xB36's s6 3), A12 0x480, A8 0x481
-  b36_27    0xB36 then 0xB27 (s7 <- X[A12], here the new A12 = A8 0x481); state as pair_x, but
-            A8 0x480 (so 0xB27 reads X[0x480]: 3 = 0xB36 stored s6 there)
+  b36_27    0xB36 then 0xB27 (s7 <- X[A12]); state as pair_x but A8 0x480, so A12 stays 0x480 and
+            0xB27 reads X[0x480]: 0x1111 untouched, 3 / 0x55 = 0xB36 stored new / old s6 there
 
     python3 -I mk270.py [OUTDIR]
 """
