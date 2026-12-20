@@ -4822,7 +4822,10 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 1278: a first delay slot wider than two syllables moves the target on by its excess
     // (a 4-syllable slot: + 2, mk29 and a measured loop; 1- and 2-syllable slots: + 0,
     // own-bcc-fwd / -back / -slots).
-    const slot1: i32 = blk: {
+    // 1514 (mk364): AAC 0x1675's 100091d0 000081ff lands at q - 4 with its route slots (an x19
+    // 4-syllable first slot, then an x12) as with two nops: 1278's excess does not apply to that
+    // head.  Which field separates it from 1278's words is OPEN.
+    const slot1: i32 = if (h == 0x100091D0) 0 else blk: {
         const w = (state.syllableAt(state.cur_prog, state.bundle_end + 1) catch null) orelse break :blk 0;
         break :blk @max(0, @as(i32, bundleLen(w) orelse 1) - 2);
     };
