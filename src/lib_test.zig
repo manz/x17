@@ -10789,7 +10789,7 @@ test "pc14 c0a294b4 4200004x writes A<2 * S[2:0] + h[31]> <- #h[20:5] (1391, mk1
     }
 }
 
-test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166)" {
+test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166; tst cond 29 on A8, 1521)" {
     for ([_]u32{ 0x1010, 0, 0x8000 }) |e1| {
         for ([_]u8{ 0, 1 }) |p| {
             var st = emu.State{};
@@ -10797,6 +10797,7 @@ test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166)" {
             for (1..16) |k| {
                 st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
                 st.r[k] = 0x3000 + @as(u32, @intCast(k));
+                st.setA(k, 0x200 + 0x10 * @as(u32, @intCast(k)));
                 st.p[k] = p;
             }
             st.p[1] = 1;
@@ -11754,6 +11755,25 @@ test "AAC 0xD69 sets p1 and does not jump on p8 (1509)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000010, 0xBA040200 });
     try testing.expectEqual(@as(u8, 1), st.p[1]);
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+}
+
+test "x12 AGU with S[19] is also a tst on A<h[29:26]> - S[5:3] (1521)" {
+    // 0xCAE 0bc000d2 2af80388: R7 <- e6, p5 <- (A2 - 1 != 0); census 0x689 2be00132 24980000:
+    // R4 <- e9, p2 <- (A10 == 0).
+    const cases = [_]struct { w: [2]u32, a: u4, av: u32, p: u4, want: u8 }{
+        .{ .w = .{ 0x0BC000D2, 0x2AF80388 }, .a = 2, .av = 0x220, .p = 5, .want = 1 },
+        .{ .w = .{ 0x0BC000D2, 0x2AF80388 }, .a = 2, .av = 1, .p = 5, .want = 0 },
+        .{ .w = .{ 0x2BE00132, 0x24980000 }, .a = 10, .av = 0x2A0, .p = 2, .want = 0 },
+        .{ .w = .{ 0x2BE00132, 0x24980000 }, .a = 10, .av = 0, .p = 2, .want = 1 },
+    };
+    for (cases) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(c.a, c.av);
+        st.p[c.p] = 1 - c.want;
+        try emu.executeBundle(testing.allocator, &st, &c.w);
+        try testing.expectEqual(c.want, st.p[c.p]);
+    }
 }
 
 test "AAC 0x1765 copies A1 to A5 (1520)" {

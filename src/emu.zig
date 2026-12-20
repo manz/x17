@@ -810,27 +810,19 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // kit 361), whatever its s2 / A2 load does.
     if (std.mem.eql(u32, bundle, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC }) or
         std.mem.eql(u32, bundle, &.{ 0x00000162, 0x00000000, 0x00044000, 0x50000000, 0x04000808, 0x300410AC })) state.p[2] = 0;
-    // 1511 (mk361, mk362): AAC 0xCAE's 0bc000d2 2af80388 sets p5 from any p, as its twins 0xD5A
-    // (0bc00192 2af80388) and 0xE04 (0bcd20b2 2bb80388) do (kit 361).
-    if (std.mem.eql(u32, bundle, &.{ 0x0BC000D2, 0x2AF80388 }) or std.mem.eql(u32, bundle, &.{ 0x0BC00192, 0x2AF80388 }) or
-        std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x2BB80388 })) state.p[5] = 1;
     // 1513 (mk363): AAC's band-tail x12 / x19 words step an A up by one (gen.py and shifted
     // seeds): 0x1677 1c000019 10048141 00c40000 00010010 A2; 0x16DD / 0x1743 9c000019 10048141
     // 00c60000 00018010 A3; 0x16E1 / 0x1747 08000012 a0010511 A2.
     if (std.mem.eql(u32, bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 }) or
         std.mem.eql(u32, bundle, &.{ 0x08000012, 0xA0010511 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
     if (std.mem.eql(u32, bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
-    // 1515 (mk365): from p all clear, AAC 0xE09's 0bcdb552 36180068 sets p11 and 0xEC8's
-    // 04000019 00058c00 00000008 29d20000 sets p6 (gen.py and shifted seeds).
-    if (std.mem.eql(u32, bundle, &.{ 0x0BCDB552, 0x36180068 })) state.p[11] = 1;
+    // 1515 (mk365): from p all clear, AAC 0xEC8's 04000019 00058c00 00000008 29d20000 sets p6
+    // (gen.py and shifted seeds).
     if (std.mem.eql(u32, bundle, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 })) state.p[6] = 1;
     // 1517 (mk371): AAC 0x92D's 0000000f a0202828 also clears e5 beside its R5 (gen.py and shifted
     // seeds, p all 0 and 1); 0x92F's 1de00017 00000a90 a0000098 sets p9 from p all clear.
     if (std.mem.eql(u32, bundle, &.{ 0x0000000F, 0xA0202828 })) state.e[5] = 0;
     if (std.mem.eql(u32, bundle, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 })) state.p[9] = 1;
-    // 1493 (mk335): AAC 0xCAC's 0bcd20b2 23b80068 sets p1 beside its R13 write: from p all
-    // clear, from each single pK and on zero seeds alike.  Only that word.
-    if (std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x23B80068 })) state.p[1] = 1;
     // 1489 (sweep of 0xBC2 .. 0xBE3, e split): AAC 0xBD4's 080268af a0088128 writes e5 <- e1 + 1
     // (e1 0, 5, 0x100, 0x1010 gave 1, 6, 0x101, 0x1011; e0, e2 .. e5 moved nothing).
     if (std.mem.eql(u32, bundle, &.{ 0x080268AF, 0xA0088128 })) state.e[5] = (state.e[1] +% 1) & 0xFFFF;
@@ -2140,16 +2132,6 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[2] = 0;
         return;
     }
-    // 1151: 27c401f2 22f80068, x12 AGU R7 <- e15 + 1, also sets p1.  Every measured
-    // R7 was positive, so p1 may test it: a result <= 0 is refused.  Only that word.
-    if (std.mem.eql(u32, bundle, &.{ 0x27C401F2, 0x22F80068 })) {
-        const v: u32 = (state.e[15] +% 1) & 0xFFFF;
-        if (sx16(v) <= 0) return RunError.UnknownForm;
-        try execX12Agu(gpa, state, bundle);
-        if (state.r[7] != v) return RunError.UnknownForm;
-        state.p[1] = 1;
-        return;
-    }
     // 1398 (mk177): AAC 0x92A's 00000016 01181848 80012800 clears R3; every other s / e / R / A
     // and p kept, with p all clear, all set and the program's.  A Y / X side effect is OPEN.
     // 1399 (mk178): it also jumps to q + 0x94 after two slots when p9 is set (p all set took
@@ -2387,27 +2369,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         // 486: a class-011 second with S[28:27] = 10 writes the immediate unconditionally.
         if (s_class == 0b011 and (bundle[1] >> 27) & 3 == 2 and pc14C3PMeasured(bundle)) return execPc14(gpa, state, bundle);
     }
-    // 1115: 236c8672 26180100 is the x12 AGU's e3 <- e3 + R4 plus p3 <- 0 in every
-    // case measured (wrap, overflow, zero, negative).  S[18:15] = 3 under S[20:19] = 11 and
-    // S[8] = 1 reads as the p destination; whether that mode always writes 0 is OPEN.  Only
-    // that word.
-    if (bundle.len == 2 and head == 0x236C8672 and bundle[1] == 0x26180100) {
-        try execX12Agu(gpa, state, bundle);
-        state.p[3] = 0;
-        return;
-    }
-    // 1393 (mk166): 23a00032 22780000 is the x12 AGU's R3 <- e1 plus p1 <- 0, for e1 0, 0x1010
-    // and 0x8000 and any p; no e or other R moves.  With 1115 it fits p<h[8:5]> (the AGU's x
-    // index: e1 -> p1, e3 -> p3) <- 0 under S[20:19] = 11: OPEN.  Only that word.
-    if (bundle.len == 2 and head == 0x23A00032 and bundle[1] == 0x22780000) {
-        try execX12Agu(gpa, state, bundle);
-        state.p[1] = 0;
-        return;
-    }
     if (low5 == 0x12 and bundle.len >= 2) {
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         // S class 011 runs as 001 (618).
-        if (s_class == 0b001 or s_class == 0b011) return execX12Agu(gpa, state, bundle);
+        if (s_class == 0b001 or s_class == 0b011) {
+            // 1521: with S[19] set the bundle is also a tst: p<S[28:25]> <- cond h[25:21] of
+            // A<h[29:26]> - S[5:3], A read before the AGU writes (census and kits: 0xCAC p1,
+            // 0xCAE / 0xD5A / 0xE04 p5, 0xE09 p11, 27c401f2 p1 set under cond 30; 0x689 p2,
+            // 236c8672 p3, 23a00032 p1 clear under conds 31, 27, 29).
+            const tst_p: u32 = if ((bundle[1] >> 19) & 1 == 1) (bundle[1] >> 25) & 0xF else 0;
+            const cond = tst_p != 0 and tstCondOf(state, bundle);
+            try execX12Agu(gpa, state, bundle);
+            if (tst_p != 0) state.p[tst_p] = @intFromBool(cond);
+            return;
+        }
         // S class 111 runs as 101 (fact 551).
         if (s_class == 0b101 or s_class == 0b111) return execX12Aset(gpa, state, bundle);
     }
@@ -4417,14 +4392,19 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
 /// values with S[5:3] = 0; 1011: cond 30 (!=) against S[5:3] = 1, 4-7 is A != k (seven
 /// measured words).
 fn execTst(state: *State, bundle: []const u32) RunError!void {
+    if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
+    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCondOf(state, bundle));
+}
+
+/// tst's condition: cond h[25:21] of A<h[29:26]> - S[5:3] (16 bits).
+fn tstCondOf(state: *const State, bundle: []const u32) bool {
     const h = bundle[0];
     const hk: u32 = (h >> 26) & 0xF;
     const sel: u5 = @intCast((h >> 21) & 0x1F);
-    if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
     const k: u32 = (bundle[1] >> 3) & 7;
     // 1326: A0 here is 649's latch of the previous bundle's result (0 unless a measured word set it).
     const a: u32 = if (hk == 0) state.a0_prev else state.readA(hk);
-    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCond(sel, @truncate(a -% k)));
+    return tstCond(sel, @truncate(a -% k));
 }
 
 /// Fact 375's 32 conditions on a 16-bit signed v; the +1 / -1 forms wrap at 16 bits.
