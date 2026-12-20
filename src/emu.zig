@@ -806,6 +806,18 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1483 (mk318): three words on the way to 0x1F87 read stream bits beside their own writes:
+    // AAC 0x1F5D's 4005d6b6 00140000 e0370005 1 bit, 0x1F60's 00a75c02 20000110 0 03000000
+    // 40021028 e0020604 2 bits, 0x1F84's 889dfc17 28280501 00200580 1 bit (getb8 after each:
+    // 0x24, 0x48, 0x24 on 12 34 56 ..).  Where the bits land is OPEN: taken and dropped here.
+    if (std.mem.eql(u32, bundle, &.{ 0x4005D6B6, 0x00140000, 0xE0370005 }) or
+        std.mem.eql(u32, bundle, &.{ 0x889DFC17, 0x28280501, 0x00200580 }))
+    {
+        _ = streamBits(state, 1) orelse return;
+    }
+    if (std.mem.eql(u32, bundle, &.{ 0x00A75C02, 0x20000110, 0, 0x03000000, 0x40021028, 0xE0020604 })) {
+        _ = streamBits(state, 2) orelse return;
+    }
     // 1480 (mk312 - mk314, getb8 stubs on packet 0): three words read one stream bit each beside
     // their p writes.  AAC 0x7DE's c0a294b4 42000043 writes p4 <- !bit and s5 <- bit (stream 00:
     // p4 1, s5 0; ff: p4 0, s5 1); 0x823's 01764c02 00000118 00002000 01800000 00001028 e0020000
@@ -1473,8 +1485,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     };
     // 1355-1357 (mk128; the cursor counts from a longer program's halts): three words that also
     // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
-    // 1355: 10a6a416 02504501 60002000 consumes 10 bits and leaves s2 = 0x3F from an FF stream
-    // (which 6 of the 10 land is OPEN: the first 6 taken).  1356: 40600034 4a000010 reads 1 bit
+    // 1355, 1483 (mk317, mk318): 10a6a416 02504501 60002000 reads 6 bits into s2 (getb8 after it
+    // 0x8D on 12 34 56 ..; s2 = 0x03 / 0x3C / 0 from 0c40 / f000 / 03c0); 1355's 10 counted
+    // three earlier words' 4 (1483).  1356: 40600034 4a000010 reads 1 bit
     // (1389: into p1, inverted; s3 takes 1).  1357: 40000016 00940004 e0100010 (getb with h[31] = 0 and S1[23:20] = 9) reads
     // S2[7:4] + 1 = 2 bits into A<2 * S1[3:0]> = A8 and e<S1[23:20]> = e9.
     const rd1355 = bundle.len == 3 and head == 0x10A6A416 and bundle[1] == 0x02504501 and bundle[2] == 0x60002000;
@@ -1486,7 +1499,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[9] = v;
         return;
     }
-    const rd_v: u32 = if (rd1355) (streamBits(state, 10) orelse return) >> 4 else if (rd1356) (streamBits(state, 1) orelse return) else 0;
+    const rd_v: u32 = if (rd1355) (streamBits(state, 6) orelse return) else if (rd1356) (streamBits(state, 1) orelse return) else 0;
     defer if (rd1355) {
         state.s[2] = rd_v;
     } else if (rd1356) {

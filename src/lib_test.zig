@@ -11349,20 +11349,33 @@ test "30a72404's x04 jump reads 8 stream bits into s6 (1354, mk126)" {
     try testing.expectEqual(@as(u32, 0x12), st.s[6]);
 }
 
-test "three words read the stream: 10 bits / s2, 1 bit / s3, 2 bits / A8 + e9 (1355-1357, mk128)" {
+test "three words read the stream: 6 bits / s2, 1 bit / s3, 2 bits / A8 + e9 (1355-1357, 1483)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.stream_on = true;
     try st.stream.appendSlice(testing.allocator, &.{ 0xFF, 0xFF, 0xFF });
     try emu.executeBundle(testing.allocator, &st, &.{ 0x10A6A416, 0x02504501, 0x60002000 });
     try testing.expectEqual(@as(u32, 0x3F), st.s[2]);
-    try testing.expectEqual(@as(usize, 10), st.stream_bit);
+    try testing.expectEqual(@as(usize, 6), st.stream_bit);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x40600034, 0x4A000010 });
     try testing.expectEqual(@as(u32, 1), st.s[3]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x40000016, 0x00940004, 0xE0100010 });
     try testing.expectEqual(@as(u32, 3), st.a[8]);
     try testing.expectEqual(@as(u32, 3), st.e[9]);
-    try testing.expectEqual(@as(usize, 13), st.stream_bit);
+    try testing.expectEqual(@as(usize, 9), st.stream_bit);
+}
+
+test "0x1F87 takes bits 6 of 12 34 .. into s2; 0x1F5D / 0x1F60 / 0x1F84 read 1 / 2 / 1 bits (1483, mk318)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.stream_on = true;
+    try st.stream.appendSlice(testing.allocator, &.{ 0x0C, 0x40, 0x00 });
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10A6A416, 0x02504501, 0x60002000 });
+    try testing.expectEqual(@as(u32, 0x03), st.s[2]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x4005D6B6, 0x00140000, 0xE0370005 });
+    try testing.expectEqual(@as(usize, 7), st.stream_bit);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x889DFC17, 0x28280501, 0x00200580 });
+    try testing.expectEqual(@as(usize, 8), st.stream_bit);
 }
 
 test "40600034 4a000010 writes s3 <- 1 and p1 <- NOT its stream bit (1389, mk162)" {
