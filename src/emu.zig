@@ -806,6 +806,22 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1480 (mk312 - mk314, getb8 stubs on packet 0): three words read one stream bit each beside
+    // their p writes.  AAC 0x7DE's c0a294b4 42000043 writes p4 <- !bit and s5 <- bit (stream 00:
+    // p4 1, s5 0; ff: p4 0, s5 1); 0x823's 01764c02 00000118 00002000 01800000 00001028 e0020000
+    // writes p1 <- !bit (00: 1, ff: 0); 0x8F9's 4400040d reads one bit too (A15 0x24 after it),
+    // read as p1 <- !bit by 0x823's (OPEN: its polarity is unmeasured).  No other p moved.
+    if (std.mem.eql(u32, bundle, &.{ 0xC0A294B4, 0x42000043 })) {
+        const bit = streamBits(state, 1) orelse return;
+        state.p[4] = @intFromBool(bit == 0);
+        state.s[5] = bit;
+    }
+    if (std.mem.eql(u32, bundle, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 }) or
+        std.mem.eql(u32, bundle, &.{0x4400040D}))
+    {
+        const bit = streamBits(state, 1) orelse return;
+        state.p[1] = @intFromBool(bit == 0);
+    }
     // 1478 (mk310, mk311): AAC 0x42B's 1c029538 00000002 8500c0c0 60000009 writes p3 <- p8 & p10,
     // not 921's p8 alone: after 0x423 / 0x425 / 0x429's tsts (p6 / p7 / p10 <- A15 != 0 / 1 / 4)
     // and 0x427's p8 <- p6 & p7, p3 was clear for A15 0, 1 and 4 only.  921's kit left p10 at
@@ -12573,6 +12589,25 @@ test "kit readout: k << 28 | 01500017 copies R6 <- A_k (1477)" {
     state.setA(5, 0x250);
     try executeBundle(testing.allocator, &state, &.{ 0x51500017, 0x40000000, 0x400000C0 });
     try testing.expectEqual(@as(u32, 0x250), state.r[6]);
+}
+
+test "AAC 0x7DE / 0x823 / 0x8F9 read one stream bit into an inverted p (1480, mk313, mk314)" {
+    for ([_]u8{ 0x00, 0xFF }) |byte| {
+        const bit: u32 = byte & 1;
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.stream_on = true;
+        try state.queueStream(testing.allocator, &.{byte});
+        try executeBundle(testing.allocator, &state, &.{ 0xC0A294B4, 0x42000043 });
+        try testing.expectEqual(@as(u8, @intCast(1 - bit)), state.p[4]);
+        try testing.expectEqual(bit, state.s[5]);
+        try executeBundle(testing.allocator, &state, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 });
+        try testing.expectEqual(@as(u8, @intCast(1 - bit)), state.p[1]);
+        state.p[1] = @intCast(bit);
+        try executeBundle(testing.allocator, &state, &.{0x4400040D});
+        try testing.expectEqual(@as(u8, @intCast(1 - bit)), state.p[1]);
+        try testing.expectEqual(@as(usize, 3), state.stream_bit);
+    }
 }
 
 test "AAC 0x42B / 0x443: p3 <- p8 & p10; the x00 jumps + 0x15A4 on p3 (1478, mk310, mk311)" {
