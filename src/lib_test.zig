@@ -11778,6 +11778,20 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xBDD: x04 counter sets p6, e3 <- R1 - 9 (1526)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x10BA;
+    st.e[5] = 2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
+    try testing.expectEqual(@as(u32, 0x10B1), st.e[3]);
+    try testing.expectEqual(@as(u32, 1), st.e[5]);
+    try testing.expectEqual(@as(u8, 1), st.p[6]);
+    st.e[5] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
+    try testing.expectEqual(@as(u8, 0), st.p[6]);
+}
+
 test "fresh-read fn 10 / 11 ystm: f to the side e, else to e<h[12:9]> (1525)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

@@ -820,10 +820,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1517 (mk371): AAC 0x92F's 1de00017 00000a90 a0000098 sets p9 from p all clear (0x92D's e5 is
     // rimm's e slot, 1522).
     if (std.mem.eql(u32, bundle, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 })) state.p[9] = 1;
-    // 1490 (same sweep): AAC 0xBDD's 88004804 00000581 0000c000 cae00000 00004002 03000000 also
-    // steps e5 down by one beside its R12 <- Y:[e9].
-    if (std.mem.eql(u32, bundle, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 }))
-        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
     // 1488 (mk330, mk333, mk334's split): AAC 0xBEB's 18000019 00045000 00000008 27a00000 writes
     // p8 <- R12 != 0 (only R12 of s / e / A / R moved it; 1, 0x7FFF, 0x8000, 0xFFFF set it, 0
     // cleared a preset 1).  Only that word.
@@ -3684,6 +3680,7 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const rsel: u32 = (w5 >> 26) & 3;
     const yd: u32 = (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF;
     const r_y_pre: u32 = state.r[(head >> 27) & 0xF];
+    const e_ctr_src: u32 = state.e[(w3 >> 23) & 0xF];
     const dest_r: u32 = (w3 >> 19) & 0xF;
     const r_val: u32 = if (dest_r == 0) 0 else switch (rsel) {
         // fact 522: w5[30] = 1 in mode w1[13:11] = 4 routes the low half of
@@ -3735,13 +3732,32 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (w590) state.e[4] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
     // 1361 (mk132): 10004004 00000582 00100000 20000000 00000839 32060000 writes e2 <-
     // R<head[30:27]> - #head[26:11] (w1[10:7] = 11, the "y - i" row: R2 0x500 gave 0x4F8, a
-    // longer program's 0x12A6 gave 0x129E) beside its s7 / e4 <- Y:[e4].  Which field names e2 is
-    // OPEN.  Only that word.
+    // longer program's 0x12A6 gave 0x129E) beside its s7 / e4 <- Y:[e4] (1526's e slot).
     // 1362 (mk133): it also loads A8 <- that Y word (0x4321 from Y:[e4]); 1353's jump word, with
     // the same w4[11:8] = 8 but w4[0] = 0, leaves A8.  Which field enables it is OPEN.
     if (head == 0x10004004 and w1 == 0x00000582 and w2 == 0x00100000 and w3 == 0x20000000 and w4 == 0x00000839 and w5 == 0x32060000) {
-        state.e[2] = (r_y_pre -% ((head >> 11) & 0xFFFF)) & 0xFFFF;
         state.setA(8, yd);
+    }
+    // 1526: x03's e counter (349, 915): e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1 and p<w2[16:13]>
+    // <- (new e > 0, signed 16 bits) (AAC 0xBDD: e5 2 -> 1 sets p6; e5 0x1050 / 0x8A0 in kit 375).
+    // The e slot below lands after it (1361's counter dest is its e2, which took R2 - 8).
+    const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
+    if (ec_dest != 0) {
+        const e_new: u32 = (e_ctr_src -% 1) & 0xFFFF;
+        state.e[ec_dest] = e_new;
+        const pd: u32 = (w2 >> 13) & 0xF;
+        if (pd != 0) state.p[pd] = @intFromBool(sx16(e_new) > 0);
+    }
+    // 1526 (ck10, mk375): off the 940 jump form, w1[10:7] = 10 / 11 writes e<w5[27:24]> <-
+    // R<head[30:27]> +/- #head[26:11] (1361's e2 <- R2 - 8; AAC 0xBDD's e3 <- R1 - 9: 0x2FF8,
+    // 0x1108, 0x10B1 on the route), both with w1[13:11] = 0.  The field is INFERRED from those
+    // two words: 0x506 (a 940 jump word) and 0x18D0 (1394, w1[13:11] = 4, w5[27:24] = 1) wrote no
+    // e there; 1353's jump word has its own row above.
+    const fn_e = (w1 >> 7) & 0xF;
+    const e_slot: u32 = (w5 >> 24) & 0xF;
+    if (w2 >> 27 != 0b00010 and (w1 >> 11) & 7 == 0 and (fn_e == 10 or fn_e == 11) and e_slot != 0) {
+        const i: u32 = (head >> 11) & 0xFFFF;
+        state.e[e_slot] = (if (fn_e == 10) r_y_pre +% i else r_y_pre -% i) & 0xFFFF;
     }
 }
 
