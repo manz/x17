@@ -1081,6 +1081,24 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1457 (mk258 - mk260): AAC 0xB30's 1d0330e3 00000018 b0008000 8a800000 00004002 00310010
+    // writes e3 <- Y[e1] (planted 0x6601 at e1 0x1010) and s6 <- 0, and on p4 (p_k alone else
+    // took the other arm) R1 <- R2 <- e5, e5 <- 0xFFFF, p4 <- 0; with p4 clear e5 <- e5 - 1 and
+    // p4 <- (old e5 != 0) (e5 0: 0xFFFF, p4 kept 0).  No jump in the frames.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 })) {
+        state.e[3] = state.getY(state.e[1]) orelse return RunError.UnknownForm;
+        state.s[6] = 0;
+        if (state.p[4] != 0) {
+            state.r[1] = state.e[5];
+            state.r[2] = state.e[5];
+            state.e[5] = 0xFFFF;
+            state.p[4] = 0;
+        } else {
+            state.p[4] = @intFromBool(state.e[5] != 0);
+            state.e[5] = (state.e[5] -% 1) & 0xFFFF;
+        }
+        return;
+    }
     // 1456 (mk258, the 0xB27 fingerprint): AAC 0xB24's 1c007ff6 10870606 4c000140 reads no p and
     // writes s6 <- -s6 (0x623 -> 0xFFF9DD, 0x1F -> 0xFFFFE1), A12 <- A8 (seed 0x280; 0x480 in the
     // program run) and e8 <- 0x3FF.  No jump.  Only that word.
@@ -12362,6 +12380,32 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB30: e3 <- Y[e1]; on p4 R1 / R2 <- e5, else a countdown (1457, mk258 - mk260)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const b30 = [_]u32{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 };
+    try state.putY(testing.allocator, 0x1010, 0x6601);
+    state.e[1] = 0x1010;
+    state.e[5] = 0x1050;
+    state.s[6] = 0x623;
+    state.p[4] = 1;
+    try executeBundle(testing.allocator, &state, &b30);
+    try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
+    try testing.expectEqual(@as(u32, 0), state.s[6]);
+    try testing.expectEqual(@as(u32, 0x1050), state.r[2]);
+    try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
+    try testing.expectEqual(@as(u8, 0), state.p[4]);
+    state.e[5] = 0x1050;
+    try executeBundle(testing.allocator, &state, &b30);
+    try testing.expectEqual(@as(u32, 0x104F), state.e[5]);
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    state.p[4] = 0;
+    state.e[5] = 0;
+    try executeBundle(testing.allocator, &state, &b30);
+    try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
+    try testing.expectEqual(@as(u8, 0), state.p[4]);
 }
 
 test "AAC 0xB24: s6 <- -s6, A12 <- A8, e8 <- 0x3FF (1456, mk258)" {
