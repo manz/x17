@@ -11707,3 +11707,13 @@ test "4154a670 48160000 loads the Y word into A10 and R4, e3 <- R5 + 4 (AAC 0xC5
     try testing.expectEqual(@as(u32, 0x31), st.readA(10));
     try testing.expectEqual(@as(u32, 0x12A4), st.e[3]);
 }
+
+test "AAC 0xD66 writes e13 and R13 <- e13 - 1 (1507)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[13] = 0x10D0;
+    st.r[13] = 0x300D;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x002001D6, 0x13402040, 0xA1ABA700 });
+    try testing.expectEqual(@as(u32, 0x10CF), st.e[13]);
+    try testing.expectEqual(@as(u32, 0x10CF), st.r[13]);
+}

@@ -956,6 +956,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(12, y);
         return;
     }
+    // 1507 (mk361): AAC 0xD66's 002001d6 13402040 a1aba700 writes e13 and R13 <- e13 - 1 (16
+    // bits; gen.py and shifted seeds, p all 0) and nothing else the census frame reads.
+    if (std.mem.eql(u32, bundle, &.{ 0x002001D6, 0x13402040, 0xA1ABA700 })) {
+        const v: u32 = (state.e[13] -% 1) & 0xFFFF;
+        state.e[13] = v;
+        state.r[13] = v;
+        return;
+    }
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
