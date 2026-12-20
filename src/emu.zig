@@ -980,6 +980,28 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return;
     }
+    // 1430 (mk220): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7 <- e7 + 1, R2 <- old
+    // e7 + 2 and s1 <- 0 (e7 3 -> 4, R2 5; e7 0 -> 1, R2 2 in the 0x1765 .. 0x176E run): Y:0x2869
+    // holds band width - 1, and this makes e7 the width.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00200014, 0xB2E40F02 })) {
+        const e7 = state.e[7];
+        state.e[7] = (e7 +% 1) & 0xFFFF;
+        state.r[2] = (e7 +% 2) & 0xFFFF;
+        state.s[1] = 0;
+        return;
+    }
+    // 1431 (mk218, mk219, mk221): AAC 0xB0E's x03 (00000003 00340108 78008000 14800000 00004834
+    // 30310000) jumps on p4 alone, after two slots, to q + 13: {w2[0], w1[31:18]}, as an x00's.  It
+    // also sets p4 and writes e1, e8 and s6 (e1 0x1010 -> 0x1021, e8 0x1080 -> 0x108F, s6 0x15DF
+    // or 0xDB0 by frame): those are OPEN and not modelled.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 })) {
+        if (state.p[4] != 0) {
+            const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
+            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+        }
+        state.p[4] = 1;
+        return;
+    }
     // 1424 (mk215, mk216): AAC 0x1773's 00000019 00040000 ae010ee3 15201980 writes R3 <- R3 + 1
     // (R3 5 -> 6 under its marker) and p5 <- 1, no jump.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000019, 0x00040000, 0xAE010EE3, 0x15201980 })) {
@@ -12100,6 +12122,23 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0x176B: e7 + 1, R2 <- e7 + 2; 0xB0E jumps 13 on p4 (1430, 1431, mk220, mk221)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[7] = 3;
+    state.s[1] = 0x64;
+    try executeBundle(testing.allocator, &state, &.{ 0x00200014, 0xB2E40F02 });
+    try testing.expectEqual(@as(u32, 4), state.e[7]);
+    try testing.expectEqual(@as(u32, 5), state.r[2]);
+    try testing.expectEqual(@as(u32, 0), state.s[1]);
+    const b0e = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
+    try executeBundle(testing.allocator, &state, &b0e);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    try executeBundle(testing.allocator, &state, &b0e);
+    try testing.expectEqual(@as(?i32, 13), state.pending_jmp_offset);
 }
 
 test "AAC 0x1773 .. 0x1786: the 0x1762 fall-through (1424 - 1428, mk215, mk216)" {
