@@ -806,6 +806,16 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1485 (mk329, mk330): AAC 0xC02's 00000003 00000000 0798e000 1860000c 0002c000 00200120 sets
+    // p7 (from all p clear, on gen.py seeds and on zero seeds); no other p moves.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 })) state.p[7] = 1;
+    // 1486 (mk329, mk331): AAC 0xC08's 9c029c95 30004219 writes p8 <- p8 | p3 (p3 alone set gave
+    // p3 1, p8 1; p8 alone left p3 0).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x9C029C95, 0x30004219 })) state.p[8] |= state.p[3];
+    // 1487 (mk330, mk331): AAC 0xC0C's 882151c1 00000541 0380c0c0 40000000 00000060 00001800
+    // 00000000 writes p3 <- p7 & p8 (p3 alone cleared it; p7 and p8 set it; seed-independent).
+    if (std.mem.eql(u32, bundle, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0 }))
+        state.p[3] = state.p[7] & state.p[8];
     // 1483 (mk318): three words on the way to 0x1F87 read stream bits beside their own writes:
     // AAC 0x1F5D's 4005d6b6 00140000 e0370005 1 bit, 0x1F60's 00a75c02 20000110 0 03000000
     // 40021028 e0020604 2 bits, 0x1F84's 889dfc17 28280501 00200580 1 bit (getb8 after each:
@@ -14033,5 +14043,21 @@ test "x18.macf refuses s0 as its hi or lo input (1213)" {
         st.s[1] = 3;
         st.s[2] = 0x100;
         try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &st, m.slice()));
+    }
+}
+
+test "AAC 0xC02 sets p7, 0xC08 ORs p3 into p8, 0xC0C writes p3 <- p7 & p8 (1485-1487)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 });
+    try testing.expectEqual(@as(u8, 1), state.p[7]);
+    for ([_][4]u8{ .{ 0, 0, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 1 }, .{ 1, 1, 0, 1 }, .{ 1, 0, 1, 1 } }) |c| {
+        // p7, p8, p3 in; p3 out after 0xC08 then 0xC0C.
+        state.p[7] = c[0];
+        state.p[8] = c[1];
+        state.p[3] = c[2];
+        try executeBundle(testing.allocator, &state, &.{ 0x9C029C95, 0x30004219 });
+        try executeBundle(testing.allocator, &state, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0 });
+        try testing.expectEqual(c[3] & c[0], state.p[3]);
     }
 }
