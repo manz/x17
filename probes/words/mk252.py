@@ -6,7 +6,7 @@ input family moved per file.  Read 276 bytes.
   b27_a     A1 .. A15 <- 0x500 + k
   b27_s     s1 .. s15 (but s6, s7) <- 0x40 + k
   b27_e     e2 .. e15 <- 0x2000 + k
-  b27_y     Y:0x1010 .. 0x1013 <- 0x111, 0x222, 0x333, 0x444 (e1 0x1010 with the seeds)
+  b27_y     (OUT 0x140) Y:0x1010 .. 0x1013 <- 0x111, 0x222, 0x333, 0x444 (e1 0x1010 with the seeds)
 
     python3 -I mk252.py [OUTDIR]
 """
@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
+import mk216  # noqa: E402
 from mk216 import frame  # noqa: E402
 from mk251 import B27  # noqa: E402
 
@@ -32,11 +33,11 @@ def main(out):
     plant = []
     for i, v in enumerate((0x111, 0x222, 0x333, 0x444)):
         plant += K.asm("ldi s11, #0x%x" % v) + [K.NOP] + K.store(11, 0x1010 + i) + [K.NOP]
-    K.seeds = lambda: plant + seeds()
+    K.seeds, mk216.OUT = (lambda: plant + seeds()), 0x140
     try:
         files.append(("b27_y", frame(B27)))
     finally:
-        K.seeds = seeds
+        K.seeds, mk216.OUT = seeds, 0x100
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):
             K.write(out, name, words)
