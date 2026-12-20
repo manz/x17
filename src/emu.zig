@@ -1085,9 +1085,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // writes e3 <- Y[e1] (planted 0x6601 at e1 0x1010) and s6 <- 0, and on p4 (p_k alone else
     // took the other arm) R1 <- R2 <- e5, e5 <- 0xFFFF, p4 <- 0; with p4 clear e5 <- e5 - 1 and
     // p4 <- (old e5 != 0) (e5 0: 0xFFFF, p4 kept 0).  No jump in the frames.  Only that word.
+    // 1458 (mk262, mk263): s6 <- s7 when signed s6 < T (-1, 0 .. 8 passed; 0x10, 0x1F, 0x623,
+    // 0x10003 gave 0), T in 9 .. 0x10 OPEN (refused there).
     if (std.mem.eql(u32, bundle, &.{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 })) {
         state.e[3] = state.getY(state.e[1]) orelse return RunError.UnknownForm;
-        state.s[6] = 0;
+        const s6: i32 = sx24(state.s[6]);
+        if (s6 >= 9 and s6 < 0x10) return RunError.UnknownForm;
+        state.s[6] = if (s6 < 9) state.s[7] & M24 else 0;
         if (state.p[4] != 0) {
             state.r[1] = state.e[5];
             state.r[2] = state.e[5];
@@ -12390,10 +12394,16 @@ test "AAC 0xB30: e3 <- Y[e1]; on p4 R1 / R2 <- e5, else a countdown (1457, mk258
     state.e[1] = 0x1010;
     state.e[5] = 0x1050;
     state.s[6] = 0x623;
+    state.s[7] = 0x5175;
     state.p[4] = 1;
     try executeBundle(testing.allocator, &state, &b30);
     try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
     try testing.expectEqual(@as(u32, 0), state.s[6]);
+    state.s[6] = 3;
+    state.p[4] = 1;
+    state.e[5] = 0x1050;
+    try executeBundle(testing.allocator, &state, &b30);
+    try testing.expectEqual(@as(u32, 0x5175), state.s[6]);
     try testing.expectEqual(@as(u32, 0x1050), state.r[2]);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
     try testing.expectEqual(@as(u8, 0), state.p[4]);
