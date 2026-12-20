@@ -31,7 +31,8 @@ BASE + STRIDE * i:
      s9 comes back as SPEC's S9 (default 0), not its own value.  Then the displaced syllables, and a jmp back
      to Q + NDISP.
 REG jpK (K 1..15) reads p<K> by a jump on it (ldi s12 #1, jmp mode 3 on p<K> over ldi s12 #0),
-leaving A13 alone; jp7 reads save()'s p7 copy, the stub having borrowed p7.  REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
+leaving A13 alone; jp7 reads save()'s p7 copy, the stub having borrowed p7.  REG yHHHH reads Y:0xHHHH
+(16 bits, sign-extended) through e1.  REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
 (x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
 leaves A15 changed, so the run is off the program's path afterwards: a diagnostic of what the stream
 holds at Q, first arrival only.
@@ -127,6 +128,9 @@ def emit(spec, slot, base):
         return w + K.asm("ldi s12, #0") + out_s(12, slot, base)
     if name in CELL:
         return load(9, CELL[name]) + out_s(9, slot, base)
+    if name.startswith("y"):
+        # Y:<addr> through e1 (the stub's own, restored from SAVE).
+        return load(9, int(name[1:], 16)) + out_s(9, slot, base)
     return out(spec, slot, base)
 
 
