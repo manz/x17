@@ -1,0 +1,82 @@
+"""Three-hundred-and-sixty-first round: the unmeasured words of AAC 0xC9B .. 0xE06, census frame.
+
+Silicon's packet 0 has e13 0x30 at 0xC9B, 0x2E by 0xE06 and 0xC by 0xEB5, where x17 keeps 0x30;
+no stub fits inside 0xC9B .. 0xE06 without breaking x17's route, so every unmeasured word on the
+route there runs in census.py's frame (_a: s, e2..e15, R, A, p, mark; 73 slots), p all 0, gen.py
+(A) and shifted (B) seeds.  A missing mark means the word jumped.
+  QQQQ_S    word at AAC q 0xQQQQ, seeds S (A or B).
+Read 292 bytes.  Wipe first.
+
+    python3 -I mk361.py [OUTDIR]
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+import census as C  # noqa: E402
+import kitlib as K  # noqa: E402
+
+WORDS = [
+    (0xC9B, [0x466EE167]),
+    (0xC9C, [0x82CD2FF2, 0xB2D03002]),
+    (0xC9E, [0x00028A38, 0x66740000, 0x000000A6, 0x4E229380]),
+    (0xCA2, [0x00400018, 0x19C28000, 0x0002A500, 0x0E003800]),
+    (0xCA6, [0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC]),
+    (0xCAC, [0x0BCD20B2, 0x23B80068]),
+    (0xCAE, [0x0BC000D2, 0x2AF80388]),
+    (0xCB0, [0x9C04E955, 0x2200298B]),
+    (0xCB2, [0x402DAEE7]),
+    (0xCB7, [0x400038E9]),
+    (0xCB8, [0x000001C0, 0x000003B8, 0x01804100, 0xE0500000, 0x27200040, 0x06000008, 0x00000000]),
+    (0x16E6, [0x0BC00012, 0x2A080078]),
+    (0x16E8, [0x0BC00012, 0x36080070]),
+    (0x16EA, [0x1569A9CB]),
+    (0x16EB, [0x14EA29CB]),
+    (0x16EC, [0x14024008]),
+    (0x1734, [0x090A09CB]),
+    (0x1735, [0x447EC24B]),
+    (0xD47, [0x4A6FA167]),
+    (0xD48, [0x02CD35F2, 0xA0100001]),
+    (0xD4A, [0x00028A38, 0x66A40000, 0x00000046, 0x54211680]),
+    (0xD4E, [0x00200018, 0x1A828000, 0x0002A200, 0x14006800]),
+    (0xD52, [0x00000162, 0x00000000, 0x00044000, 0x50000000, 0x04000808, 0x300410AC]),
+    (0xD58, [0x0BCD20B2, 0x23B80068]),
+    (0xD5A, [0x0BC00192, 0x2AF80388]),
+    (0xD5C, [0x1C04E955, 0x2A00298E]),
+    (0xD5E, [0x402DB587]),
+    (0xD5F, [0x00000000, 0x24840060, 0xB0000000, 0x00500003, 0x57100140, 0x00000010, 0x00000000]),
+    (0xD66, [0x002001D6, 0x13402040, 0xA1ABA700]),
+    (0xD69, [0x00000010, 0xBA040200]),
+    (0x1680, [0x0BC00012, 0x3E080078]),
+    (0x1682, [0x0BC00012, 0x36080070]),
+    (0x1684, [0x3D69D9CB]),
+    (0x1685, [0x2CEA59CB]),
+    (0x1686, [0x2C024008]),
+    (0x16CE, [0x090A11CB]),
+    (0x16CF, [0x487EE48B]),
+    (0xDF3, [0x4A6FA167]),
+    (0xDF4, [0x02CD35F2, 0xA0100001]),
+    (0xDF6, [0x00028A38, 0x66A40000, 0x00000046, 0x54211680]),
+    (0xDFA, [0x00200018, 0x1A828000, 0x0002A200, 0x14006800]),
+    (0xDFE, [0x00000162, 0x00000000, 0x00044000, 0x50000000, 0x04000808, 0x300410AC]),
+    (0xE04, [0x0BCD20B2, 0x2BB80388]),
+    (0xE06, [0x0004E956, 0x0118000D, 0x81FEB200]),
+]
+
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "INDEX"), "w") as f:
+        i = 0
+        for q, word in WORDS:
+            for shift, tag in ((False, "A"), (True, "B")):
+                i += 1
+                words, _ = C.kit(word, shift, 0, "a")
+                name = "%04x_%s" % (q, tag)
+                K.write(out, name, words)
+                f.write("%d %s one 292\n" % (i, name))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "out361"))
