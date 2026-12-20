@@ -1864,6 +1864,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[2] = 1;
         return;
     }
+    // 1482 (mk316): AAC 0x817's cea294d4 0a400759, 0x7DE's form, reads no stream bit (getb8
+    // after it: 0x12); A7 <- #0x14A6 and s5 <- e2, p1 .. p15 kept on streams 00 / ff and p
+    // all 0 / 1.  The X:[A7] <- s5 store (sign-extended 24) and p0 write are unread: OPEN.
+    if (std.mem.eql(u32, bundle, &.{ 0xCEA294D4, 0x0A400759 })) {
+        try state.putX(gpa, state.readA(7), sx16To24(state.s[5] & 0xFFFF));
+        state.s[5] = state.e[2];
+        state.setA(7, 0x14A6);
+        return;
+    }
     // 1132, 1133: e848e1ac, ragu0c with R dest 13 and slot 2: R13 <- A14 - R4 (fn 3)
     // and p2 <- 0; both measured results were negative, so a result >= 0 is refused.
     if (bundle.len == 1 and head == 0xE848E1AC) {
@@ -12609,6 +12618,20 @@ test "AAC 0x7DE / 0x823 / 0x8F9 read one stream bit into an inverted p (1480, mk
         try testing.expectEqual(@as(u8, @intCast(1 - bit)), state.p[1]);
         try testing.expectEqual(@as(usize, 3), state.stream_bit);
     }
+}
+
+test "AAC 0x817 reads no stream bit: A7 <- 0x14A6, s5 <- e2, p kept (1482, mk316)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.stream_on = true;
+    try state.queueStream(testing.allocator, &.{0xFF});
+    state.e[2] = 0x1020;
+    state.p[4] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0xCEA294D4, 0x0A400759 });
+    try testing.expectEqual(@as(u32, 0x14A6), state.a[7]);
+    try testing.expectEqual(@as(u32, 0x1020), state.s[5]);
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    try testing.expectEqual(@as(usize, 0), state.stream_bit);
 }
 
 test "AAC 0x42B / 0x443: p3 <- p8 & p10; the x00 jumps + 0x15A4 on p3 (1478, mk310, mk311)" {
