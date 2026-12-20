@@ -35,6 +35,7 @@ pub const top = [_]Verb{
     .{ .name = "asm", .help = "assemble a .sm file; prints hex syllables", .run = &cmdAsm },
     .{ .name = "image", .help = "assemble passes + host data into an x17 image (+ debug sidecar)", .run = &cmdImage },
     .{ .name = "run", .help = "assemble + execute a .sm file; prints s/Y state", .run = &cmdRun },
+    .{ .name = "replay", .help = "run a kit's replay-list .bin from q0 to its halt; print its Y result halfwords", .run = &cmdReplay },
     .{ .name = "map", .help = "print the descriptor table an image, a source or a mode runs under, as map lines", .run = &cmdMap },
     .{ .name = "patch", .help = "copy an x17 image with a halt + 2 nops at a decoder q", .run = &cmdPatch },
     .{ .name = "export", .help = "x17 images, one per mode, as a host's run-list blob (MODE=IMAGE...)", .run = &cmdExport },
@@ -991,6 +992,95 @@ fn writeFile(gpa: std.mem.Allocator, path: []const u8, bytes: []const u8) !void 
 // ---------------------------------------------------------------------------
 // Verb: run
 // ---------------------------------------------------------------------------
+
+const replay_params = clap.parseParamsComptime(
+    \\-h, --help               show help for `x17 replay`
+    \\--steps <usize>          bundle budget; past it the run is a timeout (default 200000)
+    \\--read <usize>           halfwords to print from Y:0x700 (default 138)
+    \\<str>                    replay-list .bin (kitlib.program's output)
+    \\
+);
+
+/// A replay list (u32 run count; per run u32 address, u32 4 * rows | 4 << 28, then the rows) as
+/// a q-indexed program: lane l of the program SRAM at 0x22020000 + 0x4000 l (q 0..), of X / Y's
+/// at 0x22030000 + 0x4000 l (q 0x4000..), row r = q's lane pair 2 (q / 8) + q % 2.
+pub fn replayProgram(gpa: std.mem.Allocator, bytes: []const u8) ![]u32 {
+    const Run = struct { q0: usize, lane: usize, rows: []const u8 };
+    if (bytes.len < 4) return error.BadFormat;
+    const n = std.mem.readInt(u32, bytes[0..4], .little);
+    var runs: std.ArrayList(Run) = .empty;
+    defer runs.deinit(gpa);
+    var at: usize = 4;
+    var end: usize = 0;
+    for (0..n) |_| {
+        if (at + 8 > bytes.len) return error.BadFormat;
+        const addr = std.mem.readInt(u32, bytes[at..][0..4], .little);
+        const len: usize = std.mem.readInt(u32, bytes[at + 4 ..][0..4], .little) & 0x0FFFFFFF;
+        at += 8;
+        if (at + len > bytes.len or len % 4 != 0) return error.BadFormat;
+        const base: u32 = if (addr >= 0x22030000) 0x22030000 else 0x22020000;
+        if (addr < 0x22020000 or (addr - base) % 0x4000 != 0 or (addr - base) / 0x4000 > 3) return error.BadFormat;
+        const r: Run = .{ .q0 = if (base == 0x22030000) 0x4000 else 0, .lane = (addr - base) / 0x4000, .rows = bytes[at..][0..len] };
+        const rows = len / 4;
+        if (rows != 0) end = @max(end, r.q0 + ((rows - 1) / 2) * 8 + r.lane * 2 + (rows - 1) % 2 + 1);
+        try runs.append(gpa, r);
+        at += len;
+    }
+    const prog = try gpa.alloc(u32, end);
+    @memset(prog, 0);
+    for (runs.items) |r| for (0..r.rows.len / 4) |row| {
+        prog[r.q0 + (row / 2) * 8 + r.lane * 2 + row % 2] = std.mem.readInt(u32, r.rows[row * 4 ..][0..4], .little);
+    };
+    return prog;
+}
+
+fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
+    var iter: SliceIter = .{};
+    var parsed = try parseVerb(&replay_params, gpa, args, "replay", out, &iter);
+    defer parsed.deinit();
+    const path = parsed.positionals[0] orelse {
+        try out.writeAll("usage: x17 replay [--steps N] [--read N] <kit.bin>\n");
+        return;
+    };
+    const bytes = try readFileMax(gpa, path, 64 * 1024 * 1024);
+    defer gpa.free(bytes);
+    const prog = try replayProgram(gpa, bytes);
+    defer gpa.free(prog);
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    _ = emu.runFrom(gpa, &state, prog, 0, parsed.args.steps orelse 200000) catch |e| {
+        if (e == error.RunawayProgram) try out.writeAll("timeout\n") else try out.print("error {s} at q 0x{x}\n", .{ @errorName(e), state.pc });
+        return;
+    };
+    for (0..parsed.args.read orelse 138) |i| {
+        if (i != 0) try out.writeByte(' ');
+        if (state.getY(0x700 + @as(u32, @intCast(i)))) |v| try out.print("{x:0>4}", .{v & 0xFFFF}) else try out.writeAll("----");
+    }
+    try out.writeByte('\n');
+}
+
+test "replayProgram lays a replay list's lanes back into q order" {
+    const gpa = std.testing.allocator;
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(gpa);
+    const put = struct {
+        fn f(b: *std.ArrayList(u8), a: std.mem.Allocator, v: u32) !void {
+            var w: [4]u8 = undefined;
+            std.mem.writeInt(u32, &w, v, .little);
+            try b.appendSlice(a, &w);
+        }
+    }.f;
+    try put(&bytes, gpa, 2);
+    try put(&bytes, gpa, 0x22020000);
+    try put(&bytes, gpa, 12 | 4 << 28);
+    for ([_]u32{ 10, 11, 18 }) |v| try put(&bytes, gpa, v);
+    try put(&bytes, gpa, 0x22024000);
+    try put(&bytes, gpa, 8 | 4 << 28);
+    for ([_]u32{ 12, 13 }) |v| try put(&bytes, gpa, v);
+    const prog = try replayProgram(gpa, bytes.items);
+    defer gpa.free(prog);
+    try std.testing.expectEqualSlices(u32, &.{ 10, 11, 12, 13, 0, 0, 0, 0, 18 }, prog);
+}
 
 const run_params = clap.parseParamsComptime(
     \\-h, --help               show help for `x17 run`
