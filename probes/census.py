@@ -149,7 +149,9 @@ def reached(row, half):
     """The dump ran to its marker: a jump leaves the slots unwritten (x17: 0, silicon: the
     runner's 0xEE wipe)."""
     n = len(slot_names(half))
-    return row[0] != "timeout" and len(row) == 2 * n and K.value(int(row[-2], 16), int(row[-1], 16)) == MARK
+    if row[0] == "timeout" or len(row) != 2 * n or "----" in row[-2:]:
+        return False
+    return K.value(int(row[-2], 16), int(row[-1], 16)) == MARK
 
 
 def diff(out, silicon):
@@ -171,6 +173,9 @@ def diff(out, silicon):
         else:
             what = []
             for i, reg in enumerate(slot_names(half)):
+                if "----" in want[2 * i:2 * i + 2]:
+                    what.append("%s unwritten/%s" % (reg, "".join(got[2 * i:2 * i + 2])))
+                    continue
                 w = K.value(int(want[2 * i], 16), int(want[2 * i + 1], 16))
                 g = K.value(int(got[2 * i], 16), int(got[2 * i + 1], 16))
                 if w != g:
