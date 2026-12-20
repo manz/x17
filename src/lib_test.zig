@@ -11757,6 +11757,27 @@ test "AAC 0xD69 sets p1 and does not jump on p8 (1509)" {
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
 }
 
+test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
+    // start p5, e14 -> end e14, end p5, passes (A1 steps)
+    const cases = [_][5]u32{
+        .{ 0, 0, 0xFFFF, 0, 1 }, .{ 0, 1, 0, 0, 1 },      .{ 0, 2, 1, 1, 1 },      .{ 0, 5, 4, 1, 1 },
+        .{ 1, 0, 0xFFFE, 0, 2 }, .{ 1, 1, 0xFFFF, 0, 2 }, .{ 1, 2, 0xFFFF, 0, 3 }, .{ 1, 5, 0xFFFF, 0, 6 },
+    };
+    for (cases) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[5] = @intCast(c[0]);
+        st.e[14] = c[1];
+        st.setA(1, 0x480);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
+        // the last pass's A1 step is 0x177A's
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x840C3592, 0xA0128510 });
+        try testing.expectEqual(c[2], st.e[14]);
+        try testing.expectEqual(@as(u8, @intCast(c[3])), st.p[5]);
+        try testing.expectEqual(0x480 + c[4], st.readA(1));
+    }
+}
+
 test "rimm's e and A slots (1522)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

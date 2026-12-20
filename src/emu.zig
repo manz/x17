@@ -1491,8 +1491,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // ends with A5 = A1 - 1 after 0x177A (silicon 0x880 / 0x87F, 0xC80 / 0xC7F), not A1 as it entered.
     if (std.mem.eql(u32, bundle, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 })) {
         state.setA(5, state.readA(1));
-        if (state.p[5] != 0) {
-            var n = state.e[14] +% 1;
+        // 1523 (mk374): each pass steps e14 - 1 and sets p5 <- (new e14 > 0, signed 16 bits); a
+        // pass repeats when p5 was set as it began, so the count lags one pass (e14 0 with p5: 2
+        // passes, e14 k > 0: k + 1; p5 clear: 1).  All passes but the last run here.
+        var passes: u32 = 1;
+        var e14: u32 = state.e[14];
+        var go = state.p[5] != 0;
+        while (true) {
+            e14 = (e14 -% 1) & 0xFFFF;
+            if (!go) break;
+            go = sx16(e14) > 0;
+            passes += 1;
+        }
+        if (passes > 1) {
+            var n = passes;
             while (n > 1) : (n -= 1) {
                 state.e[12] = (state.e[12] +% 1) & 0xFFFF;
                 state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
@@ -1500,13 +1512,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
                 state.putY(gpa, state.e[10], state.s[3] & 0xFFFF) catch return RunError.OutOfMemory;
             }
             state.setA(5, state.readA(1));
-            state.e[12] = (state.e[12] +% 1) & 0xFFFF;
-            state.e[14] = 0xFFFF;
-        } else {
-            state.e[12] = (state.e[12] +% 1) & 0xFFFF;
-            state.e[14] = (state.e[14] -% 1) & 0xFFFF;
         }
-        state.p[5] = 1;
+        state.e[12] = (state.e[12] +% 1) & 0xFFFF;
+        state.e[14] = e14;
+        state.p[5] = @intFromBool(sx16(e14) > 0);
         return;
     }
     // 1426 (mk215, mk216): AAC 0x177C's 40c00748: nothing visible in the 69 slots, no jump.
@@ -13096,7 +13105,7 @@ test "AAC 0x1773 .. 0x1786: the 0x1762 fall-through (1424 - 1428, mk215, mk216)"
     state.p[5] = 0;
     try executeBundle(testing.allocator, &state, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
     try testing.expectEqual(@as(u32, 0x300), state.readA(5));
-    try testing.expectEqual(@as(u8, 1), state.p[5]);
+    try testing.expectEqual(@as(u8, 0), state.p[5]); // 1523: e14 0 -> 0xFFFF, not > 0
     try executeBundle(testing.allocator, &state, &.{0x40C00748});
     state.r[2] = 0x20;
     try executeBundle(testing.allocator, &state, &.{ 0x000001C0, 0xCCF00318, 0x00008243, 0x20000001, 0x02000060, 0x00200008, 0x00000000 });
