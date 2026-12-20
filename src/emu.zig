@@ -1085,6 +1085,25 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1460 (mk269, mk270): AAC 0xB36's 00c00019 66041006 02d80000 06543000 reads no p and stores
+    // the incoming s6 at X[A12] (old A12: 0xB27 after it read the old s6 0x55 back at 0x480), then
+    // writes s6 <- e3 + R6 (R6 sign-extended: 0x1F + -0x1C = 3) and A12 <- A8.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00C00019, 0x66041006, 0x02D80000, 0x06543000 })) {
+        state.putX(gpa, state.readA(12), state.s[6] & M24) catch return RunError.OutOfMemory;
+        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[3]) + sx16(state.r[6]))))) & M24;
+        state.setA(12, state.readA(8));
+        return;
+    }
+    // 1461 (mk269, mk270): AAC 0xB3A's 00e00018 08428004 0002ac00 02040000 reads no p and writes
+    // e1 <- e1 + 1, A8 <- A8 + 1 and s7 <- X[A12] (planted 0x1111 at A12 0x480, 0x3333 at 0x700;
+    // after 0xB36 the new A12).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00E00018, 0x08428004, 0x0002AC00, 0x02040000 })) {
+        const x = state.getX(state.readA(12)) orelse return RunError.UnknownForm;
+        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
+        state.setA(8, (state.readA(8) +% 1) & 0xFFFF);
+        state.s[7] = x & M24;
+        return;
+    }
     // 1457 (mk258 - mk260): AAC 0xB30's 1d0330e3 00000018 b0008000 8a800000 00004002 00310010
     // writes e3 <- Y[e1] (planted 0x6601 at e1 0x1010) and s6 <- 0, and on p4 (p_k alone else
     // took the other arm) runs the next two bundles e5 + 1 times (1459, kit 268: the two markers
@@ -12404,6 +12423,27 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB36 / 0xB3A: X[A12] <- s6, A12 <- A8; s7 <- X[A12] (1460, 1461, mk269, mk270)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.putX(testing.allocator, 0x480, 0x1111);
+    try state.putX(testing.allocator, 0x481, 0x2222);
+    state.s[6] = 0x55;
+    state.e[3] = 0x1F;
+    state.r[6] = 0xFFE4;
+    state.setA(12, 0x480);
+    state.setA(8, 0x481);
+    state.e[1] = 0x2A71;
+    try executeBundle(testing.allocator, &state, &.{ 0x00C00019, 0x66041006, 0x02D80000, 0x06543000 });
+    try testing.expectEqual(@as(?u32, 0x55), state.getX(0x480));
+    try testing.expectEqual(@as(u32, 3), state.s[6]);
+    try testing.expectEqual(@as(u32, 0x481), state.readA(12));
+    try executeBundle(testing.allocator, &state, &.{ 0x00E00018, 0x08428004, 0x0002AC00, 0x02040000 });
+    try testing.expectEqual(@as(u32, 0x2222), state.s[7]);
+    try testing.expectEqual(@as(u32, 0x2A72), state.e[1]);
+    try testing.expectEqual(@as(u32, 0x482), state.readA(8));
 }
 
 test "AAC 0xB30: e3 <- Y[e1]; on p4 a repeat of e5 + 1, else a countdown (1457, mk258 - mk260)" {
