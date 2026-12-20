@@ -990,9 +990,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         return;
     }
     // 1434 (mk222, mk223): AAC 0xB14's x00 (00000d40 001c0140 28010018 80800183 40000231 4f800018
-    // 00707062) writes e1 <- e8 - 1, e8 <- e1 + 1 (both old), A8 <- 0x2C0 and p4 <- (new e1 > 0),
+    // 00707062) writes e1 <- e8 - 1, e8 <- e1 + 1 (both old), A8 <- A12 and p4 <- (new e1 > 0),
     // and on p4 alone (before its write) jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots.
     // s7 (0x10AA with the seeds, 0 with e zero) is OPEN and not modelled.  Only that word.
+    // 1453: the kits' 0x2C0 was A12's seed; the program run gave 0x480 = A12 at 0xB24.
     if (std.mem.eql(u32, bundle, &.{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 })) {
         if (state.p[4] != 0) {
             if (state.pending_jmp_offset != null) return RunError.UnknownForm; // a jump in a slot: unmeasured
@@ -1002,7 +1003,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const e1 = state.e[1];
         state.e[1] = (state.e[8] -% 1) & 0xFFFF;
         state.e[8] = (e1 +% 1) & 0xFFFF;
-        state.setA(8, 0x2C0);
+        state.setA(8, state.readA(12));
         const ne1: i16 = @bitCast(@as(u16, @intCast(state.e[1])));
         state.p[4] = @intFromBool(ne1 > 0);
         return;
@@ -1052,7 +1053,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 14800000 00004834 30310000) jumps to 0xB1B on p4; 0xB14 (its first slot) and 0xB1B (its
     // second) jump there too, and 0xB1B loops on itself over 0xB21 (e1 <- #0x2A70) and 0xB23 (e3 <-
     // Y[e1]; the kits' s11 was their own planting value, kit 240).  Laid out as in the program the block ends after e9 + 1 rounds with e8 = e2
-    // + e9 + 3 (e9 0x3FD: 0x2E70; 5: 0x2A78), e1 0x2A70, e3 Y[e2], A8 0x2C0 and p4 0; it stores
+    // + e9 + 3 (e9 0x3FD: 0x2E70; 5: 0x2A78), e1 0x2A70, e3 Y[e2], A8 A12 and p4 0; it stores
     // nothing (kit 238) and leaves s6 = the signed minimum of Y[e2 .. e8 - 1] (16-bit lines,
     // 24-bit result: pow2 1, ramp 0x10, -1 .. -10: -8) and s7 = Y[e8 - 1]; silicon's program
     // run gave s6 = s7 = e3 = 0x1F, e8 0x2E70 at 0xB24.  How the rounds count past 0xB21's e1 write is OPEN, so the block is modelled by
@@ -1074,7 +1075,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[3] = state.getY(base) orelse return RunError.UnknownForm;
         state.e[1] = 0x2A70;
         state.e[8] = end;
-        state.setA(8, 0x2C0);
+        state.setA(8, state.readA(12));
         state.p[4] = 0;
         state.pending_jmp_offset = 0xB24 - 0xB0E;
         state.jump_no_slot = true;
@@ -1083,7 +1084,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1424 (mk215, mk216): AAC 0x1773's 00000019 00040000 ae010ee3 15201980 writes R3 <- R3 + 1
     // (R3 5 -> 6 under its marker) and p5 <- 1, no jump.  Only that word.
     // 1447 (mk234, mk235): it also writes e14 <- e14 - 1 (0x55 -> 0x54; 3 -> 2 in sequence).
+    // 1450 (mk249, mk250): and stores s3 at Y[e10] (alone: e10 0x2A73, s3 0x55; after 0x1770:
+    // 0x1F at 0x2A70), the band's line 0.
     if (std.mem.eql(u32, bundle, &.{ 0x00000019, 0x00040000, 0xAE010EE3, 0x15201980 })) {
+        state.putY(gpa, state.e[10], state.s[3] & 0xFFFF) catch return RunError.OutOfMemory;
         state.r[3] = (state.r[3] +% 1) & 0xFFFF;
         state.e[14] = (state.e[14] -% 1) & 0xFFFF;
         state.p[5] = 1;
@@ -1095,10 +1099,23 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1448 (mk233, mk235): on p5 (0x1773 sets it) e12 <- e12 + e14 + 1 (sequence: 0 + 2 + 1 = 3;
     // e14 0x10E0: 0x10E1) and e14 <- 0xFFFF; on p5 clear e12 + 1 and e14 <- e14 - 1 (0x55 ->
     // 0x54).  p5 as the selector and the p5 e14 write are OPEN (one reading each).
+    // 1451 (mk247 - mk249): on p5 the e12 step is a repeat: the two bundles after it run e14 + 1
+    // times (e14 2: 3, 5: 6; e12 no part of it; p5 alone arms it), e12 + 1 before each round.  In
+    // the program those are 0x177A (e10 <- e12 + R1, A1 + 1) and 0x177C (Y[e10] <- s3), so the
+    // rounds store s3 at R1 + e12 + 1 .. R1 + e12 + e14 + 1, the band's lines 1 .. width - 1
+    // (0x2A71 .. 0x2A73 for e14 2; width 6 reached 0x2A75).  Modelled as that body only: all
+    // rounds but the last run here, the last through the next two bundles.
     if (std.mem.eql(u32, bundle, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 })) {
         state.setA(5, state.readA(1));
         if (state.p[5] != 0) {
-            state.e[12] = (state.e[12] +% state.e[14] +% 1) & 0xFFFF;
+            var n = state.e[14] +% 1;
+            while (n > 1) : (n -= 1) {
+                state.e[12] = (state.e[12] +% 1) & 0xFFFF;
+                state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
+                state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
+                state.putY(gpa, state.e[10], state.s[3] & 0xFFFF) catch return RunError.OutOfMemory;
+            }
+            state.e[12] = (state.e[12] +% 1) & 0xFFFF;
             state.e[14] = 0xFFFF;
         } else {
             state.e[12] = (state.e[12] +% 1) & 0xFFFF;
@@ -1108,7 +1125,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         return;
     }
     // 1426 (mk215, mk216): AAC 0x177C's 40c00748: nothing visible in the 69 slots, no jump.
-    if (bundle.len == 1 and bundle[0] == 0x40C00748) return;
+    // 1452 (mk244, mk245): it stores s3 at Y[e10] (alone: e10 0x2A73, s3 0x55 -> 0x55).
+    if (bundle.len == 1 and bundle[0] == 0x40C00748) {
+        state.putY(gpa, state.e[10], state.s[3] & 0xFFFF) catch return RunError.OutOfMemory;
+        return;
+    }
     // 1427 (mk216), 1445 (mk232): AAC 0x177D's x00 ctl 1 (000001c0 .. 20000001 02000060 00200008
     // 00000000) writes p2 <- 0 (p prog and all 0) and R1 <- e3 (kit 216's "+ 1" was the R1 marker
     // in its slot), with its relative jump to q + sx15({w2[0], w1[31:18]}).  The program's w1
@@ -12258,9 +12279,17 @@ test "AAC 0x1770 / 0x1773 / 0x1777: e14 and the band's last line (1446 - 1448, m
     try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0x00040000, 0xAE010EE3, 0x15201980 });
     try testing.expectEqual(@as(u32, 2), state.e[14]);
     try testing.expectEqual(@as(u8, 1), state.p[5]);
+    try testing.expectEqual(@as(?u32, 0x1F), state.getY(0x2A70));
+    state.setA(1, 0x210);
     try executeBundle(testing.allocator, &state, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
     try testing.expectEqual(@as(u32, 3), state.e[12]);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[14]);
+    try executeBundle(testing.allocator, &state, &.{ 0x840C3592, 0xA0128510 });
+    try executeBundle(testing.allocator, &state, &.{0x40C00748});
+    for (0x2A70..0x2A74) |a| try testing.expectEqual(@as(?u32, 0x1F), state.getY(@intCast(a)));
+    try testing.expectEqual(@as(?u32, null), state.getY(0x2A74));
+    try testing.expectEqual(@as(u32, 0x2A73), state.e[10]);
+    try testing.expectEqual(@as(u32, 0x213), state.readA(1));
 }
 
 test "AAC 0x1777: e12 + 1; 0xB1B loops on itself (1436, 1437, mk224)" {
@@ -12292,6 +12321,7 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     const b14 = [_]u32{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 };
     state.e[1] = 0x1010;
     state.e[8] = 0x1080;
+    state.setA(12, 0x2C0);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(u32, 0x107F), state.e[1]);
     try testing.expectEqual(@as(u32, 0x1011), state.e[8]);
