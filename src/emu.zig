@@ -66,6 +66,8 @@ pub const State = struct {
     a0_prev: u32 = 0,
     /// 1325: the pending jump runs one delay bundle, not two.
     jump_one_slot: bool = false,
+    /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
+    jump_no_slot: bool = false,
     /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
     /// the c0400668 that closes its loop (which clears it).
     loop1379: bool = false,
@@ -1046,20 +1048,37 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[1] = 0;
         return;
     }
-    // 1431 (mk218, mk219, mk221), 1432 (mk222): AAC 0xB0E's x03 (00000003 00340108 78008000
-    // 14800000 00004834 30310000) jumps on p4 alone, after two slots, to q + 13: {w2[0],
-    // w1[31:18]}, as an x00's.  It writes e1 <- e2 + 1 and e8 <- e9 - 1 (seeds and zeros), and
-    // p4 <- 1 with the seeds, 0 with e9 0: read as p4 <- (new e8 > 0), OPEN.  s6 (0x15DF, 0xDB0,
-    // 0 by frame) is OPEN and not modelled.  Only that word.
+    // 1449 (mk237 - mk239): AAC 0xB0E .. 0xB23 run whole.  0xB0E's x03 (00000003 00340108 78008000
+    // 14800000 00004834 30310000) jumps to 0xB1B on p4; 0xB14 (its first slot) and 0xB1B (its
+    // second) jump there too, and 0xB1B loops on itself over 0xB21 (e1 <- #0x2A70) and 0xB23 (e3 /
+    // s11 <- Y[e1]).  Laid out as in the program the block ends after e9 + 1 rounds with e8 = e2
+    // + e9 + 3 (e9 0x3FD: 0x2E70; 5: 0x2A78), e1 0x2A70, e3 Y[e2], A8 0x2C0 and p4 0; it stores
+    // nothing (kit 238) and leaves s6 = the signed minimum of Y[e2 .. e8 - 1] (16-bit lines,
+    // 24-bit result: pow2 1, ramp 0x10, -1 .. -10: -8), s7 = Y[e8 - 1] and s11 = Y[e8 + 1]
+    // (16-bit).  How the rounds count past 0xB21's e1 write is OPEN, so the block is modelled by
+    // its end state; with p4 clear it never ended (refused).  0xB0E alone (1431, 1432, kits 218
+    // .. 222): e1 <- e2 + 1, e8 <- e9 - 1, p4 <- (new e8 > 0), jump 13 on p4.
     if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 })) {
-        if (state.p[4] != 0) {
-            const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
-            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+        if (state.p[4] == 0) return RunError.UnknownForm;
+        const base = state.e[2];
+        const end = (base +% state.e[9] +% 3) & 0xFFFF;
+        var min: i32 = std.math.maxInt(i32);
+        var a = base;
+        while (a != end) : (a = (a +% 1) & 0xFFFF) {
+            const v: i16 = @bitCast(@as(u16, @intCast(state.getY(a) orelse return RunError.UnknownForm)));
+            min = @min(min, v);
         }
-        state.e[1] = (state.e[2] +% 1) & 0xFFFF;
-        state.e[8] = (state.e[9] -% 1) & 0xFFFF;
-        const e8: i16 = @bitCast(@as(u16, @intCast(state.e[8])));
-        state.p[4] = @intFromBool(e8 > 0);
+        state.s[6] = @as(u32, @bitCast(min)) & 0xFFFFFF;
+        const last: i16 = @bitCast(@as(u16, @intCast(state.getY((end -% 1) & 0xFFFF) orelse return RunError.UnknownForm)));
+        state.s[7] = @as(u32, @bitCast(@as(i32, last))) & 0xFFFFFF;
+        state.s[11] = state.getY((end +% 1) & 0xFFFF) orelse return RunError.UnknownForm;
+        state.e[3] = state.getY(base) orelse return RunError.UnknownForm;
+        state.e[1] = 0x2A70;
+        state.e[8] = end;
+        state.setA(8, 0x2C0);
+        state.p[4] = 0;
+        state.pending_jmp_offset = 0xB24 - 0xB0E;
+        state.jump_no_slot = true;
         return;
     }
     // 1424 (mk215, mk216): AAC 0x1773's 00000019 00040000 ae010ee3 15201980 writes R3 <- R3 + 1
@@ -9461,6 +9480,12 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             state.jump_delay = if (state.jump_one_slot) 1 else 2;
             state.jump_one_slot = false;
             state.pending_jmp_offset = null;
+            if (state.jump_no_slot) {
+                state.jump_no_slot = false;
+                state.jump_delay = 0;
+                if (state.jump_target > p_len) return RunError.UnknownBundleLength;
+                i = state.jump_target;
+            }
         } else if (state.jump_delay > 0) {
             state.jump_delay -= 1;
             if (state.jump_delay == 0) {
@@ -12278,7 +12303,7 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
 }
 
-test "AAC 0x176B: e7 + 1, R2 <- e7 + 1; 0xB0E jumps 13 on p4 (1430, 1431, mk220, mk221)" {
+test "AAC 0x176B: e7 + 1, R2 <- e7 + 1 (1430, 1444, mk220, mk231)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[7] = 3;
@@ -12287,16 +12312,26 @@ test "AAC 0x176B: e7 + 1, R2 <- e7 + 1; 0xB0E jumps 13 on p4 (1430, 1431, mk220,
     try testing.expectEqual(@as(u32, 4), state.e[7]);
     try testing.expectEqual(@as(u32, 4), state.r[2]);
     try testing.expectEqual(@as(u32, 0), state.s[1]);
+}
+
+test "AAC 0xB0E .. 0xB23 whole: a signed minimum over Y[e2 ..] (1449, mk237 - mk239)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for (0..10) |i| try state.putY(testing.allocator, @intCast(0x2A70 + i), @intCast((0x10000 - (i + 1)) & 0xFFFF));
+    state.e[2] = 0x2A70;
+    state.e[9] = 5;
     const b0e = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
-    state.e[2] = 0x1020;
-    state.e[9] = 0x1090;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &b0e));
+    state.p[4] = 1;
     try executeBundle(testing.allocator, &state, &b0e);
-    try testing.expectEqual(@as(u32, 0x1021), state.e[1]);
-    try testing.expectEqual(@as(u32, 0x108F), state.e[8]);
-    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    try testing.expectEqual(@as(u8, 1), state.p[4]);
-    try executeBundle(testing.allocator, &state, &b0e);
-    try testing.expectEqual(@as(?i32, 13), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x2A78), state.e[8]);
+    try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[6]);
+    try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[7]);
+    try testing.expectEqual(@as(u32, 0xFFF6), state.s[11]);
+    try testing.expectEqual(@as(u32, 0xFFFF), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x2A70), state.e[1]);
+    try testing.expectEqual(@as(u8, 0), state.p[4]);
+    try testing.expectEqual(@as(?i32, 0x16), state.pending_jmp_offset);
 }
 
 test "AAC 0x1773 .. 0x1786: the 0x1762 fall-through (1424 - 1428, mk215, mk216)" {
