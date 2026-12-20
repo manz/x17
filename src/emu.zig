@@ -806,6 +806,9 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1493 (mk335): AAC 0xCAC's 0bcd20b2 23b80068 sets p1 beside its R13 write: from p all
+    // clear, from each single pK and on zero seeds alike.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x23B80068 })) state.p[1] = 1;
     // 1489 (sweep of 0xBC2 .. 0xBE3, e split): AAC 0xBD4's 080268af a0088128 writes e5 <- e1 + 1
     // (e1 0, 5, 0x100, 0x1010 gave 1, 6, 0x101, 0x1011; e0, e2 .. e5 moved nothing).
     if (std.mem.eql(u32, bundle, &.{ 0x080268AF, 0xA0088128 })) state.e[5] = (state.e[1] +% 1) & 0xFFFF;
@@ -14106,4 +14109,11 @@ test "AAC 0xBD4 writes e5 <- e1 + 1 and 0xBDD steps e5 down (1489, 1490)" {
     try testing.expectEqual(@as(u32, 0x1011), state.e[5]);
     try executeBundle(testing.allocator, &state, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
     try testing.expectEqual(@as(u32, 0x1010), state.e[5]);
+}
+
+test "AAC 0xCAC sets p1 (1493)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x0BCD20B2, 0x23B80068 });
+    try testing.expectEqual(@as(u8, 1), state.p[1]);
 }
