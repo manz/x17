@@ -76,6 +76,8 @@ R6SAVE = os.environ.get("R6SAVE", "1") != "0"
 E1COPY = os.environ.get("E1COPY", "1") != "0"
 E1RESTORE = E1COPY and os.environ.get("E1RESTORE", "1") != "0"
 XAREG = int(os.environ.get("XAREG", "13"), 0)
+# The runner refuses a patch run longer than this (syllables from T0 to the init stub's end).
+PATCH_MAX = int(os.environ.get("PATCH_MAX", "1024"), 0)
 # XPARK=1: park s9 in X through A<XAREG> as 88498e7 did (that park stopped the engine between
 # packets on silicon).  By default s9 is not parked: the e1 copy overwrites it, and it comes back
 # as SPEC's S9 field (every st through e1 also writes e1, and a st that leaves e1 is unmeasured).
@@ -242,6 +244,8 @@ def plan(t0, specs, regs):
         rows.append((spec[0], t, w))
         t += len(w) + 8
     rows.append((INIT_Q, t, init(len(specs), t, [words[INIT_Q + k] for k in range(INIT_NDISP)])))
+    span = rows[-1][1] + len(rows[-1][2]) - t0
+    assert span <= PATCH_MAX, "patch too long: %d > %d syllables from T0" % (span, PATCH_MAX)
     return rows
 
 
