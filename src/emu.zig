@@ -998,6 +998,8 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // and on p4 alone (before its write) jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots.
     // s7 (0x10AA with the seeds, 0 with e zero) is OPEN and not modelled.  Only that word.
     // 1453: the kits' 0x2C0 was A12's seed; the program run gave 0x480 = A12 at 0xB24.
+    // 1463 (kits 222, 237, 267: R12 1 from 0 under its marker): it also writes R12 (+ 1 or <- 1:
+    // OPEN, the same from the program's R12 0), which 0xB44's pcond (R12 == 0) reads.
     if (std.mem.eql(u32, bundle, &.{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 })) {
         if (state.p[4] != 0) {
             if (state.pending_jmp_offset != null) return RunError.UnknownForm; // a jump in a slot: unmeasured
@@ -1008,6 +1010,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[1] = (state.e[8] -% 1) & 0xFFFF;
         state.e[8] = (e1 +% 1) & 0xFFFF;
         state.setA(8, state.readA(12));
+        state.r[12] = (state.r[12] +% 1) & 0xFFFF;
         const ne1: i16 = @bitCast(@as(u16, @intCast(state.e[1])));
         state.p[4] = @intFromBool(ne1 > 0);
         return;
@@ -1080,6 +1083,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[1] = 0x2A70;
         state.e[8] = end;
         state.setA(8, state.readA(12));
+        state.r[12] = (state.r[12] +% 1) & 0xFFFF;
         state.p[4] = 0;
         state.pending_jmp_offset = 0xB24 - 0xB0E;
         state.jump_no_slot = true;
