@@ -1221,9 +1221,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1433 (mk220, mk222, mk223): AAC 0x1765's 84a00013 23ac6102 writes R1 <- e13 + R3 (e13 0x11F,
     // R3 0x30: 0x14F; e5, the old R1 and p do not enter).  R3 is the band index there (0x1773).
-    // Only that word.
+    // Only that word.  1520 (mk373): it also writes A5 <- A1 (gen.py 0x210, shifted 0x108).
     if (std.mem.eql(u32, bundle, &.{ 0x84A00013, 0x23AC6102 })) {
         state.r[1] = (state.e[13] +% state.r[3]) & 0xFFFF;
+        state.setA(5, state.readA(1));
         return;
     }
     // 1434 (mk222, mk223): AAC 0xB14's x00 (00000d40 001c0140 28010018 80800183 40000231 4f800018
