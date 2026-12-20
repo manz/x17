@@ -924,6 +924,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (state.p[6] != 0) state.pending_jmp_offset = 0x1E2;
         return;
     }
+    // 1501 (mk345): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b writes s3 <- s5, s5 <- 0
+    // and A12 <- A12 + 1, whatever p, and never jumps.  A memory access through A12 (its
+    // post-increment suggests one) is OPEN: none is modelled.
+    if (std.mem.eql(u32, bundle, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B })) {
+        state.s[3] = state.s[5];
+        state.s[5] = 0;
+        state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
+        return;
+    }
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
@@ -14219,4 +14228,16 @@ test "AAC 0xEE4 loads Y:[e4] into s7, R4, A4 and jumps + 0x1E2 on p6; 0xECC jump
     state.pending_jmp_offset = null;
     try executeBundle(testing.allocator, &state, &.{ 0x609E1017, 0x00000D32, 0x6001E004 });
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0x10D8 moves s5 to s3, clears s5 and steps A12 (1501)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 0x523;
+    state.s[3] = 0x323;
+    state.setA(12, 0x2C0);
+    try executeBundle(testing.allocator, &state, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B });
+    try testing.expectEqual(@as(u32, 0x523), state.s[3]);
+    try testing.expectEqual(@as(u32, 0), state.s[5]);
+    try testing.expectEqual(@as(u32, 0x2C1), state.readA(12));
 }
