@@ -1125,13 +1125,24 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.r[11] = state.e[1];
         return;
     }
-    // 1471 (mk294 - mk296): AAC 0xB72's 18c5daf7 c00e0000 8360040a writes e4 <- 0x2ED7 (its
-    // [20:5]; MARK 0x2ED0 gave 0x2ED0), s6 <- 1 and A12 <- 1 (constants: R6, R7, R10, R12, e1 and
-    // Y[0x2ED6] moved did not move them).  Only that word.
+    // 1471 (mk294 - mk299): AAC 0xB72's 18c5daf7 c00e0000 8360040a writes e4 <- 0x2ED7 (its
+    // [20:5]; MARK 0x2ED0 gave 0x2ED0), s6 <- R11 and A12 <- R11 (R11 5: 5, 5; R6, R7, R10, R12,
+    // s8, e1 and Y[0x2ED6] do not enter).  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x18C5DAF7, 0xC00E0000, 0x8360040A })) {
         state.e[4] = 0x2ED7;
-        state.s[6] = 1;
-        state.setA(12, 1);
+        state.s[6] = state.r[11];
+        state.setA(12, state.r[11]);
+        return;
+    }
+    // 1473 (mk294 - mk299): AAC 0xB75's 00c5d899 02142000 25010016 09c63001 writes e1 <- 0x2EC4,
+    // s6 <- the old e1 and p4 <- (A12 > 1) (A12 0, 1: 0; 2, 5, 0x2C0: 1; e1, e4, X / Y[A12] do not
+    // enter).  A12 with bit 15 set is unmeasured (signed or not): refused.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 })) {
+        const a12 = state.readA(12);
+        if (a12 & 0x8000 != 0) return RunError.UnknownForm;
+        state.s[6] = state.e[1];
+        state.e[1] = 0x2EC4;
+        state.p[4] = @intFromBool(a12 > 1);
         return;
     }
     // 1472 (mk294 - mk296): AAC 0xB79's 1c000015 26c383a0 writes p3 <- !p4 (p4 set: 0; p3, p4
@@ -12547,14 +12558,23 @@ test "AAC 0xB71: e1 += 1, R11 <- e1 (1470, mk295)" {
     try testing.expectEqual(@as(u32, 6), state.r[11]);
 }
 
-test "AAC 0xB72 / 0xB79: e4 <- 0x2ED7, s6 <- 1, A12 <- 1; p3 <- !p4 (1471, 1472)" {
+test "AAC 0xB72 / 0xB75 / 0xB79: the pass test (1471 - 1473, mk294 - mk299)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.setA(12, 0x2C0);
+    state.r[11] = 5;
     try executeBundle(testing.allocator, &state, &.{ 0x18C5DAF7, 0xC00E0000, 0x8360040A });
     try testing.expectEqual(@as(u32, 0x2ED7), state.e[4]);
-    try testing.expectEqual(@as(u32, 1), state.s[6]);
-    try testing.expectEqual(@as(u32, 1), state.readA(12));
+    try testing.expectEqual(@as(u32, 5), state.s[6]);
+    try testing.expectEqual(@as(u32, 5), state.readA(12));
+    for ([_][2]u32{ .{ 0, 0 }, .{ 1, 0 }, .{ 2, 1 }, .{ 0x2C0, 1 } }) |c| {
+        state.setA(12, c[0]);
+        state.e[1] = 3;
+        try executeBundle(testing.allocator, &state, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[4]);
+        try testing.expectEqual(@as(u32, 3), state.s[6]);
+        try testing.expectEqual(@as(u32, 0x2EC4), state.e[1]);
+    }
     for ([_][2]u8{ .{ 1, 0 }, .{ 0, 1 } }) |c| {
         state.p[4] = c[0];
         state.p[3] = 1 - c[1];
