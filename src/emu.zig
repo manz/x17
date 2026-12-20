@@ -1085,6 +1085,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1462 (mk271): AAC 0xB3E's 300000f6 17065380 6e002034 reads no p and writes s6 <- e8 - R6
+    // (R6 sign-extended: 0x1080 - 0 = 0x1080, 9 - -0x1C = 0x25) and s7 <- 0.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x300000F6, 0x17065380, 0x6E002034 })) {
+        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[8]) - sx16(state.r[6]))))) & M24;
+        state.s[7] = 0;
+        return;
+    }
     // 1460 (mk269, mk270): AAC 0xB36's 00c00019 66041006 02d80000 06543000 reads no p and stores
     // the incoming s6 at X[A12] (old A12: 0xB27 after it read the old s6 0x55 back at 0x480), then
     // writes s6 <- e3 + R6 (R6 sign-extended: 0x1F + -0x1C = 3) and A12 <- A8.  Only that word.
@@ -12423,6 +12430,17 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB3E: s6 <- e8 - R6, s7 <- 0 (1462, mk271)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[8] = 9;
+    state.r[6] = 0xFFE4;
+    state.s[7] = 0x723;
+    try executeBundle(testing.allocator, &state, &.{ 0x300000F6, 0x17065380, 0x6E002034 });
+    try testing.expectEqual(@as(u32, 0x25), state.s[6]);
+    try testing.expectEqual(@as(u32, 0), state.s[7]);
 }
 
 test "AAC 0xB36 / 0xB3A: X[A12] <- s6, A12 <- A8; s7 <- X[A12] (1460, 1461, mk269, mk270)" {
