@@ -8,7 +8,8 @@ e10 0), each then rop e11 <- e12 (40201787).  0xB08's br is on p1, so it runs wi
 And 0xB1B loops on itself (1437) over its two slots, 0xB21 (d4054e10 e01c63b0) and 0xB23
 (40002629): the pair runs once, x17's state at 0xB21 (e1 0x3FB, e8 0x2A72, e9 0x3FD, e2 0x2A70,
 p0, p3..p6, p8, p10, p12..p14).  Kit 216's frame.  Read 276 bytes.
-  r1777        0x1777, e12 0x123, Rk 0x10 k for k 1 .. 15
+  r1777_lo     0x1777, e12 0x123, Rk 0x10 k for k 1 .. 7
+  r1777_hi     0x1777, e12 0x123, Rk 0x10 k for k 8 .. 15
   s_ab9        0xAB9 484009eb, band state, p prog
   s_aba        0xABA 40240aa7, band state
   s_b08        0xB08 043cd808, band state, p prog without p1
@@ -37,10 +38,13 @@ B21_STATE = ("lde e1, #0x3fb", "lde e8, #0x2a72", "lde e9, #0x3fd", "lde e2, #0x
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rk = tuple("rimm R%d, #%d" % (k, 0x10 * k) for k in range(1, 16))
+    lo = tuple("rimm R%d, #%d" % (k, 0x10 * k) for k in range(1, 8))
+    hi = tuple("rimm R%d, #%d" % (k, 0x10 * k) for k in range(8, 16))
+    w1777 = dict(WORDS)["w1777"] + [E11_E12]
     no_p1 = tuple(k for k in PROG_P if k != 1)
     files = (
-        ("r1777", frame(dict(WORDS)["w1777"] + [E11_E12], over=("lde e12, #0x123",) + rk)),
+        ("r1777_lo", frame(w1777, over=("lde e12, #0x123",) + lo)),
+        ("r1777_hi", frame(w1777, over=("lde e12, #0x123",) + hi)),
         ("s_ab9", frame([0x484009EB, E11_E12], ps=PROG_P, over=BAND)),
         ("s_aba", frame([0x40240AA7, E11_E12], ps=PROG_P, over=BAND)),
         ("s_b08", frame([0x043CD808, E11_E12], ps=no_p1, over=BAND)),
