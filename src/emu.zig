@@ -1507,6 +1507,8 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // rounds store s3 at R1 + e12 + 1 .. R1 + e12 + e14 + 1, the band's lines 1 .. width - 1
     // (0x2A71 .. 0x2A73 for e14 2; width 6 reached 0x2A75).  Modelled as that body only: all
     // rounds but the last run here, the last through the next two bundles.
+    // 1519 (packet 0's route, whole-state readouts): A5 is A1 as the repeat leaves it, so the band
+    // ends with A5 = A1 - 1 after 0x177A (silicon 0x880 / 0x87F, 0xC80 / 0xC7F), not A1 as it entered.
     if (std.mem.eql(u32, bundle, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 })) {
         state.setA(5, state.readA(1));
         if (state.p[5] != 0) {
@@ -1517,6 +1519,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
                 state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
                 state.putY(gpa, state.e[10], state.s[3] & 0xFFFF) catch return RunError.OutOfMemory;
             }
+            state.setA(5, state.readA(1));
             state.e[12] = (state.e[12] +% 1) & 0xFFFF;
             state.e[14] = 0xFFFF;
         } else {
