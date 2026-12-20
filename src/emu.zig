@@ -2611,10 +2611,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.pending_jmp_offset = -0xE8A;
         return;
     }
-    // 1119, 1124: this word loads e1 <- 0x103F and clears p6 (from any p row and s1..s14), and
-    // nothing else.
+    // 1119, 1124: this word writes e1 and clears p6 (from any p row and s1..s14), and nothing
+    // else.  1492: e1 <- e4 - 1, 1119's 0x103F being the e4 seed 0x1040 less one (zero seeds give
+    // 0xFFFF; silicon's AAC 0xBBD with e4 2 gave e1 1).
     if (std.mem.eql(u32, bundle, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 })) {
-        state.e[1] = 0x103F;
+        state.e[1] = (state.e[4] -% 1) & 0xFFFF;
         state.p[6] = 0;
         return;
     }
@@ -13233,7 +13234,7 @@ test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
     }
 }
 
-test "00000019 c5d80000 jumps back 0xE8A and 80000019 60004200 sets e1, clears p6 (facts 1119, 1124)" {
+test "00000019 c5d80000 jumps back 0xE8A and 80000019 60004200 sets e1 <- e4 - 1, clears p6 (facts 1119, 1124, 1492)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 });
@@ -13242,8 +13243,12 @@ test "00000019 c5d80000 jumps back 0xE8A and 80000019 60004200 sets e1, clears p
     defer b.deinit(testing.allocator);
     for (1..16) |k| b.p[k] = 1;
     b.e[1] = 0x1010;
+    b.e[4] = 0x1040;
     try executeBundle(testing.allocator, &b, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 });
     try testing.expectEqual(@as(u32, 0x103F), b.e[1]);
+    b.e[4] = 0;
+    try executeBundle(testing.allocator, &b, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 });
+    try testing.expectEqual(@as(u32, 0xFFFF), b.e[1]);
     for (1..16) |k| try testing.expectEqual(@as(u8, if (k == 6) 0 else 1), b.p[k]);
 }
 
