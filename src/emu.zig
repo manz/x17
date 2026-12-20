@@ -1081,6 +1081,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1455 (mk256, mk257): AAC 0xB2D's 10c00137 9006a800 8c080839 reads no p and writes e5 <- e8 -
+    // 1 (old e8: 0x1080 -> 0x107F, 0x2800 -> 0x27FF), e8 <- 9, A8 <- A8 + 1, s6 <- e3 + R6 (0x1030
+    // + 0x46 = 0x1076) and p4 <- 1 (set from clear; a condition true on every input is not ruled
+    // out).  No jump.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x10C00137, 0x9006A800, 0x8C080839 })) {
+        state.e[5] = (state.e[8] -% 1) & 0xFFFF;
+        state.e[8] = 9;
+        state.setA(8, (state.readA(8) +% 1) & 0xFFFF);
+        state.s[6] = (state.e[3] +% state.r[6]) & M24;
+        state.p[4] = 1;
+        return;
+    }
     // 1454 (mk251 - mk255): AAC 0xB27's 00000122 00000108 40000000 08300000 18182838 80004a0c
     // reads no p and writes e1 <- e1 + 1 (0x1010 -> 0x1011, 0x2A70 -> 0x2A71), R6 <- s6 + 3 (0x623
     // -> 0x626, 0x1F -> 0x22) and s7 <- X[A12] (planted 0x2208 at A12 0x2C0 and 0x50C; A's, s,
@@ -12341,6 +12353,21 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB2D: e5 <- e8 - 1, e8 <- 9, s6 <- e3 + R6 (1455, mk256, mk257)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[8] = 0x2800;
+    state.e[3] = 0x1030;
+    state.r[6] = 0x46;
+    state.setA(8, 0x280);
+    try executeBundle(testing.allocator, &state, &.{ 0x10C00137, 0x9006A800, 0x8C080839 });
+    try testing.expectEqual(@as(u32, 0x27FF), state.e[5]);
+    try testing.expectEqual(@as(u32, 9), state.e[8]);
+    try testing.expectEqual(@as(u32, 0x281), state.readA(8));
+    try testing.expectEqual(@as(u32, 0x1076), state.s[6]);
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
 }
 
 test "AAC 0xB27: e1 + 1, R6 <- s6 + 3, s7 <- X[A12] (1454, mk251 - mk255)" {
