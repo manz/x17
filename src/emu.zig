@@ -1165,6 +1165,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[3] = @intFromBool(state.p[4] == 0);
         return;
     }
+    // 1477 (every kit's out_a readout, kits 158 - 309): k << 28 | 01500017 40000000 400000c0
+    // copies R6 <- A<head[31:28]> (A_k's seeds 0x200 + 0x10 k read back through s10 <- R6 for
+    // k = 1 .. 15).  k = 0 is unmeasured.
+    if (bundle.len == 3 and bundle[0] & 0x0FFFFFFF == 0x01500017 and bundle[0] >> 28 != 0 and bundle[1] == 0x40000000 and bundle[2] == 0x400000C0) {
+        state.r[6] = state.readA(bundle[0] >> 28) & 0xFFFF;
+        return;
+    }
     // 1474 (mk305 - mk307): AAC 0xB7F's 618000eb jumps + 7 (two delay bundles) when p8 is clear
     // (p all clear and p8 alone clear of the program's p: taken; p8 alone set: not) and writes
     // nothing.  Which field names p8 is OPEN.  Only that word.
@@ -12550,6 +12557,14 @@ test "AAC 0xA06: R3 <- e1, A1 <- 0xFF (1468, mk280, mk281)" {
     try executeBundle(testing.allocator, &state, &.{ 0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000 });
     try testing.expectEqual(@as(u32, 0x77), state.r[3]);
     try testing.expectEqual(@as(u32, 0xFF), state.readA(1));
+}
+
+test "kit readout: k << 28 | 01500017 copies R6 <- A_k (1477)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(5, 0x250);
+    try executeBundle(testing.allocator, &state, &.{ 0x51500017, 0x40000000, 0x400000C0 });
+    try testing.expectEqual(@as(u32, 0x250), state.r[6]);
 }
 
 test "AAC 0x464: e8 <- s3, A12 <- s3, p8 <- 1 (1476, mk309)" {
