@@ -11749,3 +11749,16 @@ test "AAC 0xCA6 clears p2, 0xCAE sets p5 (1510, 1511)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC });
     try testing.expectEqual(@as(u8, 0), st.p[2]);
 }
+
+test "AAC 0x1671 sets p1 and steps e13 down; 0x16D7 sets p2 and steps e10 down (1512)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[13] = 0x10D0;
+    st.e[10] = 0x10A0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80000015, 0xA36EE900 });
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xC0000015, 0xA56D5100 });
+    try testing.expectEqual(@as(u32, 0x10CF), st.e[13]);
+    try testing.expectEqual(@as(u32, 0x109F), st.e[10]);
+    try testing.expectEqual(@as(u8, 1), st.p[1]);
+    try testing.expectEqual(@as(u8, 1), st.p[2]);
+}

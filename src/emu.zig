@@ -814,6 +814,12 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // (0bc00192 2af80388) and 0xE04 (0bcd20b2 2bb80388) do (kit 361).
     if (std.mem.eql(u32, bundle, &.{ 0x0BC000D2, 0x2AF80388 }) or std.mem.eql(u32, bundle, &.{ 0x0BC00192, 0x2AF80388 }) or
         std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x2BB80388 })) state.p[5] = 1;
+    // 1513 (mk363): AAC's band-tail x12 / x19 words step an A up by one (gen.py and shifted
+    // seeds): 0x1677 1c000019 10048141 00c40000 00010010 A2; 0x16DD / 0x1743 9c000019 10048141
+    // 00c60000 00018010 A3; 0x16E1 / 0x1747 08000012 a0010511 A2.
+    if (std.mem.eql(u32, bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 }) or
+        std.mem.eql(u32, bundle, &.{ 0x08000012, 0xA0010511 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
+    if (std.mem.eql(u32, bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
     // 1493 (mk335): AAC 0xCAC's 0bcd20b2 23b80068 sets p1 beside its R13 write: from p all
     // clear, from each single pK and on zero seeds alike.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x23B80068 })) state.p[1] = 1;
@@ -979,6 +985,22 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (std.mem.eql(u32, bundle, &.{ 0x00000010, 0xBA040200 })) {
         state.p[1] = 1;
         return;
+    }
+    // 1512 (mk363): the x15 words of AAC's band tails step an e down and set a p, from p all
+    // clear (gen.py and shifted seeds; their s loads are OPEN): 0x1671 80000015 a36ee900 p1,
+    // e13; 0x16D7 c0000015 a56d5100 p2, e10; 0x173D c0000015 a36d5100 p1, e10.  Both seed sets
+    // left a positive count; p is read as count > 0, the counter rule (OPEN at 0 and below).
+    {
+        const t1512 = [_]struct { w: [2]u32, p: u8, e: u8 }{
+            .{ .w = .{ 0x80000015, 0xA36EE900 }, .p = 1, .e = 13 },
+            .{ .w = .{ 0xC0000015, 0xA56D5100 }, .p = 2, .e = 10 },
+            .{ .w = .{ 0xC0000015, 0xA36D5100 }, .p = 1, .e = 10 },
+        };
+        for (t1512) |t| if (std.mem.eql(u32, bundle, &t.w)) {
+            state.e[t.e] = (state.e[t.e] -% 1) & 0xFFFF;
+            state.p[t.p] = @intFromBool(sx16(state.e[t.e]) > 0);
+            return;
+        };
     }
     // 1507 (mk361): AAC 0xD66's 002001d6 13402040 a1aba700 writes e13 and R13 <- e13 - 1 (16
     // bits; gen.py and shifted seeds, p all 0) and nothing else the census frame reads.
