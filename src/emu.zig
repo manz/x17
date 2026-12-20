@@ -990,16 +990,20 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[1] = 0;
         return;
     }
-    // 1431 (mk218, mk219, mk221): AAC 0xB0E's x03 (00000003 00340108 78008000 14800000 00004834
-    // 30310000) jumps on p4 alone, after two slots, to q + 13: {w2[0], w1[31:18]}, as an x00's.  It
-    // also sets p4 and writes e1, e8 and s6 (e1 0x1010 -> 0x1021, e8 0x1080 -> 0x108F, s6 0x15DF
-    // or 0xDB0 by frame): those are OPEN and not modelled.  Only that word.
+    // 1431 (mk218, mk219, mk221), 1432 (mk222): AAC 0xB0E's x03 (00000003 00340108 78008000
+    // 14800000 00004834 30310000) jumps on p4 alone, after two slots, to q + 13: {w2[0],
+    // w1[31:18]}, as an x00's.  It writes e1 <- e2 + 1 and e8 <- e9 - 1 (seeds and zeros), and
+    // p4 <- 1 with the seeds, 0 with e9 0: read as p4 <- (new e8 > 0), OPEN.  s6 (0x15DF, 0xDB0,
+    // 0 by frame) is OPEN and not modelled.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 })) {
         if (state.p[4] != 0) {
             const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
             state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         }
-        state.p[4] = 1;
+        state.e[1] = (state.e[2] +% 1) & 0xFFFF;
+        state.e[8] = (state.e[9] -% 1) & 0xFFFF;
+        const e8: i16 = @bitCast(@as(u16, @intCast(state.e[8])));
+        state.p[4] = @intFromBool(e8 > 0);
         return;
     }
     // 1424 (mk215, mk216): AAC 0x1773's 00000019 00040000 ae010ee3 15201980 writes R3 <- R3 + 1
@@ -12134,7 +12138,11 @@ test "AAC 0x176B: e7 + 1, R2 <- e7 + 2; 0xB0E jumps 13 on p4 (1430, 1431, mk220,
     try testing.expectEqual(@as(u32, 5), state.r[2]);
     try testing.expectEqual(@as(u32, 0), state.s[1]);
     const b0e = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
+    state.e[2] = 0x1020;
+    state.e[9] = 0x1090;
     try executeBundle(testing.allocator, &state, &b0e);
+    try testing.expectEqual(@as(u32, 0x1021), state.e[1]);
+    try testing.expectEqual(@as(u32, 0x108F), state.e[8]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try testing.expectEqual(@as(u8, 1), state.p[4]);
     try executeBundle(testing.allocator, &state, &b0e);
