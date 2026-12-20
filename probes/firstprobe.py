@@ -131,6 +131,10 @@ def emit(spec, slot, base):
     if name.startswith("y"):
         # Y:<addr> through e1 (the stub's own, restored from SAVE).
         return load(9, int(name[1:], 16)) + out_s(9, slot, base)
+    if name.startswith("x"):
+        # X:<addr> through A13 (the stub's own) by dld, its Y half into s0.
+        w = K.asm("lda A13, #%#x" % int(name[1:], 16)) + [K.NOP]
+        return w + K.asm("dld s9, A13, s0, e0") + [K.NOP] + out_s(9, slot, base)
     return out(spec, slot, base)
 
 
