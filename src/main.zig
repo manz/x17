@@ -38,6 +38,7 @@ test {
     // (see build.zig).
     _ = dispatch;
     _ = @import("check.zig");
+    _ = @import("classify.zig");
     _ = @import("disasm.zig");
     _ = @import("doc.zig");
     _ = @import("fmt.zig");

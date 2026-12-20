@@ -102,11 +102,14 @@ pub const Options = struct {
 pub const Profile = struct {
     gpa: std.mem.Allocator,
     counts: []u64 = &.{},
+    /// bundles_total at each q's first run (0: never ran).
+    first: []u64 = &.{},
     per_packet: std.ArrayList(u64) = .empty,
     configure: u64 = 0,
 
     pub fn deinit(self: *Profile) void {
         self.gpa.free(self.counts);
+        self.gpa.free(self.first);
         self.per_packet.deinit(self.gpa);
     }
 
@@ -114,6 +117,9 @@ pub const Profile = struct {
         self.counts = try self.gpa.alloc(u64, len);
         @memset(self.counts, 0);
         state.profile = self.counts;
+        self.first = try self.gpa.alloc(u64, len);
+        @memset(self.first, 0);
+        state.profile_first = self.first;
     }
 };
 

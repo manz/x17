@@ -22,6 +22,8 @@ const isa = @import("isa");
 pub const State = struct {
     /// When set, profile[i] counts the bundles run that start at syllable i.
     profile: ?[]u64 = null,
+    /// With profile: profile_first[i] is bundles_total when q i first ran (0: never).
+    profile_first: ?[]u64 = null,
     /// Scalar registers s0..s15.  Default zero.
     s: [16]u32 = @splat(0),
     /// Element registers e0..e15.  Default zero.
@@ -9556,6 +9558,9 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         if (atBreak(state, i)) return RunError.Breakpoint;
         state.bundles_total += 1;
         if (state.profile) |p| if (i < p.len) {
+            if (p[i] == 0) if (state.profile_first) |f| if (i < f.len) {
+                f[i] = state.bundles_total;
+            };
             p[i] += 1;
         };
         if (state.on_bundle) |hk| hk.f(hk.ctx, .before, i, slice);

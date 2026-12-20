@@ -14,6 +14,7 @@ const doc = @import("doc.zig");
 const play_mod = @import("play.zig");
 const export_mod = @import("export.zig");
 const check_mod = @import("check.zig");
+const classify = @import("classify.zig");
 const host_mod = @import("host");
 
 const Writer = std.Io.Writer;
@@ -513,6 +514,7 @@ const play_params = clap.parseParamsComptime(
     \\    --override <str>     JSON as --warm-regs, plus optional "x" / "y": {"ADDR": VALUE} words
     \\    --profile <usize>    print the decoder's hot list, N rows per table: packets, P use, functions, blocks, bundles
     \\    --slots <usize>      probe what each decoder bundle reads and writes; print N rows of nops to drop, delay slots to fill, pointer steps to carry and neighbours to pair
+    \\    --coverage <usize>   class the decoder bundles run (MEASURED / GENERIC / UNKNOWN, as disasm on an image) and the whole pass's; list the first N unmeasured ones in run order
     \\    --debug <str>        sidecar for --profile and --slots labels and lines (default: the image path with .json)
     \\<str>                    image path (.x17i)
     \\
@@ -636,7 +638,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--override-at Q --override FILE [--override-skip K]] [--profile N] [--slots N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--override-at Q --override FILE [--override-skip K]] [--profile N] [--slots N] [--coverage N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -787,7 +789,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .override_regs = ov_regs.items,
         .override_x = ov_x.items,
         .override_y = ov_y.items,
-        .profile = if (parsed.args.profile != null) &prof else null,
+        .profile = if (parsed.args.profile != null or parsed.args.coverage != null) &prof else null,
         .slots = if (parsed.args.slots != null) &an else null,
     });
     defer res.deinit(gpa);
@@ -816,6 +818,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         if (parsed.args.profile) |n| try play_mod.writeProfile(gpa, out, &prof, &img, v, n);
         if (parsed.args.slots) |n| try play_mod.writeSlots(gpa, out, &an, &img, v, res.packets, n);
     }
+    if (parsed.args.coverage) |n| try writeCoverage(gpa, out, &prof, &img, n);
     if (parsed.args.@"unset-reads" != 0) {
         try out.print("unset reads: X {d}", .{unset.x});
         if (unset.first_x) |a| try out.print(" (first 0x{x})", .{a});
@@ -1156,7 +1159,8 @@ fn printMemory(
 
 const disasm_params = clap.parseParamsComptime(
     \\-h, --help               show help for `x17 disasm`
-    \\<str>...                 one or more hex syllables, OR a single .bin path
+    \\-s, --summary            with an image: print only the class counts
+    \\<str>...                 one or more hex syllables, OR a single .bin / .x17i path
     \\
 );
 
@@ -1175,6 +1179,7 @@ fn cmdDisasm(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
             \\usage:
             \\  x17 disasm <hex> [<hex> ...]    one or more u32 syllables (hex)
             \\  x17 disasm <file.bin>           little-endian u32 syllable stream
+            \\  x17 disasm [-s] <image.x17i>    the decoder pass, each bundle MEASURED / GENERIC / UNKNOWN
             \\
         );
         return;
@@ -1197,6 +1202,7 @@ fn cmdDisasm(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
             return e;
         };
         defer gpa.free(buf);
+        if (std.mem.startsWith(u8, buf, image_mod.magic)) return disasmImage(gpa, buf, parsed.args.summary != 0, out);
         if (buf.len % 4 != 0) {
             try out.print("disasm: '{s}' is not a multiple of 4 bytes ({d} bytes)\n", .{ rest[0], buf.len });
             return error.BadFormat;
@@ -1238,6 +1244,101 @@ fn cmdDisasm(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
         try out.writeByte('\n');
         i = end;
     }
+}
+
+/// The classes of the decoder bundles a profiled run reached, the whole pass's, and the first `n`
+/// unmeasured bundles in the order they first ran: the next kit targets.
+fn writeCoverage(gpa: std.mem.Allocator, out: *Writer, pf: *const play_mod.Profile, img: *const image_mod.Image, n: usize) !void {
+    const len = asm_mod.layout.lanes * asm_mod.layout.p_rows;
+    const prog = try gpa.alloc(u32, len);
+    defer gpa.free(prog);
+    @memset(prog, 0);
+    for (img.sections) |sec| if (sec.kind == .p and sec.pass == image_mod.decoder_pass) image_mod.placeRows(prog, sec);
+    var facts = try classify.build(gpa);
+    defer facts.deinit();
+    const Hit = struct { first: u64, q: usize, kind: classify.Kind };
+    var hits: std.ArrayList(Hit) = .empty;
+    defer hits.deinit(gpa);
+    var tally: classify.Tally = .{};
+    for (pf.counts, 0..) |c, q| if (c != 0 and q < len) {
+        const slice = prog[q..@min(q + (emu.bundleLen(prog[q]) orelse 1), len)];
+        const k = classify.classify(gpa, &facts, slice).kind;
+        tally.add(k);
+        if (k != .measured) try hits.append(gpa, .{ .first = pf.first[q], .q = q, .kind = k });
+    };
+    try tally.write(out, "path");
+    std.mem.sort(Hit, hits.items, {}, struct {
+        fn lt(_: void, a: Hit, b: Hit) bool {
+            return a.first < b.first;
+        }
+    }.lt);
+    for (hits.items[0..@min(n, hits.items.len)]) |h| {
+        try out.print("  0x{x:0>4} {s:<8} first at bundle {d}, {d} runs:", .{ h.q, @tagName(h.kind), h.first, pf.counts[h.q] });
+        for (prog[h.q..@min(h.q + (emu.bundleLen(prog[h.q]) orelse 1), len)]) |w| try out.print(" {x:0>8}", .{w});
+        try out.writeByte('\n');
+    }
+    var all: classify.Tally = .{};
+    var placed = try gpa.alloc(bool, len);
+    defer gpa.free(placed);
+    @memset(placed, false);
+    for (img.sections) |sec| if (sec.kind == .p and sec.pass == image_mod.decoder_pass) {
+        for (0..sec.count) |r| for (0..asm_mod.layout.lanes) |l| {
+            placed[asm_mod.layout.qOf(sec.addr + @as(u32, @intCast(r)), @intCast(l))] = true;
+        };
+    };
+    var q: usize = 0;
+    while (q < len) {
+        if (!placed[q]) {
+            q += 1;
+            continue;
+        }
+        const slice = prog[q..@min(q + (emu.bundleLen(prog[q]) orelse 1), len)];
+        all.add(classify.classify(gpa, &facts, slice).kind);
+        q += slice.len;
+    }
+    try all.write(out, "image");
+}
+
+/// Every bundle of the decoder pass, classed (classify.zig), then the counts.
+fn disasmImage(gpa: std.mem.Allocator, bytes: []const u8, summary: bool, out: *Writer) !void {
+    var img = try image_mod.parse(gpa, bytes);
+    defer img.deinit(gpa);
+    const n = asm_mod.layout.lanes * asm_mod.layout.p_rows;
+    const prog = try gpa.alloc(u32, n);
+    defer gpa.free(prog);
+    @memset(prog, 0);
+    const placed = try gpa.alloc(bool, n);
+    defer gpa.free(placed);
+    @memset(placed, false);
+    for (img.sections) |sec| if (sec.kind == .p and sec.pass == image_mod.decoder_pass) {
+        image_mod.placeRows(prog, sec);
+        for (0..sec.count) |r| for (0..asm_mod.layout.lanes) |l| {
+            placed[asm_mod.layout.qOf(sec.addr + @as(u32, @intCast(r)), @intCast(l))] = true;
+        };
+    };
+    var facts = try classify.build(gpa);
+    defer facts.deinit();
+    var tally: classify.Tally = .{};
+    var q: usize = 0;
+    while (q < n) {
+        if (!placed[q]) {
+            q += 1;
+            continue;
+        }
+        const len = emu.bundleLen(prog[q]) orelse 1;
+        const slice = prog[q..@min(q + len, n)];
+        const c = classify.classify(gpa, &facts, slice);
+        tally.add(c.kind);
+        if (!summary) {
+            try out.print("0x{x:0>4} {s:<8} {s:<12}", .{ q, @tagName(c.kind), c.facts });
+            for (slice) |w| try out.print(" {x:0>8}", .{w});
+            var line_buf: [256]u8 = undefined;
+            if (disasm.disasmBundle(&line_buf, slice)) |k| try out.print("  {s}", .{line_buf[0..k]}) else |_| {}
+            try out.writeByte('\n');
+        }
+        q += slice.len;
+    }
+    try tally.write(out, "image");
 }
 
 // ---------------------------------------------------------------------------
