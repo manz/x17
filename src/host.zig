@@ -203,6 +203,12 @@ pub const Host = struct {
             self.state.stream_bit = 0;
             self.state.request_waited_at = null;
         }
+        // 1173: the reader serves the packet just armed from its byte 0; the last packet's
+        // unread bits go with it.  A read left waiting past its end (784) takes the new bytes.
+        if (!self.state.stream_starved) {
+            self.state.stream.clearRetainingCapacity();
+            self.state.stream_bit = 0;
+        }
         try self.state.queueStream(self.gpa, packet);
         // 1254: a spinning engine takes neither the packet nor the arm.
         if (self.state.spin_at) |q| return .{ .bundles = 0, .units = 0, .spin_at = q };
@@ -384,6 +390,20 @@ test "packets join one input stream; a read past them waits for the next (783, 7
     try testing.expect(!second.waiting);
     try testing.expectEqual(@as(u32, 0xDEA), h.state.a[15]); // 12 bits across both packets
     try testing.expectEqual(@as(u32, 0xD), h.state.a[13]);
+}
+
+test "a new packet drops the last one's unread bits; the reader starts at its byte 0 (1173)" {
+    const prog = try assemble(&.{
+        "ldi s12, #1", "ldi s14, #4", "ld0e.sen #0, #0", "x16.getb #7, #3", "x17.halt",
+    });
+    defer testing.allocator.free(prog);
+    var h = try Host.init(testing.allocator, .{});
+    defer h.deinit();
+    const first = try h.feed(prog, &.{0xDE});
+    try testing.expect(!first.waiting);
+    try testing.expectEqual(@as(u32, 0xD), h.state.a[15]);
+    _ = try h.feed(prog, &.{0xAD});
+    try testing.expectEqual(@as(u32, 0xA), h.state.a[15]); // not 0xE, the first packet's rest
 }
 
 test "restart_each: a wait at packet_end_at ends the run; the next packet enters afresh (fact 1109)" {
