@@ -1145,9 +1145,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[4] = @intFromBool(a12 > 1);
         return;
     }
-    // 1472 (mk294 - mk296): AAC 0xB79's 1c000015 26c383a0 writes p3 <- !p4 (p4 set: 0; p3, p4
-    // clear: 1) and nothing else visible.  Only that word.
+    // 1472 (mk294 - mk296, mk300): AAC 0xB79's 1c000015 26c383a0 stores Y[e1] <- s6 (e1 0x2EC4,
+    // s6 7: 7; the pass count 0xB69 reloads) and writes p3 <- !p4 (p4 set: 0; p3, p4 clear: 1).
+    // Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x1C000015, 0x26C383A0 })) {
+        state.putY(gpa, state.e[1], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
         state.p[3] = @intFromBool(state.p[4] == 0);
         return;
     }
@@ -12580,6 +12582,7 @@ test "AAC 0xB72 / 0xB75 / 0xB79: the pass test (1471 - 1473, mk294 - mk299)" {
         state.p[3] = 1 - c[1];
         try executeBundle(testing.allocator, &state, &.{ 0x1C000015, 0x26C383A0 });
         try testing.expectEqual(c[1], state.p[3]);
+        try testing.expectEqual(@as(?u32, 3), state.getY(0x2EC4));
     }
 }
 
