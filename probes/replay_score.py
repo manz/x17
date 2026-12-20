@@ -2,7 +2,7 @@
 
 Input: JSON lines, one silicon run each: {kit, file, run, bin, timeout, halfwords: [hex...]}.
 Only files whose runs all agree count (a disagreeing pair is wedge noise).  Each is replayed
-with `x17 replay` and compared: a timeout must match a timeout (an x17 refusal or error counts
+with `x17 replay` (fed NAME.stream when the kit has one) and compared: a timeout must match a timeout (an x17 refusal or error counts
 as neither), halfwords must match where x17 knows the word ("----": never written, skipped).
 
     python3 -I replay_score.py RESULTS.jsonl [MISSES.txt]
@@ -32,7 +32,9 @@ def load(path):
 
 def replay(rec):
     n = len(rec.get("halfwords") or ()) or 1
-    out = subprocess.run([X17, "replay", "--read", str(n), rec["bin"]], capture_output=True, text=True)
+    stream = rec["bin"][:-len(".bin")] + ".stream"
+    extra = ["--stream", stream] if os.path.exists(stream) else []
+    out = subprocess.run([X17, "replay", "--read", str(n)] + extra + [rec["bin"]], capture_output=True, text=True)
     return out.stdout.strip() or out.stderr.strip()
 
 

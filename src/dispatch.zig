@@ -997,6 +997,7 @@ const replay_params = clap.parseParamsComptime(
     \\-h, --help               show help for `x17 replay`
     \\--steps <usize>          bundle budget; past it the run is a timeout (default 200000)
     \\--read <usize>           halfwords to print from Y:0x700 (default 138)
+    \\--stream <str>           bytes the bit reader serves once the kit enables it (sm1run -s)
     \\<str>                    replay-list .bin (kitlib.program's output)
     \\
 );
@@ -1039,7 +1040,7 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     var parsed = try parseVerb(&replay_params, gpa, args, "replay", out, &iter);
     defer parsed.deinit();
     const path = parsed.positionals[0] orelse {
-        try out.writeAll("usage: x17 replay [--steps N] [--read N] <kit.bin>\n");
+        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] <kit.bin>\n");
         return;
     };
     const bytes = try readFileMax(gpa, path, 64 * 1024 * 1024);
@@ -1048,6 +1049,11 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     defer gpa.free(prog);
     var state = emu.State{};
     defer state.deinit(gpa);
+    if (parsed.args.stream) |sp| {
+        const data = try readFileMax(gpa, sp, 64 * 1024 * 1024);
+        defer gpa.free(data);
+        try state.stream.appendSlice(gpa, data);
+    }
     _ = emu.runFrom(gpa, &state, prog, 0, parsed.args.steps orelse 200000) catch |e| {
         if (e == error.RunawayProgram) try out.writeAll("timeout\n") else try out.print("error {s} at q 0x{x}\n", .{ @errorName(e), state.pc });
         return;
