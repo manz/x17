@@ -872,11 +872,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.e[8] = state.s[15] & 0xFFFF;
         return;
     }
-    // 1414 (mk197): AAC 0xAA4's a2000010 be07636d (x17 read bcc #0xe, #0x16d) does e11 <- e11 - 1
-    // and e13 <- e15 + R1, no jump, with silicon's p and x17's there.  Only that word.
+    // 1414 (mk197), 1429 (mk217): AAC 0xAA4's a2000010 be07636d (x17 read bcc #0xe, #0x16d) does
+    // e11 <- e11 - 1, e13 <- e15 + R1 and p1 <- (new e11 > 0), no jump: e11 2 left p1 1, e11 1 and
+    // 0 cleared it.  Signed new e11 > 0 against old e11 > 1 is OPEN (they part only at 0x8000).
+    // Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0xA2000010, 0xBE07636D })) {
         state.e[11] = (state.e[11] -% 1) & 0xFFFF;
         state.e[13] = (state.e[15] +% state.r[1]) & 0xFFFF;
+        const e11: i16 = @bitCast(@as(u16, @intCast(state.e[11])));
+        state.p[1] = @intFromBool(e11 > 0);
         return;
     }
     // 1416 (mk199, mk200): AAC 0xAF0's 70848017 43000140 41fb4644 writes R2 <- 0xEF60 and A9 <- old
@@ -12121,6 +12125,18 @@ test "AAC 0x1773 .. 0x1786: the 0x1762 fall-through (1424 - 1428, mk215, mk216)"
     state.pending_jmp_offset = null;
     try executeBundle(testing.allocator, &state, &.{0x42ED60E7});
     try testing.expectEqual(@as(u32, 0x21), state.r[11]);
+}
+
+test "AAC 0xAA4: p1 <- (new e11 > 0) (1429, mk217)" {
+    for ([_][2]u32{ .{ 2, 1 }, .{ 1, 0 }, .{ 0, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[11] = c[0];
+        state.p[1] = 1;
+        try executeBundle(testing.allocator, &state, &.{ 0xA2000010, 0xBE07636D });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[1]);
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    }
 }
 
 test "AAC 0x177A: A1 + 1, e10 + 0x20; 0x1784: A6 <- 0 (1422, 1423, mk215)" {
