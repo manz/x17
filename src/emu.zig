@@ -2657,6 +2657,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const common = try x02Common(state, bundle);
         const handled = try execX02Mode(gpa, state, bundle);
         try common.apply(gpa, state);
+        // 1527 (census t1): mode 6 with w5[18] also runs the A slot's yd write, A<w2[21:17]> <-
+        // the fresh Y word (AAC 0xBF3: A1 = R2's word).  Mode 6's A slot otherwise is OPEN.
+        if ((bundle[4] >> 11) & 7 == 6 and (bundle[5] >> 18) & 1 == 1 and (bundle[2] >> 17) & 0x1F != 0)
+            state.setA((bundle[2] >> 17) & 0x1F, state.yd);
         // 1314 (mk79): 00a75c02 20000110 00000000 03000000 40021028 e0020604 also loads
         // e2 <- #head[26:11], whatever e2 and s5 held (two seed sets).  Which
         // field names e2 is OPEN.  Only that word.
@@ -2970,8 +2974,10 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // 1328 (mk92): 00000802 00000000 06802000 20580000 0000f018 01801000 writes head[31:11] = 1
         // with bits 23:21 clear (three frames, p all 1 / all 0); its R<w3[22:19]> = R11 write
         // (0xEA33 / 0x3EB5 from two seed sets) is OPEN.  Only that word drops the 0xE00000.
-        const plain = std.mem.eql(u32, bundle, &.{ 0x00000802, 0x00000000, 0x06802000, 0x20580000, 0x0000F018, 0x01801000 });
-        const top: u32 = if (plain) 0 else 0xE00000;
+        // 1527 (census t1): AAC 0xBF3's 00001802 00000000 06c2e000 18100000 0000f028 00841000 drops
+        // it too (s5 <- 3).  971's words have w4[15:14] = 00 and no fresh read; 1328's and 0xBF3's
+        // have 11 and w5[12] = 1: taken as w4[15], which of the two is OPEN.
+        const top: u32 = if ((bundle[4] >> 15) & 1 == 1) 0 else 0xE00000;
         if (dest_s != 0) state.s[dest_s] = (top | (bundle[0] >> 11)) & M24;
         return true;
     }
@@ -3604,7 +3610,11 @@ fn x03RYRead(state: *State, bundle: []const u32) RunError!void {
     const idx: u32 = (bundle[3] >> 27) & 0xF;
     const fn_op: u32 = (bundle[1] >> 7) & 0xF;
     if ((w5 >> 20) & 1 == 1 or idx == 0 or fn_op == 10 or fn_op == 14) return RunError.UnknownForm;
-    state.r[dest_r] = (state.getY(state.e[idx]) orelse 0) & 0xFFFF;
+    const v: u32 = (state.getY(state.e[idx]) orelse 0) & 0xFFFF;
+    state.r[dest_r] = v;
+    // 1527 (census t1): A<w2[21:17]> takes the word too (AAC 0xC02's 00000003 .. A12 = R12).
+    const a_dest: u32 = (bundle[2] >> 17) & 0x1F;
+    if (a_dest != 0) state.setA(a_dest, v);
 }
 
 /// x03's R slot without w5[20] (fact 250): fn 10 y, fn 14 y + 1 (AGU10B's); other fns
@@ -4265,9 +4275,18 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (mac_dest != 0) state.s[mac_dest] = mac_val;
     if (mpy_dest != 0) state.s[mpy_dest] = mpy_val;
     // 873: A<w3[23:20]> <- the immediate with w3[24] = 0, w4[21] = 1 and w5[26:25] = 11 (each
-    // flip stopped it); unmeasured on 0x01.
+    // flip stopped it; 1468's w4[22:21] = 01 loads it too); unmeasured on 0x01.  1527 (census t1):
+    // with w4[22:21] = 00 it takes R<w4[27:24]> after the R slot (AAC 0xBFB's 00a729c0 .. A12 <-
+    // R12 = 0x300C; 0xCB8's 000001c0 .. A5 <- R7's new 0); INFERRED from those two words.  873's
+    // w4[21] flip (10) writes nothing.
     const dest_a: u32 = (w3 >> 20) & 0xF;
-    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0 and (w4 >> 21) & 1 == 1 and (w5 >> 25) & 3 == 3) state.setA(dest_a, imm);
+    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0 and (w5 >> 25) & 3 == 3) {
+        if ((w4 >> 21) & 1 == 1) {
+            state.setA(dest_a, imm);
+        } else if ((w4 >> 22) & 1 == 0) {
+            state.setA(dest_a, state.r[(w4 >> 24) & 0xF]);
+        }
+    }
 }
 
 const AGU14_F = [16]?u8{ 0, 1, 2, null, 4, 5, 6, 7, 9, 9, 1, 1, 1, 6, 1, 1 };

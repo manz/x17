@@ -11778,6 +11778,28 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "A writes beside R in x00 / x02 / x03 (1527)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    // AAC 0xBFB (x00): A12 <- R12.
+    st.r[12] = 0x300C;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00A729C0, 0x00000018, 0xB380C100, 0x00C00000, 0x3C100000, 0x06000000, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x300C), st.readA(12));
+    // AAC 0xC02 (x03): R12 and A12 <- Y:[e3].
+    st.e[3] = 0x14E5;
+    try st.putY(testing.allocator, 0x14E5, 0x880);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 });
+    try testing.expectEqual(@as(u32, 0x880), st.r[12]);
+    try testing.expectEqual(@as(u32, 0x880), st.readA(12));
+    // AAC 0xBF3 (x02 mode 6): s5 <- 3 (no 0xE00000), R2 and A1 <- Y:[e3].
+    st.e[3] = 0x13C5;
+    try st.putY(testing.allocator, 0x13C5, 0x44);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00001802, 0x00000000, 0x06C2E000, 0x18100000, 0x0000F028, 0x00841000 });
+    try testing.expectEqual(@as(u32, 3), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x44), st.r[2]);
+    try testing.expectEqual(@as(u32, 0x44), st.readA(1));
+}
+
 test "AAC 0xBDD: x04 counter sets p6, e3 <- R1 - 9 (1526)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
