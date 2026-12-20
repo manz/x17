@@ -4354,10 +4354,18 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
             else => |f| try agu10Eval(f, x, y),
         };
     };
-    // 890: with h[26] = 0 and the store off, e<h[12:9]> takes AGU10 fn h[20:17] (fn 10: y + i,
-    // the one measured) while R<S[28:25]> takes the Y word; other fns keep the Y word (OPEN).
-    const fn10_read = (h >> 26) & 1 == 0 and !store_on and (h >> 17) & 0xF == 10;
-    const e_val: u32 = if (fn10_read) (y +% i) & 0xFFFF else v;
+    // 890: with h[26] = 0 and the store off, a fresh read with AGU10 fn h[20:17] 10 / 11 makes
+    // f = y + i / y - i.  1525 (mk365, mk375, mk369): f goes to the side slot e<S[24:21]> when it
+    // is set, e<h[12:9]> then taking the Y word (1360: 28f64690 46860000, e4 <- R2 - 2, e3 <- the
+    // word; 1376: a0142010 40440274, e2 <- R1 + 0x274A), else to e<h[12:9]> (890; AAC 0xEF6's
+    // 30179270 58160000: e9 <- R12 - 3, e3 kept; 0xBE9 e3 <- R1 - 3).  R<S[28:25]> takes the word.
+    // Other fns keep the Y word (OPEN).
+    const fn_f = (h >> 17) & 0xF;
+    const fn_read = (h >> 26) & 1 == 0 and !store_on and (fn_f == 10 or fn_f == 11);
+    const fn10_read = fn_read and fn_f == 10;
+    const f_val: u32 = if (fn_f == 10) (y +% i) & 0xFFFF else (y -% i) & 0xFFFF;
+    const side: u32 = (sw >> 21) & 0xF;
+    const e_val: u32 = if (fn_read and side == 0) f_val else v;
     // 925: on that fn 10 fresh-read form S[18] clears p1..p3 with h[28] = 1; 949: an
     // h[28] = 0 word leaves p3 set.  The clear is data dependent (907), rule OPEN.
     if (fn10_read and (sw >> 16) & 3 == 2 and (h >> 28) & 1 == 1) @memset(state.p[1..4], 0);
@@ -4365,21 +4373,15 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (store_on) {
         state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
     }
-    // 1360: 28f64690 46860000 (h[26] = 0, a fresh read, fn h[20:17] = 11) also writes its address
-    // e<h[8:5]> = e4 <- y - i = R2 - 2 (0x12A6 -> 0x12A4 in a longer program), beside e3 / R3 / A7
-    // <- the Y word, as 1359's x01 does.  Only that word.
-    if (h == 0x28F64690 and sw == 0x46860000) state.e[(h >> 5) & 0xF] = (y -% i) & 0xFFFF;
     if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = e_val;
-    // 1376: on 890's fn 10 read the side slot e<S[24:21]> takes y + i too (a0142010 40440274:
-    // e2 <- R1 0xE0 + 0x274A = 0x282A on silicon, with e<h[12:9]> = e0).
-    if (fn10_read and (sw >> 21) & 0xF != 0) state.e[(sw >> 21) & 0xF] = e_val;
+    if (fn_read and side != 0) state.e[side] = f_val;
     if ((sw >> 25) & 0xF != 0) state.r[(sw >> 25) & 0xF] = v;
     // 897: A<h[25:21]> mirrors the e write (A1 = e4 measured), as lde's A slot (882).  1506
     // (mk360): on 890's fn 10 read it takes the Y word instead, as R<S[28:25]> does (AAC 0xC56's
     // 4154a670 48160000: A10 = R4 = the word, e3 <- y + i, under two seed sets and any p).
     const dest_a: u32 = (h >> 21) & 0x1F;
     if (dest_a == 31) return RunError.UnknownForm;
-    if (dest_a != 0) state.setA(dest_a, if (fn10_read) v else e_val);
+    if (dest_a != 0) state.setA(dest_a, if (fn_read) v else e_val);
 }
 
 /// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[29:26]> - #S[5:3]), the

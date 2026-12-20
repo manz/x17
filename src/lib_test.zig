@@ -11778,6 +11778,19 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "fresh-read fn 10 / 11 ystm: f to the side e, else to e<h[12:9]> (1525)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[12] = 0x300C;
+    st.e[3] = 0x1030;
+    try st.putY(testing.allocator, 0x1030, 0x1338);
+    // AAC 0xEF6: no side slot, e9 <- R12 - 3, e3 kept, R12 <- the word.
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x30179270, 0x58160000 });
+    try testing.expectEqual(@as(u32, 0x3009), st.e[9]);
+    try testing.expectEqual(@as(u32, 0x1030), st.e[3]);
+    try testing.expectEqual(@as(u32, 0x1338), st.r[12]);
+}
+
 test "AAC 0xB9A loads s7 from X:[A4] in x00's MAC slot (1524, mk378)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
