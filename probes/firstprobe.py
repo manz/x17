@@ -3,7 +3,7 @@ shared sequence number giving the order the q's were first reached.
 
     python3 -I firstprobe.py T0 SPEC... -- REG... > patches.txt
 
-SPEC is Q:NDISP[:E1[:R6[:A13[:N[:ONLY]]]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
+SPEC is Q:NDISP[:E1[:R6[:A13[:N[:ONLY[:S9]]]]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
 bundles, >= 3, no branch, not a delay slot), and the value A13 holds at Q (default 0) that the
 stub puts back on every arrival (it borrows A13).  E1 and R6 are ignored unless E1SAVE=0: the
 stub saves each arrival's own e1 and R6 and puts them back (they differ between arrivals, a
@@ -27,8 +27,8 @@ BASE + STRIDE * i:
      own value.
   4. p7 <- (saved copy > s0); s9, s10, s12, s13, s14 <- SAVE (ldy: 16 bits, sign-extended, so a
      24-bit value outside +-0x8000 comes back wrong); R6 and e1 <- their SAVE copies (16 bits);
-     A13 <- the SPEC value on recording arrivals with a p slot.  A13 also points at XSAVE, where
-     s9 waits while e1 is copied out.  Then the displaced syllables, and a jmp back
+     A13 <- the SPEC value on recording arrivals with a p slot.  The e1 copy goes through s9, so
+     s9 comes back as SPEC's S9 (default 0), not its own value.  Then the displaced syllables, and a jmp back
      to Q + NDISP.
 REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
 (x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
@@ -53,8 +53,7 @@ STRIDE = int(os.environ.get("STRIDE", "0x40"), 0)
 SEQ = int(os.environ.get("SEQ", "0x900"), 0)
 FLAG = int(os.environ.get("FLAG", "0x900"), 0)
 SAVE = int(os.environ.get("SAVE", "0x90A"), 0)
-# X cell holding s9 while e1 is copied out (every Y store here goes through e1): untouched by the
-# AAC decoder over packets 0 .. 3 in x17.
+# X cell for XPARK=1's park of s9 (untouched by the AAC decoder over packets 0 .. 3 in x17).
 XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
 # E1SAVE=0: the old stub, e1 <- the SPEC value on every arrival and R6 <- SPEC on recording
 # arrivals, no X cell, A13 untouched but by p slots (to bisect what stops the engine between
@@ -62,14 +61,16 @@ XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
 E1SAVE = os.environ.get("E1SAVE", "1") != "0"
 # R6SAVE=0: with E1SAVE, R6 is neither saved nor restored (left as the stub's own copies leave it).
 R6SAVE = os.environ.get("R6SAVE", "1") != "0"
-# Bisect knobs for the e1 save (each default on): S9PARK=0 skips the X park of s9 (s9 then comes
-# back as e1, and A13 is left alone); E1COPY=0 skips the s9 <- e1 copy and its store (e1 comes
+# Knobs for the e1 save: E1COPY=0 skips the s9 <- e1 copy and its store (e1 comes
 # back from SPEC); E1RESTORE=0 keeps the copy but restores e1 from SPEC; XAREG picks the A
-# register the park borrows (default 13).
-S9PARK = os.environ.get("S9PARK", "1") != "0"
+# register XPARK's park borrows (default 13).
 E1COPY = os.environ.get("E1COPY", "1") != "0"
 E1RESTORE = E1COPY and os.environ.get("E1RESTORE", "1") != "0"
 XAREG = int(os.environ.get("XAREG", "13"), 0)
+# XPARK=1: park s9 in X through A<XAREG> as 88498e7 did (that park stopped the engine between
+# packets on silicon).  By default s9 is not parked: the e1 copy overwrites it, and it comes back
+# as SPEC's S9 field (every st through e1 also writes e1, and a st that leaves e1 is unmeasured).
+XPARK = os.environ.get("XPARK", "0") != "0"
 SAVED = ("s9", "s10", "s12", "s13", "s14", "p7", "e1", "r6")
 CELL = {name: SAVE + k for k, name in enumerate(SAVED)}
 INIT_Q = int(os.environ.get("INIT_Q", "0x108"), 0)
@@ -113,14 +114,14 @@ def save():
     if not E1SAVE:
         return save_old()
     # e1 and R6 differ between arrivals (a channel index, a pointer): keep the arrival's own.
-    # Every Y store goes through e1, so first X:[A13 = XSAVE] <- s9 (A13 is the stub's own), s9 <- e1
-    # (kitlib's out_e copy) to Y, then s9 back from X (dld, 524).
+    # kitlib's Y stores go through e1, so s9 is first stored through e0 (below), then s9 <- e1
+    # (kitlib's out_e copy) goes to Y.
     w = []
-    if S9PARK:
+    if XPARK:
         w += K.asm("lda A%d, #%#x" % (XAREG, XSAVE), "stx A%d, s9" % XAREG) + [K.NOP]
     if E1COPY:
         w += [0x2D25D9CF, 0x20000004 | 1 << 5, K.NOP] + put(9, CELL["e1"])
-    if S9PARK:
+    if XPARK:
         w += K.asm("dld s9, A%d, s0, e0" % XAREG) + [K.NOP]
     for name in ("s9", "s10", "s12", "s13", "s14"):
         w += put(int(name[1:]), CELL[name])
@@ -141,7 +142,7 @@ def save_old():
     return w + K.asm("ldi s12, #0") + put(12, CELL["p7"])
 
 
-def restore(e1, a13):
+def restore(e1, a13, s9):
     w = load(12, CELL["p7"]) + [PTST_RESTORE, K.NOP]
     for name in ("s9", "s10", "s14", "s12", "s13"):
         w += load(int(name[1:]), CELL[name])
@@ -149,10 +150,12 @@ def restore(e1, a13):
     # takes the raw word, 854), both from the arrival's own SAVE copy.
     if not E1SAVE:
         return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
+    if E1COPY and not XPARK:
+        w += K.asm("ldi s9, #%#x" % s9) + [K.NOP]
     if R6SAVE:
         w += K.asm("lde e1, #%#x" % CELL["r6"]) + [K.NOP] * STALL + [0x4180022A, K.NOP, K.NOP]
     # The park's A pointed at XSAVE: back to the SPEC A13 (0 at the AAC route points in x17).
-    if S9PARK:
+    if XPARK:
         w += K.asm("lda A%d, #%#x" % (XAREG, a13)) + [K.NOP]
     if not E1RESTORE:
         return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
@@ -175,7 +178,7 @@ def first_body(i, regs, r6, a13):
 
 
 def stub(i, spec, t, regs, disp):
-    q, ndisp, e1, r6, a13, nth, only = spec
+    q, ndisp, e1, r6, a13, nth, only, s9 = spec
     assert FLAG + i < SAVE or FLAG > SAVE + len(SAVED), "FLAG + %d runs into SAVE" % i
     # FLAG + i <- arrivals so far + 1; record while the old count < nth (s13 = count + 1 - nth <= 0).
     w = save() + load(13, FLAG + i) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP]
@@ -191,7 +194,7 @@ def stub(i, spec, t, regs, disp):
     w += first_body(i, regs, r6, a13)
     for at, mode in jmps:
         w[at] = 0x4000000B | 7 << 26 | mode << 21 | ((len(w) - at) & 0xFFFF) << 5
-    w += restore(e1, a13) + list(disp)
+    w += restore(e1, a13, s9) + list(disp)
     back = (q + ndisp) - (t + len(w))
     return w + [0x4020000B | (back & 0xFFFF) << 5, K.NOP, K.NOP]
 
@@ -209,9 +212,9 @@ def init(n, t, disp):
 
 
 def parse(spec):
-    parts = [int(x, 0) for x in spec.split(":")] + [0, 0, 0, 0, 0]
+    parts = [int(x, 0) for x in spec.split(":")] + [0, 0, 0, 0, 0, 0]
     assert parts[1] >= 3, "the patch overwrites three syllables"
-    return tuple(parts[:5]) + (parts[5] or 1, parts[6])
+    return tuple(parts[:5]) + (parts[5] or 1, parts[6], parts[7])
 
 
 def plan(t0, specs, regs):
