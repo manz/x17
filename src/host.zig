@@ -207,11 +207,10 @@ pub const Host = struct {
             self.state.request_waited_at = null;
         }
         // 1173: the reader serves the packet just armed from its byte 0; the last packet's
-        // unread bits go with it.  A read left waiting past its end (784) takes the new bytes.
-        if (!self.state.stream_starved) {
-            self.state.stream.clearRetainingCapacity();
-            self.state.stream_bit = 0;
-        }
+        // unread bits go with it, also under a read left waiting past its end (784), which
+        // reads the new packet from its start.
+        self.state.stream.clearRetainingCapacity();
+        self.state.stream_bit = 0;
         try self.state.queueStream(self.gpa, packet);
         // 1254: a spinning engine takes neither the packet nor the arm.
         if (self.state.spin_at) |q| return .{ .bundles = 0, .units = 0, .spin_at = q };
@@ -378,7 +377,7 @@ test "init writes the parameter block" {
     try testing.expectEqual(@as(u32, 0x2D2D), h.getY(0xFD87));
 }
 
-test "packets join one input stream; a read past them waits for the next (783, 784)" {
+test "a read past the packet waits for the next, and reads it from its start (783, 784, 1173)" {
     const prog = try assemble(&.{
         "ldi s12, #1",      "ldi s14, #4",     "ld0e.sen #0, #0",
         "x16.getb #7, #11", "x16.getb #6, #3", "x17.halt",
@@ -391,8 +390,8 @@ test "packets join one input stream; a read past them waits for the next (783, 7
     try testing.expectEqual(@as(?u32, null), h.state.getY(0x4000)); // nothing staged in Y
     const second = try h.feed(prog, &.{ 0xAD, 0xBE });
     try testing.expect(!second.waiting);
-    try testing.expectEqual(@as(u32, 0xDEA), h.state.a[15]); // 12 bits across both packets
-    try testing.expectEqual(@as(u32, 0xD), h.state.a[13]);
+    try testing.expectEqual(@as(u32, 0xADB), h.state.a[15]); // 12 bits of the new packet only
+    try testing.expectEqual(@as(u32, 0xE), h.state.a[13]);
 }
 
 test "a new packet drops the last one's unread bits; the reader starts at its byte 0 (1173)" {
