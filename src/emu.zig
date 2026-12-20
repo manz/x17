@@ -806,6 +806,14 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
+    // 1510 (mk361, mk362): AAC 0xCA6's x-form clears p2 from any p (and its twins 0xD52 / 0xDFE,
+    // kit 361), whatever its s2 / A2 load does.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC }) or
+        std.mem.eql(u32, bundle, &.{ 0x00000162, 0x00000000, 0x00044000, 0x50000000, 0x04000808, 0x300410AC })) state.p[2] = 0;
+    // 1511 (mk361, mk362): AAC 0xCAE's 0bc000d2 2af80388 sets p5 from any p, as its twins 0xD5A
+    // (0bc00192 2af80388) and 0xE04 (0bcd20b2 2bb80388) do (kit 361).
+    if (std.mem.eql(u32, bundle, &.{ 0x0BC000D2, 0x2AF80388 }) or std.mem.eql(u32, bundle, &.{ 0x0BC00192, 0x2AF80388 }) or
+        std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x2BB80388 })) state.p[5] = 1;
     // 1493 (mk335): AAC 0xCAC's 0bcd20b2 23b80068 sets p1 beside its R13 write: from p all
     // clear, from each single pK and on zero seeds alike.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x0BCD20B2, 0x23B80068 })) state.p[1] = 1;
@@ -954,6 +962,22 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const y = (state.getY(state.e[8]) orelse 0) & 0xFFFF;
         state.e[8] = y;
         state.setA(12, y);
+        return;
+    }
+    // 1508 (mk361, mk362): AAC 0xC9C's 82cd2ff2 b2d03002 never jumps and writes p9 <- 1 (any p),
+    // e6 <- e6 - 1, A5 <- R9 and e7 <- R9 + e15 (16 bits; gen.py and shifted seeds).
+    if (std.mem.eql(u32, bundle, &.{ 0x82CD2FF2, 0xB2D03002 })) {
+        const r9 = state.r[9];
+        state.e[7] = (r9 +% state.e[15]) & 0xFFFF;
+        state.e[6] = (state.e[6] -% 1) & 0xFFFF;
+        state.setA(5, r9);
+        state.p[9] = 1;
+        return;
+    }
+    // 1509 (mk362): AAC 0xD69's 00000010 ba040200 sets p1 from any p and never jumps (p8 set
+    // included).
+    if (std.mem.eql(u32, bundle, &.{ 0x00000010, 0xBA040200 })) {
+        state.p[1] = 1;
         return;
     }
     // 1507 (mk361): AAC 0xD66's 002001d6 13402040 a1aba700 writes e13 and R13 <- e13 - 1 (16
