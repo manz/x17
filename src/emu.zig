@@ -68,6 +68,10 @@ pub const State = struct {
     jump_one_slot: bool = false,
     /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
     jump_no_slot: bool = false,
+    /// 1459: a repeat armed by the bundle just run: the next two bundles run this many times.
+    rep_arm: ?u32 = null,
+    /// 1459: the running repeat: body start, rounds left after this one, body bundles done.
+    rep: ?struct { start: usize, left: u32, done: u8 } = null,
     /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
     /// the c0400668 that closes its loop (which clears it).
     loop1379: bool = false,
@@ -1083,8 +1087,8 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1457 (mk258 - mk260): AAC 0xB30's 1d0330e3 00000018 b0008000 8a800000 00004002 00310010
     // writes e3 <- Y[e1] (planted 0x6601 at e1 0x1010) and s6 <- 0, and on p4 (p_k alone else
-    // took the other arm) R1 += e5, R2 += e5 (kit 266: 0x880 + 0x3FE; R zeroed before looked like
-    // a copy), e5 <- 0xFFFF, p4 <- 0; with p4 clear e5 <- e5 - 1 and
+    // took the other arm) runs the next two bundles e5 + 1 times (1459, kit 268: the two markers
+    // after it read e5 + 1; kits 259 / 266's R1 / R2 "e5 add" was that), e5 <- 0xFFFF, p4 <- 0; with p4 clear e5 <- e5 - 1 and
     // p4 <- (old e5 != 0) (e5 0: 0xFFFF, p4 kept 0).  No jump in the frames.  Only that word.
     // 1458 (mk262 - mk264): s6 <- s7 when signed s6 <= 0xA (-1, 0 .. 0xA passed; 0xB .. 0xF, 0x10,
     // 0x1F, 0x623, 0x10003 gave 0), else s6 <- 0.
@@ -1093,8 +1097,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const s6: i32 = sx24(state.s[6]);
         state.s[6] = if (s6 <= 0xA) state.s[7] & M24 else 0;
         if (state.p[4] != 0) {
-            state.r[1] = (state.r[1] +% state.e[5]) & 0xFFFF;
-            state.r[2] = (state.r[2] +% state.e[5]) & 0xFFFF;
+            state.rep_arm = state.e[5] + 1;
             state.e[5] = 0xFFFF;
             state.p[4] = 0;
         } else {
@@ -9576,6 +9579,23 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 i = state.jump_target;
             }
         }
+        if (state.rep_arm) |n| {
+            state.rep_arm = null;
+            if (state.jump_delay != 0 or state.rep != null) return RunError.UnknownForm;
+            if (n > 1) state.rep = .{ .start = i, .left = n - 1, .done = 0 };
+        } else if (state.rep) |*r| {
+            if (state.jump_delay != 0) return RunError.UnknownForm;
+            r.done += 1;
+            if (r.done == 2) {
+                if (r.left == 0) {
+                    state.rep = null;
+                } else {
+                    r.left -= 1;
+                    r.done = 0;
+                    i = r.start;
+                }
+            }
+        }
         if (state.zol) |lp| {
             if (i < lp.start or i > lp.end) {
                 state.zol = null;
@@ -12386,7 +12406,7 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
 }
 
-test "AAC 0xB30: e3 <- Y[e1]; on p4 R1 / R2 += e5, else a countdown (1457, mk258 - mk260)" {
+test "AAC 0xB30: e3 <- Y[e1]; on p4 a repeat of e5 + 1, else a countdown (1457, mk258 - mk260)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     const b30 = [_]u32{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 };
@@ -12396,17 +12416,16 @@ test "AAC 0xB30: e3 <- Y[e1]; on p4 R1 / R2 += e5, else a countdown (1457, mk258
     state.s[6] = 0x623;
     state.s[7] = 0x5175;
     state.p[4] = 1;
-    state.r[2] = 0x60;
     try executeBundle(testing.allocator, &state, &b30);
     try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
     try testing.expectEqual(@as(u32, 0), state.s[6]);
-    try testing.expectEqual(@as(u32, 0x10B0), state.r[2]);
+    try testing.expectEqual(@as(?u32, 0x1051), state.rep_arm);
     state.s[6] = 3;
     state.p[4] = 1;
     state.e[5] = 0x1050;
     try executeBundle(testing.allocator, &state, &b30);
     try testing.expectEqual(@as(u32, 0x5175), state.s[6]);
-    try testing.expectEqual(@as(u32, 0x2100), state.r[2]);
+    try testing.expectEqual(@as(?u32, 0x1051), state.rep_arm);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
     try testing.expectEqual(@as(u8, 0), state.p[4]);
     state.e[5] = 0x1050;
@@ -12997,6 +13016,23 @@ test "a bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     state.p[2] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x478081D0, 0x000101FF });
     try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
+}
+
+test "0xB30 on p4 runs the next two bundles e5 + 1 times (1459, kit 268)" {
+    const inc1: u32 = 0x40000007 | 1 << 22 | 14 << 17 | 1 << 13;
+    const inc2: u32 = 0x40000007 | 2 << 22 | 14 << 17 | 2 << 13;
+    const inc3: u32 = 0x40000007 | 3 << 22 | 14 << 17 | 3 << 13;
+    const prog = [_]u32{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010, inc1, inc2, inc3 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.putY(testing.allocator, 0, 0);
+    state.p[4] = 1;
+    state.e[5] = 2;
+    _ = try runFrom(testing.allocator, &state, &prog, 0, 200);
+    try testing.expectEqual(@as(u32, 3), state.r[1]);
+    try testing.expectEqual(@as(u32, 3), state.r[2]);
+    try testing.expectEqual(@as(u32, 1), state.r[3]);
+    try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
 }
 
 test "078081d5's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
