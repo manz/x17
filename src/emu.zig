@@ -1020,6 +1020,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[4] = @intFromBool(ne1 > 0);
         return;
     }
+    // 1438 (mk212, mk219): AAC 0x176E's 40054e0f a25e0961 writes R1 <- 0x2A70 (frame and program
+    // alike) and not e12 (kit 219: e12 kept its seed).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x40054E0F, 0xA25E0961 })) {
+        state.r[1] = 0x2A70;
+        return;
+    }
     // 1430 (mk220): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7 <- e7 + 1, R2 <- old
     // e7 + 2 and s1 <- 0 (e7 3 -> 4, R2 5; e7 0 -> 1, R2 2 in the 0x1765 .. 0x176E run): Y:0x2869
     // holds band width - 1, and this makes e7 the width.  Only that word.
@@ -12169,6 +12175,15 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(u32, 0x4FF), state.e[11]);
     try testing.expectEqual(@as(u32, 0x5346), state.e[13]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+}
+
+test "AAC 0x176E: R1 <- 0x2A70, e12 kept (1438, mk219)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[12] = 0x10C0;
+    try executeBundle(testing.allocator, &state, &.{ 0x40054E0F, 0xA25E0961 });
+    try testing.expectEqual(@as(u32, 0x2A70), state.r[1]);
+    try testing.expectEqual(@as(u32, 0x10C0), state.e[12]);
 }
 
 test "AAC 0x1777: e12 + 1; 0xB1B loops on itself (1436, 1437, mk224)" {
