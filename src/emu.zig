@@ -1125,6 +1125,21 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.r[11] = state.e[1];
         return;
     }
+    // 1471 (mk294 - mk296): AAC 0xB72's 18c5daf7 c00e0000 8360040a writes e4 <- 0x2ED7 (its
+    // [20:5]; MARK 0x2ED0 gave 0x2ED0), s6 <- 1 and A12 <- 1 (constants: R6, R7, R10, R12, e1 and
+    // Y[0x2ED6] moved did not move them).  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x18C5DAF7, 0xC00E0000, 0x8360040A })) {
+        state.e[4] = 0x2ED7;
+        state.s[6] = 1;
+        state.setA(12, 1);
+        return;
+    }
+    // 1472 (mk294 - mk296): AAC 0xB79's 1c000015 26c383a0 writes p3 <- !p4 (p4 set: 0; p3, p4
+    // clear: 1) and nothing else visible.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x1C000015, 0x26C383A0 })) {
+        state.p[3] = @intFromBool(state.p[4] == 0);
+        return;
+    }
     // 1465 (mk276): AAC 0xB7B's 0d0999cb writes p3 <- p3 & p8 (p8 clear: p3 1 -> 0; p8 set: no
     // change) and nothing else.  Only that word.
     if (bundle.len == 1 and bundle[0] == 0x0D0999CB) {
@@ -12530,6 +12545,22 @@ test "AAC 0xB71: e1 += 1, R11 <- e1 (1470, mk295)" {
     try executeBundle(testing.allocator, &state, &.{0x42E40227});
     try testing.expectEqual(@as(u32, 6), state.e[1]);
     try testing.expectEqual(@as(u32, 6), state.r[11]);
+}
+
+test "AAC 0xB72 / 0xB79: e4 <- 0x2ED7, s6 <- 1, A12 <- 1; p3 <- !p4 (1471, 1472)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(12, 0x2C0);
+    try executeBundle(testing.allocator, &state, &.{ 0x18C5DAF7, 0xC00E0000, 0x8360040A });
+    try testing.expectEqual(@as(u32, 0x2ED7), state.e[4]);
+    try testing.expectEqual(@as(u32, 1), state.s[6]);
+    try testing.expectEqual(@as(u32, 1), state.readA(12));
+    for ([_][2]u8{ .{ 1, 0 }, .{ 0, 1 } }) |c| {
+        state.p[4] = c[0];
+        state.p[3] = 1 - c[1];
+        try executeBundle(testing.allocator, &state, &.{ 0x1C000015, 0x26C383A0 });
+        try testing.expectEqual(c[1], state.p[3]);
+    }
 }
 
 test "AAC 0xB7B: p3 <- p3 & p8 (1465, mk276)" {
