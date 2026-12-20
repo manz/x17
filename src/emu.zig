@@ -12400,12 +12400,13 @@ test "AAC 0xB30: e3 <- Y[e1]; on p4 R1 / R2 += e5, else a countdown (1457, mk258
     try executeBundle(testing.allocator, &state, &b30);
     try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
     try testing.expectEqual(@as(u32, 0), state.s[6]);
+    try testing.expectEqual(@as(u32, 0x10B0), state.r[2]);
     state.s[6] = 3;
     state.p[4] = 1;
     state.e[5] = 0x1050;
     try executeBundle(testing.allocator, &state, &b30);
     try testing.expectEqual(@as(u32, 0x5175), state.s[6]);
-    try testing.expectEqual(@as(u32, 0x10B0), state.r[2]);
+    try testing.expectEqual(@as(u32, 0x2100), state.r[2]);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
     try testing.expectEqual(@as(u8, 0), state.p[4]);
     state.e[5] = 0x1050;
