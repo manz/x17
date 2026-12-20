@@ -933,6 +933,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
         return;
     }
+    // 1502 (mk346): AAC 0x10E1's 5405db10 e00c5a9a writes s3 <- s5 and e4 <- 0x2ED8 (h[20:5], the
+    // same from both seed sets), whatever p, and never jumps.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x5405DB10, 0xE00C5A9A })) {
+        state.s[3] = state.s[5];
+        state.e[4] = (bundle[0] >> 5) & 0xFFFF;
+        return;
+    }
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
@@ -14240,4 +14247,13 @@ test "AAC 0x10D8 moves s5 to s3, clears s5 and steps A12 (1501)" {
     try testing.expectEqual(@as(u32, 0x523), state.s[3]);
     try testing.expectEqual(@as(u32, 0), state.s[5]);
     try testing.expectEqual(@as(u32, 0x2C1), state.readA(12));
+}
+
+test "AAC 0x10E1 moves s5 to s3 and loads e4 <- 0x2ED8 (1502)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 0x523;
+    try executeBundle(testing.allocator, &state, &.{ 0x5405DB10, 0xE00C5A9A });
+    try testing.expectEqual(@as(u32, 0x523), state.s[3]);
+    try testing.expectEqual(@as(u32, 0x2ED8), state.e[4]);
 }
