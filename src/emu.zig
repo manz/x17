@@ -1089,6 +1089,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.jump_no_slot = true;
         return;
     }
+    // 1465 (mk276): AAC 0xB7B's 0d0999cb writes p3 <- p3 & p8 (p8 clear: p3 1 -> 0; p8 set: no
+    // change) and nothing else.  Only that word.
+    if (bundle.len == 1 and bundle[0] == 0x0D0999CB) {
+        state.p[3] &= state.p[8];
+        return;
+    }
     // 1464 (mk272, mk274): AAC 0xB67's 9c05d895 660003c0 writes e1 <- 0x2EC4 and p3 <- !(p3 & p4)
     // (p3 = p4 = 1: 0; both clear: 1; p3 alone: 1; p4 alone: 1).  Only that word.
     if (bundle.len == 2 and bundle[0] == 0x9C05D895 and bundle[1] == 0x660003C0) {
@@ -12441,6 +12447,18 @@ test "AAC 0x1765: R1 <- e13 + R3; 0xB14 swaps e1 / e8 (1433, 1434, mk223)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
     try executeBundle(testing.allocator, &state, &b14);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
+}
+
+test "AAC 0xB7B: p3 <- p3 & p8 (1465, mk276)" {
+    for ([_][3]u8{ .{ 1, 1, 1 }, .{ 1, 0, 0 }, .{ 0, 1, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[3] = c[0];
+        state.p[8] = c[1];
+        try executeBundle(testing.allocator, &state, &.{0x0D0999CB});
+        try testing.expectEqual(c[2], state.p[3]);
+        try testing.expectEqual(c[1], state.p[8]);
+    }
 }
 
 test "AAC 0xB67: e1 <- 0x2EC4, p3 <- !(p3 & p4) (1464, mk272, mk274)" {
