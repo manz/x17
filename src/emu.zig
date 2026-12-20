@@ -6775,11 +6775,15 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
         return;
     }
-    // 1037: x19 80000019 28cc020e 000d0000 fa000001 stops when p1 = 1 (no dump,
-    // one-hot over p1..p15); with p1 = 0 it runs e13 <- e13 - 1 and R13 <- the new e13.  The
-    // stop is refused; only that word is admitted.
+    // 1037: x19 80000019 28cc020e 000d0000 fa000001 with p1 = 0 runs e13 <- e13 - 1 and R13 <-
+    // the new e13.  1484 (mk326, mk327): with p1 = 1 (p1 alone of p1..p15) it jumps to
+    // q + w1[31:18] (+0xA33, 1245's field), 1037's "stop" being that jump out of the kit; its
+    // writes when taken are unmeasured (refused).  Only that word is admitted.
     if (bundle[0] == 0x80000019 and bundle[1] == 0x28CC020E and bundle[2] == 0x000D0000 and bundle[3] == 0xFA000001) {
-        if (state.p[1] != 0) return RunError.UnknownForm;
+        if (state.p[1] != 0) {
+            state.pending_jmp_offset = @intCast(bundle[1] >> 18);
+            return;
+        }
         state.e[13] = (state.e[13] -% 1) & 0xFFFF;
         state.r[13] = state.e[13];
         return;
@@ -11867,13 +11871,16 @@ test "x19imm 6a000019 clears p4 (fact 1036)" {
     try testing.expectEqual(@as(u8, 0), state.p[4]);
 }
 
-test "x19 80000019 steps e13 down into R13 when p1 is clear (fact 1037)" {
+test "x19 80000019 steps e13 down into R13 when p1 is clear, and jumps + 0xA33 on p1 (1037, 1484)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     const w = [_]u32{ 0x80000019, 0x28CC020E, 0x000D0000, 0xFA000001 };
     state.e[13] = 0x10D0;
     state.p[1] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+    try executeBundle(testing.allocator, &state, &w);
+    try testing.expectEqual(@as(?i32, 0xA33), state.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x10D0), state.e[13]);
+    state.pending_jmp_offset = null;
     state.p[1] = 0;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(u32, 0x10CF), state.e[13]);
