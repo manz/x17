@@ -34,7 +34,8 @@ REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A
 (x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
 leaves A15 changed, so the run is off the program's path afterwards: a diagnostic of what the stream
 holds at Q, first arrival only.
-Environment: IMAGE, BASE (0x980), STRIDE (0x40), SEQ (0x900), FLAG (0x900), SAVE (0x90A), XSAVE (0x1FF0),
+Environment: IMAGE, YB (one block: sets BASE, STRIDE, SEQ, FLAG, SAVE), BASE (0x980), STRIDE
+(0x40), SEQ (0x900), FLAG (0x900), SAVE (0x90A), XSAVE (0x1FF0),
 INIT_Q (0x108), INIT_NDISP (4), INIT_E1 (0xfd80), POISON ("e6=0x5a06,..."; e2..e15 only: the
 init stub loads them, to tell values the run computes from ones left by an earlier run).
 """
@@ -48,11 +49,18 @@ from lastprobe import out, out_s  # noqa: E402
 from words_image import syllables  # noqa: E402
 
 IMAGE = os.environ.get("IMAGE", "")
-BASE = int(os.environ.get("BASE", "0x980"), 0)
-STRIDE = int(os.environ.get("STRIDE", "0x40"), 0)
-SEQ = int(os.environ.get("SEQ", "0x900"), 0)
-FLAG = int(os.environ.get("FLAG", "0x900"), 0)
-SAVE = int(os.environ.get("SAVE", "0x90A"), 0)
+# YB: one compact block for everything, 0xD0 words from YB (SEQ = FLAG = YB, FLAG + 1 .. 4, SAVE
+# YB + 6 .. YB + 13, stub i's slots at YB + 0x10 + 0x30 (i - 1), 24 slots each): at most 4 stubs.
+# The AAC decoder owns Y:0x900 .. 0xB7F (cleared by later packets); Y:0x10E4 .. 0x11D3 is zero at
+# every packet end 0 .. 5 on silicon and untouched over packets 0 .. 3 in x17.
+YB = int(os.environ["YB"], 0) if os.environ.get("YB") else None
+_LAY = {"BASE": YB - 0x20, "STRIDE": 0x30, "SEQ": YB, "FLAG": YB, "SAVE": YB + 6} if YB is not None else \
+    {"BASE": 0x980, "STRIDE": 0x40, "SEQ": 0x900, "FLAG": 0x900, "SAVE": 0x90A}
+BASE = int(os.environ.get("BASE", hex(_LAY["BASE"])), 0)
+STRIDE = int(os.environ.get("STRIDE", hex(_LAY["STRIDE"])), 0)
+SEQ = int(os.environ.get("SEQ", hex(_LAY["SEQ"])), 0)
+FLAG = int(os.environ.get("FLAG", hex(_LAY["FLAG"])), 0)
+SAVE = int(os.environ.get("SAVE", hex(_LAY["SAVE"])), 0)
 # X cell for XPARK=1's park of s9 (untouched by the AAC decoder over packets 0 .. 3 in x17).
 XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
 # E1SAVE=0: the old stub, e1 <- the SPEC value on every arrival and R6 <- SPEC on recording
@@ -218,6 +226,8 @@ def parse(spec):
 
 
 def plan(t0, specs, regs):
+    assert 2 * (len(regs) + 1) <= STRIDE, "slots run past STRIDE"
+    assert YB is None or len(specs) <= 4, "YB's block holds 4 stubs"
     words = syllables(IMAGE)
     t, rows = t0, []
     for i, spec in enumerate(map(parse, specs), 1):
