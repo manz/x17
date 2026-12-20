@@ -974,14 +974,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(12, y);
         return;
     }
-    // 1508 (mk361, mk362): AAC 0xC9C's 82cd2ff2 b2d03002 never jumps and writes p9 <- 1 (any p),
-    // e6 <- e6 - 1, A5 <- R9 and e7 <- R9 + e15 (16 bits; gen.py and shifted seeds).
+    // 1508 (mk361, mk362): AAC 0xC9C's 82cd2ff2 b2d03002 never jumps and writes e6 <- e6 - 1,
+    // A5 <- R9 and e7 <- R9 + e15 (16 bits; gen.py and shifted seeds).  1516 (mk368): p9 is
+    // the counter test on the new e6, signed 16 bits > 0 (e6 2 -> 1 and 0x8000 -> 0x7FFF
+    // set it; 1 -> 0, 0 -> 0xFFFF and 0xFFFF -> 0xFFFE clear it), whatever p.
     if (std.mem.eql(u32, bundle, &.{ 0x82CD2FF2, 0xB2D03002 })) {
         const r9 = state.r[9];
         state.e[7] = (r9 +% state.e[15]) & 0xFFFF;
         state.e[6] = (state.e[6] -% 1) & 0xFFFF;
         state.setA(5, r9);
-        state.p[9] = 1;
+        state.p[9] = @intFromBool(sx16(state.e[6]) > 0);
         return;
     }
     // 1509 (mk362): AAC 0xD69's 00000010 ba040200 sets p1 from any p and never jumps (p8 set

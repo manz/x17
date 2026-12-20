@@ -11731,6 +11731,22 @@ test "AAC 0xC9C sets p9, steps e6 down, A5 <- R9, e7 <- R9 + e15 (1508)" {
     try testing.expectEqual(@as(u8, 1), st.p[9]);
 }
 
+test "AAC 0xC9C's p9 is e6 - 1 > 0, signed 16 bits (1516)" {
+    const cases = [_][3]u32{
+        .{ 0, 0xFFFF, 0 },      .{ 1, 0, 0 },           .{ 2, 1, 1 },
+        .{ 0x7FFF, 0x7FFE, 1 }, .{ 0x8000, 0x7FFF, 1 }, .{ 0xFFFF, 0xFFFE, 0 },
+    };
+    for (cases) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[6] = c[0];
+        st.p[9] = 1;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x82CD2FF2, 0xB2D03002 });
+        try testing.expectEqual(c[1], st.e[6]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[9]);
+    }
+}
+
 test "AAC 0xD69 sets p1 and does not jump on p8 (1509)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
