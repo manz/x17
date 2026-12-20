@@ -5,8 +5,9 @@ shared sequence number giving the order the q's were first reached.
 
 SPEC is Q:NDISP[:E1[:R6[:A13[:N[:ONLY]]]]] (hex or decimal): patch at Q, NDISP displaced syllables (whole
 bundles, >= 3, no branch, not a delay slot), and the value A13 holds at Q (default 0) that the
-stub puts back when REG names a p register.  E1 and R6 are ignored: the stub saves each
-arrival's own e1 and R6 and puts them back (they differ between arrivals, a channel's index).
+stub puts back on every arrival (it borrows A13).  E1 and R6 are ignored unless E1SAVE=0: the
+stub saves each arrival's own e1 and R6 and puts them back (they differ between arrivals, a
+channel's index).
 Prints one line per patch, "Q T HEX...", for chikuma's stubpatch.py Q T HEX.  Stubs are laid out
 from T0, then the init patch at INIT_Q.  INIT_Q is 0x108, decoder code run once before the first
 0x226; NDISP 4, e1 0xFD80 there.  The init patch zeroes SEQ and every FLAG.
@@ -55,6 +56,10 @@ SAVE = int(os.environ.get("SAVE", "0x90A"), 0)
 # X cell holding s9 while e1 is copied out (every Y store here goes through e1): untouched by the
 # AAC decoder over packets 0 .. 3 in x17.
 XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
+# E1SAVE=0: the old stub, e1 <- the SPEC value on every arrival and R6 <- SPEC on recording
+# arrivals, no X cell, A13 untouched but by p slots (to bisect what stops the engine between
+# packets on silicon with the arrival's own e1 / R6).
+E1SAVE = os.environ.get("E1SAVE", "1") != "0"
 SAVED = ("s9", "s10", "s12", "s13", "s14", "p7", "e1", "r6")
 CELL = {name: SAVE + k for k, name in enumerate(SAVED)}
 INIT_Q = int(os.environ.get("INIT_Q", "0x108"), 0)
@@ -95,6 +100,8 @@ def emit(spec, slot, base):
 
 
 def save():
+    if not E1SAVE:
+        return save_old()
     # e1 and R6 differ between arrivals (a channel index, a pointer): keep the arrival's own.
     # Every Y store goes through e1, so first X:[A13 = XSAVE] <- s9 (A13 is the stub's own), s9 <- e1
     # (kitlib's out_e copy) to Y, then s9 back from X (dld, 524).
@@ -110,17 +117,29 @@ def save():
     return w + K.asm("ldi s12, #0") + put(12, CELL["p7"])
 
 
-def restore():
+def save_old():
+    w = []
+    for name in ("s9", "s10", "s12", "s13", "s14"):
+        w += put(int(name[1:]), CELL[name])
+    w += K.asm("ldi s12, #1") + [0x4000000B | 7 << 26 | 3 << 21 | 4 << 5, K.NOP, K.NOP]
+    return w + K.asm("ldi s12, #0") + put(12, CELL["p7"])
+
+
+def restore(e1, a13):
     w = load(12, CELL["p7"]) + [PTST_RESTORE, K.NOP]
     for name in ("s9", "s10", "s14", "s12", "s13"):
         w += load(int(name[1:]), CELL[name])
     # R6 <- Y:[e1] (ldy.r, 40c0022a's form with R6), then e1 <- Y:[e1] (dld 40002229: e<[12:9]>
     # takes the raw word, 854), both from the arrival's own SAVE copy.
+    if not E1SAVE:
+        return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
     w += K.asm("lde e1, #%#x" % CELL["r6"]) + [K.NOP] * STALL + [0x4180022A, K.NOP, K.NOP]
+    # A13 pointed at XSAVE: back to the SPEC value (0 at the AAC route points in x17).
+    w += K.asm("lda A13, #%#x" % a13) + [K.NOP]
     return w + K.asm("lde e1, #%#x" % CELL["e1"]) + [K.NOP] * STALL + [0x40002229, K.NOP, K.NOP]
 
 
-def first_body(i, regs, a13):
+def first_body(i, regs, r6, a13):
     base = BASE + STRIDE * i
     w = load(13, SEQ) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP] + put(13, SEQ)
     w += K.asm("ldi s14, #0", "alu s9, s13, s14, #0x1") + [K.NOP] + out_s(9, 0, base)
@@ -128,13 +147,15 @@ def first_body(i, regs, a13):
         w += emit(spec, slot, base)
     # out's r / a copies go through R6 (getbN's A15 read included) and its p copy (ld0e) writes
     # A13: put them back here, on the recording arrivals only, so the others leave R6 / A13 alone.
+    if not E1SAVE and any(spec[0].lower() in "ra" for spec in regs):
+        w += K.asm("rimm R6, #%#x" % r6) + [K.NOP]
     if any(spec[0].lower() == "p" and spec.lower() != "p7" for spec in regs):
         w += K.asm("lda A13, #%#x" % a13) + [K.NOP]
     return w
 
 
 def stub(i, spec, t, regs, disp):
-    q, ndisp, _e1, _r6, a13, nth, only = spec
+    q, ndisp, e1, r6, a13, nth, only = spec
     assert FLAG + i < SAVE or FLAG > SAVE + len(SAVED), "FLAG + %d runs into SAVE" % i
     # FLAG + i <- arrivals so far + 1; record while the old count < nth (s13 = count + 1 - nth <= 0).
     w = save() + load(13, FLAG + i) + K.asm("ldi s14, #1", "alu s13, s13, s14, #0x1") + [K.NOP]
@@ -147,10 +168,10 @@ def stub(i, spec, t, regs, disp):
         w += [PTST_BEFORE, K.NOP, K.NOP]
         jmps.append((len(w), 3))
         w += [0, K.NOP, K.NOP]
-    w += first_body(i, regs, a13)
+    w += first_body(i, regs, r6, a13)
     for at, mode in jmps:
         w[at] = 0x4000000B | 7 << 26 | mode << 21 | ((len(w) - at) & 0xFFFF) << 5
-    w += restore() + list(disp)
+    w += restore(e1, a13) + list(disp)
     back = (q + ndisp) - (t + len(w))
     return w + [0x4020000B | (back & 0xFFFF) << 5, K.NOP, K.NOP]
 
