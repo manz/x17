@@ -1156,6 +1156,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[3] = @intFromBool(state.p[4] == 0);
         return;
     }
+    // 1474 (mk305 - mk307): AAC 0xB7F's 618000eb jumps + 7 (two delay bundles) when p8 is clear
+    // (p all clear and p8 alone clear of the program's p: taken; p8 alone set: not) and writes
+    // nothing.  Which field names p8 is OPEN.  Only that word.
+    if (bundle.len == 1 and bundle[0] == 0x618000EB) {
+        if (state.p[8] == 0) {
+            if (state.pending_jmp_offset != null) return RunError.UnknownForm;
+            state.pending_jmp_offset = 7;
+        }
+        return;
+    }
     // 1465 (mk276): AAC 0xB7B's 0d0999cb writes p3 <- p3 & p8 (p8 clear: p3 1 -> 0; p8 set: no
     // change) and nothing else.  Only that word.
     if (bundle.len == 1 and bundle[0] == 0x0D0999CB) {
@@ -12600,6 +12610,16 @@ test "AAC 0xB7B: p3 <- p3 & p8 (1465, mk276)" {
         try executeBundle(testing.allocator, &state, &.{0x0D0999CB});
         try testing.expectEqual(c[2], state.p[3]);
         try testing.expectEqual(c[1], state.p[8]);
+    }
+}
+
+test "AAC 0xB7F: jump + 7 when p8 is clear (1474, mk305 - mk307)" {
+    for ([_]u8{ 0, 1 }) |p8| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[8] = p8;
+        try executeBundle(testing.allocator, &state, &.{0x618000EB});
+        try testing.expectEqual(if (p8 == 0) @as(?i32, 7) else null, state.pending_jmp_offset);
     }
 }
 
