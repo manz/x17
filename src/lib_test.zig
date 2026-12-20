@@ -11694,3 +11694,16 @@ test "x02 mode 1's A slot from source index A0 writes 0 (1382, mk157)" {
     try testing.expectEqual(@as(u32, 0), st.s[1]);
     try testing.expectEqual(@as(u32, 0), st.r[1]);
 }
+
+test "4154a670 48160000 loads the Y word into A10 and R4, e3 <- R5 + 4 (AAC 0xC56, fact 1506)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[3] = 0x12A0;
+    st.r[5] = 0x12A0;
+    st.setA(10, 0x77);
+    try st.putY(testing.allocator, 0x12A0, 0x31);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x4154A670, 0x48160000 });
+    try testing.expectEqual(@as(u32, 0x31), st.r[4]);
+    try testing.expectEqual(@as(u32, 0x31), st.readA(10));
+    try testing.expectEqual(@as(u32, 0x12A4), st.e[3]);
+}
