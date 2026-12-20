@@ -60,6 +60,8 @@ XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
 # arrivals, no X cell, A13 untouched but by p slots (to bisect what stops the engine between
 # packets on silicon with the arrival's own e1 / R6).
 E1SAVE = os.environ.get("E1SAVE", "1") != "0"
+# R6SAVE=0: with E1SAVE, R6 is neither saved nor restored (left as the stub's own copies leave it).
+R6SAVE = os.environ.get("R6SAVE", "1") != "0"
 SAVED = ("s9", "s10", "s12", "s13", "s14", "p7", "e1", "r6")
 CELL = {name: SAVE + k for k, name in enumerate(SAVED)}
 INIT_Q = int(os.environ.get("INIT_Q", "0x108"), 0)
@@ -110,7 +112,8 @@ def save():
     for name in ("s9", "s10", "s12", "s13", "s14"):
         w += put(int(name[1:]), CELL[name])
     # s10 <- R6 (out_r's copy), s10 already saved.
-    w += [0x2D45D9CF & ~(0xF << 25) | 6 << 25, 0x20000202, K.NOP] + put(10, CELL["r6"])
+    if R6SAVE:
+        w += [0x2D45D9CF & ~(0xF << 25) | 6 << 25, 0x20000202, K.NOP] + put(10, CELL["r6"])
     # s12 <- p7 by a jump on it, not out_p's copy (ld0e s12, #0x14a1 also writes A13 <- 0x14A1):
     # ldi s12 #1, jmp mode 3 (p7 set) over ldi s12 #0.
     w += K.asm("ldi s12, #1") + [0x4000000B | 7 << 26 | 3 << 21 | 4 << 5, K.NOP, K.NOP]
@@ -133,7 +136,8 @@ def restore(e1, a13):
     # takes the raw word, 854), both from the arrival's own SAVE copy.
     if not E1SAVE:
         return w + K.asm("lde e1, #%#x" % e1) + [K.NOP]
-    w += K.asm("lde e1, #%#x" % CELL["r6"]) + [K.NOP] * STALL + [0x4180022A, K.NOP, K.NOP]
+    if R6SAVE:
+        w += K.asm("lde e1, #%#x" % CELL["r6"]) + [K.NOP] * STALL + [0x4180022A, K.NOP, K.NOP]
     # A13 pointed at XSAVE: back to the SPEC value (0 at the AAC route points in x17).
     w += K.asm("lda A13, #%#x" % a13) + [K.NOP]
     return w + K.asm("lde e1, #%#x" % CELL["e1"]) + [K.NOP] * STALL + [0x40002229, K.NOP, K.NOP]
