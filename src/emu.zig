@@ -1110,13 +1110,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1455 (mk256, mk257): AAC 0xB2D's 10c00137 9006a800 8c080839 reads no p and writes e5 <- e8 -
     // 1 (old e8: 0x1080 -> 0x107F, 0x2800 -> 0x27FF), e8 <- 9, A8 <- A8 + 1, s6 <- e3 + R6 (0x1030
-    // + 0x46 = 0x1076) and p4 <- 1 (set from clear; a condition true on every input is not ruled
+    // + 0x46 = 0x1076; R6 sign-extended, kits 261 / 262: 0x1F + -0x1C = 3) and p4 <- 1 (set from clear; a condition true on every input is not ruled
     // out).  No jump.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x10C00137, 0x9006A800, 0x8C080839 })) {
         state.e[5] = (state.e[8] -% 1) & 0xFFFF;
         state.e[8] = 9;
         state.setA(8, (state.readA(8) +% 1) & 0xFFFF);
-        state.s[6] = (state.e[3] +% state.r[6]) & M24;
+        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[3]) + sx16(state.r[6]))))) & M24;
         state.p[4] = 1;
         return;
     }
