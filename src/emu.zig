@@ -1020,10 +1020,19 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.p[4] = @intFromBool(ne1 > 0);
         return;
     }
-    // 1438 (mk212, mk219): AAC 0x176E's 40054e0f a25e0961 writes R1 <- 0x2A70 (frame and program
-    // alike) and not e12 (kit 219: e12 kept its seed).  Only that word.
+    // 1438 (mk212, mk219), 1442 (mk227): AAC 0x176E's 40054e0f a25e0961 writes R1 <- 0x2A70 (frame
+    // and program alike) and e12 <- e12 + 1 (0x123 -> 0x124; kit 219's 0x10C1 was that too).
+    // Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x40054E0F, 0xA25E0961 })) {
         state.r[1] = 0x2A70;
+        state.e[12] = (state.e[12] +% 1) & 0xFFFF;
+        return;
+    }
+    // 1443 (mk220, mk226, mk227): AAC 0x1769's 18176ef0 41860000 writes e7 <- Y[e7] and e12 <- R11 - 1
+    // (R11 0: 0xFFFF; R11 0xB0: 0xAF), no jump: e12 is the band's last line.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x18176EF0, 0x41860000 })) {
+        state.e[7] = state.getY(state.e[7]) orelse return RunError.UnknownForm;
+        state.e[12] = (state.r[11] -% 1) & 0xFFFF;
         return;
     }
     // 1430 (mk220): AAC 0x176B's 00200014 b2e40f02 (x17 read a yagu) writes e7 <- e7 + 1, R2 <- old
@@ -1083,34 +1092,35 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         return;
     }
-    // 1428 (mk215, mk216): AAC 0x1786's 42ed60e7 writes R11 <- e7 + 1 (e7 0x1070 and 0x20), no
-    // jump.  Only that word.
+    // 1428 (mk215, mk216), 1441 (mk227): AAC 0x1786's 42ed60e7 writes R11 <- R11 + e7 (R11 0xB0, e7
+    // 4: 0xB4; the earlier "+ 1" was R11's own marker), no jump.  The band's running offset.
+    // Only that word.
     if (bundle.len == 1 and bundle[0] == 0x42ED60E7) {
-        state.r[11] = (state.e[7] +% 1) & 0xFFFF;
+        state.r[11] = (state.r[11] +% state.e[7]) & 0xFFFF;
         return;
     }
-    // 1422 (mk215), 1435 (mk224): AAC 0x177A's 840c3592 a0128510 writes A1 <- A1 + 1 and e10 <-
-    // e12, no jump, as 0x1770 (1421) does.  Only that word.
+    // 1422 (mk215), 1435 (mk224), 1439 (mk227): AAC 0x177A's 840c3592 a0128510 writes A1 <- A1 + 1
+    // and e10 <- e12 + R1, no jump, as 0x1770 (1421) does.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x840C3592, 0xA0128510 })) {
         state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-        state.e[10] = state.e[12];
+        state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
         return;
     }
-    // 1423 (mk215): AAC 0x1784's 02c02012 a0000003 writes A6 <- 0, no jump.  One seed.  Only that
-    // word.
+    // 1423 (mk215), 1440 (mk227): AAC 0x1784's 02c02012 a0000003 writes A6 <- R1 (0 with R1 0,
+    // 0x10 with R1 0x10), no jump.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x02C02012, 0xA0000003 })) {
-        state.setA(6, 0);
+        state.setA(6, state.r[1] & 0xFFFF);
         return;
     }
     // 1421 (mk214), 1435 (mk224): AAC 0x1770's 026003f7 4283ca00 8c0a0ac0 writes s3 <- 0x1F, A1 <-
-    // A1 + 1 and e10 <- e12 (kit 214's "+ 0x20" was e12's seed 0x10C0; e12 0x123 gave 0x123), no
-    // jump (fifteen bundles after it ran once each; e7 1 / 3 / 5 alike).
+    // A1 + 1 and e10 <- e12 + R1 (kit 214's "+ 0x20" was e12's seed 0x10C0 with R1 0; 1439, mk227:
+    // e12 0x123, R1 0x10 gave 0x133), no jump (fifteen bundles after it ran once each; e7 1 / 3 / 5 alike).
     // In kit 212 / 213's readout frame, with the readout twelve nops on, it hung whatever s / e /
     // R held: that effect is OPEN.  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 })) {
         state.s[3] = 0x1F;
         state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-        state.e[10] = state.e[12];
+        state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
         return;
     }
     // 1418 (mk203): AAC 0xAA7's 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 ->
@@ -12177,13 +12187,24 @@ test "AAC 0xAA4: e11 - 1, e13 <- e15 + R1, no jump (1414, mk197)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "AAC 0x176E: R1 <- 0x2A70, e12 kept (1438, mk219)" {
+test "AAC 0x1769: e7 <- Y[e7], e12 <- R11 - 1 (1443, mk227)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.putY(testing.allocator, 0x2869, 0x10);
+    state.e[7] = 0x2869;
+    state.r[11] = 0xB0;
+    try executeBundle(testing.allocator, &state, &.{ 0x18176EF0, 0x41860000 });
+    try testing.expectEqual(@as(u32, 0x10), state.e[7]);
+    try testing.expectEqual(@as(u32, 0xAF), state.e[12]);
+}
+
+test "AAC 0x176E: R1 <- 0x2A70, e12 + 1 (1438, 1442, mk219, mk227)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[12] = 0x10C0;
     try executeBundle(testing.allocator, &state, &.{ 0x40054E0F, 0xA25E0961 });
     try testing.expectEqual(@as(u32, 0x2A70), state.r[1]);
-    try testing.expectEqual(@as(u32, 0x10C0), state.e[12]);
+    try testing.expectEqual(@as(u32, 0x10C1), state.e[12]);
 }
 
 test "AAC 0x1777: e12 + 1; 0xB1B loops on itself (1436, 1437, mk224)" {
@@ -12267,8 +12288,10 @@ test "AAC 0x1773 .. 0x1786: the 0x1762 fall-through (1424 - 1428, mk215, mk216)"
     try testing.expectEqual(@as(u8, 0), state.p[2]);
     try testing.expectEqual(@as(?i32, -0xCC4), state.pending_jmp_offset);
     state.pending_jmp_offset = null;
+    state.r[11] = 0xB0;
+    state.e[7] = 4;
     try executeBundle(testing.allocator, &state, &.{0x42ED60E7});
-    try testing.expectEqual(@as(u32, 0x21), state.r[11]);
+    try testing.expectEqual(@as(u32, 0xB4), state.r[11]);
 }
 
 test "AAC 0xAA4: p1 <- (new e11 > 0) (1429, mk217)" {
