@@ -9973,12 +9973,12 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.e[5] = (state.e[5] +% 1) & 0xFFFF;
         state.setA(7, (bundle[0] >> 5) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x00200019, 0x12543003, 0x3ECC0330, 0x0A030000 })) {
-        // 1479: s1 <- y8(e5), e3 -= 1, e5 += 1, A6 += 1, p7 <- (Y:[e5] != 0) (p7 set from p all 0
-        // with Y planted; the condition is inferred from 0x144A's, OPEN).
+        // 1479: s1 <- y8(e5), e3 -= 1, e5 += 1, A6 += 1, p7 <- (new e3 > 0), signed 16-bit (1622,
+        // kits 481, 482: any Y:[e5] gave p7 1; e3 1 / 0 / 0x8001 gave 0, 0x8000 gave 1).
         const y = (state.getY(state.e[5]) orelse 0) & 0xFFFF;
         s[1] = (y << 8) & M24;
-        state.p[7] = @intFromBool(y != 0);
         state.e[3] = (state.e[3] -% 1) & 0xFFFF;
+        state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[3])))) > 0);
         state.e[5] = (state.e[5] +% 1) & 0xFFFF;
         incA1613(state, 6);
     } else if (wordsEq(bundle, &.{ 0x8040200F, 0xA3708019 })) {
