@@ -2661,6 +2661,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             return;
         }
         if (s1_class16 == 0 and s2_class == 0 and (head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF != 0) return x16Jump(state, bundle);
+        // 1573: the offset-0 form with an X load into s<head[24:21]> (a 3-bundle loop with its
+        // two delay slots).
+        if (s1_class16 == 0 and s2_class == 0 and (head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF == 0 and (head >> 21) & 0xF != 0 and bundle[1] & 0xFFFFFF == 0x005000 and bundle[2] & 0xFFFFFF0F == 8) return x16Jump(state, bundle);
         if (s1_class16 == 0 and s2_class == 0 and (bundle[2] >> 12) & 1 == 1) return execX16Sh(state, bundle);
         if (bundle[0] == 0x00200016 and bundle[1] == 0x42046001 and bundle[2] == 0x40000080) return execX16XsA(state, bundle);
         if (s2_class == 0b010 and (s1_class16 == 0 or (bundle[1] >> 24) & 1 == 1)) return execX16Xs(state, bundle);
@@ -5292,7 +5295,16 @@ fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 /// p<S1[8:5]> (+ 0x5F on p2 measured).  Measured with no s dest (head[24:21], S1[11:8] = 0):
 /// other slots refused.
 fn x16Jump(state: *State, bundle: []const u32) RunError!void {
-    if ((bundle[0] >> 21) & 0xF != 0 or (bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
+    if ((bundle[1] >> 8) & 0xF != 0) return RunError.UnknownForm;
+    // 1573 (kits 417, 418, ck42): with head[24:21] != 0 it loads s<head[24:21]> <- X:[A<S2[7:4]>]
+    // beside the jump (AAC 0xC2B's 00200016 04005000 000000a8: s1 <- X:[A10], jump on p4;
+    // 0xC45's 00200016 03005000 00000088: s1 <- X:[A8], on p3; 0x7A0 / 0x780 from 402's X).
+    // Measured with S2[3:0] = 8 and an offset of 0 only; other S2 low bits refused.
+    const ld_s: u32 = (bundle[0] >> 21) & 0xF;
+    if (ld_s != 0) {
+        if (bundle[2] & 0xF != 8) return RunError.UnknownForm;
+        state.s[ld_s] = (state.getX(state.readA((bundle[2] >> 4) & 0xF)) orelse 0) & M24;
+    }
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
     // 1271, 1279, 1294: the predicate is p<S1[27:24]>, or p<S1[6:3]> when that field is 0 (p0
     // always): 00008496 0b000006 00003c00 is taken iff p11, 44029556 0a100058 0000be00 iff p10
