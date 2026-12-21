@@ -831,9 +831,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // cleared a preset 1).  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x18000019, 0x00045000, 0x00000008, 0x27A00000 }))
         state.p[8] = @intFromBool(state.r[12] & 0xFFFF != 0);
-    // 1485 (mk329, mk330): AAC 0xC02's 00000003 00000000 0798e000 1860000c 0002c000 00200120 sets
-    // p7 (from all p clear, on gen.py seeds and on zero seeds); no other p moves.
-    if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 })) state.p[7] = 1;
     // 1486 (mk329, mk331): AAC 0xC08's 9c029c95 30004219 writes p8 <- p8 | p3 (p3 alone set gave
     // p3 1, p8 1; p8 alone left p3 0).  Only that word.
     if (std.mem.eql(u32, bundle, &.{ 0x9C029C95, 0x30004219 })) state.p[8] |= state.p[3];
@@ -978,6 +975,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const w10c1_y: ?u32 = if (std.mem.eql(u32, bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) (state.getY(state.e[5]) orelse 0) & 0xFFFF else null;
     defer if (w10c1_y) |v| {
         state.e[2] = v;
+    };
+    // 1485 (mk329, mk330), 1570 (kits 415, 416): AAC 0xC02's 00000003 00000000 0798e000 1860000c
+    // 0002c000 00200120 writes p7 <- (old A12 != 1): 0 for A12 = 1 alone among 0, 2-5, 7, 8, 0x11,
+    // 0x101, 0xC00, 0xC01, 0x880, 0x881, 0x7FFF-0x8001, 0xFFFE, 0xFFFF; X:[A12] and R12 do not
+    // move it.  Its A fn w2[26:22] = 30 is x - i on x03.agu (1225), so i = 1 (inferred); no
+    // other p moves.  Only that word.
+    const c02_p7: ?u8 = if (std.mem.eql(u32, bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 }))
+        @intFromBool(state.readA(12) & 0xFFFF != 1)
+    else
+        null;
+    defer if (c02_p7) |v| {
+        state.p[7] = v;
     };
     // 1500 (mk342 - mk344): AAC 0xEE4's x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020
     // loads Y:[e4] into s7 (sign-extended), R4 and A4 (16 bits) and sets p8 (only e4 of e1..e15

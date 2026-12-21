@@ -4195,6 +4195,18 @@ test "AAC 0x10C1 loads e2 from Y:[e5] (1568)" {
     try testing.expectEqual(@as(u32, 0x550), st.e[2]);
 }
 
+test "AAC 0xC02 clears p7 when the old A12 is 1 (1570)" {
+    const w = [_]u32{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 };
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 1);
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+    st.setA(12, 2);
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

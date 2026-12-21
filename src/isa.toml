@@ -475,6 +475,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0xF1C (1567, kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2]; word-scoped.
 # AAC 0x10C1 (1568, kit 414): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5]; word-scoped.
 # x02 multiply p (1569, kits 360/365/413, ck37/38): with 1566's multiply, p<w2[16:13]> <- (product != 0) in place of mode 1's fn-0 1 (0xF07 p7: 1 in all kit rows, 0 on the route's zero product).
+# AAC 0xC02 (1570, kits 415, 416; refines 1485): p7 <- (old A12 != 1), 1 is the only clearing value of 18; fn 30 = x - i suggests i = 1 (inferred); word-scoped.
 # 1509 refined (1550, kit 399, ck31): AAC 0xD69's 00000010 ba040200 writes p1 <- (e13 != 0), not 1; word-scoped (S1[12:9] != 0 in other bccs without one), e13 vs R13 OPEN.
 # x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (AAC 0xE06 e10 <- 0x274A), 860's form.
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (AAC 0xD66) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (0xE0B) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.
