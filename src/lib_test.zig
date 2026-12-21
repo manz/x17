@@ -6569,8 +6569,9 @@ test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (f
         try testing.expectEqual(c[2], st.s[2]);
         try testing.expectEqual(@as(u32, 0xAB00), st.s[9]);
     }
-    // own-x16y1 (own-x16y with S1[12:9] = 1, silicon 3 of 3): the slot writes s1 = 0x5F00, the product still
-    // reads the old s1.
+    // own-x16y1 (own-x16y with S1[12:9] = 1, silicon 3 of 3): the slot writes s1 = Y << 8, the product still
+    // reads the old s1.  own-x16y1 read 0x5F00; kit 475 (AAC 0x1481, this word, 24-bit readback) gave
+    // 0x0A0500 from Y = 0x0A05, so 0x5F00 was the low 16 bits of 0x125F00 (1616).
     var st = emu.State{};
     defer st.deinit(gpa);
     st.e[5] = 0x710;
@@ -6579,7 +6580,7 @@ test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (f
     st.s[2] = 0x4000;
     _ = try emu.runFrom(gpa, &st, &.{ 0x50000016, 0x8941a202, 0xa0a00148, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0x20), st.s[2]);
-    try testing.expectEqual(@as(u32, 0x5F00), st.s[1]);
+    try testing.expectEqual(@as(u32, 0x125F00), st.s[1]);
     // Slot dest = product dest s2: unmeasured.
     var o = emu.State{};
     defer o.deinit(gpa);

@@ -1069,6 +1069,22 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x18E00019_08028003,
+        0x40800010_61640000,
+        0xC0800019_09C28001,
+        0x50000016_8941A202,
+        0x42400019_08028000,
+        0x00202019_00345003,
+        0x30100019_A6213500,
+        0x8001DFF6_00040003,
+        0x98A80019_00004500,
+        0x00000002_2000A118,
+        0x00000003_0000A118,
+        0x8040200F_A3708019,
+        0x00200019_12543003,
+        0x9C01A038_02570103,
+        0x070081C3_00000128,
+        0x0040000F_A1008000,
         0x000009C2_80000028,
         0x1E000019_40048472,
         0x080711F7_D802A011,
@@ -1667,7 +1683,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // frames, p all 0 / 1, no jump, no p written.  "y8(e)" is Y:[e] << 8 at 24 bits (1606) and
     // "mul(a, b)" the low 24 bits of 2ab (the seeds' products fit; signed operands, and which bits a
     // wide product keeps, are OPEN).  e1 and stores are unseen by the kit.
-    if (full) if (aac1610(state, bundle) or aac1611(state, bundle) or aac1613(state, bundle)) return;
+    if (full) if (aac1610(state, bundle) or aac1611(state, bundle) or aac1613(state, bundle) or aac1616(state, bundle)) return;
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
@@ -9898,8 +9914,85 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0x000009C2, 0x80000028, 0x00040000, 0x00200000, 0x20103040, 0x80060680 })) {
         // 1D6F (kit 472): e5 <- s8, A2 <- s8, s8 <- 1 (every seed frame; the generic's R4 <- s8 is right).
         return .{ .s = 8, .sv = 1, .a = 2, .av = s[8] & 0xFFFF, .e = 5, .ev = s[8] & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x98A80019, 0x00004500, 0x0840220A, 0x80000000 })) {
+        // 1457 (1616, kit 476): e1 <- R3 + 0x1500.
+        return .{ .e = 1, .ev = (state.r[3] +% 0x1500) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x8001DFF6, 0x00040003, 0xC0050424 })) {
+        // 145D (1616): A7 <- #head[20:5] (0xEFF).
+        return .{ .a = 7, .av = (bundle[0] >> 5) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x30100019, 0xA6213500, 0x11803000, 0x4B508001 })) {
+        // 1466 (1616): s2 <- y8(e5) (the generic kept Y[7:0]).
+        return .{ .s = 2, .sv = y8_1610(state, state.e[5]) };
+    } else if (wordsEq(bundle, &.{ 0x00202019, 0x00345003, 0x014E0000, 0x00030002 })) {
+        // 146A (1616): A6 += 1.
+        return .{ .a = 6, .av = x.inc(state, 6) };
+    } else if (wordsEq(bundle, &.{ 0x42400019, 0x08028000, 0x00003000, 0x61508001 })) {
+        // 147D (1616): s2 <- X:[A1] (before its A1 -= 2).
+        return .{ .s = 2, .sv = x.ld(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x50000016, 0x8941A202, 0xA0A00148 })) {
+        // 1481 (1616): s1 <- y8(e5), e5 += 1.
+        return .{ .s = 1, .sv = y8_1610(state, state.e[5]), .e = 5, .ev = (state.e[5] +% 1) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0xC0800019, 0x09C28001, 0x00003000, 0x60538001 })) {
+        // 14A7 (1616): s4 <- X:[A7], A7 += 2.
+        return .{ .s = 4, .sv = x.ld(state, 7), .a = 7, .av = (state.readA(7) +% 2) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x40800010, 0x61640000 })) {
+        // 14B1 (1616): s4 <- X:[A1].
+        return .{ .s = 4, .sv = x.ld(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x18E00019, 0x08028003, 0x00003000, 0x61560001 })) {
+        // 14CB (1616): s7 <- X:[A12] (before its A12 -= 2).
+        return .{ .s = 7, .sv = x.ld(state, 12) };
     }
     return null;
+}
+
+/// 1616 (kits 475, 476): AAC 0x145B, 0x1460, 0x1475, 0x1479, 0x1490, 0x1495 and 0x14AB, word-exact,
+/// operands read first, under kit 463's A / B frames and kit 471's one-bit seeds; y8 is 1610's.
+/// True when the bundle was one of them.
+fn aac1616(state: *State, bundle: []const u32) bool {
+    const s = &state.s;
+    if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
+        // 145B: s2 <- y8(e1).
+        s[2] = y8_1610(state, state.e[1]);
+    } else if (wordsEq(bundle, &.{ 0x070081C3, 0x00000128, 0x014C0000, 0x08001004, 0x04000000, 0x00100100 })) {
+        // 1460: s1 <- -s1, e5 <- e1 + 1, A4 <- A4 + 0x200, A6 <- A4.
+        const a4 = state.readA(4);
+        s[1] = neg1610(s[1]);
+        state.e[5] = (state.e[1] +% 1) & 0xFFFF;
+        state.setA(4, (a4 +% 0x200) & 0xFFFF);
+        state.setA(6, a4);
+    } else if (wordsEq(bundle, &.{ 0x9C01A038, 0x02570103, 0x00910330, 0xEA000000 })) {
+        // 1475: s1 <- -s1, e3 -= 1, e5 += 1, A7 <- #head[20:5] (0xD01).
+        s[1] = neg1610(s[1]);
+        state.e[3] = (state.e[3] -% 1) & 0xFFFF;
+        state.e[5] = (state.e[5] +% 1) & 0xFFFF;
+        state.setA(7, (bundle[0] >> 5) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x00200019, 0x12543003, 0x3ECC0330, 0x0A030000 })) {
+        // 1479: s1 <- y8(e5), e3 -= 1, e5 += 1, A6 += 1, p7 <- (Y:[e5] != 0) (p7 set from p all 0
+        // with Y planted; the condition is inferred from 0x144A's, OPEN).
+        const y = (state.getY(state.e[5]) orelse 0) & 0xFFFF;
+        s[1] = (y << 8) & M24;
+        state.p[7] = @intFromBool(y != 0);
+        state.e[3] = (state.e[3] -% 1) & 0xFFFF;
+        state.e[5] = (state.e[5] +% 1) & 0xFFFF;
+        incA1613(state, 6);
+    } else if (wordsEq(bundle, &.{ 0x8040200F, 0xA3708019 })) {
+        // 1490: s2 <- y8(e1), e3 <- 0x100.
+        s[2] = y8_1610(state, state.e[1]);
+        state.e[3] = 0x100;
+    } else if (wordsEq(bundle, &.{ 0x00000003, 0x0000A118, 0x01400224, 0x89801C07, 0x00041810, 0x00300100 })) {
+        // 1495: s1 <- 0, s2 <- y8(e1), e3 <- e1 + 1, A7 += 2.
+        s[2] = y8_1610(state, state.e[1]);
+        s[1] = 0;
+        state.e[3] = (state.e[1] +% 1) & 0xFFFF;
+        state.setA(7, (state.readA(7) +% 2) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x00000002, 0x2000A118, 0x00080284, 0x18000004, 0x00081810, 0x00001E00 })) {
+        // 14AB: s1 <- 0, s2 <- y8(e3), e3 += 1, A4 += 1.
+        s[2] = y8_1610(state, state.e[3]);
+        s[1] = 0;
+        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
+        incA1613(state, 4);
+    } else return false;
+    return true;
 }
 
 fn sx16To24(v: u32) u32 {
