@@ -6575,8 +6575,12 @@ fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const x: u32 = state.e[(w3 >> 25) & 0xF];
     const y: u32 = state.e[((w2 & 3) << 2) | ((w1 >> 30) & 3)];
     const f: u32 = (w1 >> 26) & 0xF;
+    // 1539 (census t1): fn 6 on this table is x + R<w3[14:11]>: AAC 0xCA2's 00400018 19c28000
+    // 0002a500 0e003800 wrote e7 <- e7 + R7 under both seed sets (x alone where R reads 0).
+    const ry: u32 = state.r[(w3 >> 11) & 0xF];
     const eop: u32 = (if ((w2 >> 15) & 1 == 1) switch (f) {
-        0, 6, 7, 13 => x,
+        6 => x +% ry,
+        0, 7, 13 => x,
         2 => x +% 1,
         3 => 1,
         4 => x -% 1,
