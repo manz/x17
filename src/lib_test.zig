@@ -11778,6 +11778,16 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xC91: x12 with S[20] set and S[19] clear sets p4 (1538)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[9] = 0x10BA;
+    st.setA(7, 1);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1FA4F332, 0x28100000 });
+    try testing.expectEqual(@as(u8, 1), st.p[4]);
+    try testing.expectEqual(@as(u32, 0x10BB), st.e[9]);
+}
+
 test "AAC 0xC65: x03 stores s3 at Y:[e4] with w5[20] set (1536, mk386)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

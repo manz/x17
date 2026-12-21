@@ -2375,8 +2375,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             // 236c8672 p3, 23a00032 p1 clear under conds 31, 27, 29).
             const tst_p: u32 = if ((bundle[1] >> 19) & 1 == 1) (bundle[1] >> 25) & 0xF else 0;
             const cond = tst_p != 0 and tstCondOf(state, bundle);
+            // 1538 (census t1, ck22): S[20] = 1 with S[19] = 0 sets p<S[28:25]> to 1: AAC 0xC91's
+            // 1fa4f332 28100000 set p4 under both seed sets (its cond 29 on A7 is false there and
+            // on the route).  Constant 1 vs NOT cond is OPEN (mk389).
+            const set_p: u32 = if ((bundle[1] >> 19) & 3 == 2) (bundle[1] >> 25) & 0xF else 0;
             try execX12Agu(gpa, state, bundle);
             if (tst_p != 0) state.p[tst_p] = @intFromBool(cond);
+            if (set_p != 0) state.p[set_p] = 1;
             return;
         }
         // S class 111 runs as 101 (fact 551).
