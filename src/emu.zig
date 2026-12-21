@@ -3584,7 +3584,9 @@ fn walkOp(op: u32, sv: u32) RunError!u32 {
 fn x03YStore(state: *const State, bundle: []const u32) ?YWrite {
     const w5 = bundle[5];
     if (bundle[0] & 1 == 0 or (w5 >> 13) & 1 == 0 or (w5 >> 21) & 1 == 0) return null;
-    if ((w5 >> 20) & 1 == 1 or (bundle[3] >> 19) & 0xF != 0) return null;
+    // 1536 (mk385, mk386): w5[20] = 1 stores too: AAC 0xC65's c0000003 .. a2800007 00004002 003ce600
+    // put s3 at Y:[e4] (both seed sets, s3 0x4321 at 0x1040; route Y:[0x13C8] <- 8).
+    if ((bundle[3] >> 19) & 0xF != 0) return null;
     return .{ .addr = state.e[(bundle[3] >> 27) & 0xF], .value = state.s[(w5 >> 9) & 0xF] & 0xFFFF };
 }
 
