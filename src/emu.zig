@@ -283,6 +283,8 @@ pub const State = struct {
     end_pending: bool = false,
     /// 1618 (kit 477): AAC 0x146E / 0x1492's END lets 18 bundles run, not 759's two.
     end_long: bool = false,
+    /// 1623: 0x1487 / 0x14A1's jr outcome this bundle, read inside a long END's shadow.
+    shadow_jr: enum { none, taken, not_taken } = .none,
     /// Set by 0x00 control 0x08 / 0x0D (315, 768, 769): the next arm is abnormal (OPEN).
     next_arm_parks: bool = false,
     /// Set by a yield, a halt within an armed halt deadline (fact 1196; every armer of 484): the syllable
@@ -10030,6 +10032,7 @@ fn aac1616(state: *State, bundle: []const u32) bool {
 
 /// 1619 (kit 478): AAC 0x1487 / 0x14A1 jump q + sx11(w1[28:18]) on p7 alone.
 fn jump1619(state: *State, bundle: []const u32) void {
+    state.shadow_jr = if (state.p[7] == 0) .not_taken else .taken;
     if (state.p[7] == 0) return;
     const f: u32 = (bundle[1] >> 18) & 0x7FF;
     state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
@@ -11147,6 +11150,9 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     var shadow: ?u8 = null;
     // Inside x17.ms 010's shadow a Y store is lost or misaddressed (fact 465): refused.
     var wedge_shadow = false;
+    // 1618, 1620, 1623 (kits 477, 480, 482, 483): a long END stops fetch 27 syllables past
+    // its last one; the bundles that fit run.  Null outside such a shadow.
+    var long_limit: ?usize = null;
     // The gap since the latest halt-deadline armer (fact 98, 477, 484), null when none ran.
     var since_armer: ?DeadlineGap = null;
     const lane0: usize = state.cur_lane;
@@ -11189,6 +11195,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             if (second == null or !stSecond(second.?)) len = 1;
         }
         if (i + len > p_len) return RunError.UnknownBundleLength;
+        if (long_limit) |lim| if (i + len > lim) return bundles_run;
         const direct = stock and i + len <= syllables.len and state.p_patches.count() == 0;
         const slice = if (direct) syllables[i .. i + len] else blk: {
             for (0..len) |k| pbuf[k] = try state.syllableAt(syllables, i + k) orelse return RunError.UnknownBundleLength;
@@ -11273,20 +11280,38 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         }
         i += len + state.skip_after;
         state.skip_after = 0;
+        if (long_limit != null) {
+            // 1623 (kit 483): inside the shadow a not-taken x03 jr cancels the stop and the
+            // program runs on; a taken one runs its two delay bundles and resumes 24 syllables
+            // past its target (q + off + 24; -14 and -6 measured), fetch still bounded.
+            const jr = state.shadow_jr;
+            state.shadow_jr = .none;
+            if (jr == .not_taken) {
+                long_limit = null;
+                state.halted = false;
+            } else if (jr == .taken) {
+                if (state.pending_jmp_offset) |*off| off.* += 24;
+            }
+            if (state.end_pending and state.end_long) {
+                // 1620 (kit 480): a nested long END bounds fetch at 24 past its own end.
+                state.end_pending = false;
+                state.end_long = false;
+                if (long_limit != null) long_limit = i + 24 else {
+                    state.halted = true;
+                    long_limit = i + 27;
+                }
+                continue;
+            }
+            if (isHaltBundle(slice) or state.end_pending or state.stop_pending or state.wedge_pending) {
+                if (long_limit != null) return RunError.UnknownForm;
+            }
+        } else state.shadow_jr = .none;
         // The stop has a shadow (fact 72): an ldi and a st + wr after it
         // still run and the next pair does not; two bundles, exact count OPEN.
         if (shadow) |*n| {
             if (n.* == 0 and wedge_shadow and state.resume_after_wait) {
                 wedge_shadow = false;
                 shadow = null;
-                continue;
-            }
-            if (state.end_pending and state.end_long) {
-                // 1620 (kit 480): a long END inside a long END's shadow restarts it: 17 more
-                // bundles after the nested END (8 st pairs ran, a 9th did not; 16 vs 17 OPEN).
-                state.end_pending = false;
-                state.end_long = false;
-                n.* = 16;
                 continue;
             }
             if (n.* == 0) return bundles_run + 1;
@@ -11321,8 +11346,12 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             state.end_pending = false;
             if (state.jump_delay > 0) return RunError.UnknownForm;
             state.halted = true;
-            shadow = if (state.end_long) 17 else 1;
-            state.end_long = false;
+            if (state.end_long) {
+                state.end_long = false;
+                long_limit = i + 27;
+                continue;
+            }
+            shadow = 1;
             continue;
         }
         if (state.wedge_pending) {

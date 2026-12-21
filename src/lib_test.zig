@@ -12808,7 +12808,7 @@ test "AAC 0xE09 sets p11, 0xEC8 sets p6 with kit 365's R2 (1515, 1557)" {
     try testing.expectEqual(@as(u8, 1), st.p[6]);
 }
 
-test "AAC 0x146E's END lets 18 bundles run (fact 1618, kit 477)" {
+test "AAC 0x146E's END stops fetch 27 syllables past it (facts 1618, 1623, kits 477, 483)" {
     const gpa = testing.allocator;
     var prog: [7 + 2 + 40]u32 = undefined;
     const end = [_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 };
@@ -12821,10 +12821,11 @@ test "AAC 0x146E's END lets 18 bundles run (fact 1618, kit 477)" {
     defer st.deinit(gpa);
     _ = try emu.runFrom(gpa, &st, prog[0 .. 7 + 40], 0, 64);
     try testing.expect(st.halted);
-    try testing.expectEqual(@as(u32, 9), st.e[1]);
+    // 13 two-syllable pairs and one more lde fit in 27.
+    try testing.expectEqual(@as(u32, 14), st.e[1]);
 }
 
-test "AAC 0x1492's END inside 0x146E's shadow restarts it (fact 1620, kit 480)" {
+test "AAC 0x1492's END inside 0x146E's shadow moves the stop 24 past it (fact 1620, kit 480)" {
     const gpa = testing.allocator;
     var prog: [7 + 3 + 40]u32 = undefined;
     @memcpy(prog[0..7], &[_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 });
@@ -12837,5 +12838,21 @@ test "AAC 0x1492's END inside 0x146E's shadow restarts it (fact 1620, kit 480)" 
     defer st.deinit(gpa);
     _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
     try testing.expect(st.halted);
-    try testing.expectEqual(@as(u32, 9), st.e[1]);
+    // 12 two-syllable pairs fit in 24.
+    try testing.expectEqual(@as(u32, 12), st.e[1]);
+}
+
+test "a not-taken AAC 0x1487 inside an END's shadow cancels the stop (fact 1623, kit 483)" {
+    const gpa = testing.allocator;
+    var prog: [7 + 6 + 60]u32 = undefined;
+    @memcpy(prog[0..7], &[_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 });
+    @memcpy(prog[7..13], &[_]u32{ 0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102 });
+    for (0..30) |k| {
+        prog[13 + 2 * k] = 0x44000006 | @as(u32, @intCast(k + 1)) << 5; // lde e1, #k+1
+        prog[14 + 2 * k] = 0x40000005;
+    }
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = emu.runFrom(gpa, &st, &prog, 0, 200) catch {};
+    try testing.expectEqual(@as(u32, 30), st.e[1]);
 }
