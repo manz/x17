@@ -62,8 +62,9 @@ pub const State = struct {
     /// bundles (fact 94): the jmp bundle sets delay = 2, the two
     /// following bundles run, then i jumps to `jump_target`.
     jump_delay: u8 = 0,
-    /// 1533 (mk383): a jump issued while another is in flight (in its delay slots) does not
-    /// cancel it: both fire, each after its own slots.  The newer one waits here.
+    /// 1533 (mk383), 1537: a jump issued while another to the same target is in flight (in its
+    /// delay slots) does not cancel it: both fire, each after its own slots.  The newer one
+    /// waits here.  A jump to another target cancels the one in flight.
     jump2_delay: u8 = 0,
     jump2_target: usize = 0,
     /// 1326: 649's A0 latch, the previous bundle's result as a tst of A0 reads it; set only by
@@ -9999,6 +10000,17 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
             state.jump_one_slot = false;
             state.pending_jmp_offset = null;
+            // 1537 (ck21): only a jump to the same target stays live; one to another target is
+            // cancelled, as before 1533 (AAC 0x199F's +0x22 with 0x19A9's +6 in its second slot,
+            // both on p6: silicon ran 0x19AC / 0x19AD, then 0x19AF).
+            const new_target: usize = @intCast(target_i64);
+            if (state.jump2_delay > 0 and state.jump2_target != new_target) state.jump2_delay = 0;
+            const same = state.jump_delay > 0 and state.jump_target == new_target;
+            if (state.jump_delay > 0 and !same) {
+                state.jump_target = state.jump2_target;
+                state.jump_delay = state.jump2_delay;
+                state.jump2_delay = 0;
+            }
             if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.call_pending_moves) {
                 // The live jumps age by this bundle; the new one queues behind them.
                 if (state.jump2_delay > 0) state.jump2_delay -= 1;
@@ -12478,6 +12490,26 @@ test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)
         try testing.expectEqual(@as(u32, 0x271), state.a[7]);
         try testing.expectEqual(@as(u32, 8), state.s[3]);
     }
+}
+
+test "a jump to another target in a delay slot cancels the one in flight: AAC 0x199F (1537)" {
+    const halt = try asm_mod.assembleOne("x17.halt");
+    var buf: [48]u32 = @splat(0x40000005);
+    @memcpy(buf[0..3], &[_]u32{ 0x800217B6, 0x01180020, 0x80004400 }); // +0x22 on p6
+    @memcpy(buf[3..10], &[_]u32{ 0x00000000, 0x00000040, 0x00000000, 0x20000000, 0x00106020, 0x06000030, 0x00001002 });
+    @memcpy(buf[10..13], &[_]u32{ 0x800216B6, 0x01180020, 0x80000C00 }); // +6 on p6, slot 2
+    buf[13] = (try asm_mod.assembleOne("ldi s3, #1")).slice()[0];
+    buf[14] = (try asm_mod.assembleOne("ldi s5, #1")).slice()[0];
+    @memcpy(buf[16 .. 16 + halt.len], halt.slice());
+    buf[0x22] = (try asm_mod.assembleOne("ldi s4, #1")).slice()[0];
+    @memcpy(buf[0x23 .. 0x23 + halt.len], halt.slice());
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[6] = 1;
+    _ = try runFrom(testing.allocator, &state, &buf, 0, 64);
+    try testing.expectEqual(@as(u32, 1), state.s[3]);
+    try testing.expectEqual(@as(u32, 1), state.s[5]);
+    try testing.expectEqual(@as(u32, 0), state.s[4]);
 }
 
 test "a jump in another's delay slot leaves it live: AAC 0xC65..0xC73 (1533, mk383)" {
