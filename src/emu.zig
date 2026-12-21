@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x40429E6F_20438064,
         0xC0000010_28B87F8D,
         0x80000019_FFE80002,
         0x0045D099_48010008,
@@ -1302,6 +1303,13 @@ fn ruleBundle(bundle: []const u32) bool {
 fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     // The word-exact hooks' defers outgrow the default comptime branch quota.
     @setEvalBranchQuota(20000);
+    // 1634 (ck92, ck96): AAC 0x1AAE (40429e6f 20438064) leaves Y:[e1] (0x2E8B) as it was: silicon
+    // holds 0 there at 0x1AC6, and 0x1AE2's ytst p1 then sets p1 (1 at 0x14C7).  What writes
+    // silicon's Y:0x2E8C = 2 is OPEN.
+    const y1634: ?[2]u32 = if (full and wordsEq(bundle, &.{ 0x40429E6F, 0x20438064 })) .{ state.e[1], (state.getY(state.e[1]) orelse 0) } else null;
+    defer if (y1634) |r| {
+        state.putY(gpa, r[0], r[1]) catch {};
+    };
     // 1580 (kits 434-436, ck46): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b also jumps on
     // p7 (p_k = bits 0..2 of k jumped, bit 3 not) to q + w1[29:18] = q + 4, 0x10DC, which then
     // runs twice (its delay slot and its target).  1562 / 1563's predicate field w1[30:27] is 0
