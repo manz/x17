@@ -470,6 +470,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x19mac (1561, kit 411): w2[24] = 0 writes no e (not 0); w2[28] = 1 gives R<w3[10:7]> <- e<w3[28:25]> + R<w3[14:11]> (not 0).
 # AAC 0xF18 (1562, kits 411, 412): x18 00000018 46a40004 17000a0c a4001004: A8 <- Y:[e2], e2 <- R2 - 0xA, jump on p8 to q + w1[29:18]; word-scoped.
 # AAC 0xF32 (1563, kits 411, 412): x19 10000019 1b880318 00020000 ec000001: R2 <- R2 + e6, jump on p3 to q + w1[29:18]; word-scoped.
+# AAC 0xF07 (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.
 # 1509 refined (1550, kit 399, ck31): AAC 0xD69's 00000010 ba040200 writes p1 <- (e13 != 0), not 1; word-scoped (S1[12:9] != 0 in other bccs without one), e13 vs R13 OPEN.
 # x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (AAC 0xE06 e10 <- 0x274A), 860's form.
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (AAC 0xD66) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (0xE0B) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.

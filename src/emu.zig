@@ -941,6 +941,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (state.p[3] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
         return;
     }
+    // 1565 (kit 365, ck38): AAC 0xF07's x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800
+    // also steps e8 down by one (0x1080 -> 0x107F, 0x900 -> 0x8FF), after the generic handler; its
+    // s1 and e2 loads read unwritten cells there (OPEN).  Only that word.
+    const f07 = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    defer if (f07) {
+        state.e[8] = (state.e[8] -% 1) & 0xFFFF;
+    };
     // 1500 (mk342 - mk344): AAC 0xEE4's x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020
     // loads Y:[e4] into s7 (sign-extended), R4 and A4 (16 bits) and sets p8 (only e4 of e1..e15
     // addressed it; silicon's program read 0x480 from x17's Y:0x14E4 there).  On p6 it jumps to

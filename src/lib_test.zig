@@ -4156,6 +4156,14 @@ test "x02 mode 1 A fn 27 sets p <- (R == 0) (1564)" {
     try testing.expectEqual(@as(u8, 0), st.p[3]);
 }
 
+test "AAC 0xF07 steps e8 down (1565)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x1080;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    try testing.expectEqual(@as(u32, 0x107F), st.e[8]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
