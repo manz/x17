@@ -1069,6 +1069,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x07C00012_22084000,
         0x84A29DB3_62240303,
         0x14402492_A0100001,
         0x80000136_82140000,
@@ -2425,6 +2426,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const e4_1596: u32 = state.e[4];
     defer if (e2_1596) {
         state.e[2] = e4_1596;
+    };
+    // 1598 (kits 454-456): AAC 0x1C63's x12 tst 07c00012 22084000 writes p1 <- (A1 != 0x800),
+    // not 1521's cond 30 on A1 - w1[5:3] = A1 (A1 = 0x800 alone gave 0 of 16 values; A1 unchanged).
+    // Its w1[14] is set where 1521's words have it clear; which field gives 0x800 is OPEN.
+    const p1_1598 = full and (wordsEq(bundle, &.{ 0x07C00012, 0x22084000 }));
+    const a1_1598: u32 = state.readA(1);
+    defer if (p1_1598) {
+        state.p[1] = @intFromBool(a1_1598 & 0xFFFF != 0x800);
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {

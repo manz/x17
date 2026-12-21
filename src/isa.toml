@@ -497,6 +497,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1C2E / 0x1C36 / 0x1C3C / 0x1C43 (1589, kit 444): s15 <- R3 and p3 <- 1; p2 <- 1; s15 <- 0x11C3 (source OPEN) and e1 <- e1 - 0x18 (ck52; or 0x2E8D, OPEN); s15 <- R5.
 # AAC 0x1C43 (1592, kits 449-451): also p3 <- p5 (p5 unchanged); kit 444's frames had p5 = 1.
 # AAC 0x1C6C 84a29db3 62240303 (1595, kit 454): also A7 <- A1.  AAC 0x1C82 14402492 a0100001 (1596): e2 <- e4.  Only those words.
+# AAC 0x1C63 x12 07c00012 22084000 (1598, kits 454-456): p1 <- (A1 != 0x800) (16 A1 values); w1[14] set, field OPEN.  Only that word.
 # AAC 0x1C60 x16 80000136 82140000 40004080 (1594, kit 453): A1 <- A1 + R2 (old), R2 <- 9, e1 <- 9 (ck55, ck58); nothing else, no jump.  Only that word.
 # AAC 0x1C52 (1593, ck56, kit 452): also p2 <- p4 (p4 unchanged).
 # AAC 0x1C52 / 0x1C5B / 0x1C5D (1590, kit 445): 0x1C52 also clears s3; the two bcc leave p1 .. p3 unwritten.
