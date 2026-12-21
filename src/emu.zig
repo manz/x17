@@ -62,6 +62,10 @@ pub const State = struct {
     /// bundles (fact 94): the jmp bundle sets delay = 2, the two
     /// following bundles run, then i jumps to `jump_target`.
     jump_delay: u8 = 0,
+    /// 1533 (mk383): a jump issued while another is in flight (in its delay slots) does not
+    /// cancel it: both fire, each after its own slots.  The newer one waits here.
+    jump2_delay: u8 = 0,
+    jump2_target: usize = 0,
     /// 1326: 649's A0 latch, the previous bundle's result as a tst of A0 reads it; set only by
     /// the words measured to feed it.
     a0_now: u32 = 0,
@@ -1938,10 +1942,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // goes with p3 set is OPEN (1117: outside a kit's loaded P), so play keeps 987's park.
     const is_x00_7 = std.mem.eql(u32, bundle, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 });
     const a7_c5e = (state.readA(7) +% 1) & 0xFFFF;
+    // 1534 (ck17, mk383): that ctl 0x0F transfer is AAC 0xC5E's jump to q + w1[28:18] = 0xC6B on
+    // the old p3 (x03's offset field); with it the route leaves 0xC6B's loop with silicon's A7 = 1
+    // and e5 = 0xFFFD.  The other ctl 0x0F words keep 987's park.
+    const c5e_jump = is_x00_7 and state.p[3] != 0;
     defer if (is_x00_7) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
         state.p[3] = @intFromBool(sx16(state.e[5]) > 0);
         state.setA(7, a7_c5e);
+        if (c5e_jump) state.pending_jmp_offset = 0xD;
     };
     defer if (is_x03_s2) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
@@ -9967,22 +9976,49 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
         // Resolve a pending jmp/br/bcc issued by this bundle.  Target is
         // syllable offset relative to the jump bundle's own start.  TWO
         // delay-slot bundles run before the jump fires (fact 94).
+        //
+        // 1533 (mk383, ck17): a jump issued in another's delay slot leaves that one live.  AAC
+        // 0xC5E / 0xC65 / 0xC6B each jump to 0xC6B from the slot of the one before, so 0xC6B
+        // repeats alone and its slot words 0xC71 / 0xC73 run once, at the exit; entered at
+        // 0xC6B (no jump in flight) both slots run every pass (675, 680).
         if (state.pending_jmp_offset) |off| {
             const target_i64: i64 = @as(i64, @intCast(pc_at_bundle)) + off;
             // A target past the program only matters if the jump fires (948: a halt in the
             // delay slots stops first); it is checked there.
             if (target_i64 < 0) return RunError.UnknownBundleLength;
-            state.jump_target = @intCast(target_i64);
-            state.jump_delay = if (state.jump_one_slot) 1 else 2;
+            const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
             state.jump_one_slot = false;
             state.pending_jmp_offset = null;
-            if (state.jump_no_slot) {
-                state.jump_no_slot = false;
-                state.jump_delay = 0;
-                if (state.jump_target > p_len) return RunError.UnknownBundleLength;
-                i = state.jump_target;
+            if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.call_pending_moves) {
+                // The live jumps age by this bundle; the new one queues behind them.
+                if (state.jump2_delay > 0) state.jump2_delay -= 1;
+                state.jump_delay -= 1;
+                if (state.jump_delay == 0) {
+                    if (state.jump_target > p_len) return RunError.UnknownBundleLength;
+                    i = state.jump_target;
+                    state.jump_target = state.jump2_target;
+                    state.jump_delay = state.jump2_delay;
+                    state.jump2_delay = 0;
+                }
+                if (state.jump_delay == 0) {
+                    state.jump_target = @intCast(target_i64);
+                    state.jump_delay = new_delay;
+                } else if (state.jump2_delay == 0) {
+                    state.jump2_target = @intCast(target_i64);
+                    state.jump2_delay = new_delay;
+                } else return RunError.UnknownForm;
+            } else {
+                state.jump_target = @intCast(target_i64);
+                state.jump_delay = new_delay;
+                if (state.jump_no_slot) {
+                    state.jump_no_slot = false;
+                    state.jump_delay = 0;
+                    if (state.jump_target > p_len) return RunError.UnknownBundleLength;
+                    i = state.jump_target;
+                }
             }
         } else if (state.jump_delay > 0) {
+            if (state.jump2_delay > 0) state.jump2_delay -= 1;
             state.jump_delay -= 1;
             if (state.jump_delay == 0) {
                 if (state.call_pending) {
@@ -9996,6 +10032,11 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 }
                 if (state.jump_target > p_len) return RunError.UnknownBundleLength;
                 i = state.jump_target;
+                if (state.jump2_delay > 0) {
+                    state.jump_target = state.jump2_target;
+                    state.jump_delay = state.jump2_delay;
+                    state.jump2_delay = 0;
+                }
             }
         }
         if (state.rep_arm) |n| {
@@ -12426,6 +12467,42 @@ test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)
         try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[3]);
         try testing.expectEqual(@as(u32, 0x271), state.a[7]);
         try testing.expectEqual(@as(u32, 8), state.s[3]);
+    }
+}
+
+test "a jump in another's delay slot leaves it live: AAC 0xC65..0xC73 (1533, mk383)" {
+    const c65 = [_]u32{ 0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600 };
+    const loop = [_]u32{ 0xC0000003, 0x20000001, 0x180E6000, 0x82800007, 0x00004002, 0x001CC000, 0x20F4A070, 0x406E0000, 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 };
+    const halt = try asm_mod.assembleOne("x17.halt");
+    for ([_]bool{ true, false }) |via_c65| {
+        for ([_]u32{ 1, 2, 3, 5 }) |n| {
+            var state = State{};
+            defer state.deinit(testing.allocator);
+            var buf: [32]u32 = undefined;
+            var len: usize = 0;
+            if (via_c65) {
+                @memcpy(buf[0..6], &c65);
+                len = 6;
+            }
+            @memcpy(buf[len .. len + loop.len], &loop);
+            len += loop.len;
+            @memcpy(buf[len .. len + halt.len], halt.slice());
+            len += halt.len;
+            state.e[5] = n;
+            state.e[3] = 0x12A4;
+            state.r[5] = 0x12A0;
+            state.a[7] = 0x480;
+            for (&state.p) |*p| p.* = 1;
+            try state.putY(testing.allocator, 0x12A4, 1);
+            try state.putY(testing.allocator, 0x12A2, 0x400);
+            try state.putY(testing.allocator, 0x129C, 0xE0);
+            _ = try runFrom(testing.allocator, &state, buf[0..len], 0, 200);
+            // Through 0xC65 the slot pair runs at the first pass and at the exit only.
+            try testing.expectEqual(@as(u32, if (via_c65) 0x400 else 0xE0), state.readA(7));
+            try testing.expectEqual(@as(u32, if (via_c65) 0xFFFE else 0xFFFF), state.e[5]);
+            try testing.expectEqual(@as(u32, 0x129C), state.e[3]);
+            try testing.expectEqual(@as(u32, 0x400), state.r[8]);
+        }
     }
 }
 
