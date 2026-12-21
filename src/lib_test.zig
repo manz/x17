@@ -4073,6 +4073,37 @@ test "AAC 0xEC8 sets p6 on R2 >= 0x400 (1557)" {
     }
 }
 
+test "class-101 agu10r: y is R<h[28:25]>, fn 6 post-modify on S[20] (1559)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    st.r[4] = 0x3004;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xE8600110, 0xAF46000C });
+    try testing.expectEqual(@as(u32, 0x4074), st.e[7]);
+    try testing.expectEqual(@as(u32, 8), st.r[10]);
+    st.e[10] = 0x10A0;
+    st.r[9] = 0x3009;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x12600210, 0xB4F6000C });
+    try testing.expectEqual(@as(u32, 0x40A9), st.r[7]);
+}
+
+test "class-101 agu10r steps e<S[8:5]> down, p<S[12:9]> on > 0 (1559)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[13] = 0x10D0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00600310, 0xA007B1A0 });
+    try testing.expectEqual(@as(u32, 0x10CF), st.e[13]);
+    try testing.expectEqual(@as(u8, 1), st.p[8]);
+}
+
+test "x12 A set's dest adds h[31] (1560)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x82C0A012, 0xA0000000 });
+    try testing.expectEqual(@as(u32, 0x3005), st.readA(1));
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

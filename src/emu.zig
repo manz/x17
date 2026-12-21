@@ -4863,7 +4863,8 @@ fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s = bundle[1];
-    const dest_a: u32 = 2 * (s & 0x7);
+    // 1560 (kit 411): A<2 * S[2:0] + h[31]> (AAC 0xF5F's 82c0a012 a0000000: A1 <- R5).
+    const dest_a: u32 = 2 * (s & 0x7) + (head >> 31);
     const src_r: u32 = (head >> 13) & 0xF;
     // fact 522: S[10:8] = 101 also stores X:[A<S[19:15]>] <- sx24 s<S[7:4]>, the address
     // read before this bundle's A write.  Source index 0 is OPEN (neither s0 nor a constant).
@@ -7018,15 +7019,29 @@ fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (dest_s != 0) state.s[dest_s] = imm;
 
     const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
-    // 1530 (mk382): fn 6 is a post-modify, AAC 0xC16's a4000010 aa46000c (in 0xC15's delay slot)
-    // writes e5 <- e5 + R2 and R2 <- 0 (gen.py and shifted seeds, either p preset).  Whether R2's
-    // 0 is a clear or R<4 * h[28:27]> = R0 is OPEN; only fn 6 with h[28:27] = 0 measured.
-    if (fn_op == 6 and x_idx != 0 and dest_r != 0 and y_base == 0) {
-        state.e[x_idx] = (x_val +% state.r[dest_r]) & 0xFFFF;
-        state.r[dest_r] = 0;
+    // 1559 (kit 411, mk382): y is R<h[28:25]> (0xC16 R2, 0xF4C R4, 0xF7B R9; R<4 * h[28:27]>
+    // read R8 for 0xF7B).
+    _ = y_base;
+    const y_idx: u32 = (head >> 25) & 0xF;
+    // 1530 (mk382), 1559 (kit 411): fn 6 with S[20] = 0 is a post-modify: e<S[28:25]> += y and
+    // R<S[24:21]> <- #h[20:5] (0xC16's a4000010 aa46000c: e5 += R2, R2 <- 0; 0xF4C's e8600110
+    // af46000c: e7 += R4, R10 <- 8).  With S[20] = 1 (0xF7B's 12600210 b4f6000c) the sum lands in
+    // R<S[24:21]> as other fns do.
+    if (fn_op == 6 and x_idx != 0 and dest_r != 0 and (s1 >> 20) & 1 == 0) {
+        state.e[x_idx] = (x_val +% (if (y_idx == 0) 0 else state.r[y_idx])) & 0xFFFF;
+        state.r[dest_r] = imm;
         return;
     }
-    const y_idx: u32 = (4 * y_base) & 0xF;
+    // 1272, 1320, 1559 (kit 411): with no x, no R dest and fn 0, e<S[8:5]> <- e - 1 (0xF45's
+    // 00600310 a007b1a0: e13; 1272's e1, 1320's e11), and p<S[12:9]> <- (new e > 0, s16)
+    // (0xF45: p8 1 from p all 0 with e13 0x10CF / 0x99F).  The p test at 0 and below is OPEN.
+    if (fn_op == 0 and x_idx == 0 and dest_r == 0 and (s1 >> 5) & 0xF != 0) {
+        const ei: u32 = (s1 >> 5) & 0xF;
+        state.e[ei] = (state.e[ei] -% 1) & 0xFFFF;
+        const pd: u32 = (s1 >> 9) & 0xF;
+        if (pd != 0) state.p[pd] = @intFromBool(sx16(state.e[ei]) > 0);
+        return;
+    }
     const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
     const v = try agu10Eval(fn_op, x_val, y_val);
     if (dest_r != 0) state.r[dest_r] = v;
