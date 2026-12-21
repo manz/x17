@@ -9995,10 +9995,13 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         s[2] = y8_1610(state, state.e[1]);
         state.e[3] = 0x100;
     } else if (wordsEq(bundle, &.{ 0x00000003, 0x0000A118, 0x01400224, 0x89801C07, 0x00041810, 0x00300100 })) {
-        // 1495: s1 <- 0, s2 <- y8(e1), e3 <- e1 + 1, A7 += 2.
+        // 1495: s1 <- 0, s2 <- y8(e1), e3 <- e1 + 1, A7 += 2; 1628 (kit 487, ck89): also
+        // e1 <- old e3 - 1, the loop count of 0x149B (passes = old e3 - 1 whatever e1 was).
         s[2] = y8_1610(state, state.e[1]);
         s[1] = 0;
-        state.e[3] = (state.e[1] +% 1) & 0xFFFF;
+        const e1_1495 = state.e[1];
+        state.e[1] = (state.e[3] -% 1) & 0xFFFF;
+        state.e[3] = (e1_1495 +% 1) & 0xFFFF;
         state.setA(7, (state.readA(7) +% 2) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x2000A118, 0x00080284, 0x18000004, 0x00081810, 0x00001E00 })) {
         // 14AB: s1 <- 0, s2 <- y8(e3), e3 += 1, A4 += 1.
