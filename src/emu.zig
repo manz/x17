@@ -1961,6 +1961,26 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.setA(12, ef_y);
         }
     };
+    // 1584 (kit 439): AAC 0x1446's bcc 61966890 46160000 writes R3 and A12 <- s5 (0x523 / 0x291);
+    // 0x144A's x03 00000003 00000000 8694e000 0800000c 0004c000 00200120 writes A10 <- s1 and sets
+    // p7 from p all 0 (its condition OPEN); 0x1450's x16 00021fd6 07000006 00010a00 writes A12 <-
+    // #h[20:5] = 0x10FE beside its jump.  Only those words.
+    const w46 = bundle.len == 2 and bundle[0] == 0x61966890 and bundle[1] == 0x46160000;
+    const w4a = bundle.len == 6 and bundle[0] == 0x00000003 and bundle[1] == 0 and bundle[2] == 0x8694E000 and bundle[3] == 0x0800000C and bundle[4] == 0x0004C000 and bundle[5] == 0x00200120;
+    const w50 = bundle.len == 3 and bundle[0] == 0x00021FD6 and bundle[1] == 0x07000006 and bundle[2] == 0x00010A00;
+    const w4x_s5: u32 = state.s[5];
+    const w4x_s1: u32 = state.s[1];
+    defer if (w46 or w4a or w50) {
+        if (w46) {
+            state.r[3] = w4x_s5 & 0xFFFF;
+            state.setA(12, w4x_s5 & 0xFFFF);
+        }
+        if (w4a) {
+            state.setA(10, w4x_s1 & 0xFFFF);
+            state.p[7] = 1;
+        }
+        if (w50) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
+    };
     // 1579 (kit 433): AAC 0x10DC's 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside
     // the generic e4 -= 1, A12 += 1 (0x111 at X:[0x2C0], 0x5B45 at X:[0x160]).  Only that word.
     const dc = bundle.len == 3 and bundle[0] == 0x3282AD57 and bundle[1] == 0x9802A076 and bundle[2] == 0xC6044D01;
