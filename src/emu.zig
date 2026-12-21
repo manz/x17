@@ -11290,7 +11290,13 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 long_limit = null;
                 state.halted = false;
             } else if (jr == .taken) {
-                if (state.pending_jmp_offset) |*off| off.* += 24;
+                // 1624 (kits 482, 483 against pkt_k1 / mk89): fetch has stopped at the limit and
+                // a 24-syllable ring holds [limit - 24, limit); a target still in it is jumped to,
+                // an older one lands on its slot's newer occupant, target + 24.
+                if (state.pending_jmp_offset) |*off| {
+                    const t: i64 = @as(i64, @intCast(pc_at_bundle)) + off.*;
+                    if (t < @as(i64, @intCast(long_limit.?)) - 24) off.* += 24;
+                }
             }
             if (state.end_pending and state.end_long) {
                 // 1620 (kit 480): a nested long END bounds fetch at 24 past its own end.
