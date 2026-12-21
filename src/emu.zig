@@ -955,8 +955,12 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const y: i64 = if (ys == 0) 0 else sx24(state.s[ys]);
         break :blk @as(u32, @truncate(@as(u64, @bitCast(x * y)))) & 0xFFFF;
     } else null;
+    // 1569 (kits 360, 365, 413, ck37, ck38): its p<w2[16:13]> is (product != 0), not 1: every kit
+    // row (nonzero s5 * s3) set 0xF07's p7, the route's zero product left it 0 at 0xF10 and 0xF16.
     defer if (x02_mul) |v| {
         state.e[(bundle[1] >> 3) & 0xF] = v;
+        const pd: u32 = (bundle[2] >> 13) & 0xF;
+        if (pd != 0) state.p[pd] = @intFromBool(v != 0);
     };
     defer if (f07) {
         state.e[8] = (state.e[8] -% 1) & 0xFFFF;
@@ -966,6 +970,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // Only that word.
     const f1c_y: ?u32 = if (std.mem.eql(u32, bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 })) (state.getY(state.e[2]) orelse 0) & 0xFFFF else null;
     defer if (f1c_y) |v| {
+        state.e[2] = v;
+    };
+    // 1568 (kit 414, ck38): AAC 0x10C1's x17 00000017 00028039 61915008 also loads e2 <- Y:[e5]
+    // (0x550 from Y:[0x500] with 402's presets, R 0 / 0x100; the route's 0x400 at 0x10C4), after
+    // the generic handler.  Only that word.
+    const w10c1_y: ?u32 = if (std.mem.eql(u32, bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) (state.getY(state.e[5]) orelse 0) & 0xFFFF else null;
+    defer if (w10c1_y) |v| {
         state.e[2] = v;
     };
     // 1500 (mk342 - mk344): AAC 0xEE4's x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020
