@@ -62,9 +62,9 @@ pub const State = struct {
     /// bundles (fact 94): the jmp bundle sets delay = 2, the two
     /// following bundles run, then i jumps to `jump_target`.
     jump_delay: u8 = 0,
-    /// 1533 (mk383), 1537: a jump issued while another to the same target is in flight (in its
+    /// 1533 (mk383), 1591 (kits 446, 447): a jump issued while another is in flight (in its
     /// delay slots) does not cancel it: both fire, each after its own slots.  The newer one
-    /// waits here.  A jump to another target cancels the one in flight.
+    /// waits here.
     jump2_delay: u8 = 0,
     jump2_target: usize = 0,
     /// 1326: 649's A0 latch, the previous bundle's result as a tst of A0 reads it; set only by
@@ -10399,17 +10399,10 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
             state.jump_one_slot = false;
             state.pending_jmp_offset = null;
-            // 1537 (ck21): only a jump to the same target stays live; one to another target is
-            // cancelled, as before 1533 (AAC 0x199F's +0x22 with 0x19A9's +6 in its second slot,
-            // both on p6: silicon ran 0x19AC / 0x19AD, then 0x19AF).
-            const new_target: usize = @intCast(target_i64);
-            if (state.jump2_delay > 0 and state.jump2_target != new_target) state.jump2_delay = 0;
-            const same = state.jump_delay > 0 and state.jump_target == new_target;
-            if (state.jump_delay > 0 and !same) {
-                state.jump_target = state.jump2_target;
-                state.jump_delay = state.jump2_delay;
-                state.jump2_delay = 0;
-            }
+            // 1591 (kits 446, 447, retracting 1537's cancel): a jump issued in another's first or
+            // second slot queues, br and x16 alike: the first fires after its own two slots, the
+            // second after its own (ck21's 0x19C1 / 0x19C2 repeat 0x19AC / 0x19AD but for one
+            // immediate, which 1537 read as a cancel).
             if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.call_pending_moves) {
                 // The live jumps age by this bundle; the new one queues behind them.
                 if (state.jump2_delay > 0) state.jump2_delay -= 1;
@@ -12923,7 +12916,7 @@ test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)
     }
 }
 
-test "a jump to another target in a delay slot cancels the one in flight: AAC 0x199F (1537)" {
+test "AAC 0x199F's layout runs 0x19A9's slots (1537's test; 1591 queues plain jumps)" {
     const halt = try asm_mod.assembleOne("x17.halt");
     var buf: [48]u32 = @splat(0x40000005);
     @memcpy(buf[0..3], &[_]u32{ 0x800217B6, 0x01180020, 0x80004400 }); // +0x22 on p6

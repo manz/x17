@@ -4446,6 +4446,29 @@ test "AAC 0x1C52 clears s3 and 0x1C5B keeps p1 to p3 (1590)" {
     try testing.expectEqual(@as(u8, 1), st.p[3]);
 }
 
+test "a br in a taken br's first slot queues (1591)" {
+    // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
+    var buf: [24]u32 = @splat(0x40000005);
+    buf[0] = 0x04000008 | (10 << 11);
+    buf[1] = 0x04000008 | (3 << 11);
+    buf[2] = (try asm_mod.assembleOne("ldi s2, #2")).slice()[0];
+    buf[3] = (try asm_mod.assembleOne("ldi s3, #3")).slice()[0];
+    buf[4] = (try asm_mod.assembleOne("ldi s4, #4")).slice()[0];
+    const halt = try asm_mod.assembleOne("x17.halt");
+    @memcpy(buf[5 .. 5 + halt.len], halt.slice());
+    buf[10] = (try asm_mod.assembleOne("ldi s10, #10")).slice()[0];
+    buf[11] = (try asm_mod.assembleOne("ldi s11, #11")).slice()[0];
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[1] = 1;
+    _ = try emu.runFrom(testing.allocator, &st, &buf, 0, 64);
+    try testing.expectEqual(@as(u32, 2), st.s[2]);
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
+    try testing.expectEqual(@as(u32, 4), st.s[4]);
+    try testing.expectEqual(@as(u32, 10), st.s[10]);
+    try testing.expectEqual(@as(u32, 0), st.s[11]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
