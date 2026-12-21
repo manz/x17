@@ -4254,6 +4254,15 @@ test "x16 offset-0 jump loads s<head[24:21]> from X:[A<S2[7:4]>] (1573)" {
     try testing.expectEqual(@as(?i32, 0), st.pending_jmp_offset);
 }
 
+test "AAC 0xED8 loads s7 from Y:[old e4] (1574)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x10A2;
+    try st.putY(testing.allocator, 0x10A2, 0x123);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    try testing.expectEqual(@as(u32, 0x123), st.s[7]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
