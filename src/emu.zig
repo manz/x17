@@ -1942,6 +1942,25 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1578 (kits 431, 432): AAC 0x10CB's 005001d7 8002a060 c0005401 loads s5 <- X:[A12] and steps
     // neither e4 nor A12 (x17's generic x17 read stepped both); its p6 is the generic one.  Only
     // that word.
+    // 1582 (kits 437, 438): AAC 0x10E6's x17 60a739d7 0d000500 000e0010 and 0x10EF's x04
+    // 609e4004 0044053a 60180000 20000000 00000000 03040000 write e4 <- R<h[30:27]> + #h[26:11]
+    // as 1353's x04 (R12 + 0x14E7 = 0x44F3 / 0x26B3, R12 + 0x13C8 = 0x43D4 / 0x2594 under two
+    // seed sets).  0x10EF also loads A12 <- Y:[old e4] and leaves e3 (x17's generic slot wrote
+    // it); 0x10E6 sets p7 from p all 0 (its condition OPEN; p all 1 keeps it).  0x10EF's jump
+    // from p all 0 is OPEN.  Only those words.
+    const e6w = bundle.len == 3 and bundle[0] == 0x60A739D7 and bundle[1] == 0x0D000500 and bundle[2] == 0x000E0010;
+    const efw = bundle.len == 6 and bundle[0] == 0x609E4004 and bundle[1] == 0x0044053A and bundle[2] == 0x60180000 and bundle[3] == 0x20000000 and bundle[4] == 0 and bundle[5] == 0x03040000;
+    const e4_ri: u32 = (state.r[(bundle[0] >> 27) & 0xF] +% ((bundle[0] >> 11) & 0xFFFF)) & 0xFFFF;
+    const ef_e3: u32 = state.e[3];
+    const ef_y: u32 = if (efw) (state.getY(state.e[4]) orelse 0) & 0xFFFF else 0;
+    defer if (e6w or efw) {
+        state.e[4] = e4_ri;
+        if (e6w) state.p[7] = 1;
+        if (efw) {
+            state.e[3] = ef_e3;
+            state.setA(12, ef_y);
+        }
+    };
     // 1579 (kit 433): AAC 0x10DC's 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside
     // the generic e4 -= 1, A12 += 1 (0x111 at X:[0x2C0], 0x5B45 at X:[0x160]).  Only that word.
     const dc = bundle.len == 3 and bundle[0] == 0x3282AD57 and bundle[1] == 0x9802A076 and bundle[2] == 0xC6044D01;

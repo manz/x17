@@ -4333,6 +4333,21 @@ test "rop class 110 computes like 011 (1581)" {
     try testing.expectEqual(@as(u32, 0x4081), st.s[3]);
 }
 
+test "AAC 0x10E6 and 0x10EF write e4 <- R12 + h[26:11] (1582)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[12] = 0x300C;
+    st.e[3] = 0x1030;
+    st.e[4] = 0x1040;
+    try st.putY(testing.allocator, 0x1040, 0x4040);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000 });
+    try testing.expectEqual(@as(u32, 0x43D4), st.e[4]);
+    try testing.expectEqual(@as(u32, 0x1030), st.e[3]);
+    try testing.expectEqual(@as(u32, 0x4040), st.readA(12));
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x60A739D7, 0x0D000500, 0x000E0010 });
+    try testing.expectEqual(@as(u32, 0x44F3), st.e[4]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

@@ -487,6 +487,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x10DC (1579, kit 433): 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside e4 -= 1, A12 += 1.
 # AAC 0x10D8 (1580, kits 434-436): x18 1ca00018 0013e306 80000000 a006002b also jumps on p7 to q + w1[29:18] = q + 4 (predicate field OPEN: w1[30:27], else h[29:26]?).
 # rop class 110 (1581, kit 437): h[31:29] = 110 decodes as rop's 011 / 100 (cc2c2107: s3 <- e8 + R1, AGU10 fn 6).
+# AAC 0x10E6 / 0x10EF (1582, kits 437, 438): e4 <- R<h[30:27]> + #h[26:11] as 1353's x04; 0x10EF also A12 <- Y:[old e4], e3 kept; 0x10E6 sets p7 from p all 0 (condition OPEN).
 # 1509 refined (1550, kit 399, ck31): AAC 0xD69's 00000010 ba040200 writes p1 <- (e13 != 0), not 1; word-scoped (S1[12:9] != 0 in other bccs without one), e13 vs R13 OPEN.
 # x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (AAC 0xE06 e10 <- 0x274A), 860's form.
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (AAC 0xD66) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (0xE0B) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.
