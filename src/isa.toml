@@ -489,7 +489,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # rop class 110 (1581, kit 437): h[31:29] = 110 decodes as rop's 011 / 100 (cc2c2107: s3 <- e8 + R1, AGU10 fn 6).
 # AAC 0x10E6 / 0x10EF (1582, kits 437, 438): e4 <- R<h[30:27]> + #h[26:11] as 1353's x04; 0x10EF also A12 <- Y:[old e4], e3 kept; 0x10E6 sets p7 from p all 0 (condition OPEN).
 # x16 class-100 jump (1583, kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside it (00000036 01780838 80001000: R1 <- 1, q + 8 on p7); taken, unmeasured.
-# AAC 0x1446 / 0x144A / 0x1450 (1584, kit 439): R3, A12 <- s5; A10 <- s1 and p7 set from p all 0 (OPEN); A12 <- #h[20:5].
+# AAC 0x1446 / 0x144A / 0x1450 (1584, kit 439): R3, A12 <- s5; A10 <- Y:[e1] and p7 <- (Y:[e1] != 0) (kit 474, ck76); A12 <- #h[20:5].
 # AAC 0x10EF (1585, kits 437, 440): jumps when p7 = 0 to 940's field q + {w2[0], w1[31:18]} = q + 0x11 (landing unmeasured).
 # ptst 5d1d016d (1586, kits 441, 442; AAC 0x10E3): p7 <- (s3 != 0), not 981's always-set; the field naming s3 is OPEN.
 # AAC 0x10E9 (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).

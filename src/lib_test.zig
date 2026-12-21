@@ -4368,8 +4368,15 @@ test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x61966890, 0x46160000 });
     try testing.expectEqual(@as(u32, 0x523), st.r[3]);
     try testing.expectEqual(@as(u32, 0x523), st.readA(12));
+    st.e[1] = 0x1010;
+    try st.putY(testing.allocator, 0x1010, 0x0A01);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
-    try testing.expectEqual(@as(u32, 0x123), st.readA(10));
+    try testing.expectEqual(@as(u32, 0x0A01), st.readA(10));
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+    st.e[1] = 0x14E7;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
+    try testing.expectEqual(@as(u32, 0), st.readA(10));
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00021FD6, 0x07000006, 0x00010A00 });
     try testing.expectEqual(@as(u32, 0x10FE), st.readA(12));
 }
