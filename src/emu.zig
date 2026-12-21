@@ -4003,6 +4003,13 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const imm: u32 = (h >> 11) & 0xFFFF;
     const r_y_pre: u32 = state.r[(h >> 27) & 0xF];
     const a_lane_src: u32 = state.readA((w3 >> 5) & 0x1F);
+    // 1535 (mk384): e<w4[12:9]> <- e<w4[4:1]> + 1, read before the bundle's writes, with
+    // w5[3:1] = 0: AAC 0xC7E's 00000000 08b402c8 .. 40300412 06000000 writes e2 <- e9 + 1 (both
+    // seed sets; route 0x10BB) beside its e slot's e9 <- 0.  The w5[3:1] != 0 words count down
+    // with a p write instead (0x2AB, 0xC5E's 1116); that split is INFERRED.
+    const e_step_dest: u32 = (w4 >> 9) & 0xF;
+    const e_step_val: u32 = (state.e[(w4 >> 1) & 0xF] +% 1) & 0xFFFF;
+    const e_step = !x01 and e_step_dest != 0 and (w5 >> 1) & 7 == 0;
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
     // A fresh Y read through sub-mux 11 sets yd (after 595), committed with the writes.
@@ -4283,6 +4290,7 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
     const e_dest: u32 = (w1 >> 3) & 0xF;
     if (!x01 and e_dest != 0) state.e[e_dest] = imm;
+    if (e_step) state.e[e_step_dest] = e_step_val;
     if (yd_new) |v| state.yd = v;
     if (s_dest != 0) state.s[s_dest] = s_val;
     if (alu_dest != 0) state.s[alu_dest] = alu_val;
