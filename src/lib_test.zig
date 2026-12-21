@@ -4604,6 +4604,23 @@ test "AAC 0x1CE2 multiplies s2 by s6 doubled, 0x1CCA copies e4 (1610)" {
     try testing.expectEqual(@as(u32, 0x3274), st.readA(8));
 }
 
+test "AAC 0x1CF2 counts e2 into p1 and 0x1D1D loads e2 from R3 + 0x1E00 (1611, 1612)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[2] = 2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x00002000, 0x00082A6E, 0x01000004, 0x00126A09, 0x00004A00 });
+    try testing.expectEqual(@as(u32, 1), st.e[2]);
+    try testing.expectEqual(@as(u32, 1), st.p[1]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x00002000, 0x00082A6E, 0x01000004, 0x00126A09, 0x00004A00 });
+    try testing.expectEqual(@as(u32, 0), st.p[1]);
+    st.r[3] = 0x3003;
+    st.s[1] = 0x123;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80 });
+    try testing.expectEqual(@as(u32, 0x4E03), st.e[2]);
+    try testing.expectEqual(@as(u32, 0xFFFEDD), st.s[2]);
+    try testing.expectEqual(@as(u32, 0x11C2), st.readA(8));
+}
+
 test "a br in a taken br's first slot queues (1591)" {
     // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
     var buf: [24]u32 = @splat(0x40000005);
