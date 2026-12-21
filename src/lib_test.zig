@@ -4283,6 +4283,27 @@ test "AAC 0xED8 sets p7 from A4 < 4 (1576)" {
     }
 }
 
+test "AAC 0x10C9 steps e4 and sets p7 (1577)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x3FF;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10A00012, 0xAE902006 });
+    try testing.expectEqual(@as(u32, 0x3FE), st.e[4]);
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+}
+
+test "AAC 0x10CB loads s5 from X:[A12] without steps (1578)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 0x500);
+    st.e[4] = 0x1040;
+    try st.putX(testing.allocator, 0x500, 0x999);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x005001D7, 0x8002A060, 0xC0005401 });
+    try testing.expectEqual(@as(u32, 0x999), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x500), st.readA(12));
+    try testing.expectEqual(@as(u32, 0x1040), st.e[4]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

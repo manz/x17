@@ -1921,6 +1921,26 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 0xFFFF set it, 4..0xF, 0x10, 0x240 and 0x7FFF clear it, from the route frame and from seeds.
     // 1574 (kit 423): it also loads s7 <- Y:[old e4] (sign-extended 16 bits as 1572's loads; 0x123,
     // 0x111 and 0 measured).  p7 does not follow that load (kits 421-423).
+    // 1577 (kit 430): AAC 0x10C9's x12 10a00012 ae902006 also steps e<S[24:21]> = e4 down by 1 and
+    // sets p<S[28:25]> = p7 (0x3FF -> 0x3FE, p7 0 -> 1); p7 <- sx16(e4) > 0 as 1572's x15 steps,
+    // only the positive case measured.  Only that word.
+    const c9 = bundle.len == 2 and bundle[0] == 0x10A00012 and bundle[1] == 0xAE902006;
+    defer if (c9) {
+        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
+        state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[4])))) > 0);
+    };
+    // 1578 (kits 431, 432): AAC 0x10CB's 005001d7 8002a060 c0005401 loads s5 <- X:[A12] and steps
+    // neither e4 nor A12 (x17's generic x17 read stepped both); its p6 is the generic one.  Only
+    // that word.
+    const cb = bundle.len == 3 and bundle[0] == 0x005001D7 and bundle[1] == 0x8002A060 and bundle[2] == 0xC0005401;
+    const cb_e4: u32 = state.e[4];
+    const cb_a12: u32 = state.readA(12);
+    const cb_x: u32 = if (cb) (state.getX(cb_a12) orelse 0) & M24 else 0;
+    defer if (cb) {
+        state.e[4] = cb_e4;
+        state.setA(12, cb_a12);
+        state.s[5] = cb_x;
+    };
     const ed8 = std.mem.eql(u32, bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
     // 1575 (kits 404, 419, 424): its e4 is R1 + 0x10AD, not the generic immediate: route R1 = 0
     // 0x10AD, seed A (R1 = 0x3001) 0x40AE, seed B (0x1111) 0x21BE, whatever e4 was.
