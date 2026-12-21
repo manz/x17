@@ -1920,10 +1920,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1574 (kit 423): it also loads s7 <- Y:[old e4] (sign-extended 16 bits as 1572's loads; 0x123,
     // 0x111 and 0 measured).  p7 does not follow that load (kits 421-423).
     const ed8 = std.mem.eql(u32, bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    // 1575 (kits 404, 419, 424): its e4 is R1 + 0x10AD, not the generic immediate: route R1 = 0
+    // 0x10AD, seed A (R1 = 0x3001) 0x40AE, seed B (0x1111) 0x21BE, whatever e4 was.
     const ed8_y: u32 = if (ed8) sx16To24((state.getY(state.e[4]) orelse 0) & 0xFFFF) else 0;
+    const ed8_r1: u32 = state.r[1];
     defer if (ed8) {
         state.p[7] = 0;
         state.s[7] = ed8_y;
+        state.e[4] = (ed8_r1 +% 0x10AD) & 0xFFFF;
     };
     const e0f = bundle.len == 4 and bundle[0] == 0x0A000019 and bundle[1] == 0x081C0068 and bundle[3] == 0x75600000;
     const e0f_y: u32 = if (e0f) (state.getY(state.e[10]) orelse 0) & 0xFFFF else 0;

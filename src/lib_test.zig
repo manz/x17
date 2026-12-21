@@ -4263,6 +4263,15 @@ test "AAC 0xED8 loads s7 from Y:[old e4] (1574)" {
     try testing.expectEqual(@as(u32, 0x123), st.s[7]);
 }
 
+test "AAC 0xED8 sets e4 to R1 + 0x10AD (1575)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x3001;
+    st.e[4] = 0x1040;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    try testing.expectEqual(@as(u32, 0x40AE), st.e[4]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
