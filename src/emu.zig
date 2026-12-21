@@ -1069,6 +1069,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x000009C2_80000028,
+        0x1E000019_40048472,
         0x080711F7_D802A011,
         0x388729F7_C002A007,
         0x2017E9F3_A8018000,
@@ -2672,6 +2674,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (pt.s != 0) state.s[pt.s] = pt.sv;
         if (pt.s2 != 0) state.s[pt.s2] = pt.s2v;
         if (pt.a != 0) state.setA(pt.a, pt.av);
+        if (pt.e != 0) state.e[pt.e] = pt.ev;
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {
@@ -9839,13 +9842,17 @@ fn aac1613(state: *State, bundle: []const u32) bool {
     } else if (wordsEq(bundle, &.{ 0x1E000019, 0x40040478, 0x00E00000, 0x00080008 })) {
         // 1D67: s4 <- s1 + s7.
         s[4] = add1613(s[1], s[7]);
+    } else if (wordsEq(bundle, &.{ 0x1E000019, 0x40048472, 0x00C80000, 0x00020008 })) {
+        // 1D6B (kit 472): s4 <- s1 - s7, A4 += 1.
+        s[4] = sub1613(s[1], s[7]);
+        incA1613(state, 4);
     } else return false;
     return true;
 }
 
 /// 1614 (kits 469, 471): the s / A writes of AAC 0x1D40 to 0x1D5F's words that x17's generic
 /// decodes, applied after it (its other writes kept).  Values from the state before the bundle.
-const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, a: u5 = 0, av: u32 = 0 };
+const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, a: u5 = 0, av: u32 = 0, e: u5 = 0, ev: u32 = 0 };
 
 fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
@@ -9884,6 +9891,9 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0x9E000019, 0xB00487A3, 0x00CE0000, 0x00038038 })) {
         // 1D5F: s7 <- s7 - s10, A7 += 1.
         return .{ .s = 7, .sv = sub1613(s[7], s[10]), .a = 7, .av = x.inc(state, 7) };
+    } else if (wordsEq(bundle, &.{ 0x000009C2, 0x80000028, 0x00040000, 0x00200000, 0x20103040, 0x80060680 })) {
+        // 1D6F (kit 472): e5 <- s8, A2 <- s8, s8 <- 1 (every seed frame; the generic's R4 <- s8 is right).
+        return .{ .s = 8, .sv = 1, .a = 2, .av = s[8] & 0xFFFF, .e = 5, .ev = s[8] & 0xFFFF };
     }
     return null;
 }
