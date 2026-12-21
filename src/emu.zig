@@ -977,9 +977,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         return;
     }
     // 1509 (mk362): AAC 0xD69's 00000010 ba040200 sets p1 from any p and never jumps (p8 set
-    // included).
+    // included).  1550 (kit 399, ck29-ck31): p1 <- (e13 != 0): e13 0 clears it, the loop's exit
+    // at pass 47.  e13 vs R13 (equal in the kit) is OPEN.
     if (std.mem.eql(u32, bundle, &.{ 0x00000010, 0xBA040200 })) {
-        state.p[1] = 1;
+        state.p[1] = @intFromBool(state.e[13] != 0);
         return;
     }
     // 1512 (mk363): the x15 words of AAC's band tails step an e down and set a p, from p all

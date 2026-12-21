@@ -4001,11 +4001,21 @@ test "x00's jump controls take sx15({w2[0], w1[31:18]}) (fact 575, 772)" {
     }
 }
 
+test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_]u32{ 1, 0 }) |e| {
+        st.p = @splat(1);
+        st.e[13] = e;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000010, 0xBA040200 });
+        try testing.expectEqual(@as(u8, @intFromBool(e != 0)), st.p[1]);
+    }
+}
+
 test "AAC 0xE06: x16 class-100 jump loads e<2*S1[2:0] + h[31]> (1549)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.e[10] = 0x1453;
-    st.p[3] = 1;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x0004E956, 0x0118000D, 0x81FEB200 });
     try testing.expectEqual(@as(u32, 0x274A), st.e[10]);
 }
@@ -11784,6 +11794,7 @@ test "AAC 0xD69 sets p1 and does not jump on p8 (1509)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[8] = 1;
+    st.e[13] = 0x10D0;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000010, 0xBA040200 });
     try testing.expectEqual(@as(u8, 1), st.p[1]);
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
