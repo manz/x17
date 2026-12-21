@@ -4821,6 +4821,11 @@ fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const addr: u32 = state.readA((s >> 15) & 0x1F);
         state.putX(gpa, addr, state.s[src_s] & M24) catch return RunError.OutOfMemory;
     }
+    // 1542 (kit 391): e<h[12:9]> <- R<h[16:13]> + e<h[8:5]>, read before the bundle's writes
+    // (AAC 0xD48's 02cd35f2 a0100001: e10 <- R9 + e15 under two seed sets).
+    const dest_e: u32 = (head >> 9) & 0xF;
+    const e_val: u32 = (state.r[src_r] +% state.e[(head >> 5) & 0xF]) & 0xFFFF;
+    if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_a == 0) return;
     state.setA(dest_a, if (src_r == 0) 0 else state.r[src_r]);
 }
@@ -10884,7 +10889,9 @@ fn execRop(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 
     // An e or R passed through to s arrives sign-extended from 16 bits (810); whether the
     // other functions see signed operands is unmeasured.
-    const pass = (head >> 21) & 1 == 0 and switch (fn_op) {
+    // 1543 (kit 391): the AGU10 path's result is 16 bits and lands sign-extended too (AAC 0xD47's
+    // 4a6fa167, fn 7: s2 <- 0xFFE0A3 / 0xFFF783 under two seed sets, R9 the 16 bits).
+    const pass = (head >> 21) & 1 == 1 or switch (fn_op) {
         0, 1, 10, 11, 12 => true,
         else => false,
     };

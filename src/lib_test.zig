@@ -11778,6 +11778,27 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xD48: x12 class 101 writes e<h[12:9]> <- R<h[16:13]> + e<h[8:5]> (1542)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0x10A0;
+    st.e[15] = 0x10F0;
+    st.r[9] = 0x3009;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x02CD35F2, 0xA0100001 });
+    try testing.expectEqual(@as(u32, 0x40F9), st.e[10]);
+    try testing.expectEqual(@as(u32, 0x3009), st.readA(2));
+}
+
+test "AAC 0xD47: rop's AGU10 result lands in s sign-extended (1543)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[11] = 0x10B0;
+    st.r[13] = 0x300D;
+    try emu.executeBundle(testing.allocator, &st, &.{0x4A6FA167});
+    try testing.expectEqual(@as(u32, 0xFFE0A3), st.s[2]);
+    try testing.expectEqual(@as(u32, 0xE0A3), st.r[9]);
+}
+
 test "AAC 0xC9E: x18 class 010 with w1[30] loads e, R <- e + R, A<w2[9:5]> (1540)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
