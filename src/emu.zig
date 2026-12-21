@@ -129,6 +129,8 @@ pub const State = struct {
     call_pending_moves: bool = false,
     /// The value the last X read left (fact 241).
     xd: u32 = 0,
+    /// Whether the last X read returned 0 (24 bits); false from reset, before any X read (1544).
+    x_zero: bool = false,
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
     xd_pre: u32 = 0,
     /// Whether the running bundle, and the one before it, read X: a store from s0 right after a
@@ -586,6 +588,7 @@ pub const State = struct {
     pub fn readX(self: *State, addr: u32) ?u32 {
         const v = self.getX(addr);
         self.xd = v orelse 0;
+        self.x_zero = (v orelse 0) & 0xFFFFFF == 0;
         self.x_read_now = true;
         return v;
     }
@@ -809,10 +812,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
-    // 1510 (mk361, mk362): AAC 0xCA6's x-form clears p2 from any p (and its twins 0xD52 / 0xDFE,
-    // kit 361), whatever its s2 / A2 load does.
-    if (std.mem.eql(u32, bundle, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC }) or
-        std.mem.eql(u32, bundle, &.{ 0x00000162, 0x00000000, 0x00044000, 0x50000000, 0x04000808, 0x300410AC })) state.p[2] = 0;
     // 1513 (mk363): AAC's band-tail x12 / x19 words step an A up by one (gen.py and shifted
     // seeds): 0x1677 1c000019 10048141 00c40000 00010010 A2; 0x16DD / 0x1743 9c000019 10048141
     // 00c60000 00018010 A3; 0x16E1 / 0x1747 08000012 a0010511 A2.
@@ -2999,9 +2998,14 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const a_fn: u32 = (bundle[2] >> 22) & 0x1F;
         const r_k: u32 = state.r[(bundle[5] >> 22) & 0xF];
         // 1243: fn 0 writes p <- 1 whatever R holds (R 0 / 1 / 2, p preset 0 and 1), as 16 / 18 do.
+        // 1544 (kits 390-394): with w5[18] set (1541's A load) it is instead whether the last X
+        // read returned 0 (24 bits): AAC 0xCA6 set p2 after 0xCA2's X:[A5] read 0 (a nop and an
+        // lde between kept it) and cleared it after 1, 0x91 or 0x800000, or with no X read since
+        // reset (this replaces 1510's clear).  0xF07 and 0x2080 (w5[18] = 0) set p with no X
+        // read (kits 360, 365).  Why w5[18] splits them is OPEN.
         const p_val: ?u8 = if (p_dest == 0) null else switch (a_fn) {
             26 => @intFromBool(r_k != 0),
-            0 => 1,
+            0 => if ((bundle[5] >> 18) & 1 == 1) @intFromBool(state.x_zero) else 1,
             else => null,
         };
         // 1243: the A slot runs on this row too, A<w2[21:17]> <- agu_xr(fn, A<w3[4:0]>, R<w5[25:22]>):
