@@ -1519,10 +1519,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
     // writing nothing kit 337 read.
     // 1594 (kit 453): AAC 0x1C60's x16 80000136 82140000 40004080 writes A1 <- A1 + R2 (old R2)
-    // and R2 <- 9, nothing else, on two seed sets, p all 0 / 1 and the route; no jump.
+    // and R2 <- 9, nothing else, on two seed sets, p all 0 / 1 and the route; no jump.  Also
+    // e1 <- 9 (kit 453's dump has no e1; ck55 e1 0x12A9 at 0x1C60's arrival, ck58 9 at 0x1C63's).
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
+        state.e[1] = 9;
         return;
     }
     if (full and (wordsEq(bundle, &.{ 0x10808017, 0x20000000, 0x417E4611 }))) {

@@ -4479,6 +4479,7 @@ test "AAC 0x1C60 writes A1 <- A1 + R2 and R2 <- 9 (1594)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x80000136, 0x82140000, 0x40004080 });
     try testing.expectEqual(@as(u32, 0x3212), st.readA(1));
     try testing.expectEqual(@as(u32, 9), st.r[2]);
+    try testing.expectEqual(@as(u32, 9), st.e[1]);
 }
 
 test "AAC 0x1C6C writes A7 <- A1 and 0x1C82 e2 <- e4 (1595, 1596)" {
