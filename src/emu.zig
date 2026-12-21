@@ -1801,6 +1801,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.setA(12, (bundle[0] >> 5) & 0xFFFF);
         state.e[8] = (state.e[8] +% 1) & 0xFFFF;
     };
+    // 1556 (kit 404, ck34-ck35): AAC 0xED8's 08856819 00004502 b801f103 89d20001 clears p7 from
+    // p all 1 (two seed sets; on the route silicon's p7 is 0 from there on).  Its condition, and
+    // its e4 / s7 writes (stale loads in the kits), are OPEN.  Only that word.
+    const ed8 = std.mem.eql(u32, bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    defer if (ed8) {
+        state.p[7] = 0;
+    };
     const e0f = bundle.len == 4 and bundle[0] == 0x0A000019 and bundle[1] == 0x081C0068 and bundle[3] == 0x75600000;
     const e0f_y: u32 = if (e0f) (state.getY(state.e[10]) orelse 0) & 0xFFFF else 0;
     defer if (e0f) {
