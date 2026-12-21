@@ -159,7 +159,7 @@ fn jsonArray(w: *std.Io.Writer, name: []const u8, vals: anytype) !void {
     try w.writeAll("]");
 }
 
-fn jsonMem(gpa: std.mem.Allocator, w: *std.Io.Writer, name: []const u8, mem: *const std.AutoHashMapUnmanaged(u32, u32)) !void {
+fn jsonMem(gpa: std.mem.Allocator, w: *std.Io.Writer, name: []const u8, mem: *const emu.Mem) !void {
     var addrs: std.ArrayList(u32) = .empty;
     defer addrs.deinit(gpa);
     var it = mem.keyIterator();

@@ -1229,7 +1229,7 @@ fn printMemory(
     out: *Writer,
     label: []const u8,
     prefix: []const u8,
-    mem: *const std.AutoHashMapUnmanaged(u32, u32),
+    mem: *const emu.Mem,
 ) !void {
     if (mem.count() == 0) {
         try out.print("{s}: no writes\n", .{label});
