@@ -1280,8 +1280,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1588 (ck50, kit 443): AAC 0x142E's x17 00029dd7 37208000 a0355202 (S1[22:20] = 010, read as
     // 457's stop) is a call to the arm's base + S2[21:9] = 0x1BA9, whose first word loads A1 =
     // 0x1494 (silicon's A1 after it; e1 <- #h[20:5] = 0x14EE before).  Delay bundles as 923's
-    // call, unmeasured.  Whether other stop-row words call is OPEN.  Only that word.
+    // call, unmeasured.  Whether other stop-row words call is OPEN.  Only that word.  1599 (ck59,
+    // kit 457): it also stores Y:[e1] <- s7 before the e1 write, like the st.wr run around it.
     if (full and (bundle.len == 3 and bundle[0] == 0x00029DD7 and bundle[1] == 0x37208000 and bundle[2] == 0xA0355202)) {
+        state.putY(gpa, state.e[1], state.s[7] & 0xFFFF) catch return RunError.OutOfMemory;
         state.e[1] = (bundle[0] >> 5) & 0xFFFF;
         return x16Call(state, bundle);
     }
