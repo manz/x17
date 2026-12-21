@@ -12807,3 +12807,19 @@ test "AAC 0xE09 sets p11, 0xEC8 sets p6 with kit 365's R2 (1515, 1557)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
     try testing.expectEqual(@as(u8, 1), st.p[6]);
 }
+
+test "AAC 0x146E's END lets 18 bundles run (fact 1618, kit 477)" {
+    const gpa = testing.allocator;
+    var prog: [7 + 2 + 40]u32 = undefined;
+    const end = [_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 };
+    @memcpy(prog[0..7], &end);
+    for (0..20) |k| {
+        prog[7 + 2 * k] = 0x44000006 | @as(u32, @intCast(k + 1)) << 5; // lde e1, #k+1
+        prog[8 + 2 * k] = 0x40000005;
+    }
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, prog[0 .. 7 + 40], 0, 64);
+    try testing.expect(st.halted);
+    try testing.expectEqual(@as(u32, 9), st.e[1]);
+}

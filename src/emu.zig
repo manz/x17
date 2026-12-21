@@ -281,6 +281,8 @@ pub const State = struct {
     wedge_pending: bool = false,
     /// Set by a 0x00 END (control 6 / 7, fact 759): two more bundles run, then the program halts.
     end_pending: bool = false,
+    /// 1618 (kit 477): AAC 0x146E / 0x1492's END lets 18 bundles run, not 759's two.
+    end_long: bool = false,
     /// Set by 0x00 control 0x08 / 0x0D (315, 768, 769): the next arm is abnormal (OPEN).
     next_arm_parks: bool = false,
     /// Set by a yield, a halt within an armed halt deadline (fact 1196; every armer of 484): the syllable
@@ -9995,14 +9997,16 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         incA1613(state, 4);
     } else if (wordsEq(bundle, &.{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 })) {
         // 1617 (kit 475): 0x146E ends the program like 759's END: s1 <- 0, then two more bundles
-        // run (the dump's first two stores land) and it halts, in every frame and p state.  On
+        // run on and it halts (18 bundles, kit 477, 1618), in every frame and p state.  On
         // the route this is packet 0's hand-back.
         s[1] = 0;
         state.end_pending = true;
+        state.end_long = true;
     } else if (wordsEq(bundle, &.{ 0x8021A016, 0x02185000, 0xE02AA700 })) {
         // 1617 (kit 475): 0x1492 likewise: s1 <- X:[A7], then END.
         s[1] = (state.getX(state.readA(7)) orelse 0) & M24;
         state.end_pending = true;
+        state.end_long = true;
     } else return false;
     return true;
 }
@@ -11285,7 +11289,8 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             state.end_pending = false;
             if (state.jump_delay > 0) return RunError.UnknownForm;
             state.halted = true;
-            shadow = 1;
+            shadow = if (state.end_long) 17 else 1;
+            state.end_long = false;
             continue;
         }
         if (state.wedge_pending) {
