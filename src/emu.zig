@@ -1069,6 +1069,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x88F00004_00000500,
+        0x00000003_00002008,
         0x154118D9_1FC80003,
         0xB54418D7_A002A006,
         0x094218D7_4002A001,
@@ -1609,6 +1611,20 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             const f: u32 = (bundle[1] >> 18) & 0x7FF;
             state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
         }
+        return;
+    }
+    // 1608 (kit 467, ck65): AAC 0x1CBC's x04 88f00004 00000500 01560000 0808000a 00182810 03404000
+    // writes s2 <- X:[A12], R1 <- Y:[e1], A11 <- A10 and e1 <- e1 + 2, operands read first; e3 is
+    // left (x17's generic put e1 + 2 in e3 and Y:[e1] in e1 / s2).  Only that word.
+    if (full and (wordsEq(bundle, &.{ 0x88F00004, 0x00000500, 0x01560000, 0x0808000A, 0x00182810, 0x03404000 }))) {
+        const e1 = state.e[1];
+        const x12 = (state.getX(state.readA(12)) orelse 0) & M24;
+        const y1 = (state.getY(e1) orelse 0) & 0xFFFF;
+        const a10 = state.readA(10);
+        state.s[2] = x12;
+        state.r[1] = y1;
+        state.setA(11, a10);
+        state.e[1] = (e1 +% 2) & 0xFFFF;
         return;
     }
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
@@ -2542,6 +2558,18 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const s1_1606_v: u32 = if (s1_1606) ((state.getY(state.e[2]) orelse 0) & 0xFFFF) << 8 & M24 else 0;
     defer if (s1_1606) {
         state.s[1] = s1_1606_v;
+    };
+    // 1609 (kit 467, ck62): AAC 0x1CC4's x03 00000003 00002008 014e0a42 08202407 00040b40 30200130
+    // also writes s5 <- 0 and A9 <- A7 + 2 (A7 read first) and, beside its R4 / A7 / s8 loads,
+    // e1 <- Y:[e1] (ck62: e1 0x1E04 at the bundle, 0x80 = Y:[0x1E04] after); its s6 (a product,
+    // 0x04DB92 under the A seeds) is OPEN.  Only that word.
+    const cc4_1609 = full and (wordsEq(bundle, &.{ 0x00000003, 0x00002008, 0x014E0A42, 0x08202407, 0x00040B40, 0x30200130 }));
+    const a9_1609: u32 = if (cc4_1609) (state.readA(7) +% 2) & 0xFFFF else 0;
+    const e1_1609: u32 = if (cc4_1609) (state.getY(state.e[1]) orelse 0) & 0xFFFF else 0;
+    defer if (cc4_1609) {
+        state.s[5] = 0;
+        state.setA(9, a9_1609);
+        state.e[1] = e1_1609;
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {
