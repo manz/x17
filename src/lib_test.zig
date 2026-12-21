@@ -11778,6 +11778,28 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xC9E: x18 class 010 with w1[30] loads e, R <- e + R, A<w2[9:5]> (1540)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    st.r[2] = 0x3002;
+    st.setA(5, 0x250);
+    st.setA(6, 0x260);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00028A38, 0x66740000, 0x000000A6, 0x4E229380 });
+    try testing.expectEqual(@as(u32, 0x1451), st.e[7]);
+    try testing.expectEqual(@as(u32, 0x4072), st.r[7]);
+    try testing.expectEqual(@as(u32, 0x34B2), st.readA(5));
+}
+
+test "AAC 0xCA6: x02 mode 1 with w5[18] loads A<w2[21:17]> with the Y word (1541)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    try st.putY(testing.allocator, 0x1070, 0x6070);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000162, 0, 0x00044000, 0x38000000, 0x08000810, 0x300410AC });
+    try testing.expectEqual(@as(u32, 0x6070), st.readA(2));
+}
+
 test "AAC 0xCA2: x18 class 000 fn 6 adds R<w3[14:11]> (1539)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

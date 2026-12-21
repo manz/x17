@@ -2377,7 +2377,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             const cond = tst_p != 0 and tstCondOf(state, bundle);
             // 1538 (census t1, ck22): S[20] = 1 with S[19] = 0 sets p<S[28:25]> to 1: AAC 0xC91's
             // 1fa4f332 28100000 set p4 under both seed sets (its cond 29 on A7 is false there and
-            // on the route).  Constant 1 vs NOT cond is OPEN (mk389).
+            // on the route); kit 389: 1 for A7 = 0, 1, 5, 0x8000 from p 0 and 1, a constant.
             const set_p: u32 = if ((bundle[1] >> 19) & 3 == 2) (bundle[1] >> 25) & 0xF else 0;
             try execX12Agu(gpa, state, bundle);
             if (tst_p != 0) state.p[tst_p] = @intFromBool(cond);
@@ -2549,17 +2549,6 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         }
     }
     if (low5 == 0x18 and bundle.len >= 4) {
-        // 1052: x18 80829df8 50243007 0600018d 4cc78000, any p: e2 <- 0x14EF, A15 <- A15 + 1,
-        // A12 <- A13 + the new A15, s4 <- Y:[e6][7:0] << 8 (637's byte read; e6 kept).  Only that word.
-        if (head == 0x80829DF8 and bundle[1] == 0x50243007 and bundle[2] == 0x0600018D and bundle[3] == 0x4CC78000) {
-            const y: u32 = (state.getY(state.e[6]) orelse 0) & 0xFF;
-            const a15: u32 = (state.readA(15) +% 1) & 0xFFFF;
-            state.e[2] = 0x14EF;
-            state.setA(12, (state.a[13] +% a15) & 0xFFFF);
-            state.setA(15, a15);
-            state.s[4] = y << 8;
-            return;
-        }
         // 1066: 80a00018 01430001 00028000 0c528000, any p: s5 <- 0, e5 <- e6, A3 <- A5.
         // Only that word.
         if (head == 0x80A00018 and bundle[1] == 0x01430001 and bundle[2] == 0x00028000 and bundle[3] == 0x0C528000) {
@@ -2669,13 +2658,16 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (low5 == 0x02 and bundle.len >= 6) {
         // The X store and the immediate/yd R source (fact 513) latch before the mode's
         // slots write and land after them.
+        const y_side: u32 = x02YSide(state, bundle) & 0xFFFF;
         const common = try x02Common(state, bundle);
         const handled = try execX02Mode(gpa, state, bundle);
         try common.apply(gpa, state);
         // 1527 (census t1): mode 6 with w5[18] also runs the A slot's yd write, A<w2[21:17]> <-
         // the fresh Y word (AAC 0xBF3: A1 = R2's word).  Mode 6's A slot otherwise is OPEN.
-        if ((bundle[4] >> 11) & 7 == 6 and (bundle[5] >> 18) & 1 == 1 and (bundle[2] >> 17) & 0x1F != 0)
-            state.setA((bundle[2] >> 17) & 0x1F, state.yd);
+        // 1541 (kit 389): mode 1 too (AAC 0xCA6: A2 = s2 = Y:[e7], two seeds, two patterns).
+        const mode: u32 = (bundle[4] >> 11) & 7;
+        if ((mode == 6 or mode == 1) and (bundle[5] >> 18) & 1 == 1 and (bundle[2] >> 17) & 0x1F != 0)
+            state.setA((bundle[2] >> 17) & 0x1F, y_side);
         // 1314 (mk79): 00a75c02 20000110 00000000 03000000 40021028 e0020604 also loads
         // e2 <- #head[26:11], whatever e2 and s5 held (two seed sets).  Which
         // field names e2 is OPEN.  Only that word.
@@ -6502,13 +6494,21 @@ fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         6 => (h >> 5) & 0xFFFF,
         else => return RunError.UnknownForm,
     };
-    const e_val: u32 = if (dest_e == 0) 0 else blk: {
+    // 1540 (kit 389, 1052): w1[30] = 1 moves the e AGU: e<w1[23:20]> <- #head[20:5],
+    // R<w3[10:7]> <- AGU10[w1[27:24]](e<w3[28:25]>, R<w3[14:11]>), and A<w2[9:5]> <-
+    // A<w2[4:0]> + the AGU3 sum (AAC 0xC9E: e7 <- 0x1451, R7 <- e7 + R2, A5 <- A6 + A5 + R2
+    // under two seed sets; 80829df8 50243007 0600018d 4cc78000: e2 <- 0x14EF, A12 <- A13 + A15 + 1).
+    const imm_e = (w1 >> 30) & 1 == 1;
+    const e_val: u32 = if (dest_e == 0) 0 else if (imm_e) (h >> 5) & 0xFFFF else blk: {
         if ((w1 >> 29) & 1 == 0) return RunError.UnknownForm;
         break :blk try agu10Eval((w1 >> 24) & 0xF, x_e_val, 0);
     };
     // w2[27:24] != 0 can offset the R write (598: 1, 6 and F measured, no rule yet): OPEN.
     if (dest_r != 0 and (w2 >> 24) & 0xF != 0) return RunError.UnknownForm;
-    const r_val: u32 = x18RSlot(state, w3);
+    const sum3: u32 = x18RSlot(state, w3);
+    const r_val: u32 = if (imm_e and dest_r != 0) try agu10Eval((w1 >> 24) & 0xF, x_e_val, state.r[(w3 >> 11) & 0xF]) else sum3;
+    const dest_a2: u32 = if (imm_e) (w2 >> 5) & 0x1F else 0;
+    const a2_val: u32 = (state.readA(w2 & 0x1F) +% sum3) & 0xFFFF;
     if (((w2 >> 28) & 7) == 4) try execX18Q23(gpa, state, bundle);
     if (dest_s != 0) state.s[dest_s] = xs_val;
     if (fresh3 and dest_s != 0) state.yd = y3;
@@ -6516,7 +6516,8 @@ fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_r != 0) state.r[dest_r] = r_val;
     // 353: A<2*w1[3:0] + head[31]> <- #head[20:5] when w1[31] = 1, else the R slot sum.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    if (dest_a != 0) state.setA(dest_a, if (w1 >> 31 == 1) (h >> 5) & 0xFFFF else r_val);
+    if (dest_a != 0) state.setA(dest_a, if (w1 >> 31 == 1) (h >> 5) & 0xFFFF else sum3);
+    if (dest_a2 != 0) state.setA(dest_a2, a2_val);
 }
 
 /// Class 101 (fact 195): the rimm e slot, class 010's R slot (its sum also lands
