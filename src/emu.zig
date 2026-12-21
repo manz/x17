@@ -1069,6 +1069,15 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00000019_A000E810,
+        0x00000002_00002118,
+        0x1C400018_12373502,
+        0xA4000017_2002A004,
+        0x00000002_00002000,
+        0x10000013_A809A131,
+        0x00000016_82040000,
+        0x1C400018_12373307,
+        0x80E00019_30043004,
         0x88F00004_00000500,
         0x00000003_00002008,
         0x154118D9_1FC80003,
@@ -1627,6 +1636,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.e[1] = (e1 +% 2) & 0xFFFF;
         return;
     }
+    // 1610 (kit 467): AAC 0x1CCA to 0x1CEB, each only that word, operands read first; both seed
+    // frames, p all 0 / 1, no jump, no p written.  "y8(e)" is Y:[e] << 8 at 24 bits (1606) and
+    // "mul(a, b)" the low 24 bits of 2ab (the seeds' products fit; signed operands, and which bits a
+    // wide product keeps, are OPEN).  e1 and stores are unseen by the kit.
+    if (full) if (aac1610(state, bundle)) return;
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
@@ -2561,12 +2575,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     };
     // 1609 (kit 467, ck62): AAC 0x1CC4's x03 00000003 00002008 014e0a42 08202407 00040b40 30200130
     // also writes s5 <- 0 and A9 <- A7 + 2 (A7 read first) and, beside its R4 / A7 / s8 loads,
-    // e1 <- Y:[e1] (ck62: e1 0x1E04 at the bundle, 0x80 = Y:[0x1E04] after); its s6 (a product,
-    // 0x04DB92 under the A seeds) is OPEN.  Only that word.
+    // e1 <- Y:[e1] (ck62: e1 0x1E04 at the bundle, 0x80 = Y:[0x1E04] after); s6 <- mul(s1, s2) (1610's
+    // product, 0x04DB92 under the A seeds).  Only that word.
     const cc4_1609 = full and (wordsEq(bundle, &.{ 0x00000003, 0x00002008, 0x014E0A42, 0x08202407, 0x00040B40, 0x30200130 }));
     const a9_1609: u32 = if (cc4_1609) (state.readA(7) +% 2) & 0xFFFF else 0;
     const e1_1609: u32 = if (cc4_1609) (state.getY(state.e[1]) orelse 0) & 0xFFFF else 0;
+    const s6_1609: u32 = if (cc4_1609) mul1610(state.s[1], state.s[2]) else 0;
     defer if (cc4_1609) {
+        state.s[6] = s6_1609;
         state.s[5] = 0;
         state.setA(9, a9_1609);
         state.e[1] = e1_1609;
@@ -9564,6 +9580,84 @@ fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 }
 
 /// A 16-bit word sign-extended to 24 bits, as ldy loads one (fact 409).
+fn y8_1610(state: *State, e: u32) u32 {
+    return ((state.getY(e) orelse 0) & 0xFFFF) << 8 & M24;
+}
+
+fn mul1610(a: u32, b: u32) u32 {
+    const p: i64 = @as(i64, sx24(a)) * @as(i64, sx24(b)) * 2;
+    return @as(u32, @truncate(@as(u64, @bitCast(p)))) & M24;
+}
+
+fn neg1610(a: u32) u32 {
+    return (0 -% a) & M24;
+}
+
+/// 1610 (kit 467): AAC 0x1CCA, 0x1CCE, 0x1CD4, 0x1CD9 (= 0x1D08), 0x1CDC, 0x1CE2, 0x1CE4, 0x1CE7 and
+/// 0x1CEB, word-exact; true when the bundle was one of them.
+fn aac1610(state: *State, bundle: []const u32) bool {
+    const s = &state.s;
+    if (wordsEq(bundle, &.{ 0x00000019, 0xA000E810, 0x22100A68, 0xC823A030 })) {
+        // 1CCA: e2 <- e4, A8 <- R4 + A7.
+        const a8 = (state.r[4] +% state.readA(7)) & 0xFFFF;
+        state.e[2] = state.e[4];
+        state.setA(8, a8);
+    } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002118, 0x008C0262, 0x18001CE5, 0x00001B18, 0x00401800 })) {
+        // 1CCE: s1 <- 0, s3 <- y8(e3), s6 <- mul(s1, s3), e3 += 1, A6 <- R1 + A5, A7 <- A7 + R1 + A5.
+        const a6 = (state.r[1] +% state.readA(5)) & 0xFFFF;
+        const a7 = (state.readA(7) +% a6) & 0xFFFF;
+        const s6 = mul1610(s[1], s[3]);
+        s[3] = y8_1610(state, state.e[3]);
+        s[1] = 0;
+        s[6] = s6;
+        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
+        state.setA(6, a6);
+        state.setA(7, a7);
+    } else if (wordsEq(bundle, &.{ 0x1C400018, 0x12373502, 0x24350226, 0xE65301E4 })) {
+        // 1CD4: s2 <- y8(e3), s4 <- -s1, s5 <- -s5, e2 -= 1, e3 += 1, A4 <- A6.
+        const s4 = neg1610(s[1]);
+        const s5 = neg1610(s[5]);
+        s[2] = y8_1610(state, state.e[3]);
+        s[4] = s4;
+        s[5] = s5;
+        state.e[2] = (state.e[2] -% 1) & 0xFFFF;
+        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
+        state.setA(4, state.readA(6));
+    } else if (wordsEq(bundle, &.{ 0xA4000017, 0x2002A004, 0xC0005C01 })) {
+        // 1CD9 / 1D08: s7 <- X:[A9], A9 += 1.
+        const a9 = state.readA(9);
+        s[7] = (state.getX(a9) orelse 0) & M24;
+        state.setA(9, (a9 +% 1) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x000002E4, 0x00000000, 0x80120280, 0x00010201 })) {
+        // 1CDC: s1 <- 0, s5 <- mul(s2, s7), s6 <- X:[A9].
+        const s5 = mul1610(s[2], s[7]);
+        s[6] = (state.getX(state.readA(9)) orelse 0) & M24;
+        s[1] = 0;
+        s[5] = s5;
+    } else if (wordsEq(bundle, &.{ 0x10000013, 0xA809A131 })) {
+        // 1CE2: s2 <- mul(s2, s6), s4 <- 0.
+        s[2] = mul1610(s[2], s[6]);
+        s[4] = 0;
+    } else if (wordsEq(bundle, &.{ 0x00000016, 0x82040000, 0xC00748E6 })) {
+        // 1CE4: s2 <- s4.
+        s[2] = s[4];
+    } else if (wordsEq(bundle, &.{ 0x1C400018, 0x12373307, 0x63320005, 0xE60701E6 })) {
+        // 1CE7: s2 <- y8(e3), s3 <- -s2, s6 <- -s1, e3 += 1, A14 += 1.
+        const s3 = neg1610(s[2]);
+        const s6 = neg1610(s[1]);
+        s[2] = y8_1610(state, state.e[3]);
+        s[3] = s3;
+        s[6] = s6;
+        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
+        state.setA(14, (state.readA(14) +% 1) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x80E00019, 0x30043004, 0x04DC0000, 0x06048000 })) {
+        // 1CEB: s7 <- y8(e3), A9 += 1.
+        s[7] = y8_1610(state, state.e[3]);
+        state.setA(9, (state.readA(9) +% 1) & 0xFFFF);
+    } else return false;
+    return true;
+}
+
 fn sx16To24(v: u32) u32 {
     const w: u32 = v & 0xFFFF;
     return if (w & 0x8000 != 0) w | 0xFF0000 else w;
