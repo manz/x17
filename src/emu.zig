@@ -11281,6 +11281,14 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 shadow = null;
                 continue;
             }
+            if (state.end_pending and state.end_long) {
+                // 1620 (kit 480): a long END inside a long END's shadow restarts it: 17 more
+                // bundles after the nested END (8 st pairs ran, a 9th did not; 16 vs 17 OPEN).
+                state.end_pending = false;
+                state.end_long = false;
+                n.* = 16;
+                continue;
+            }
             if (n.* == 0) return bundles_run + 1;
             n.* -= 1;
             continue;

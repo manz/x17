@@ -12823,3 +12823,19 @@ test "AAC 0x146E's END lets 18 bundles run (fact 1618, kit 477)" {
     try testing.expect(st.halted);
     try testing.expectEqual(@as(u32, 9), st.e[1]);
 }
+
+test "AAC 0x1492's END inside 0x146E's shadow restarts it (fact 1620, kit 480)" {
+    const gpa = testing.allocator;
+    var prog: [7 + 3 + 40]u32 = undefined;
+    @memcpy(prog[0..7], &[_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 });
+    @memcpy(prog[7..10], &[_]u32{ 0x8021A016, 0x02185000, 0xE02AA700 });
+    for (0..20) |k| {
+        prog[10 + 2 * k] = 0x44000006 | @as(u32, @intCast(k + 1)) << 5; // lde e1, #k+1
+        prog[11 + 2 * k] = 0x40000005;
+    }
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
+    try testing.expect(st.halted);
+    try testing.expectEqual(@as(u32, 9), st.e[1]);
+}
