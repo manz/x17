@@ -1236,6 +1236,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const r444_r5: u32 = state.r[5];
     const r444_e1: u32 = state.e[1];
     const r444_p = [3]u8{ state.p[1], state.p[2], state.p[3] };
+    const r444_p5: u8 = state.p[5];
     defer switch (r444) {
         1 => {
             state.s[15] = r444_r3 & M24;
@@ -1248,7 +1249,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             // constant 0x2E8D, OPEN (the dump frames do not show e1).
             state.e[1] = (r444_e1 -% 0x18) & 0xFFFF;
         },
-        4 => state.s[15] = r444_r5 & M24,
+        // 1592 (kits 449-451): 0x1C43 also writes p3 <- p5 (the route's p5 = 0 cleared it; only
+        // a p5 = 1 frame kept p3 = 1; no A, s, e or R the route holds at 0 mattered).
+        4 => {
+            state.s[15] = r444_r5 & M24;
+            state.p[3] = r444_p5;
+        },
         // 1590 (kit 445): 0x1C52's x18 also clears s3 (both seeds, both p).
         5 => state.s[3] = 0,
         // 1590 (kit 445): 0x1C5B / 0x1C5D's bcc leave p1 .. p3 as they were (x17's generic

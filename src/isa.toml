@@ -495,6 +495,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x10E9 (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).
 # AAC 0x142E (1588, ck50, kit 443): x17 00029dd7 37208000 a0355202, a stop-row word, calls base + S2[21:9] = 0x1BA9 (lda A1, #0x1494 = silicon's A1); e1 <- #h[20:5].
 # AAC 0x1C2E / 0x1C36 / 0x1C3C / 0x1C43 (1589, kit 444): s15 <- R3 and p3 <- 1; p2 <- 1; s15 <- 0x11C3 (source OPEN) and e1 <- e1 - 0x18 (ck52; or 0x2E8D, OPEN); s15 <- R5.
+# AAC 0x1C43 (1592, kits 449-451): also p3 <- p5 (p5 unchanged); kit 444's frames had p5 = 1.
 # AAC 0x1C52 / 0x1C5B / 0x1C5D (1590, kit 445): 0x1C52 also clears s3; the two bcc leave p1 .. p3 unwritten.
 # 1509 refined (1550, kit 399, ck31): AAC 0xD69's 00000010 ba040200 writes p1 <- (e13 != 0), not 1; word-scoped (S1[12:9] != 0 in other bccs without one), e13 vs R13 OPEN.
 # x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (AAC 0xE06 e10 <- 0x274A), 860's form.

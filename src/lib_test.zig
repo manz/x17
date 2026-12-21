@@ -4446,6 +4446,19 @@ test "AAC 0x1C52 clears s3 and 0x1C5B keeps p1 to p3 (1590)" {
     try testing.expectEqual(@as(u8, 1), st.p[3]);
 }
 
+test "AAC 0x1C43 writes p3 <- p5 (1592)" {
+    const w = [_]u32{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 };
+    for ([_]u8{ 0, 1 }) |v| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[3] = 1 - v;
+        st.p[5] = v;
+        try emu.executeBundle(testing.allocator, &st, &w);
+        try testing.expectEqual(v, st.p[3]);
+        try testing.expectEqual(v, st.p[5]);
+    }
+}
+
 test "a br in a taken br's first slot queues (1591)" {
     // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
     var buf: [24]u32 = @splat(0x40000005);
