@@ -11778,6 +11778,17 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xBF9: ste's p8 is R2 == 0 alone (1528, mk380)" {
+    for ([_][3]u32{ .{ 0, 0x13CB, 1 }, .{ 0, 0, 1 }, .{ 1, 0, 0 }, .{ 0x8000, 0, 0 }, .{ 0x3002, 0x3006, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[2] = c[0];
+        st.r[6] = c[1];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xA4054D8F, 0x30006C00 });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[8]);
+    }
+}
+
 test "A writes beside R in x00 / x02 / x03 (1527)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
