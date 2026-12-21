@@ -1002,16 +1002,21 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1507 (mk361): AAC 0xD66's 002001d6 13402040 a1aba700 writes e13 and R13 <- e13 - 1 (16
     // bits; gen.py and shifted seeds, p all 0) and nothing else the census frame reads.
     // 1548 (kit 397): its sibling 0xE0B's 001801d6 00002160 a18aeb00 writes R7 <- e12 and keeps
-    // e12 (two seed sets).  Both read e<S2[24:21]> and write R<S2[16:13]>; 0xD66 steps it down by
-    // one and writes it back to the e.  Which S1 bits pick the step and the e write is OPEN: only
-    // those two words.
+    // e12 (two seed sets).  Both read e<S2[24:21]> and write R<S2[16:13]>.  1553 (kit 403): 0xE13's
+    // 002001d6 08002040 a0e2a700 writes R5 <- e7 + 1 (16 bits, 0xFFFF -> 0) and keeps e7.  So
+    // S1[27:24] picks the step (0 copy, 3 -1, 8 +1) and S1[28] the e write-back (0xD66 only).
+    // Other S1 values, and whether these fields hold beyond these three words, are OPEN.
     const x16_er = std.mem.eql(u32, bundle, &.{ 0x002001D6, 0x13402040, 0xA1ABA700 }) or
-        std.mem.eql(u32, bundle, &.{ 0x001801D6, 0x00002160, 0xA18AEB00 });
+        std.mem.eql(u32, bundle, &.{ 0x001801D6, 0x00002160, 0xA18AEB00 }) or
+        std.mem.eql(u32, bundle, &.{ 0x002001D6, 0x08002040, 0xA0E2A700 });
     if (x16_er) {
-        const step = bundle[1] == 0x13402040;
         const ei: u32 = (bundle[2] >> 21) & 0xF;
-        const v: u32 = (state.e[ei] -% @intFromBool(step)) & 0xFFFF;
-        if (step) state.e[ei] = v;
+        const v: u32 = switch ((bundle[1] >> 24) & 0xF) {
+            3 => state.e[ei] -% 1,
+            8 => state.e[ei] +% 1,
+            else => state.e[ei],
+        } & 0xFFFF;
+        if ((bundle[1] >> 28) & 1 == 1) state.e[ei] = v;
         state.r[(bundle[2] >> 13) & 0xF] = v;
         return;
     }

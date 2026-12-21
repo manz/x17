@@ -4025,6 +4025,17 @@ test "AAC 0xE0F loads e13 from Y:[e10] (1552)" {
     };
 }
 
+test "AAC 0xE13 writes R5 <- e7 + 1, keeping e7 (1553)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_][2]u32{ .{ 0, 1 }, .{ 5, 6 }, .{ 0x1070, 0x1071 }, .{ 0xFFFF, 0 } }) |c| {
+        st.e[7] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x002001D6, 0x08002040, 0xA0E2A700 });
+        try testing.expectEqual(c[1], st.r[5]);
+        try testing.expectEqual(c[0], st.e[7]);
+    }
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
