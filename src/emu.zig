@@ -1069,6 +1069,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xB4000017_B802A016,
         0x06600019_08088D00,
         0x07C00012_22084000,
         0x84A29DB3_62240303,
@@ -1534,6 +1535,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[3] = sx16To24(y);
         state.r[1] = (r2 +% 5) & 0xFFFF;
         state.setA(3, (state.readA(3) -% 1) & 0xFFFF);
+        return;
+    }
+    // 1601 (kits 461, 462): AAC 0x1C8C's x17 b4000017 b802a016 c0026081 writes s8 <- X:[A13] (read
+    // before the step), A13 <- A13 + 1, e2 <- e2 - 1 and p1 <- (new e2 > 0); e2 1 -> 0 gave p1 = 0,
+    // 0x8000 -> 0x7FFF gave 1 (> 0 against != 0 is OPEN).  No jump.  Only that word.
+    if (full and (wordsEq(bundle, &.{ 0xB4000017, 0xB802A016, 0xC0026081 }))) {
+        const a13 = state.readA(13);
+        state.s[8] = (state.getX(a13) orelse 0) & M24;
+        state.setA(13, (a13 +% 1) & 0xFFFF);
+        state.e[2] = (state.e[2] -% 1) & 0xFFFF;
+        state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
         return;
     }
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
