@@ -2604,7 +2604,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     //           back-jump to 0x1CD8 on p all 1 is the generic's.
     //   0x1CFE: s3 <- Y:[e3] << 8 at 24 bits (the generic, 601's MAC, kept Y[7:0]).
     //   0x1D17: A9 <- A6.  0x1D2B: e2 += 1.
-    //   0x1D31: s2 <- X:[A11], e3 <- R3 + 0x1E00, A14 <- 0x11C3.
+    //   0x1D31: s2 <- X:[A11], e3 <- R3 + 0x1E00, A14 <- A17 (kit 470), e1 kept (ck68: the generic
+    //           also put R3 + 0x1E00 in e1).
     //   0x1D37: s5 <- X:[A2], s8 <- s8 >> 1 (arithmetic), and the generic's e2 value goes to e3
     //           with e2 kept.
     const cf2_1612 = full and wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x00082A6E, 0x01000004, 0x00126A09, 0x00004A00 });
@@ -2621,6 +2622,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const a14_1612: u32 = state.readA(14);
     const v_1612: u32 = if (!any_1612) 0 else if (cf8_1612) mul1610(state.s[1], state.s[7]) else if (d17_1612) state.readA(6) else if (cfe_1612) y8_1610(state, e3_1612) else if (d31_1612) (state.getX(state.readA(11)) orelse 0) & M24 else if (d37_1612) (state.getX(state.readA(2)) orelse 0) & M24 else 0;
     const r3_1612: u32 = state.r[3];
+    const e1_1612: u32 = state.e[1];
+    const a17_1612: u32 = state.readA(17);
     const s8_1612: u32 = if (d37_1612) @as(u32, @bitCast(sx24(state.s[8]) >> 1)) & M24 else 0;
     defer if (any_1612) {
         if (cfe_1612) {
@@ -2640,7 +2643,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         } else if (d31_1612) {
             state.s[2] = v_1612;
             state.e[3] = (r3_1612 +% 0x1E00) & 0xFFFF;
-            state.setA(14, 0x11C3);
+            state.e[1] = e1_1612;
+            state.setA(14, a17_1612);
         } else {
             state.e[3] = state.e[2];
             state.e[2] = e2_1612;
@@ -9752,13 +9756,13 @@ fn aac1611(state: *State, bundle: []const u32) bool {
         s[2] = 0;
         state.e[5] = state.e[1];
     } else if (wordsEq(bundle, &.{ 0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80 })) {
-        // 1D1D: s2 <- -s1, s3 <- -s2, e2 <- R3 + 0x1E00, A8 <- 0x11C2.
+        // 1D1D: s2 <- -s1, s3 <- -s2, e2 <- R3 + 0x1E00, A8 <- A17 - 1 (kit 470).
         const s2 = neg1610(s[1]);
         const s3 = neg1610(s[2]);
         s[2] = s2;
         s[3] = s3;
         state.e[2] = (state.r[3] +% 0x1E00) & 0xFFFF;
-        state.setA(8, 0x11C2);
+        state.setA(8, (state.readA(17) -% 1) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 })) {
         // 1D27: s3 <- 0, e2 <- Y:[e2], A4 <- R7 + A6.
         const a4 = (state.r[7] +% state.readA(6)) & 0xFFFF;

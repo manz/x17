@@ -4615,6 +4615,7 @@ test "AAC 0x1CF2 counts e2 into p1 and 0x1D1D loads e2 from R3 + 0x1E00 (1611, 1
     try testing.expectEqual(@as(u32, 0), st.p[1]);
     st.r[3] = 0x3003;
     st.s[1] = 0x123;
+    st.setA(17, 0x11C3);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80 });
     try testing.expectEqual(@as(u32, 0x4E03), st.e[2]);
     try testing.expectEqual(@as(u32, 0xFFFEDD), st.s[2]);
