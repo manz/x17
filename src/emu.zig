@@ -945,8 +945,28 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // also steps e8 down by one (0x1080 -> 0x107F, 0x900 -> 0x8FF), after the generic handler; its
     // s1 and e2 loads read unwritten cells there (OPEN).  Only that word.
     const f07 = std.mem.eql(u32, bundle, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    // 1566 (kits 365, 411 - 413): x02's w1 / w2 carry x19mac's multiply.  With op w1[13:11] = 4
+    // and w1[17] = 1, e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>), read before the bundle's
+    // writes (0xF07: e2 <- s5 * s3, 0x1CC9 / 0x521 from two seed sets).
+    const x02_mul: ?u32 = if (bundle.len == 6 and bundle[0] & 0x1F == 2 and (bundle[1] >> 11) & 7 == 4 and (bundle[1] >> 17) & 1 == 1 and (bundle[1] >> 3) & 0xF != 0) blk: {
+        const xs: u32 = (bundle[2] >> 5) & 0xF;
+        const ys: u32 = (bundle[2] >> 1) & 0xF;
+        const x: i64 = if (xs == 0) 0 else sx24(state.s[xs]);
+        const y: i64 = if (ys == 0) 0 else sx24(state.s[ys]);
+        break :blk @as(u32, @truncate(@as(u64, @bitCast(x * y)))) & 0xFFFF;
+    } else null;
+    defer if (x02_mul) |v| {
+        state.e[(bundle[1] >> 3) & 0xF] = v;
+    };
     defer if (f07) {
         state.e[8] = (state.e[8] -% 1) & 0xFFFF;
+    };
+    // 1567 (kits 411, 412): AAC 0xF1C's x19 10000019 082c0010 00000200 64240000 also loads e2 <-
+    // Y:[e2] (0x520 from Y:[0x200] with 402's presets, R 0 / 0x100), after the generic handler.
+    // Only that word.
+    const f1c_y: ?u32 = if (std.mem.eql(u32, bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 })) (state.getY(state.e[2]) orelse 0) & 0xFFFF else null;
+    defer if (f1c_y) |v| {
+        state.e[2] = v;
     };
     // 1500 (mk342 - mk344): AAC 0xEE4's x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020
     // loads Y:[e4] into s7 (sign-extended), R4 and A4 (16 bits) and sets p8 (only e4 of e1..e15
