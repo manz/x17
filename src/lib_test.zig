@@ -4144,6 +4144,18 @@ test "AAC 0xF32 adds e6 into R2 and jumps on p3 (1563)" {
     try testing.expectEqual(@as(?i32, 0x6E2), st.pending_jmp_offset);
 }
 
+test "x02 mode 1 A fn 27 sets p <- (R == 0) (1564)" {
+    const w = [_]u32{ 0x00001002, 0x00000000, 0x06C06000, 0x00000000, 0x000EC908, 0x00904200 };
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[2] = 0;
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+    st.r[2] = 0x100;
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 0), st.p[3]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

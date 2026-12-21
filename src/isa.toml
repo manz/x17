@@ -682,6 +682,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # xld10 e (930): e<S[6:3]> <- head[20:5] (e1 = 0x2EB6 measured), as 835's [7] = 0 pair; 130 read no e.
 # x16 Y save (933, 934): S2 = 0xE037000x, S1 only [23:16]: Y:[e1] <- s<S2[3:0]> (pre-bundle e1), e<S1[23:20]> <- head[20:5]; address field not found.
 # st.y pair s copy (935): class-001 second with S[3:0] = 4, S[9] = 0: s<head[24:21]> <- e<S[8:5]> (pre-bundle); other S[3:0] OPEN.
+# x02 mode 1 p, fn 27 (1564, kits 411, 412): p<w2[16:13]> <- (R<w5[25:22]> == 0), AAC 0xF22 with R2 0 / 0x100 / 0x3002 / 0x1122; 930's "27 gives 0" fits if its R was nonzero.
 # x02 mode 1 p (930, 931, 936): p<w2[16:13]> <- R<w5[25:22]> != 0 with A fn w2[26:22] = 26; other fns not a function of the A result (OPEN, p left unwritten).
 # x00 ctl 5 p (938): the return with w4[5], w5[4], w5[31] set clears p<w2[17:14]> (p1 measured); the three bits' roles OPEN.
 # x04 jump (940): w2[31:27] = 00010 (own-x04xst's 00011 runs on) jumps q + sx15({w2[0], w1[31:18]}) after two delays (q + 0x60 measured); no condition bit found; the slots' e1 writes OPEN.

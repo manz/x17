@@ -3065,6 +3065,9 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // read (kits 360, 365).  Why w5[18] splits them is OPEN.
         const p_val: ?u8 = if (p_dest == 0) null else switch (a_fn) {
             26 => @intFromBool(r_k != 0),
+            // 1564 (kits 411, 412): fn 27 is the inverse, p <- (R == 0) (AAC 0xF22's 00001002 ...
+            // 00904200: p3 1 with R2 0, 0 with R2 0x100, 0x3002, 0x1122).
+            27 => @intFromBool(r_k == 0),
             0 => if ((bundle[5] >> 18) & 1 == 1) @intFromBool(state.x_zero) else 1,
             else => null,
         };
