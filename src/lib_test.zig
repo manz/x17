@@ -4622,6 +4622,21 @@ test "AAC 0x1CF2 counts e2 into p1 and 0x1D1D loads e2 from R3 + 0x1E00 (1611, 1
     try testing.expectEqual(@as(u32, 0x11C2), st.readA(8));
 }
 
+test "AAC 0x1D63 subtracts s6 from s1 and jumps back to 0x1D3D on p1 (1613)" {
+    for ([_]u8{ 0, 1 }) |p1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[1] = p1;
+        st.s[1] = 1;
+        st.s[6] = 0x20;
+        st.setA(10, 0x2A0);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x8480B1F9, 0x9F680002, 0x80D40001, 0xC0050000 });
+        try testing.expectEqual(@as(u32, 0xFFFFE1), st.s[1]);
+        try testing.expectEqual(@as(u32, 0x2A1), st.readA(10));
+        try testing.expectEqual(if (p1 != 0) @as(?i32, -0x26) else null, st.pending_jmp_offset);
+    }
+}
+
 test "a br in a taken br's first slot queues (1591)" {
     // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
     var buf: [24]u32 = @splat(0x40000005);
