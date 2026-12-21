@@ -4427,6 +4427,7 @@ test "AAC 0x1C2E to 0x1C43 s15 and p writes (1589)" {
     try testing.expectEqual(@as(u8, 1), st.p[2]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 });
     try testing.expectEqual(@as(u32, 0x11C3), st.s[15]);
+    try testing.expectEqual(@as(u32, 0xFFE8), st.e[1]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
     try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
 }

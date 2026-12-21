@@ -919,13 +919,19 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const r444 = routine444(bundle);
     const r444_r3: u32 = state.r[3];
     const r444_r5: u32 = state.r[5];
+    const r444_e1: u32 = state.e[1];
     defer switch (r444) {
         1 => {
             state.s[15] = r444_r3 & M24;
             state.p[3] = 1;
         },
         2 => state.p[2] = 1,
-        3 => state.s[15] = 0x11C3,
+        3 => {
+            state.s[15] = 0x11C3;
+            // ck52: e1 0x2EA5 before, 0x2E8D after (x17's generic wrote 0); e1 - 0x18 or a
+            // constant 0x2E8D, OPEN (the dump frames do not show e1).
+            state.e[1] = (r444_e1 -% 0x18) & 0xFFFF;
+        },
         4 => state.s[15] = r444_r5 & M24,
         else => {},
     };
