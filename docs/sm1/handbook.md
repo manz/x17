@@ -158,6 +158,7 @@ write is meant:
 | x01 | e<w4[12:9]> <- value unknown (§669): the emulator refuses a nonzero field |
 | x01 with w3 = 000280a0, w4 = 00040002 | A5 <- A5 + 2, past 0x7FFF (§1223; which syllable is not isolated) |
 | x18 class 111 MAC templates | A14 <- A14 + 1 (§668; field unknown, not modelled) |
+| x16 class-100 jump | e<2*S1[2:0] + h[31]> <- #h[20:5] (§1549) |
 | x03 A copy | A<w2[21:17]> <- A<w3[4:0]> (fn w2[26:22] = 5) or + 1 (fn 0) (§670, §672) |
 
 The assembler's templates clear these fields. Used on purpose, they are free post-increments and
@@ -282,6 +283,9 @@ exceptions are listed below.
       depends on state. The emulator refuses both.
     The head ALU runs for w1 classes 010, 011 and 101; w1[31:29] is also the X store source's
     low bits, s<{w2[0], w1[31:29]}> (§384, §807).
+    The low part goes to e<w1[6:3]> only with w2[24] = 1: with 0 that e is left alone, not
+    cleared (§1561). With w2[28] = 1, R<w3[10:7]> takes e<w3[28:25]> + R<w3[14:11]> (16 bits)
+    in place of the low part, so a mac can also step a pointer (§1561).
 - **Third-slot ops on x02 (§627, §628).** Besides the adder codes, the third slot runs code 6
   (asr b by a, no rounding, no saturation), code 7 (asrrs: rounds right, saturates left), codes
   22/31 (a logic table: xor, xnor, or, and, not a, a; code 22 then shifts left by w5[5:2]) and
@@ -290,6 +294,11 @@ exceptions are listed below.
   ORed (§1165); the assembler refuses that pairing. Against the w2 product, the third slot's
   value stays (§184). The slot runs add, sub and and the same way inside x02.vs, x02.ainc,
   x02.agu and x02.aa, beside each form's own store or step (§1167).
+- **x02's multiply into e, with a flag (§1566, §1569).** x02's w1 and w2 carry x19.mac's
+  multiply fields. With op w1[13:11] = 4 and w1[17] = 1, e<w1[6:3]> <- low16(s<w2[8:5]> x
+  s<w2[4:1]>), undoubled, and p<w2[16:13]> <- (that low part != 0), in place of the mode-1
+  row's plain p <- 1. A product used as an address or a count can therefore branch on zero in
+  the same bundle.
 - **An x02's multiply reads s before its own X read writes it (§1167).** A bundle loading s3
   while multiplying s3 multiplies the old s3, as the third slot does. The assembler refuses
   such a line when a product is kept.
@@ -345,6 +354,18 @@ x for 16, 17 and 21, r + 1 for 18, r - 1 for 19, -r for 20, r for 22..27 and x -
 none wrapping: the same table agu_xr has elsewhere. The assembler refuses a `#k` on an x02 form
 whose fn never wraps. No bit-reversed mode exists among x02's 32 functions (§1219), whatever
 the OptimoDE family offers elsewhere.
+
+**x10 class-101 AGU10 (§1559).** y is R<h[28:25]>. Fn 6 with S[20] = 0 is a post-modify:
+e<S[28:25]> += y and R<S[24:21]> <- #h[20:5], one bundle stepping a pointer and reloading its
+stride. With S[20] = 1 the sum lands in R<S[24:21]> as the other fns do. Fn 0 with no x and no
+R dest is a countdown: e<S[8:5]> <- e - 1 and p<S[12:9]> <- (new e > 0, signed 16), the
+counter that feeds the counted back-jump (chapter 9).
+
+**x16's e to R step (§1553).** S1[27:24] picks the step from e into R: 0 copies, 3 is -1, 8
+is +1; S1[28] = 1 writes the result back into the e as well. Three words measured.
+
+**x12's A set (§1554, §1560).** A<2*S[2:0] + h[31]> <- A<h[29:26]> + R<h[16:13]>; with
+h[29:26] = 0 it is the plain set from R.
 
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
@@ -403,11 +424,18 @@ unknown.
   1- and 2-syllable slots move nothing.
 - **x16 jump predicate (§1279, §1294).** The x16 class-000 jump reads p<S1[27:24]>, or
   p<S1[6:3]> when that field is 0; p0 always. S1[8:5] is not it (§917 retracted).
+- **x16 class-100 jump predicate (§1551).** It reads p<S1[6:3]>, not S1[21:18]: a word with
+  different values in the two fields jumps on the first only. The same bundle writes an e
+  (the side-write table in chapter 5, §1549).
 - **Counted back-jumps (§1283, §1007).** An x17 with S2[31:24] = 0x61 jumps to
   q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, beside its other slots, and runs on
   under p1 (no stop, §968). Loops are built by putting a counter that writes the jump's p in
   the body (an e9 or e1 countdown into p10 or p1: p <- new count > 0), so the body runs until
   the count reaches 0. The two delay slots run on every pass.
+- **x02 mode-1 predicate (§930, §936, §1564).** With A-slot fn w2[26:22] = 26,
+  p<w2[16:13]> <- (R<w5[25:22]> != 0); with fn 27 the inverse, (R == 0). Fn 0 writes 1, or,
+  with w5[18] = 1, whether the last X read returned 0 (§1544), or, under §1566's multiply, the
+  product test. Other fns are open.
 - **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
   index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
   x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
@@ -772,7 +800,9 @@ Offsets are from the sm1 block's MMIO base.
   - `ld0e.sen #addr, #n` with s12 = 1 and s14 = 4 enables it (any s14 with bit 2 set and bits 1:0
     clear). Until then reads give 0 and consume nothing (§783).
   - `x16.getb #k, #n` loads A<2k+1> with the next n+1 bits (1 to 13), MSB first, right-aligned.
-    Each read continues where the last stopped, also across packets (§783, §784).
+    Each read continues where the last stopped within a packet (§783). Arming a packet makes the
+    reader serve it from its byte 0 and drops the last packet's unread bits (§1173), except
+    for a read already waiting past the end, which takes the new bytes (§784).
   - A read with too few bits left stops the program at that read: +0xA98 = 0x04C00206, +0xC10 =
     0x10000 | the read's q. Arming the next packet resumes it, with no feed answer (§784).
 - **Output:** a two-slot ring in Y, filled alternately per packet (§785):
@@ -782,7 +812,8 @@ Offsets are from the sm1 block's MMIO base.
   - A slot is reused only once its owned word is 0; the host releases it by writing 0 there.
     With both slots owned, the program writes Y:0xFD95 = 0x21 and stops in the bit-12 feed
     wait (+0xA98 = 0x04801202), the descriptor still queued (+0x114 = 4) (§797). Whether
-    releasing a slot and arming then resumes that program is unmeasured.
+    releasing a slot and arming then resumes that program is unmeasured; a feed into that wait
+    is not a §784 read wait, and x17 applies §1173 there (drops the unread bits; unmeasured).
   - A slot's length is that frame's samples times its own channel count: a mono frame stays
     mono, and an MPEG-2 frame is half an MPEG-1 one (§797).
 - **Status, +0xA98:**

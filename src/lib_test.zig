@@ -4001,6 +4001,517 @@ test "x00's jump controls take sx15({w2[0], w1[31:18]}) (fact 575, 772)" {
     }
 }
 
+test "AAC 0xE06 jumps iff p1, its S1[6:3] (1551)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_][2]u8{ .{ 1, 0 }, .{ 1, 1 }, .{ 0, 0 }, .{ 0, 1 } }) |c| {
+        st.p = @splat(1);
+        st.p[6] = c[0];
+        st.p[1] = c[1];
+        st.pending_jmp_offset = null;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x0004E956, 0x0118000D, 0x81FEB200 });
+        try testing.expectEqual(c[1] == 1, st.pending_jmp_offset != null);
+    }
+}
+
+test "AAC 0xE0F loads e13 from Y:[e10] (1552)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0xA00;
+    for ([_]u32{ 0x5A0, 0, 0xCC3D }) |v| for ([_]u32{ 0x200, 0x100 }) |w2| {
+        try st.putY(testing.allocator, 0xA00, v);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x0A000019, 0x081C0068, w2, 0x75600000 });
+        try testing.expectEqual(v, st.e[13]);
+    };
+}
+
+test "AAC 0xE13 writes R5 <- e7 + 1, keeping e7 (1553)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_][2]u32{ .{ 0, 1 }, .{ 5, 6 }, .{ 0x1070, 0x1071 }, .{ 0xFFFF, 0 } }) |c| {
+        st.e[7] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x002001D6, 0x08002040, 0xA0E2A700 });
+        try testing.expectEqual(c[1], st.r[5]);
+        try testing.expectEqual(c[0], st.e[7]);
+    }
+}
+
+test "AAC 0xEA3 adds A<h[29:26]> to its A set (1554)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(8, 0x280);
+    st.r[4] = 0x3004;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x20408012, 0xA0000004 });
+    try testing.expectEqual(@as(u32, 0x3284), st.readA(8));
+}
+
+test "AAC 0xEAF loads A12 <- #h[20:5] and steps e8 (1555)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x1080;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00E268D6, 0x02845006, 0xE10AA400 });
+    try testing.expectEqual(@as(u32, 0x1346), st.readA(12));
+    try testing.expectEqual(@as(u32, 0x1081), st.e[8]);
+}
+
+test "AAC 0xED8 clears p7 at A4 = 0x240 (1556, 1576)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p = @splat(1);
+    st.setA(4, 0x240);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+}
+
+test "AAC 0xEC8 sets p6 on R2 >= 0x400 (1557)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_][2]u32{ .{ 0x3FF, 0 }, .{ 0x400, 1 }, .{ 0x3002, 1 }, .{ 0x8000, 0 }, .{ 0, 0 } }) |c| {
+        st.p[6] = 1 - @as(u8, @intCast(c[1]));
+        st.r[2] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[6]);
+    }
+}
+
+test "class-101 agu10r: y is R<h[28:25]>, fn 6 post-modify on S[20] (1559)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    st.r[4] = 0x3004;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xE8600110, 0xAF46000C });
+    try testing.expectEqual(@as(u32, 0x4074), st.e[7]);
+    try testing.expectEqual(@as(u32, 8), st.r[10]);
+    st.e[10] = 0x10A0;
+    st.r[9] = 0x3009;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x12600210, 0xB4F6000C });
+    try testing.expectEqual(@as(u32, 0x40A9), st.r[7]);
+}
+
+test "class-101 agu10r steps e<S[8:5]> down, p<S[12:9]> on > 0 (1559)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[13] = 0x10D0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00600310, 0xA007B1A0 });
+    try testing.expectEqual(@as(u32, 0x10CF), st.e[13]);
+    try testing.expectEqual(@as(u8, 1), st.p[8]);
+}
+
+test "x12 A set's dest adds h[31] (1560)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x82C0A012, 0xA0000000 });
+    try testing.expectEqual(@as(u32, 0x3005), st.readA(1));
+}
+
+test "x19mac: w2[24] = 0 keeps the e, w2[28] = 1 sums e + R into R (1561)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[13] = 0x10D0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000019, 0x0002A068, 0x22000062, 0xDA000200 });
+    try testing.expectEqual(@as(u32, 0x10D0), st.e[13]);
+    st.e[7] = 0x1070;
+    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000019, 0x0002A360, 0x330000A6, 0xCE002A80 });
+    try testing.expectEqual(@as(u32, 0x4075), st.r[5]);
+}
+
+test "AAC 0xF18 loads A8, steps e2 off R2, jumps on p8 (1562)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[2] = 0x200;
+    st.r[2] = 0x100;
+    try st.putY(testing.allocator, 0x200, 0x520);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000018, 0x46A40004, 0x17000A0C, 0xA4001004 });
+    try testing.expectEqual(@as(u32, 0x520), st.readA(8));
+    try testing.expectEqual(@as(u32, 0xF6), st.e[2]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[8] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000018, 0x46A40004, 0x17000A0C, 0xA4001004 });
+    try testing.expectEqual(@as(?i32, 0x1A9), st.pending_jmp_offset);
+}
+
+test "AAC 0xF32 adds e6 into R2 and jumps on p3 (1563)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[2] = 0x1122;
+    st.e[6] = 0x8C0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10000019, 0x1B880318, 0x00020000, 0xEC000001 });
+    try testing.expectEqual(@as(u32, 0x19E2), st.r[2]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[3] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10000019, 0x1B880318, 0x00020000, 0xEC000001 });
+    try testing.expectEqual(@as(?i32, 0x6E2), st.pending_jmp_offset);
+}
+
+test "x02 mode 1 A fn 27 sets p <- (R == 0) (1564)" {
+    const w = [_]u32{ 0x00001002, 0x00000000, 0x06C06000, 0x00000000, 0x000EC908, 0x00904200 };
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[2] = 0;
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+    st.r[2] = 0x100;
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 0), st.p[3]);
+}
+
+test "AAC 0xF07 steps e8 down (1565)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x1080;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    try testing.expectEqual(@as(u32, 0x107F), st.e[8]);
+}
+
+test "x02 multiply: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>), p on nonzero (1566, 1569)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[5] = 0x523;
+    st.s[3] = 0x323;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    try testing.expectEqual(@as(u32, 0x1CC9), st.e[2]);
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+    st.s[5] = 0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+}
+
+test "AAC 0xF1C loads e2 from Y:[e2] (1567)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[2] = 0x200;
+    try st.putY(testing.allocator, 0x200, 0x520);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 });
+    try testing.expectEqual(@as(u32, 0x520), st.e[2]);
+}
+
+test "AAC 0x10C1 loads e2 from Y:[e5] (1568)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[5] = 0x500;
+    try st.putY(testing.allocator, 0x500, 0x550);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000017, 0x00028039, 0x61915008 });
+    try testing.expectEqual(@as(u32, 0x550), st.e[2]);
+}
+
+test "AAC 0xC02 clears p7 when the old A12 is 1 (1570)" {
+    const w = [_]u32{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 };
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 1);
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+    st.setA(12, 2);
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+}
+
+test "x12 A set adds 1 for h[25:21] = 0 (1571)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(10, 0x2A0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x28000012, 0xA0050515 });
+    try testing.expectEqual(@as(u32, 0x2A1), st.readA(10));
+}
+
+test "AAC 0xC22, 0xC26, 0xC3B, 0xC3E, 0xC41 (1572)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 0x2C0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00007FF9, 0x00540005, 0x05010001, 0x0C560000 });
+    try testing.expectEqual(@as(u32, 0x3FF), st.e[5]);
+    try testing.expectEqual(@as(u32, 0x2C0), st.readA(10));
+    st.setA(10, 0xA00);
+    try st.putX(testing.allocator, 0xA00, 0x7A0);
+    st.e[5] = 0x500;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x80000015, 0xA96AA882 });
+    try testing.expectEqual(@as(u32, 0x7A0), st.s[1]);
+    try testing.expectEqual(@as(u32, 0x4FF), st.e[5]);
+    try testing.expectEqual(@as(u8, 1), st.p[4]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x12227916, 0x00545500, 0xE61A2830 });
+    try testing.expectEqual(@as(u32, 0x13C8), st.e[5]);
+    st.e[2] = 0x200;
+    try st.putY(testing.allocator, 0x200, 0x520);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 });
+    try testing.expectEqual(@as(u32, 0x520), st.s[1]);
+    try testing.expectEqual(@as(u32, 0x3FF), st.e[2]);
+    st.setA(8, 0x800);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000019, 0x20040004, 0x1ED10521, 0x0A040000 });
+    try testing.expectEqual(@as(u32, 0x801), st.readA(8));
+}
+
+test "x16 offset-0 jump loads s<head[24:21]> from X:[A<S2[7:4]>] (1573)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(10, 0xA00);
+    try st.putX(testing.allocator, 0xA00, 0x7A0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00200016, 0x04005000, 0x000000A8 });
+    try testing.expectEqual(@as(u32, 0x7A0), st.s[1]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[4] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00200016, 0x04005000, 0x000000A8 });
+    try testing.expectEqual(@as(?i32, 0), st.pending_jmp_offset);
+}
+
+test "AAC 0xED8 loads s7 from Y:[old e4] (1574)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x10A2;
+    try st.putY(testing.allocator, 0x10A2, 0x123);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    try testing.expectEqual(@as(u32, 0x123), st.s[7]);
+}
+
+test "AAC 0xED8 sets e4 to R1 + 0x10AD (1575)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x3001;
+    st.e[4] = 0x1040;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+    try testing.expectEqual(@as(u32, 0x40AE), st.e[4]);
+}
+
+test "AAC 0xED8 sets p7 from A4 < 4 (1576)" {
+    for ([_]u32{ 0, 3, 4, 0x8000, 0x7FFF }, [_]u8{ 1, 1, 0, 1, 0 }) |a4, want| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(4, a4);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 });
+        try testing.expectEqual(want, st.p[7]);
+    }
+}
+
+test "AAC 0x10C9 steps e4 and sets p7 (1577)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x3FF;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x10A00012, 0xAE902006 });
+    try testing.expectEqual(@as(u32, 0x3FE), st.e[4]);
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+}
+
+test "AAC 0x10CB loads s5 from X:[A12] without steps (1578)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 0x500);
+    st.e[4] = 0x1040;
+    try st.putX(testing.allocator, 0x500, 0x999);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x005001D7, 0x8002A060, 0xC0005401 });
+    try testing.expectEqual(@as(u32, 0x999), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x500), st.readA(12));
+    try testing.expectEqual(@as(u32, 0x1040), st.e[4]);
+}
+
+test "AAC 0x10DC loads s3 from X:[old A12] (1579)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 0x2C0);
+    try st.putX(testing.allocator, 0x2C0, 0x111);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x3282AD57, 0x9802A076, 0xC6044D01 });
+    try testing.expectEqual(@as(u32, 0x111), st.s[3]);
+    try testing.expectEqual(@as(u32, 0x2C1), st.readA(12));
+}
+
+test "AAC 0x10D8 jumps to q + 4 on p7 (1580)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B });
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B });
+    try testing.expectEqual(@as(?i32, 4), st.pending_jmp_offset);
+}
+
+test "rop class 110 computes like 011 (1581)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x1080;
+    st.r[1] = 0x3001;
+    try emu.executeBundle(testing.allocator, &st, &.{0xCC2C2107});
+    try testing.expectEqual(@as(u32, 0x4081), st.s[3]);
+}
+
+test "AAC 0x10E6 and 0x10EF write e4 <- R12 + h[26:11] (1582)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[12] = 0x300C;
+    st.e[3] = 0x1030;
+    st.e[4] = 0x1040;
+    try st.putY(testing.allocator, 0x1040, 0x4040);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000 });
+    try testing.expectEqual(@as(u32, 0x43D4), st.e[4]);
+    try testing.expectEqual(@as(u32, 0x1030), st.e[3]);
+    try testing.expectEqual(@as(u32, 0x4040), st.readA(12));
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x60A739D7, 0x0D000500, 0x000E0010 });
+    try testing.expectEqual(@as(u32, 0x44F3), st.e[4]);
+}
+
+test "x16 class-100 jump also writes R<S1[14:11]> <- #h[20:5] (1583)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x3001;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000036, 0x01780838, 0x80001000 });
+    try testing.expectEqual(@as(u32, 1), st.r[1]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000036, 0x01780838, 0x80001000 });
+    try testing.expectEqual(@as(?i32, 8), st.pending_jmp_offset);
+}
+
+test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[5] = 0x523;
+    st.s[1] = 0x123;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x61966890, 0x46160000 });
+    try testing.expectEqual(@as(u32, 0x523), st.r[3]);
+    try testing.expectEqual(@as(u32, 0x523), st.readA(12));
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
+    try testing.expectEqual(@as(u32, 0x123), st.readA(10));
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00021FD6, 0x07000006, 0x00010A00 });
+    try testing.expectEqual(@as(u32, 0x10FE), st.readA(12));
+}
+
+test "AAC 0x10EF jumps to q + 0x11 when p7 = 0 (1585)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000 });
+    try testing.expectEqual(@as(?i32, 0x11), st.pending_jmp_offset);
+    st.pending_jmp_offset = null;
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000 });
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+}
+
+test "AAC 0x10E3's ptst is p7 <- (s3 != 0) (1586)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{0x5D1D016D});
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+    st.s[3] = 0x323;
+    try emu.executeBundle(testing.allocator, &st, &.{0x5D1D016D});
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+}
+
+test "AAC 0x10E9 clears p7 (1587)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p = @splat(1);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x000101C2, 0x00000000, 0x0000E000, 0x00080000, 0x00000808, 0xC0000024 });
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+}
+
+test "AAC 0x142E calls the base + 0x1AA9 (1588)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.call_base = 0x100;
+    st.pc = 0x142E;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00029DD7, 0x37208000, 0xA0355202 });
+    try testing.expectEqual(@as(?i32, 0x1BA9 - 0x142E), st.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x14EE), st.e[1]);
+    try testing.expect(st.call_pending);
+}
+
+test "AAC 0x1C2E to 0x1C43 s15 and p writes (1589)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[3] = 0x3003;
+    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000080, 0x07806000, 0x00000001, 0x0008D078, 0x20D00100 });
+    try testing.expectEqual(@as(u32, 0x3003), st.s[15]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 });
+    try testing.expectEqual(@as(u8, 1), st.p[2]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 });
+    try testing.expectEqual(@as(u32, 0x11C3), st.s[15]);
+    try testing.expectEqual(@as(u32, 0xFFE8), st.e[1]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
+    try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
+}
+
+test "AAC 0x1C52 clears s3 and 0x1C5B keeps p1 to p3 (1590)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[3] = 0x323;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9C600018, 0x00001007, 0x40004000, 0xC6008001 });
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
+    st.p[1] = 1;
+    st.p[2] = 1;
+    st.p[3] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x50144830, 0x4416022C });
+    try testing.expectEqual(@as(u8, 1), st.p[1]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+}
+
+test "a br in a taken br's first slot queues (1591)" {
+    // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
+    var buf: [24]u32 = @splat(0x40000005);
+    buf[0] = 0x04000008 | (10 << 11);
+    buf[1] = 0x04000008 | (3 << 11);
+    buf[2] = (try asm_mod.assembleOne("ldi s2, #2")).slice()[0];
+    buf[3] = (try asm_mod.assembleOne("ldi s3, #3")).slice()[0];
+    buf[4] = (try asm_mod.assembleOne("ldi s4, #4")).slice()[0];
+    const halt = try asm_mod.assembleOne("x17.halt");
+    @memcpy(buf[5 .. 5 + halt.len], halt.slice());
+    buf[10] = (try asm_mod.assembleOne("ldi s10, #10")).slice()[0];
+    buf[11] = (try asm_mod.assembleOne("ldi s11, #11")).slice()[0];
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[1] = 1;
+    _ = try emu.runFrom(testing.allocator, &st, &buf, 0, 64);
+    try testing.expectEqual(@as(u32, 2), st.s[2]);
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
+    try testing.expectEqual(@as(u32, 4), st.s[4]);
+    try testing.expectEqual(@as(u32, 10), st.s[10]);
+    try testing.expectEqual(@as(u32, 0), st.s[11]);
+}
+
+test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_]u32{ 1, 0 }) |e| {
+        st.p = @splat(1);
+        st.e[13] = e;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00000010, 0xBA040200 });
+        try testing.expectEqual(@as(u8, @intFromBool(e != 0)), st.p[1]);
+    }
+}
+
+test "AAC 0xE06: x16 class-100 jump loads e<2*S1[2:0] + h[31]> (1549)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0x1453;
+    st.p[1] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0004E956, 0x0118000D, 0x81FEB200 });
+    try testing.expectEqual(@as(u32, 0x274A), st.e[10]);
+}
+
+test "AAC 0xE0B: x16 copies e<S2[24:21]> into R<S2[16:13]> (1548)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[12] = 0x10C0;
+    st.r[7] = 0x3007;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x001801D6, 0x00002160, 0xA18AEB00 });
+    try testing.expectEqual(@as(u32, 0x10C0), st.r[7]);
+    try testing.expectEqual(@as(u32, 0x10C0), st.e[12]);
+}
+
+test "AAC 0xD5F: x00 A<w3[23:20]> <- R<w4[27:24]> and e12 <- Y:[e10] with w5[4] (1546, 1547)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0xA00;
+    st.e[12] = 0xC00;
+    st.r[7] = 4;
+    try st.putY(testing.allocator, 0xA00, 0x5A);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x24840060, 0xB0000000, 0x00500003, 0x57100140, 0x00000010, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x5A), st.e[12]);
+    try testing.expectEqual(@as(u32, 4), st.readA(5));
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+}
+
 test "x00 writes its immediate to e<w1[6:3]> (fact 830, 831)" {
     const gpa = testing.allocator;
     for ([_]u32{ 4, 5 }) |k| {
@@ -10789,7 +11300,7 @@ test "pc14 c0a294b4 4200004x writes A<2 * S[2:0] + h[31]> <- #h[20:5] (1391, mk1
     }
 }
 
-test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166)" {
+test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166; tst cond 29 on A8, 1521)" {
     for ([_]u32{ 0x1010, 0, 0x8000 }) |e1| {
         for ([_]u8{ 0, 1 }) |p| {
             var st = emu.State{};
@@ -10797,6 +11308,7 @@ test "x12 23a00032 22780000 writes R3 <- e1 and clears p1 (1393, mk166)" {
             for (1..16) |k| {
                 st.e[k] = 0x1000 + 0x10 * @as(u32, @intCast(k));
                 st.r[k] = 0x3000 + @as(u32, @intCast(k));
+                st.setA(k, 0x200 + 0x10 * @as(u32, @intCast(k)));
                 st.p[k] = p;
             }
             st.p[1] = 1;
@@ -11751,12 +12263,297 @@ test "AAC 0xD69 sets p1 and does not jump on p8 (1509)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[8] = 1;
+    st.e[13] = 0x10D0;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000010, 0xBA040200 });
     try testing.expectEqual(@as(u8, 1), st.p[1]);
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
 }
 
-test "AAC 0xCA6 clears p2, 0xCAE sets p5 (1510, 1511)" {
+test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
+    // start p5, e14 -> end e14, end p5, passes (A1 steps)
+    const cases = [_][5]u32{
+        .{ 0, 0, 0xFFFF, 0, 1 }, .{ 0, 1, 0, 0, 1 },      .{ 0, 2, 1, 1, 1 },      .{ 0, 5, 4, 1, 1 },
+        .{ 1, 0, 0xFFFE, 0, 2 }, .{ 1, 1, 0xFFFF, 0, 2 }, .{ 1, 2, 0xFFFF, 0, 3 }, .{ 1, 5, 0xFFFF, 0, 6 },
+    };
+    for (cases) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.p[5] = @intCast(c[0]);
+        st.e[14] = c[1];
+        st.setA(1, 0x480);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
+        // the last pass's A1 step is 0x177A's
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x840C3592, 0xA0128510 });
+        try testing.expectEqual(c[2], st.e[14]);
+        try testing.expectEqual(@as(u8, @intCast(c[3])), st.p[5]);
+        try testing.expectEqual(0x480 + c[4], st.readA(1));
+    }
+}
+
+test "AAC 0xD48: x12 class 101 writes e<h[12:9]> <- R<h[16:13]> + e<h[8:5]> (1542)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0x10A0;
+    st.e[15] = 0x10F0;
+    st.r[9] = 0x3009;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x02CD35F2, 0xA0100001 });
+    try testing.expectEqual(@as(u32, 0x40F9), st.e[10]);
+    try testing.expectEqual(@as(u32, 0x3009), st.readA(2));
+}
+
+test "AAC 0xD47: rop's AGU10 result lands in s sign-extended (1543)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[11] = 0x10B0;
+    st.r[13] = 0x300D;
+    try emu.executeBundle(testing.allocator, &st, &.{0x4A6FA167});
+    try testing.expectEqual(@as(u32, 0xFFE0A3), st.s[2]);
+    try testing.expectEqual(@as(u32, 0xE0A3), st.r[9]);
+}
+
+test "AAC 0xC9E: x18 class 010 with w1[30] loads e, R <- e + R, A<w2[9:5]> (1540)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    st.r[2] = 0x3002;
+    st.setA(5, 0x250);
+    st.setA(6, 0x260);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00028A38, 0x66740000, 0x000000A6, 0x4E229380 });
+    try testing.expectEqual(@as(u32, 0x1451), st.e[7]);
+    try testing.expectEqual(@as(u32, 0x4072), st.r[7]);
+    try testing.expectEqual(@as(u32, 0x34B2), st.readA(5));
+}
+
+test "AAC 0xCA6: x02 mode 1 with w5[18] loads A<w2[21:17]> with the Y word (1541)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    try st.putY(testing.allocator, 0x1070, 0x6070);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000162, 0, 0x00044000, 0x38000000, 0x08000810, 0x300410AC });
+    try testing.expectEqual(@as(u32, 0x6070), st.readA(2));
+}
+
+test "AAC 0xCA2: x18 class 000 fn 6 adds R<w3[14:11]> (1539)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    st.r[7] = 0x3007;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00400018, 0x19C28000, 0x0002A500, 0x0E003800 });
+    try testing.expectEqual(@as(u32, 0x4077), st.e[7]);
+}
+
+test "AAC 0xC91: x12 with S[20] set and S[19] clear sets p4 (1538)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[9] = 0x10BA;
+    st.setA(7, 1);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1FA4F332, 0x28100000 });
+    try testing.expectEqual(@as(u8, 1), st.p[4]);
+    try testing.expectEqual(@as(u32, 0x10BB), st.e[9]);
+}
+
+test "AAC 0xC65: x03 stores s3 at Y:[e4] with w5[20] set (1536, mk386)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x1040;
+    st.s[3] = 0x4321;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600 });
+    try testing.expectEqual(@as(?u32, 0x4321), st.getY(0x1040));
+}
+
+test "AAC 0xC7E: x00 steps e2 <- e9 + 1 beside e9 <- 0 (1535, mk384)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[9] = 0x10BA;
+    st.e[2] = 0x2ECA;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x08B402C8, 0x00000000, 0xA0100003, 0x40300412, 0x06000000, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x10BB), st.e[2]);
+    try testing.expectEqual(@as(u32, 0), st.e[9]);
+}
+
+test "AAC 0xC7B: x17E with S1[17] = 0, S1[15] = 1 steps e4 up (1531)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x13C8;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00600057, 0x00048000, 0x8A040300 });
+    try testing.expectEqual(@as(u32, 0x13C9), st.e[4]);
+    try testing.expectEqual(@as(u32, 2), st.e[3]);
+    try testing.expectEqual(@as(u32, 2), st.s[3]);
+}
+
+test "AAC 0xC77: x19imm with no R dest loads e5 from Y and sets p3 (1532)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[3] = 0x129C;
+    try st.putY(testing.allocator, 0x129C, 0xE0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xA0000019, 0x00040600, 0x80002028, 0x27E08000 });
+    try testing.expectEqual(@as(u32, 0xE0), st.e[5]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+}
+
+test "AAC 0xC16: agu10r fn 6 adds R2 into e5 and clears R2 (1530, mk382)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[5] = 0x1050;
+    st.r[2] = 0x3002;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xA4000010, 0xAA46000C });
+    try testing.expectEqual(@as(u32, 0x4052), st.e[5]);
+    try testing.expectEqual(@as(u32, 0), st.r[2]);
+}
+
+test "AAC 0xC0C: x01's Y-read R slot moves its address e by R +/- # (1529)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x10BA;
+    st.e[3] = 0x13C2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x14E4), st.e[3]);
+}
+
+test "AAC 0xBF9: ste's p8 is R2 == 0 alone (1528, mk380)" {
+    for ([_][3]u32{ .{ 0, 0x13CB, 1 }, .{ 0, 0, 1 }, .{ 1, 0, 0 }, .{ 0x8000, 0, 0 }, .{ 0x3002, 0x3006, 0 } }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.r[2] = c[0];
+        st.r[6] = c[1];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0xA4054D8F, 0x30006C00 });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), st.p[8]);
+    }
+}
+
+test "A writes beside R in x00 / x02 / x03 (1527)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    // AAC 0xBFB (x00): A12 <- R12.
+    st.r[12] = 0x300C;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00A729C0, 0x00000018, 0xB380C100, 0x00C00000, 0x3C100000, 0x06000000, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x300C), st.readA(12));
+    // AAC 0xC02 (x03): R12 and A12 <- Y:[e3].
+    st.e[3] = 0x14E5;
+    try st.putY(testing.allocator, 0x14E5, 0x880);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 });
+    try testing.expectEqual(@as(u32, 0x880), st.r[12]);
+    try testing.expectEqual(@as(u32, 0x880), st.readA(12));
+    // AAC 0xBF3 (x02 mode 6): s5 <- 3 (no 0xE00000), R2 and A1 <- Y:[e3].
+    st.e[3] = 0x13C5;
+    try st.putY(testing.allocator, 0x13C5, 0x44);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00001802, 0x00000000, 0x06C2E000, 0x18100000, 0x0000F028, 0x00841000 });
+    try testing.expectEqual(@as(u32, 3), st.s[5]);
+    try testing.expectEqual(@as(u32, 0x44), st.r[2]);
+    try testing.expectEqual(@as(u32, 0x44), st.readA(1));
+}
+
+test "AAC 0xBDD: x04 counter sets p6, e3 <- R1 - 9 (1526)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x10BA;
+    st.e[5] = 2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
+    try testing.expectEqual(@as(u32, 0x10B1), st.e[3]);
+    try testing.expectEqual(@as(u32, 1), st.e[5]);
+    try testing.expectEqual(@as(u8, 1), st.p[6]);
+    st.e[5] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
+    try testing.expectEqual(@as(u8, 0), st.p[6]);
+}
+
+test "fresh-read fn 10 / 11 ystm: f to the side e, else to e<h[12:9]> (1525)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[12] = 0x300C;
+    st.e[3] = 0x1030;
+    try st.putY(testing.allocator, 0x1030, 0x1338);
+    // AAC 0xEF6: no side slot, e9 <- R12 - 3, e3 kept, R12 <- the word.
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x30179270, 0x58160000 });
+    try testing.expectEqual(@as(u32, 0x3009), st.e[9]);
+    try testing.expectEqual(@as(u32, 0x1030), st.e[3]);
+    try testing.expectEqual(@as(u32, 0x1338), st.r[12]);
+}
+
+test "AAC 0xB9A loads s7 from X:[A4] in x00's MAC slot (1524, mk378)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(4, 0x240);
+    try st.putX(testing.allocator, 0x240, 0x316240);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x204C0008, 0x00100000, 0x00000003, 0x80920020, 0x00000012, 0x00000700 });
+    try testing.expectEqual(@as(u32, 0x316240), st.s[7]);
+    // AAC 0x20CB, w4[31] clear: xd, not X:[A1].
+    st.xd = 4;
+    st.setA(1, 0x240);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x00000000, 0x00040000, 0x20000005, 0x00820020, 0x00000012, 0x00000400 });
+    try testing.expectEqual(@as(u32, 4), st.s[4]);
+}
+
+test "rimm's e and A slots (1522)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    // 0xBD4 080268af a0088128: S[22:20] 000, e5 <- e1 + 1, A4 <- #0x1345.
+    st.e[1] = 0x1010;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x080268AF, 0xA0088128 });
+    try testing.expectEqual(@as(u32, 0x1011), st.e[5]);
+    try testing.expectEqual(@as(u32, 0x1345), st.readA(4));
+    // 0xA3B 0000000f a0205828: S[22:20] 010, R11 and e5 <- #0.
+    st.r[11] = 0x300B;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0000000F, 0xA0205828 });
+    try testing.expectEqual(@as(u32, 0), st.r[11]);
+    try testing.expectEqual(@as(u32, 0), st.e[5]);
+    // 0x5E8 1400000f a0002000: A10 <- #0.
+    st.setA(10, 0x2A0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1400000F, 0xA0002000 });
+    try testing.expectEqual(@as(u32, 0), st.readA(10));
+}
+
+test "x12 AGU with S[19] is also a tst on A<h[29:26]> - S[5:3] (1521)" {
+    // 0xCAE 0bc000d2 2af80388: R7 <- e6, p5 <- (A2 - 1 != 0); census 0x689 2be00132 24980000:
+    // R4 <- e9, p2 <- (A10 == 0).
+    const cases = [_]struct { w: [2]u32, a: u4, av: u32, p: u4, want: u8 }{
+        .{ .w = .{ 0x0BC000D2, 0x2AF80388 }, .a = 2, .av = 0x220, .p = 5, .want = 1 },
+        .{ .w = .{ 0x0BC000D2, 0x2AF80388 }, .a = 2, .av = 1, .p = 5, .want = 0 },
+        .{ .w = .{ 0x2BE00132, 0x24980000 }, .a = 10, .av = 0x2A0, .p = 2, .want = 0 },
+        .{ .w = .{ 0x2BE00132, 0x24980000 }, .a = 10, .av = 0, .p = 2, .want = 1 },
+    };
+    for (cases) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.setA(c.a, c.av);
+        st.p[c.p] = 1 - c.want;
+        try emu.executeBundle(testing.allocator, &st, &c.w);
+        try testing.expectEqual(c.want, st.p[c.p]);
+    }
+}
+
+test "AAC 0x1765 copies A1 to A5 (1520)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(1, 0x108);
+    st.setA(5, 0x128);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x84A00013, 0x23AC6102 });
+    try testing.expectEqual(@as(u32, 0x108), st.readA(5));
+}
+
+test "AAC 0x1777's repeat leaves A5 at the stepped A1 (1519)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(1, 0x100);
+    st.setA(5, 0xE);
+    st.e[14] = 2;
+    st.p[5] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
+    try testing.expectEqual(@as(u32, 0x102), st.readA(1));
+    try testing.expectEqual(@as(u32, 0x102), st.readA(5));
+}
+
+test "AAC 0x92D clears e5, 0x92F sets p9 (1517)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[5] = 0x1050;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0000000F, 0xA0202828 });
+    try testing.expectEqual(@as(u32, 0), st.e[5]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 });
+    try testing.expectEqual(@as(u8, 1), st.p[9]);
+}
+
+test "AAC 0xCA6 clears p2 with no zero X read, 0xCAE sets p5 (1544, 1511)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[2] = 1;
@@ -11764,6 +12561,19 @@ test "AAC 0xCA6 clears p2, 0xCAE sets p5 (1510, 1511)" {
     try testing.expectEqual(@as(u8, 1), st.p[5]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC });
     try testing.expectEqual(@as(u8, 0), st.p[2]);
+}
+
+test "AAC 0xCA6 sets p2 when 0xCA2's X read was 0 (1544)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[7] = 0x1070;
+    st.r[7] = 0x3007;
+    st.setA(5, 0x250);
+    try st.putX(testing.allocator, 0x250, 0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00400018, 0x19C28000, 0x0002A500, 0x0E003800 });
+    try emu.executeBundle(testing.allocator, &st, &.{0x40000005});
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC });
+    try testing.expectEqual(@as(u8, 1), st.p[2]);
 }
 
 test "AAC 0x1671 sets p1 and steps e13 down; 0x16D7 sets p2 and steps e10 down (1512)" {
@@ -11779,11 +12589,12 @@ test "AAC 0x1671 sets p1 and steps e13 down; 0x16D7 sets p2 and steps e10 down (
     try testing.expectEqual(@as(u8, 1), st.p[2]);
 }
 
-test "AAC 0xE09 sets p11, 0xEC8 sets p6 (1515)" {
+test "AAC 0xE09 sets p11, 0xEC8 sets p6 with kit 365's R2 (1515, 1557)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x0BCDB552, 0x36180068 });
     try testing.expectEqual(@as(u8, 1), st.p[11]);
+    st.r[2] = 0x3002;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
     try testing.expectEqual(@as(u8, 1), st.p[6]);
 }
