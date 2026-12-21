@@ -123,9 +123,6 @@ pub const Host = struct {
     /// 1109: every packet's run enters at the arm entry on a stream holding only that
     /// packet; a wait at packet_end_at ends the run instead of parking it.
     restart_each: bool = false,
-    /// 1042, 1043: in the player's own flow (945's configure arming) a decode run's mode-4
-    /// calls land at their bare imm (0x2BC's call reached 0x1EE1, not entry + 0x1EE1).
-    calls_bare: bool = false,
 
     pub fn init(gpa: std.mem.Allocator, cfg: Config) Error!Host {
         var h: Host = .{ .gpa = gpa, .cfg = cfg };
@@ -226,7 +223,7 @@ pub const Host = struct {
         // 1196: after a yield the arm resumes past that halt, not at +0x988's entry.
         // 1257: a decode arm's mode-4 calls take its entry as base (packet 0 too: a program
         // calling there parked); a resumed run keeps the base of the run it continues.
-        if (self.resume_at == null) self.state.call4_base = if (self.calls_bare) 0 else self.cfg.entry;
+        if (self.resume_at == null) self.state.call4_base = self.cfg.entry;
         const start = self.resume_at orelse self.state.yield_at orelse self.cfg.entry;
         self.resume_at = null;
         self.state.yield_at = null;
