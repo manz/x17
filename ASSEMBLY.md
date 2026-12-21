@@ -254,6 +254,12 @@ came from a macro body.
   Parameters substitute as whole identifiers; labels a body defines are
   renamed per expansion; an error inside a macro also names the call.
   `examples/macros.sm` assembles to the same bytes as `labels.sm`.  Shipped.
+- `.if EXPR` / `.else` / `.endif` and `.ifdef NAME`, resolved with the macros,
+  before pass 1.  EXPR is a constant expression over macro parameters and the
+  `.const` lines above it (not 0 keeps the first arm); labels are refused.
+  `.ifdef` asks whether a `.const NAME` was kept above.  They nest, and close
+  in the file or macro body that opened them.  Skipped text is not assembled:
+  its labels, constants, macros and includes do not exist.  Shipped.
 - `x17 fmt [--check] <file.sm>...`: one canonical layout (labels at 0,
   code at 8, trailing comments at 32, one space after commas, `.const`
   runs aligned).  Only whitespace moves; the file is assembled before and
