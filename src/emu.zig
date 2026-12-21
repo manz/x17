@@ -1073,6 +1073,11 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x0045D099_48010008,
+        0x0045D079_48010008,
+        0x0045D0D9_48010008,
+        0x0045D0B9_48010008,
+        0x0C000017_4002A002,
         0x22000019_00064214,
         0x88A73804_00C80508,
         0x0884C804_20000501,
@@ -1696,6 +1701,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // "mul(a, b)" the low 24 bits of 2ab (the seeds' products fit; signed operands, and which bits a
     // wide product keeps, are OPEN).  e1 and stores are unseen by the kit.
     if (full) if (aac1610(state, bundle) or aac1611(state, bundle) or aac1613(state, bundle) or aac1616(state, bundle)) return;
+    if (full) if (try aac1631(gpa, state, bundle)) return;
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
@@ -9917,9 +9923,10 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
     } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
-        // 1629: 1ABB's p1 <- (Y:[e2] != 0) (kit 488: Y 0xA02 / 0xD02 set it; the route's 0 left
-        // it clear at ck91).  INFERRED test.
-        return .{ .p = 1, .pv = @intFromBool(ey.y(state, 2) != 0) };
+        // 1629, 1630: 1ABB's p1 <- (new e1 > e3) (kits 488, 489: e1 0x4097 / 0x21A7 over e3
+        // 0x1030 / 0x860 set it whatever Y:[e2] or e2; the route's 0x1096 under e3 0x1A00 left it
+        // clear at ck91).  INFERRED test; e1 <- R1 + #0x1096 is the generic's.
+        return .{ .p = 1, .pv = @intFromBool(((state.r[1] +% 0x1096) & 0xFFFF) > state.e[3]) };
     } else if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
         // 1D40: s9 <- s5 - s2, A11 += 1 (its s10 <- 0xFFBF8F under every seed frame is OPEN).
         return .{ .s = 9, .sv = sub1613(s[5], s[2]), .a = 11, .av = x.inc(state, 11) };
@@ -9984,9 +9991,35 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
 /// 1616 (kits 475, 476): AAC 0x145B, 0x1460, 0x1475, 0x1479, 0x1490, 0x1495 and 0x14AB, word-exact,
 /// operands read first, under kit 463's A / B frames and kit 471's one-bit seeds; y8 is 1610's.
 /// True when the bundle was one of them.
+/// 1631 (pkt_k1, ck91): AAC 0x1A9E / 0x1AA2 / 0x1AA6 / 0x1AAA, word-exact: s2 <- A<w3[19:15]>
+/// (A2 / A3 / A5 / A4) and Y:[#head[20:5]] <- that new s2 (0x2E85 / 0x2E86 / 0x2E83 / 0x2E84;
+/// silicon's packet end holds 0x31 at 0x2E86 and 0xCFF at 0x2E83 where the generic stored the old
+/// s2 at Y:[e1]).  INFERRED from the packet's end state, no kit.
+fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+    if (bundle.len != 4 or bundle[1] != 0x48010008 or bundle[2] != 0x00004202) return false;
+    switch (bundle[0]) {
+        0x0045D0B9, 0x0045D0D9, 0x0045D079, 0x0045D099 => {},
+        else => return false,
+    }
+    switch (bundle[3]) {
+        0x62510000, 0x62518000, 0x62528000, 0x62520000 => {},
+        else => return false,
+    }
+    const k: u5 = @intCast((bundle[3] >> 15) & 0x1F);
+    const v = state.readA(k) & 0xFFFF;
+    state.s[2] = v;
+    state.putY(gpa, (bundle[0] >> 5) & 0xFFFF, v) catch return RunError.OutOfMemory;
+    return true;
+}
+
 fn aac1616(state: *State, bundle: []const u32) bool {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
+    if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
+        // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
+        const a3 = state.readA(3);
+        s[2] = (state.getX(state.readA(2)) orelse 0) & M24;
+        state.setA(4, a3);
+    } else if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
         // 145B: s2 <- y8(e1).
         s[2] = y8_1610(state, state.e[1]);
     } else if (wordsEq(bundle, &.{ 0x070081C3, 0x00000128, 0x014C0000, 0x08001004, 0x04000000, 0x00100100 })) {
