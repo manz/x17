@@ -117,6 +117,10 @@ def emit(spec, slot, base):
     if name.startswith("getb"):
         return getb(int(name[4:])) + out("a15", slot, base)
     assert name != "a13", "a13 is the stub's own"
+    if name == "a17":
+        # A17 by AAC 0x1D1D's word, A8 <- A17 - 1 (kit 470); it also writes s2, s3, e2 and A8, so
+        # read those before it.  The cell holds A17 - 1.
+        return [0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80, K.NOP] + out("a8", slot, base)
     if name.startswith("jp"):
         # p<k> by a jump on it (save()'s p7 copy), not out_p's ld0e copy, which also writes A13.
         k = int(name[2:])
