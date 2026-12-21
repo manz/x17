@@ -10011,6 +10011,11 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // run on and it halts (18 bundles, kit 477, 1618), in every frame and p state.  On
         // the route this is packet 0's hand-back.
         s[1] = 0;
+        // 1627 (kit 486, the END cancelled by a not-taken 0x1487): e1 <- R6 + 0x1500 and
+        // A5 <- A7 - 2 (A / B frames: 0x4506 / 0x2666, 0x26E / 0x136), operands read first.
+        const a7 = state.readA(7);
+        state.e[1] = (state.r[6] +% 0x1500) & 0xFFFF;
+        state.setA(5, (a7 -% 2) & 0xFFFF);
         state.end_pending = true;
         state.end_long = true;
     } else if (wordsEq(bundle, &.{ 0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102 })) {
@@ -10031,6 +10036,9 @@ fn aac1616(state: *State, bundle: []const u32) bool {
     } else if (wordsEq(bundle, &.{ 0x8021A016, 0x02185000, 0xE02AA700 })) {
         // 1617 (kit 475): 0x1492 likewise: s1 <- X:[A7], then END.
         s[1] = (state.getX(state.readA(7)) orelse 0) & M24;
+        // 1627 (kit 486): also e1 += 1 and A1 <- #head[20:5] (0xD00).
+        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
+        state.setA(1, (bundle[0] >> 5) & 0xFFFF);
         state.end_pending = true;
         state.end_long = true;
     } else return false;
