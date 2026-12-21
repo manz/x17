@@ -1070,6 +1070,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x80000136_82140000,
         0x00000002_00000000,
         0x00000002_00002098,
         0x00000002_0002A010,
@@ -1516,6 +1517,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // p1..p15) and otherwise writes A1 <- A1 + R8 and nothing else (gen.py and shifted seeds).
     // 1496 (mk338, mk339): taken it jumps to q - 0x207 (relative: q 0x3E00 and 0x3C00 alike),
     // writing nothing kit 337 read.
+    // 1594 (kit 453): AAC 0x1C60's x16 80000136 82140000 40004080 writes A1 <- A1 + R2 (old R2)
+    // and R2 <- 9, nothing else, on two seed sets, p all 0 / 1 and the route; no jump.
+    if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
+        state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
+        state.r[2] = 9;
+        return;
+    }
     if (full and (wordsEq(bundle, &.{ 0x10808017, 0x20000000, 0x417E4611 }))) {
         if (state.p[9] != 0) {
             state.pending_jmp_offset = -0x207;
