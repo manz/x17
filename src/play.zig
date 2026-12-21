@@ -530,7 +530,6 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     h.state.resume_after_wait = true;
     h.state.packet_end_at = opts.packet_end_at;
     h.restart_each = opts.restart_each;
-    h.calls_bare = opts.configure_arm;
     if (opts.tracer) |t| t.attach(&h.state);
     h.state.break_after = opts.stop_after;
     h.state.unset_reads = opts.unset;

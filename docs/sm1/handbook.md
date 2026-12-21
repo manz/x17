@@ -409,8 +409,9 @@ unknown.
 - **Jumps:** relative on a predicate (§83, §94), or a call (mode 4, §310). Two delay slots.
   `call LABEL` is jmp mode 4: one syllable, landing at the arm's base (the +0x988 entry, 0 under
   pass 1) + its field, like x00 control 4 (§888, §1257). The assembler writes LABEL minus the
-  pass's entry. §1042's measured packet-0 call landed at its bare field in the player's own flow,
-  so some flow runs with base 0 (which: OPEN); a host's packet-0 run took the entry. Both
+  pass's entry, also in a configure-armed flow's packet-0 run (§1597: a call-built AAC played
+  bit-exact with its x00.ctl twin over 100 packets). §1042's bare-field landing was in RetailOS's
+  own player flow, which x17 does not model. Both
   returns (mode 5, x00 control 5) come back past the call's slots in a decode arm too (§1258). Seven syllables for `x00.ctl #(L - entry), #4`.
 - **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
   opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:

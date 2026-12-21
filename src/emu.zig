@@ -240,9 +240,8 @@ pub const State = struct {
     /// 928: calls land at this base + their field; the arm sets it (decode: +0x988, pass-1: 0).
     call_base: usize = 0,
     /// 1257: a jmp mode-4 call's base, the entry of the arm that started this run (0 under
-    /// pass 1).  1042: one measured packet-0 call landed at its bare imm in the player's own flow,
-    /// while a host's packet-0 run took the entry (a program calling there parked): which
-    /// flows take 0 is OPEN.
+    /// pass 1), configure-armed packet 0 included (1597).  1042's bare-imm landing was in
+    /// RetailOS's own player flow, not modelled.
     call4_base: usize = 0,
     link: ?usize = null,
     /// 1202: a call or return moves A26..A30 to values not yet modelled.  Bit k set: A<k> has
