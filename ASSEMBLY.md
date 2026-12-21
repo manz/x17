@@ -55,7 +55,7 @@ main:
   x17.halt                            # bundle halts the program
 
   # Memory stores name the address space explicitly: Y:<expr> or X:A<n>.
-  st.y    Y:1, s4                     # Y:1 <- s4  (the stub's canonical store)
+  st.y    Y:1                         # Y:1 <- the lane's data register (fact 21)
   xst     X:A<3>, s2                  # X:[A<3 + head[31:30]>] <- s2
   ystm    Y:[e0], s4                  # Y:[e<head[8:5]>] <- s4 with e update
 
