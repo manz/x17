@@ -4014,6 +4014,17 @@ test "AAC 0xE06 jumps iff p1, its S1[6:3] (1551)" {
     }
 }
 
+test "AAC 0xE0F loads e13 from Y:[e10] (1552)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0xA00;
+    for ([_]u32{ 0x5A0, 0, 0xCC3D }) |v| for ([_]u32{ 0x200, 0x100 }) |w2| {
+        try st.putY(testing.allocator, 0xA00, v);
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x0A000019, 0x081C0068, w2, 0x75600000 });
+        try testing.expectEqual(v, st.e[13]);
+    };
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

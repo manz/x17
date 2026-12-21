@@ -1784,6 +1784,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         bundle[3] == 0x8A980008 and bundle[4] == 0x0000C004 and bundle[5] == 0x041C0100;
     const p1clr_e1 = state.e[1];
     const p1clr_e5 = state.e[5];
+    // 1552 (kits 365, 401, 402, ck32): AAC 0xE0F's 0a000019 081c0068 xxxxxxxx 75600000 (w2 0x200,
+    // 0x100, 0x600 alike) also loads e13 <- Y:[e10] (not R-indexed; 0x400 on the loop's first
+    // exit).  Which fields name e13 / e10 (w1[6:3], head[27:24]?) is OPEN; so is its p10 / p13
+    // set (1 in kit 401 from loads of 0 and 0xCC3D, 0 in kit 365 from 0 and in kit 402 from 0x5A0).
+    const e0f = bundle.len == 4 and bundle[0] == 0x0A000019 and bundle[1] == 0x081C0068 and bundle[3] == 0x75600000;
+    const e0f_y: u32 = if (e0f) (state.getY(state.e[10]) orelse 0) & 0xFFFF else 0;
+    defer if (e0f) {
+        state.e[13] = e0f_y;
+    };
     defer if (p1clr) {
         state.p[1] = 0;
         state.r[3] = p1clr_e1;
