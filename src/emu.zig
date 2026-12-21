@@ -1069,6 +1069,13 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xB54418D7_A002A006,
+        0x094218D7_4002A001,
+        0xC6600019_080A8D01,
+        0x8C200012_A0018541,
+        0x8C200012_A0018521,
+        0x00800018_32243005,
+        0x10002019_A4020800,
         0x094118D7_4002A001,
         0xB4000017_B802A016,
         0x06600019_08088D00,
@@ -1558,6 +1565,35 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[8] = (state.getX(a2) orelse 0) & M24;
         state.setA(2, (a2 -% 1) & 0xFFFF);
         state.s[2] = 0;
+        return;
+    }
+    // 1603 (kit 465): AAC 0x1C92's x17 b54418d7 a002a006 d0005001 writes s4 <- X:[A13] (before
+    // the step), A13 <- A13 + 1, s8 <- 0; 0x1C95's 094218d7 4002a001 c8105400 writes s5 <- X:[A2]
+    // (before the step), A2 <- A2 - 1, s4 <- 0 (both seed frames, p all 0 / 1; no jump).  Only
+    // those words, like 1601 / 1602.
+    if (full and (wordsEq(bundle, &.{ 0xB54418D7, 0xA002A006, 0xD0005001 }))) {
+        const a13 = state.readA(13);
+        state.s[4] = (state.getX(a13) orelse 0) & M24;
+        state.setA(13, (a13 +% 1) & 0xFFFF);
+        state.s[8] = 0;
+        return;
+    }
+    if (full and (wordsEq(bundle, &.{ 0x094218D7, 0x4002A001, 0xC8105400 }))) {
+        const a2 = state.readA(2);
+        state.s[5] = (state.getX(a2) orelse 0) & M24;
+        state.setA(2, (a2 -% 1) & 0xFFFF);
+        state.s[4] = 0;
+        return;
+    }
+    // 1604 (kit 465): AAC 0x1CB0's x19 c6600019 080a8d01 00011008 60528000 writes s3 <- X:[A7],
+    // A3 <- A5 and R1 <- R2 + 2, nothing else seen, no jump.  Only that word.
+    if (full and (wordsEq(bundle, &.{ 0xC6600019, 0x080A8D01, 0x00011008, 0x60528000 }))) {
+        const x7 = (state.getX(state.readA(7)) orelse 0) & M24;
+        const a5 = state.readA(5);
+        const r2 = state.r[2];
+        state.s[3] = x7;
+        state.setA(3, a5);
+        state.r[1] = (r2 +% 2) & 0xFFFF;
         return;
     }
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
@@ -2472,6 +2508,25 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const a1_1598: u32 = state.readA(1);
     defer if (p1_1598) {
         state.p[1] = @intFromBool(a1_1598 & 0xFFFF != 0x800);
+    };
+    // 1605 (kit 465): AAC 0x1C9E / 0x1CA0's 8c200012 a0018541 / a0018521 also step A3 <- A3 - 1
+    // (x17's generic left A3), both seed frames, p all 0 / 1.  Only those words.
+    const a3_1605 = full and (wordsEq(bundle, &.{ 0x8C200012, 0xA0018541 }) or wordsEq(bundle, &.{ 0x8C200012, 0xA0018521 }));
+    const a3_1605_v: u32 = if (a3_1605) (state.readA(3) -% 1) & 0xFFFF else 0;
+    defer if (a3_1605) state.setA(3, a3_1605_v);
+    // 1606 (kit 465): AAC 0x1CAC's x18 00800018 32243005 00000000 4222b800 and 0x1CB8's x19
+    // 10002019 a4020800 08003000 44528000 load s4 <- Y:[e1] << 8 / s1 <- Y:[e2] << 8 at 24 bits
+    // (planted 0x0A01 gave 0x0A0100); x17's generic took Y[7:0] << 8 (597 / 685's rule, whose
+    // readbacks may have seen only the low 16 bits: OPEN).  Only those words.
+    const s4_1606 = full and (wordsEq(bundle, &.{ 0x00800018, 0x32243005, 0x00000000, 0x4222B800 }));
+    const s4_1606_v: u32 = if (s4_1606) ((state.getY(state.e[1]) orelse 0) & 0xFFFF) << 8 & M24 else 0;
+    defer if (s4_1606) {
+        state.s[4] = s4_1606_v;
+    };
+    const s1_1606 = full and (wordsEq(bundle, &.{ 0x10002019, 0xA4020800, 0x08003000, 0x44528000 }));
+    const s1_1606_v: u32 = if (s1_1606) ((state.getY(state.e[2]) orelse 0) & 0xFFFF) << 8 & M24 else 0;
+    defer if (s1_1606) {
+        state.s[1] = s1_1606_v;
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {
