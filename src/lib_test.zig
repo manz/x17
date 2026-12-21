@@ -1494,8 +1494,9 @@ test "rop picks AGU10 by head[21]; x16alu mux 1/5 reads Y by S2[18]; x19mac take
             try testing.expectEqual(v, state.s[5]);
         } else try testing.expectError(error.UnknownForm, r);
     }
-    // the two wedging rows (w2 = 0x80C80000) refuse
-    for ([_][4]u32{ .{ 0x80000019, 0xffe80002, 0x80c80000, 0xc0050003 }, .{ 0x00000019, 0x3fe80001, 0x80c80000, 0xc0020003 } }) |w| {
+    // the wedging row (w2 = 0x80C80000) refuses; AAC 0x14C7's 80000019 ffe80002 .. ran in kit 490
+    // (1632) and is word-exact now
+    for ([_][4]u32{.{ 0x00000019, 0x3fe80001, 0x80c80000, 0xc0020003 }}) |w| {
         var state = emu.State{};
         defer state.deinit(gpa);
         try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ w[0], w[1], w[2], w[3], 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
@@ -4368,8 +4369,15 @@ test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x61966890, 0x46160000 });
     try testing.expectEqual(@as(u32, 0x523), st.r[3]);
     try testing.expectEqual(@as(u32, 0x523), st.readA(12));
+    st.e[1] = 0x1010;
+    try st.putY(testing.allocator, 0x1010, 0x0A01);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
-    try testing.expectEqual(@as(u32, 0x123), st.readA(10));
+    try testing.expectEqual(@as(u32, 0x0A01), st.readA(10));
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+    st.e[1] = 0x14E7;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
+    try testing.expectEqual(@as(u32, 0), st.readA(10));
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00021FD6, 0x07000006, 0x00010A00 });
     try testing.expectEqual(@as(u32, 0x10FE), st.readA(12));
 }
@@ -4635,6 +4643,16 @@ test "AAC 0x1D63 subtracts s6 from s1 and jumps back to 0x1D3D on p1 (1613)" {
         try testing.expectEqual(@as(u32, 0x2A1), st.readA(10));
         try testing.expectEqual(if (p1 != 0) @as(?i32, -0x26) else null, st.pending_jmp_offset);
     }
+}
+
+test "AAC 0x1D11 aims A17 at R3 + A6 (kit 473)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[3] = 0x180;
+    st.setA(6, 0x680);
+    st.setA(17, 0x11C3);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x80002028, 0x00A204A4, 0x08000006, 0x00080200, 0x00C00E00 });
+    try testing.expectEqual(@as(u32, 0x800), st.readA(17));
 }
 
 test "a br in a taken br's first slot queues (1591)" {
@@ -6552,8 +6570,9 @@ test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (f
         try testing.expectEqual(c[2], st.s[2]);
         try testing.expectEqual(@as(u32, 0xAB00), st.s[9]);
     }
-    // own-x16y1 (own-x16y with S1[12:9] = 1, silicon 3 of 3): the slot writes s1 = 0x5F00, the product still
-    // reads the old s1.
+    // own-x16y1 (own-x16y with S1[12:9] = 1, silicon 3 of 3): the slot writes s1 = Y << 8, the product still
+    // reads the old s1.  own-x16y1 read 0x5F00; kit 475 (AAC 0x1481, this word, 24-bit readback) gave
+    // 0x0A0500 from Y = 0x0A05, so 0x5F00 was the low 16 bits of 0x125F00 (1616).
     var st = emu.State{};
     defer st.deinit(gpa);
     st.e[5] = 0x710;
@@ -6562,7 +6581,7 @@ test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (f
     st.s[2] = 0x4000;
     _ = try emu.runFrom(gpa, &st, &.{ 0x50000016, 0x8941a202, 0xa0a00148, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0x20), st.s[2]);
-    try testing.expectEqual(@as(u32, 0x5F00), st.s[1]);
+    try testing.expectEqual(@as(u32, 0x125F00), st.s[1]);
     // Slot dest = product dest s2: unmeasured.
     var o = emu.State{};
     defer o.deinit(gpa);
@@ -12788,4 +12807,53 @@ test "AAC 0xE09 sets p11, 0xEC8 sets p6 with kit 365's R2 (1515, 1557)" {
     st.r[2] = 0x3002;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
     try testing.expectEqual(@as(u8, 1), st.p[6]);
+}
+
+test "AAC 0x146E's END stops fetch 27 syllables past it (facts 1618, 1623, kits 477, 483)" {
+    const gpa = testing.allocator;
+    var prog: [7 + 2 + 40]u32 = undefined;
+    const end = [_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 };
+    @memcpy(prog[0..7], &end);
+    for (0..20) |k| {
+        prog[7 + 2 * k] = 0x44000006 | @as(u32, @intCast(k + 1)) << 5; // lde e1, #k+1
+        prog[8 + 2 * k] = 0x40000005;
+    }
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, prog[0 .. 7 + 40], 0, 64);
+    try testing.expect(st.halted);
+    // 13 two-syllable pairs and one more lde fit in 27.
+    try testing.expectEqual(@as(u32, 14), st.e[1]);
+}
+
+test "AAC 0x1492's END inside 0x146E's shadow moves the stop 24 past it (fact 1620, kit 480)" {
+    const gpa = testing.allocator;
+    var prog: [7 + 3 + 40]u32 = undefined;
+    @memcpy(prog[0..7], &[_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 });
+    @memcpy(prog[7..10], &[_]u32{ 0x8021A016, 0x02185000, 0xE02AA700 });
+    for (0..20) |k| {
+        prog[10 + 2 * k] = 0x44000006 | @as(u32, @intCast(k + 1)) << 5; // lde e1, #k+1
+        prog[11 + 2 * k] = 0x40000005;
+    }
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
+    try testing.expect(st.halted);
+    // 12 two-syllable pairs fit in 24.
+    try testing.expectEqual(@as(u32, 12), st.e[1]);
+}
+
+test "a not-taken AAC 0x1487 inside an END's shadow cancels the stop (fact 1623, kit 483)" {
+    const gpa = testing.allocator;
+    var prog: [7 + 6 + 60]u32 = undefined;
+    @memcpy(prog[0..7], &[_]u32{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 });
+    @memcpy(prog[7..13], &[_]u32{ 0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102 });
+    for (0..30) |k| {
+        prog[13 + 2 * k] = 0x44000006 | @as(u32, @intCast(k + 1)) << 5; // lde e1, #k+1
+        prog[14 + 2 * k] = 0x40000005;
+    }
+    var st = emu.State{};
+    defer st.deinit(gpa);
+    _ = emu.runFrom(gpa, &st, &prog, 0, 200) catch {};
+    try testing.expectEqual(@as(u32, 30), st.e[1]);
 }

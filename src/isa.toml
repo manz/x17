@@ -489,7 +489,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # rop class 110 (1581, kit 437): h[31:29] = 110 decodes as rop's 011 / 100 (cc2c2107: s3 <- e8 + R1, AGU10 fn 6).
 # AAC 0x10E6 / 0x10EF (1582, kits 437, 438): e4 <- R<h[30:27]> + #h[26:11] as 1353's x04; 0x10EF also A12 <- Y:[old e4], e3 kept; 0x10E6 sets p7 from p all 0 (condition OPEN).
 # x16 class-100 jump (1583, kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside it (00000036 01780838 80001000: R1 <- 1, q + 8 on p7); taken, unmeasured.
-# AAC 0x1446 / 0x144A / 0x1450 (1584, kit 439): R3, A12 <- s5; A10 <- s1 and p7 set from p all 0 (OPEN); A12 <- #h[20:5].
+# AAC 0x1446 / 0x144A / 0x1450 (1584, kit 439): R3, A12 <- s5; A10 <- Y:[e1] and p7 <- (Y:[e1] != 0) (kit 474, ck76); A12 <- #h[20:5].
 # AAC 0x10EF (1585, kits 437, 440): jumps when p7 = 0 to 940's field q + {w2[0], w1[31:18]} = q + 0x11 (landing unmeasured).
 # ptst 5d1d016d (1586, kits 441, 442; AAC 0x10E3): p7 <- (s3 != 0), not 981's always-set; the field naming s3 is OPEN.
 # AAC 0x10E9 (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).
@@ -506,8 +506,25 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1C9A x19 154118d9 1fc80003 80d80001 c0060000 (1607, kits 465, 466): s2 <- 0, A12 += 1; jumps q + sx11(w1[28:18]) (= 0x1C8C) on p1 alone.  Only that word.
 # AAC 0x1CBC x04 (1608, kit 467, ck65): s2 <- X:[A12], R1 <- Y:[e1], A11 <- A10, e1 += 2; e3 untouched.  0x1CC4 x03 (1609, ck62): also s5 <- 0, A9 <- A7 + 2, e1 <- Y:[e1]; s6 <- low24(2 s1 s2).  Only those words.
 # AAC 0x1CCA..0x1CEB (1610, kit 467): word-exact rules in aac1610; products are low24(2ab), Y loads Y:[e3] << 8 at 24 bits.  Only those words.
-# AAC 0x1CEF..0x1D37 (1611, 1612, kit 468, ck67): word-exact rules in aac1611 and patches after the generic for 0x1CF2 (e2 -= 1, p1 <- e2 > 0), 0x1CF8 (s6 <- low24(2 s1 s7), back-jump to 0x1CD8), 0x1D17, 0x1D2B, 0x1D31, 0x1D37; 0x1D1D's A8 <- A17 - 1, 0x1D31's A14 <- A17 (kit 470).  Only those words.
+# AAC 0x1CEF..0x1D37 (1611, 1612, kit 468, ck67): word-exact rules in aac1611 and patches after the generic for 0x1CF2 (e2 -= 1, p1 <- e2 > 0), 0x1CF8 (s6 <- low24(2 s1 s7), back-jump to 0x1CD8), 0x1D17, 0x1D2B, 0x1D31, 0x1D37; 0x1D11's A17 <- R3 + A6 (kit 473); 0x1D1D's A8 <- A17 - 1, 0x1D31's A14 <- A17 (kit 470).  Only those words.
 # AAC 0x1D3D..0x1D67 (1613, 1614, kits 469, 471): s sums / differences named by one-bit seeds; X loads; 0x1D3D counts e5 into p1, 0x1D63 jumps to 0x1D3D (on p1, inferred); 0x1D40's s10 <- 0xFFBF8F OPEN.  Only those words.
+# AAC 0x1D6B (1615, kit 472): s4 <- s1 - s7, A4 += 1.  0x1D6F: e5 / A2 / R4 <- s8, s8 <- 1.  Only those words.
+# AAC 0x1455..0x14CB (1616, kits 475, 476): 0x1457 e1 <- R3 + 0x1500; y8 loads (24-bit Y << 8), X loads before A steps, #head[20:5] A loads; 0x1479's p7 <- (new e3 > 0), signed 16-bit (1622, kits 481, 482).  Jumps at 0x146E, 0x1487, 0x1492, 0x14A1, 0x14C7 unmodelled.  Only those words.
+# AAC 0x146E x01 / 0x1492 x16 (1617, kit 475): END in every frame and p, but fetch stops 27 syllables past it and the bundles that fit run (kit 477: 9 st pairs at o0, nop + 8 at o1; kit 483: an x03 with no jr costs its 6; x00's END 1 / 0, as 759) (1618, 1623); 0x146E s1 <- 0, 0x1492 s1 <- X:[A7].  0x146E is packet 0's hand-back on the route.  Only those words.
+# AAC 0x1487 x03 / 0x14A1 x03 (1619, kits 475, 478): fall-through writes as 1616's; jump q + sx11(w1[28:18]) (-14 / -6) on p7 alone; targets from the word (1607's field), taken-path writes assumed equal.  Only those words.
+# AAC END nesting (1620, kit 480): 0x1492's END inside 0x146E's shadow moves the fetch stop to 24 syllables past its own end (nest_K = K + 8); 0x146E then 0x1492 on the route.
+# AAC x03 jr in a long END's shadow (1623, kit 483): 0x1487 / 0x14A1 not taken cancel the stop and the program runs on; taken, they run their two delay bundles and jump within a 24-syllable ring [limit - 24, limit): a target older than that lands at target + 24 (kits: cells 0, 2..6 / K-th pair lost for -14, three pairs for -6), one inside it is a real jump (the route's 0x1479..0x148F copy loop, 1624, inferred from pkt_k1 / mk89), fetch still bounded.  Only those words.
+# AAC long END shadow delay bundles (1625, mk89, kit 484): a taken jump's two delay bundles run even past the fetch limit (0x14A1's 0x14AB on the route; inferred, the kits' all fell inside).
+# AAC 0x149B x03 (1626, inferred from 1622): e1 -= 1 writes p7 <- (new e1 > 0), signed 16-bit (kit 475's frames gave p7 1 from e1 0x1010).  Only that word.
+# AAC END words' other writes (1627, kit 486, the stop cancelled by a not-taken 0x1487): 0x146E e1 <- R6 + 0x1500, A5 <- A7 - 2; 0x1492 e1 += 1, A1 <- #head[20:5] (0xD00).  Only those words.
+# AAC 0x1495 (1628, kit 487, ck89): besides e3 <- e1 + 1 it writes e1 <- old e3 - 1, operands read first; 0x149B's loop then runs old e3 - 1 passes.  Only that word.
+# AAC 0x1AB5 / 0x1AC0 / 0x1ABB (1629, kit 488, ck91): 0x1AB5 writes e2 <- R1 + #0x1099 and A1 <- Y:[old e2]; 0x1AC0 e1 <- R1 + #0x14E7 and A2 <- Y:[old e1] (the generic's e3 slot is wrong for both: the dest is w3[30:27], the same e as the Y address, INFERRED); 0x1ABB p1 <- !p1, INFERRED (1632: kit 490 set it with e3 at and over e1) (1630: kit 489 set it with Y:[e2] = 0).  Only those words.
+# AAC 0x1ACB (1630, kit 489): s2 <- X:[A2], A4 <- A3; p untouched, no jump.  Only that word.
+# AAC 0x1A9E / 0x1AA2 / 0x1AA6 / 0x1AAA (1631, pkt_k1): s2 <- A<w3[19:15]> and Y:[#head[20:5]] <- that s2.  INFERRED from the packet end state.  Only those words.
+# AAC 0x14C7 / 0x14D1 (1632, kit 490): 0x14C7 A4 <- A10 + 1 and jr on p7 to q + sx11(w1[28:18]) = 0x14C1 (1635, ck97: kit 490's p-all-1 writes were the jump re-running the kit prefix); 0x14D1 always leaves, not a return (1633, ck94), to q - 0x1C2 = 0x130F (1637, kit 494's sled; 0x130D's path writes a Y:0x2ED2 silicon leaves 0).  Only those words.
+# AAC 0x1AAE (1634, ck92, ck96): its store to Y:[e1] does not land (0x2E8B stays 0; 0x1AE2's ytst then sets p1).  Only that word.
+# AAC 0x14C1 x03 (1636, inferred from 1626): e8 -= 1 writes p7 <- (new e8 > 0), signed 16-bit.  Only that word.
+# AAC 0x132B (1638, kit 495): p6 <- !p6 and nothing else (the source p is INFERRED; kit 495 set all p alike).  Only that word.
 # AAC 0x1C63 x12 07c00012 22084000 (1598, kits 454-456): p1 <- (A1 != 0x800) (16 A1 values); w1[14] set, field OPEN.  Only that word.
 # AAC 0x1C60 x16 80000136 82140000 40004080 (1594, kit 453): A1 <- A1 + R2 (old), R2 <- 9, e1 <- 9 (ck55, ck58); nothing else, no jump.  Only that word.
 # AAC 0x1C52 (1593, ck56, kit 452): also p2 <- p4 (p4 unchanged).
