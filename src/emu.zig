@@ -1952,6 +1952,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const efw = bundle.len == 6 and bundle[0] == 0x609E4004 and bundle[1] == 0x0044053A and bundle[2] == 0x60180000 and bundle[3] == 0x20000000 and bundle[4] == 0 and bundle[5] == 0x03040000;
     const e4_ri: u32 = (state.r[(bundle[0] >> 27) & 0xF] +% ((bundle[0] >> 11) & 0xFFFF)) & 0xFFFF;
     const ef_e3: u32 = state.e[3];
+    const ef_p7: u8 = state.p[7];
     const ef_y: u32 = if (efw) (state.getY(state.e[4]) orelse 0) & 0xFFFF else 0;
     defer if (e6w or efw) {
         state.e[4] = e4_ri;
@@ -1959,6 +1960,10 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (efw) {
             state.e[3] = ef_e3;
             state.setA(12, ef_y);
+            // 1585 (kits 437, 440): it jumps when p7 = 0 (p_k bisect: p7 alone fits all ten
+            // rows), to 940's field q + {w2[0], w1[31:18]} = q + 0x11 (the landing unmeasured;
+            // ck48's route skips 0x10F5 .. 0x10FC and reaches 0x110A).
+            if (ef_p7 == 0) state.pending_jmp_offset = @intCast(((bundle[2] & 1) << 14) | ((bundle[1] >> 18) & 0x3FFF));
         }
     };
     // 1584 (kit 439): AAC 0x1446's bcc 61966890 46160000 writes R3 and A12 <- s5 (0x523 / 0x291);
