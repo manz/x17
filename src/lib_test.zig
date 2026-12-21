@@ -4324,6 +4324,15 @@ test "AAC 0x10D8 jumps to q + 4 on p7 (1580)" {
     try testing.expectEqual(@as(?i32, 4), st.pending_jmp_offset);
 }
 
+test "rop class 110 computes like 011 (1581)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x1080;
+    st.r[1] = 0x3001;
+    try emu.executeBundle(testing.allocator, &st, &.{0xCC2C2107});
+    try testing.expectEqual(@as(u32, 0x4081), st.s[3]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

@@ -2608,7 +2608,9 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // The halt-deadline arm is the runner's.
     if (low5 == 0x06 and (head >> 29) == 0b101) return execLde(gpa, state, head);
     // rop at classes 011 and 100 (fact 281, 285): s<[29:26]>.
-    if (low5 == 0x07 and ((head >> 29) == 0b011 or (head >> 29) == 0b100)) return execRop(gpa, state, head);
+    // 1581 (kit 437): class 110 is rop too: AAC 0x1100's cc2c2107 s3 <- e8 + R1 through AGU10 fn 6
+    // (0x4081 / 0x1A11 under two seed sets).
+    if (low5 == 0x07 and ((head >> 29) == 0b011 or (head >> 29) == 0b100 or (head >> 29) == 0b110)) return execRop(gpa, state, head);
     if (low5 == 0x0C and (head >> 31) == 1) return execRagu0c(state, head);
     if (low5 == 0x0F and bundle.len == 2) {
         const w1 = bundle[1];
@@ -10477,7 +10479,9 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     // 479: lde with h[30] = 0 (lde.arm, A0000026) and rop with h[31] = 1 (882000E7, which x17
     // does not execute yet).
     if (bundle.len == 1 and low5 == 0x06 and (bundle[0] >> 30) & 1 == 0) return true;
-    if (bundle.len == 1 and low5 == 0x07 and bundle[0] >> 31 == 1) return true;
+    // 1581 (kit 437): class 110's cc2c2107 does not arm (its kit halted 0x420 words later), so
+    // only 479's class 100 does.
+    if (bundle.len == 1 and low5 == 0x07 and bundle[0] >> 29 == 0b100) return true;
     return false;
 }
 
