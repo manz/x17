@@ -913,6 +913,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // s0 always reads 0 and a write to it is discarded (fact 438).
     defer state.s[0] = 0;
     if (bundle.len == 0) return;
+    // 1588 (ck50, kit 443): AAC 0x142E's x17 00029dd7 37208000 a0355202 (S1[22:20] = 010, read as
+    // 457's stop) is a call to the arm's base + S2[21:9] = 0x1BA9, whose first word loads A1 =
+    // 0x1494 (silicon's A1 after it; e1 <- #h[20:5] = 0x14EE before).  Delay bundles as 923's
+    // call, unmeasured.  Whether other stop-row words call is OPEN.  Only that word.
+    if (bundle.len == 3 and bundle[0] == 0x00029DD7 and bundle[1] == 0x37208000 and bundle[2] == 0xA0355202) {
+        state.e[1] = (bundle[0] >> 5) & 0xFFFF;
+        return x16Call(state, bundle);
+    }
     // 1397 (mk174-mk176): AAC 0x914's 7-syllable with its delay bundles (0x91B x17.ms, 0x91E
     // pcond) leaves A8 <- 2 * A10 (A_k = 1 << k gave 0x800; A all 0 gave 0; s / e / R inert).
     // It lands before 0x91E's pcond reads A8: silicon's p9 at 0x92A is 1 (R2 0 >= A8 0).

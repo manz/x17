@@ -4404,6 +4404,17 @@ test "AAC 0x10E9 clears p7 (1587)" {
     try testing.expectEqual(@as(u8, 0), st.p[7]);
 }
 
+test "AAC 0x142E calls the base + 0x1AA9 (1588)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.call_base = 0x100;
+    st.pc = 0x142E;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00029DD7, 0x37208000, 0xA0355202 });
+    try testing.expectEqual(@as(?i32, 0x1BA9 - 0x142E), st.pending_jmp_offset);
+    try testing.expectEqual(@as(u32, 0x14EE), st.e[1]);
+    try testing.expect(st.call_pending);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
