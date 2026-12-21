@@ -1069,6 +1069,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x06600019_08088D00,
         0x07C00012_22084000,
         0x84A29DB3_62240303,
         0x14402492_A0100001,
@@ -1524,6 +1525,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1594 (kit 453): AAC 0x1C60's x16 80000136 82140000 40004080 writes A1 <- A1 + R2 (old R2)
     // and R2 <- 9, nothing else, on two seed sets, p all 0 / 1 and the route; no jump.  Also
     // e1 <- 9 (kit 453's dump has no e1; ck55 e1 0x12A9 at 0x1C60's arrival, ck58 9 at 0x1C63's).
+    // 1600 (kits 458-460): AAC 0x1C84's x19 06600019 08088d00 00028218 62118000 writes
+    // s3 <- sx16(Y:[e1]) (planted Y at e1's seed read back; 458 / 459's values were stale Y),
+    // R1 <- R2 + 5 and A3 <- A3 - 1, nothing else seen, no jump, p unread.  Only that word.
+    if (full and (wordsEq(bundle, &.{ 0x06600019, 0x08088D00, 0x00028218, 0x62118000 }))) {
+        const y = (state.getY(state.e[1]) orelse 0) & 0xFFFF;
+        const r2 = state.r[2];
+        state.s[3] = sx16To24(y);
+        state.r[1] = (r2 +% 5) & 0xFFFF;
+        state.setA(3, (state.readA(3) -% 1) & 0xFFFF);
+        return;
+    }
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
