@@ -7653,13 +7653,20 @@ fn execX19Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_r: u32 = (w1 >> 13) & 0xF;
     const r_on = dest_r != 0 and (w2 >> 3) & 1 == 1 and (w2 >> 4) & 1 == 0 and (w2 >> 14) & 1 == 0;
     const r_val: u32 = if (r_on) (state.getY(state.e[x_src]) orelse 0) & 0xFFFF else 0;
+    // 1532 (ck17, census t1): with w2[3] = 1 and no R dest the Y word takes v's place: AAC
+    // 0xC77's a0000019 00040600 80002028 27e08000 (fn 0) writes e5 <- Y:[e3] (route 0xE0, stale
+    // in the census), not e3.  INFERRED from that word.
+    const y_to_e = dest_r == 0 and (w2 >> 3) & 1 == 1 and (w2 >> 4) & 1 == 0 and (w2 >> 14) & 1 == 0;
+    const ev: u32 = if (y_to_e) (state.getY(state.e[x_src]) orelse 0) & 0xFFFF else v;
     const dest_s: u32 = (head >> 21) & 0xF;
-    if (dest_e != 0) state.e[dest_e] = v;
-    if (dest_s != 0) state.s[dest_s] = v;
+    if (dest_e != 0) state.e[dest_e] = ev;
+    if (dest_s != 0) state.s[dest_s] = ev;
     if (r_on) state.r[dest_r] = r_val;
-    // 1035, 1036: 6a000019 00070816 00022008 27d38000 also clears p4 (R5 at 4 / 5 / 3 / 0 / 0x8004, Y set or not, p4
-    // preset either way).  The field naming it is unsplit: that word only.
-    if (head == 0x6A000019 and w1 == 0x00070816 and w2 == 0x00022008 and w3 == 0x27D38000) state.p[4] = 0;
+    // 1035, 1036: 6a000019 00070816 00022008 27d38000 clears p4 (R5 at 4 / 5 / 3 / 0 / 0x8004, Y
+    // set or not, p4 preset either way); 1532: 0xC77's word sets p3 (both seed sets).  Read as
+    // p<w1[12:9]> <- w2[5] on the w2[3] = 1 words: INFERRED from those two.
+    const p_dest: u32 = (w1 >> 9) & 0xF;
+    if ((w2 >> 3) & 1 == 1 and p_dest != 0) state.p[p_dest] = @intCast((w2 >> 5) & 1);
 }
 
 fn execX19RAgua(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -9202,6 +9209,11 @@ fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     }
     if (en2) {
         state.e[dest_e_b] = (src_val -% 1) & 0xFF_FFFF;
+    } else if ((s1 >> 15) & 1 == 1 and dest_e_b != 0) {
+        // 1531 (census t1, ck17): AAC 0xC7B's 00600057 00048000 8a040300 (S1[17] = 0, S1[15] = 1)
+        // steps e<S1[16:13]> = e4 <- e<S2[19:16]> + 1 (both seed sets; route e4 0x13C9).
+        // INFERRED from that word: the S1[17] = S1[15] = 1 words count down.
+        state.e[dest_e_b] = (src_val +% 1) & 0xFFFF;
     }
 }
 

@@ -11778,6 +11778,26 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xC7B: x17E with S1[17] = 0, S1[15] = 1 steps e4 up (1531)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[4] = 0x13C8;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00600057, 0x00048000, 0x8A040300 });
+    try testing.expectEqual(@as(u32, 0x13C9), st.e[4]);
+    try testing.expectEqual(@as(u32, 2), st.e[3]);
+    try testing.expectEqual(@as(u32, 2), st.s[3]);
+}
+
+test "AAC 0xC77: x19imm with no R dest loads e5 from Y and sets p3 (1532)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[3] = 0x129C;
+    try st.putY(testing.allocator, 0x129C, 0xE0);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xA0000019, 0x00040600, 0x80002028, 0x27E08000 });
+    try testing.expectEqual(@as(u32, 0xE0), st.e[5]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+}
+
 test "AAC 0xC16: agu10r fn 6 adds R2 into e5 and clears R2 (1530, mk382)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
