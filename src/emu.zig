@@ -1073,6 +1073,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xC0000010_28B87F8D,
+        0x80000019_FFE80002,
         0x0045D099_48010008,
         0x0045D079_48010008,
         0x0045D0D9_48010008,
@@ -9923,10 +9925,9 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
     } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
-        // 1629, 1630: 1ABB's p1 <- (new e1 > e3) (kits 488, 489: e1 0x4097 / 0x21A7 over e3
-        // 0x1030 / 0x860 set it whatever Y:[e2] or e2; the route's 0x1096 under e3 0x1A00 left it
-        // clear at ck91).  INFERRED test; e1 <- R1 + #0x1096 is the generic's.
-        return .{ .p = 1, .pv = @intFromBool(((state.r[1] +% 0x1096) & 0xFFFF) > state.e[3]) };
+        // 1629, 1630, 1632: 1ABB's p1 <- !p1 (kits 488..490 set it from 0 whatever Y:[e2], e2 or
+        // e3; the route's p1 1 came out 0 at ck91).  INFERRED; e1 <- R1 + #0x1096 is the generic's.
+        return .{ .p = 1, .pv = @intFromBool(state.p[1] == 0) };
     } else if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
         // 1D40: s9 <- s5 - s2, A11 += 1 (its s10 <- 0xFFBF8F under every seed frame is OPEN).
         return .{ .s = 9, .sv = sub1613(s[5], s[2]), .a = 11, .av = x.inc(state, 11) };
@@ -10014,7 +10015,31 @@ fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 
 fn aac1616(state: *State, bundle: []const u32) bool {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
+    if (wordsEq(bundle, &.{ 0x80000019, 0xFFE80002, 0x80C80000, 0xC0050003 })) {
+        // 1632 (kit 490): 14C7 A4 <- A10 + 1; under p (all-1 rows; which p is OPEN, taken as p1
+        // after x19's cond w1[23:20]) s1, s3, e1, R8 <- 0, e14 <- e8, A2 <- A5 + 1,
+        // A3 <- A1 + 0x11C5 (0x13D5 / 0x12CD).
+        const a1 = state.readA(1);
+        const a5 = state.readA(5);
+        const a10 = state.readA(10);
+        if (state.p[1] != 0) {
+            s[1] = 0;
+            s[3] = 0;
+            state.e[1] = 0;
+            state.r[8] = 0;
+            state.e[14] = state.e[8];
+            state.setA(2, (a5 +% 1) & 0xFFFF);
+            state.setA(3, (a1 +% 0x11C5) & 0xFFFF);
+        }
+        state.setA(4, (a10 +% 1) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
+        // 1632 (kit 490): 14D1 leaves whatever p holds; taken as a return (the link, or 0x2FB
+        // empty).  INFERRED.
+        const back: usize = state.link orelse empty_link;
+        state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
+        state.link = null;
+        state.call_pending_moves = true;
+    } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
         s[2] = (state.getX(state.readA(2)) orelse 0) & M24;
