@@ -7834,9 +7834,14 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // Classes 010, 011 and 101 run the head ALU (384, 807).
     if (cls == 2 or cls == 3 or cls == 5) try execAlu(gpa, state, bundle[0]);
 
-    state.e[(w1 >> 3) & 0xF] = if ((w2 >> 24) & 1 == 1) p else 0;
+    // 1561 (kit 411): w2[24] = 0 leaves e<w1[6:3]> alone (AAC 0xF41's 00000019 0002a068 22000062
+    // da000200 kept e13, two seed sets), where 0 was assumed.
+    if ((w2 >> 24) & 1 == 1) state.e[(w1 >> 3) & 0xF] = p;
     const dest_r: u32 = (w3 >> 7) & 0xF;
-    if (dest_r != 0) state.r[dest_r] = if ((w2 >> 28) & 1 == 1) 0 else p;
+    // 1561 (kit 411): with w2[28] = 1, R<w3[10:7]> <- e<w3[28:25]> + R<w3[14:11]> (0xF47: R5 <- e13;
+    // 0xF4E: R5 <- e7 + R5), the "0" seen before being e0 + R0.
+    const r_sum: u32 = (state.e[(w3 >> 25) & 0xF] +% state.r[(w3 >> 11) & 0xF]) & 0xFFFF;
+    if (dest_r != 0) state.r[dest_r] = if ((w2 >> 28) & 1 == 1) r_sum else p;
     if (hi_s != 0) state.s[hi_s] = hi;
     if (a_dest != 0) state.setA(a_dest, a_val);
     if (x_on) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;

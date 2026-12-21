@@ -4104,6 +4104,18 @@ test "x12 A set's dest adds h[31] (1560)" {
     try testing.expectEqual(@as(u32, 0x3005), st.readA(1));
 }
 
+test "x19mac: w2[24] = 0 keeps the e, w2[28] = 1 sums e + R into R (1561)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[13] = 0x10D0;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000019, 0x0002A068, 0x22000062, 0xDA000200 });
+    try testing.expectEqual(@as(u32, 0x10D0), st.e[13]);
+    st.e[7] = 0x1070;
+    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000019, 0x0002A360, 0x330000A6, 0xCE002A80 });
+    try testing.expectEqual(@as(u32, 0x4075), st.r[5]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
