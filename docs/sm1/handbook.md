@@ -813,7 +813,7 @@ Offsets are from the sm1 block's MMIO base.
     With both slots owned, the program writes Y:0xFD95 = 0x21 and stops in the bit-12 feed
     wait (+0xA98 = 0x04801202), the descriptor still queued (+0x114 = 4) (§797). Whether
     releasing a slot and arming then resumes that program is unmeasured; a feed into that wait
-    is not a §784 read wait, so by §1173 it would drop the stalled packet's unread bits.
+    is not a §784 read wait, and x17 applies §1173 there (drops the unread bits; unmeasured).
   - A slot's length is that frame's samples times its own channel count: a mono frame stays
     mono, and an MPEG-2 frame is half an MPEG-1 one (§797).
 - **Status, +0xA98:**
