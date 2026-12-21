@@ -4348,6 +4348,18 @@ test "AAC 0x10E6 and 0x10EF write e4 <- R12 + h[26:11] (1582)" {
     try testing.expectEqual(@as(u32, 0x44F3), st.e[4]);
 }
 
+test "x16 class-100 jump also writes R<S1[14:11]> <- #h[20:5] (1583)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x3001;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000036, 0x01780838, 0x80001000 });
+    try testing.expectEqual(@as(u32, 1), st.r[1]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000036, 0x01780838, 0x80001000 });
+    try testing.expectEqual(@as(?i32, 8), st.pending_jmp_offset);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
