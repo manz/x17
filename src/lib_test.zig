@@ -4062,6 +4062,17 @@ test "AAC 0xED8 clears p7 (1556)" {
     try testing.expectEqual(@as(u8, 0), st.p[7]);
 }
 
+test "AAC 0xEC8 sets p6 on R2 >= 0x400 (1557)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    for ([_][2]u32{ .{ 0x3FF, 0 }, .{ 0x400, 1 }, .{ 0x3002, 1 }, .{ 0x8000, 0 }, .{ 0, 0 } }) |c| {
+        st.p[6] = 1 - @as(u8, @intCast(c[1]));
+        st.r[2] = c[0];
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[6]);
+    }
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
@@ -12182,11 +12193,12 @@ test "AAC 0x1671 sets p1 and steps e13 down; 0x16D7 sets p2 and steps e10 down (
     try testing.expectEqual(@as(u8, 1), st.p[2]);
 }
 
-test "AAC 0xE09 sets p11, 0xEC8 sets p6 (1515)" {
+test "AAC 0xE09 sets p11, 0xEC8 sets p6 with kit 365's R2 (1515, 1557)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x0BCDB552, 0x36180068 });
     try testing.expectEqual(@as(u8, 1), st.p[11]);
+    st.r[2] = 0x3002;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 });
     try testing.expectEqual(@as(u8, 1), st.p[6]);
 }

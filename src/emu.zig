@@ -818,9 +818,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     if (std.mem.eql(u32, bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 }) or
         std.mem.eql(u32, bundle, &.{ 0x08000012, 0xA0010511 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
     if (std.mem.eql(u32, bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
-    // 1515 (mk365): from p all clear, AAC 0xEC8's 04000019 00058c00 00000008 29d20000 sets p6
-    // (gen.py and shifted seeds).
-    if (std.mem.eql(u32, bundle, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 })) state.p[6] = 1;
+    // 1515 (mk365): AAC 0xEC8's 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 -
+    // 410): p6 <- (R2 >= 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1,
+    // 0x8000 / 0xFFFF -> 0; R12, Y:[e4], X and e4 leave it alone.  Which fields name R2 and the
+    // bound is OPEN.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 })) state.p[6] = @intFromBool(sx16(state.r[2]) >= 0x400);
     // 1517 (mk371): AAC 0x92F's 1de00017 00000a90 a0000098 sets p9 from p all clear (0x92D's e5 is
     // rimm's e slot, 1522).
     if (std.mem.eql(u32, bundle, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 })) state.p[9] = 1;
