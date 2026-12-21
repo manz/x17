@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00000003_00000002,
         0x40429E6F_20438064,
         0xC0000010_28B87F8D,
         0x80000019_FFE80002,
@@ -2729,6 +2730,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const w149b = full and wordsEq(bundle, &.{ 0x40000003, 0x00000000, 0x0140E000, 0x80800401, 0x00046820, 0x00140102 });
     defer if (w149b) {
         state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[1])))) > 0);
+    };
+    // 1636 (ck97): 0x14C1's e8 count likewise (the same x03 counter form, p<w2[16:13]> = p7); the
+    // generic left p7 set past zero and the 0x14C1..0x14CF loop ran away.  INFERRED from 1626.
+    const w14c1 = full and wordsEq(bundle, &.{ 0x00000003, 0x00000002, 0x0140E000, 0x04002008, 0x0004683C, 0x00140102 });
+    defer if (w14c1) {
+        state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[8])))) > 0);
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {
@@ -10024,22 +10031,12 @@ fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
 fn aac1616(state: *State, bundle: []const u32) bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x80000019, 0xFFE80002, 0x80C80000, 0xC0050003 })) {
-        // 1632 (kit 490): 14C7 A4 <- A10 + 1; under p (all-1 rows; which p is OPEN, taken as p1
-        // after x19's cond w1[23:20]) s1, s3, e1, R8 <- 0, e14 <- e8, A2 <- A5 + 1,
-        // A3 <- A1 + 0x11C5 (0x13D5 / 0x12CD).
-        const a1 = state.readA(1);
-        const a5 = state.readA(5);
+        // 1632 (kit 490), 1635 (ck97): 14C7 A4 <- A10 + 1, and an x03-style jr on p7 to
+        // q + sx11(w1[28:18]) = q - 6 = 0x14C1 (1619's field): the route's e8 loop.  Kit 490's p-all-1
+        // "writes" were that jump re-running the kit's own prefix.
         const a10 = state.readA(10);
-        if (state.p[1] != 0) {
-            s[1] = 0;
-            s[3] = 0;
-            state.e[1] = 0;
-            state.r[8] = 0;
-            state.e[14] = state.e[8];
-            state.setA(2, (a5 +% 1) & 0xFFFF);
-            state.setA(3, (a1 +% 0x11C5) & 0xFFFF);
-        }
         state.setA(4, (a10 +% 1) & 0xFFFF);
+        jump1619(state, bundle);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
         // 1632 (kit 490), 1633 (ck94): 14D1 leaves whatever p holds, but not by a return (silicon
         // reaches 0x2FB once, before it).  Read as bcc p0 #0x18D: q - 0x1CC = 0x1305, a bundle
