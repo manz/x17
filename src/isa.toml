@@ -458,6 +458,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x17 S1 class 000 + S2 class 111 (554): S2[4:3] = 11 stores Y:[e<S2[24:21]>] <- s<2*S2[2:0]> (pre-move), beside the s<S1[27:24]> write; S2[4:3] = 01 and source 0 OPEN, refused.
 # x12.agu every head[31:29] (562, retracting 553): e<h[12:9]>, s<2*w1[2:0] + h[31]>, R<w1[24:21]> <- AGU10 all write; w1[28] unread.  own: cbe012d2 23780001 / 33780001, e6 = 0x760.
 # x18 class 000 e AGU fn 6 (1539, census t1, kit 361): with w2[15] = 1, e<w1[25:22]> <- e<w3[28:25]> + R<w3[14:11]> (AAC 0xCA2, 0xD4E, 0xDFA: e7 + R7), not x alone.
+# x00 A slot R form (1546, kit 395): A<w3[23:20]> <- R<w4[27:24]> with w4[22:21] = 00 and w3[24] = 0, any w5[26:25] (AAC 0xD5F A5 <- R7); the immediate form keeps 873's w5[26:25] = 11.
+# x00 e slot fresh Y (1547, kits 395/396): with w5[4] = 1 and w1[10:7] = 0, e<w1[6:3]> <- Y:[e<w4[8:5]>] instead of the immediate (AAC 0xD5F e12 <- Y:[e10]).  w1[10:7] = 7 (0xCB8, census e7 <- e2 - R7) OPEN.
 # x19 80000019 28cc020e 000d0000 fa000001 taken (1545, ck23/ck24): e13 <- e13 - 1, R13 <- the new e13 run when its p1 jump is taken too (AAC 0xCB3).
 # x02 mode 1 fn 0 p (1544, kits 390-394): with w5[18] = 1, p<w2[16:13]> <- (the last X read returned 0, 24 bits; false from reset; survives nops and lde), else 1 (1243; 0xF07, 0x2080).  Replaced 1510's AAC 0xCA6 p2 clear.
 # x12 class 101 e slot (1542, kit 391): e<h[12:9]> <- R<h[16:13]> + e<h[8:5]> beside A<2*S[2:0]> <- R<h[16:13]> (AAC 0xD48 e10 <- R9 + e15; census 0xCD4 / 0x1E58 better, none worse).

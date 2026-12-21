@@ -4001,6 +4001,19 @@ test "x00's jump controls take sx15({w2[0], w1[31:18]}) (fact 575, 772)" {
     }
 }
 
+test "AAC 0xD5F: x00 A<w3[23:20]> <- R<w4[27:24]> and e12 <- Y:[e10] with w5[4] (1546, 1547)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 0xA00;
+    st.e[12] = 0xC00;
+    st.r[7] = 4;
+    try st.putY(testing.allocator, 0xA00, 0x5A);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x24840060, 0xB0000000, 0x00500003, 0x57100140, 0x00000010, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x5A), st.e[12]);
+    try testing.expectEqual(@as(u32, 4), st.readA(5));
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+}
+
 test "x00 writes its immediate to e<w1[6:3]> (fact 830, 831)" {
     const gpa = testing.allocator;
     for ([_]u32{ 4, 5 }) |k| {

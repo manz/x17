@@ -4016,6 +4016,9 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const e_step_dest: u32 = (w4 >> 9) & 0xF;
     const e_step_val: u32 = (state.e[(w4 >> 1) & 0xF] +% 1) & 0xFFFF;
     const e_step = !x01 and e_step_dest != 0 and (w5 >> 1) & 7 == 0;
+    // 1547: the e slot's fresh Y word, read before the bundle's writes (only on that path).
+    const e_fresh = !x01 and (w1 >> 3) & 0xF != 0 and (w5 >> 4) & 1 == 1 and (w1 >> 7) & 0xF == 0;
+    const e_y: u32 = if (!e_fresh) 0 else (state.getY(if ((w4 >> 5) & 0xF == 0) 0 else state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
     // A fresh Y read through sub-mux 11 sets yd (after 595), committed with the writes.
@@ -4295,7 +4298,10 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
     // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
     const e_dest: u32 = (w1 >> 3) & 0xF;
-    if (!x01 and e_dest != 0) state.e[e_dest] = imm;
+    // 1547 (kits 395, 396): with w5[4] = 1 and w1[10:7] = 0 it takes the fresh Y:[e<w4[8:5]>]
+    // instead (AAC 0xD5F: e12 <- Y:[e10], 0x5A / 0x5A0 from two Y layouts, R7 4 / 0x10 inert).
+    // 0xCB8's w1[10:7] = 7 (census: e7 <- e2 - R7) is OPEN.
+    if (!x01 and e_dest != 0) state.e[e_dest] = if (e_fresh) e_y else imm;
     if (e_step) state.e[e_step_dest] = e_step_val;
     if (yd_new) |v| state.yd = v;
     if (s_dest != 0) state.s[s_dest] = s_val;
@@ -4307,10 +4313,12 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // with w4[22:21] = 00 it takes R<w4[27:24]> after the R slot (AAC 0xBFB's 00a729c0 .. A12 <-
     // R12 = 0x300C; 0xCB8's 000001c0 .. A5 <- R7's new 0); INFERRED from those two words.  873's
     // w4[21] flip (10) writes nothing.
+    // 1546 (kit 395): the R form needs no w5[26:25] = 11 (AAC 0xD5F's 00000000 24840060 ..
+    // 57100140 00000010: A5 <- R7 with w5[26:25] = 00, two seed sets).
     const dest_a: u32 = (w3 >> 20) & 0xF;
-    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0 and (w5 >> 25) & 3 == 3) {
+    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0) {
         if ((w4 >> 21) & 1 == 1) {
-            state.setA(dest_a, imm);
+            if ((w5 >> 25) & 3 == 3) state.setA(dest_a, imm);
         } else if ((w4 >> 22) & 1 == 0) {
             state.setA(dest_a, state.r[(w4 >> 24) & 0xF]);
         }
