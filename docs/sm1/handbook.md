@@ -800,7 +800,9 @@ Offsets are from the sm1 block's MMIO base.
   - `ld0e.sen #addr, #n` with s12 = 1 and s14 = 4 enables it (any s14 with bit 2 set and bits 1:0
     clear). Until then reads give 0 and consume nothing (§783).
   - `x16.getb #k, #n` loads A<2k+1> with the next n+1 bits (1 to 13), MSB first, right-aligned.
-    Each read continues where the last stopped, also across packets (§783, §784).
+    Each read continues where the last stopped within a packet (§783). Arming a packet makes the
+    reader serve it from its byte 0 and drops the last packet's unread bits (§1173), except
+    for a read already waiting past the end, which takes the new bytes (§784).
   - A read with too few bits left stops the program at that read: +0xA98 = 0x04C00206, +0xC10 =
     0x10000 | the read's q. Arming the next packet resumes it, with no feed answer (§784).
 - **Output:** a two-slot ring in Y, filled alternately per packet (§785):
@@ -810,7 +812,8 @@ Offsets are from the sm1 block's MMIO base.
   - A slot is reused only once its owned word is 0; the host releases it by writing 0 there.
     With both slots owned, the program writes Y:0xFD95 = 0x21 and stops in the bit-12 feed
     wait (+0xA98 = 0x04801202), the descriptor still queued (+0x114 = 4) (§797). Whether
-    releasing a slot and arming then resumes that program is unmeasured.
+    releasing a slot and arming then resumes that program is unmeasured; a feed into that wait
+    is not a §784 read wait, so by §1173 it would drop the stalled packet's unread bits.
   - A slot's length is that frame's samples times its own channel count: a mono frame stays
     mono, and an MPEG-2 frame is half an MPEG-1 one (§797).
 - **Status, +0xA98:**
