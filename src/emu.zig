@@ -1237,6 +1237,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const r444_e1: u32 = state.e[1];
     const r444_p = [3]u8{ state.p[1], state.p[2], state.p[3] };
     const r444_p5: u8 = state.p[5];
+    const r444_p4: u8 = state.p[4];
     defer switch (r444) {
         1 => {
             state.s[15] = r444_r3 & M24;
@@ -1256,7 +1257,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             state.p[3] = r444_p5;
         },
         // 1590 (kit 445): 0x1C52's x18 also clears s3 (both seeds, both p).
-        5 => state.s[3] = 0,
+        // 1593 (ck56, kit 452): and writes p2 <- p4 (p4 unchanged; kit 445's p all 1 kept p2).
+        5 => {
+            state.s[3] = 0;
+            state.p[2] = r444_p4;
+        },
         // 1590 (kit 445): 0x1C5B / 0x1C5D's bcc leave p1 .. p3 as they were (x17's generic
         // cleared them; from p all 1 silicon kept 1, ck51 / ck52 had p1 = p3 = 1 after them).
         6, 7 => {
