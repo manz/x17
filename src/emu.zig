@@ -814,9 +814,8 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     if (std.mem.eql(u32, bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
     // 1513 (mk363): AAC's band-tail x12 / x19 words step an A up by one (gen.py and shifted
     // seeds): 0x1677 1c000019 10048141 00c40000 00010010 A2; 0x16DD / 0x1743 9c000019 10048141
-    // 00c60000 00018010 A3; 0x16E1 / 0x1747 08000012 a0010511 A2.
-    if (std.mem.eql(u32, bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 }) or
-        std.mem.eql(u32, bundle, &.{ 0x08000012, 0xA0010511 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
+    // 00c60000 00018010 A3.  0x16E1 / 0x1747's 08000012 a0010511 (A2) is now 1571's x12 rule.
+    if (std.mem.eql(u32, bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
     if (std.mem.eql(u32, bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
     // 1515 (mk365): AAC 0xEC8's 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 -
     // 410): p6 <- (R2 >= 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1,
@@ -899,6 +898,8 @@ fn pAllOrNone(state: *const State, ps: []const u4) ?bool {
 }
 
 fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    // The word-exact hooks' defers outgrow the default comptime branch quota.
+    @setEvalBranchQuota(4000);
     // s0 always reads 0 and a write to it is discarded (fact 438).
     defer state.s[0] = 0;
     if (bundle.len == 0) return;
@@ -988,6 +989,49 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (c02_p7) |v| {
         state.p[7] = v;
     };
+    // 1572 (kit 417): AAC 0xC16 .. 0xC4A words, each measured alone on two seed sets and with
+    // 402's presets, p all 0 and all 1.  Their jumps (0xC2B, 0xC45 at p all 1) are OPEN.
+    // 0xC22's x19 00007ff9 00540005 05010001 0c560000: e5 <- #h[20:5] (0x3FF), A10 <- A12.
+    if (std.mem.eql(u32, bundle, &.{ 0x00007FF9, 0x00540005, 0x05010001, 0x0C560000 })) {
+        const a12 = state.readA(12);
+        state.e[5] = (bundle[0] >> 5) & 0xFFFF;
+        state.setA(10, a12);
+        return;
+    }
+    // 0xC26's 80000015 a96aa882, 0xC2E's 050098f5 a80aa800 and 0xC48's 050098f5 a60aa800:
+    // e<S[16:13]> (e5) <- e - 1 and p<S[28:25]> (p4, p4, p3) <- (new e > 0, signed 16; only
+    // positive counts measured), after the generic handler (0xC2E / 0xC48's s1 <- 0 is
+    // generic); 0xC26 also loads s1 <- X:[A10] (0x7A0 from 402's X:[0xA00]).
+    const x15_step = std.mem.eql(u32, bundle, &.{ 0x80000015, 0xA96AA882 }) or
+        std.mem.eql(u32, bundle, &.{ 0x050098F5, 0xA80AA800 }) or
+        std.mem.eql(u32, bundle, &.{ 0x050098F5, 0xA60AA800 });
+    const c26_x: ?u32 = if (x15_step and bundle[0] == 0x80000015) (state.getX(state.readA(10)) orelse 0) & M24 else null;
+    defer if (x15_step) {
+        const ei: u32 = (bundle[1] >> 13) & 0xF;
+        if (c26_x) |v| state.s[1] = v;
+        state.e[ei] = (state.e[ei] -% 1) & 0xFFFF;
+        state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(sx16(state.e[ei]) > 0);
+    };
+    // 0xC41's x19 00000019 20040004 1ed10521 0a040000: A8 <- A8 + 1 (0x281 / 0x141 / 0x801), where
+    // the generic handler wrote 0.
+    const c41_a8: ?u32 = if (std.mem.eql(u32, bundle, &.{ 0x00000019, 0x20040004, 0x1ED10521, 0x0A040000 })) state.readA(8) else null;
+    defer if (c41_a8) |a| {
+        state.setA(8, (a +% 1) & M24);
+    };
+    // 0xC3B's 12227916 00545500 e61a2830 also writes e5 <- #h[20:5] (0x13C8), after the generic
+    // handler (its s1 <- X:[A8] and s5 <- s3 + 3 x17 already has).
+    const c3b = std.mem.eql(u32, bundle, &.{ 0x12227916, 0x00545500, 0xE61A2830 });
+    defer if (c3b) {
+        state.e[5] = (bundle[0] >> 5) & 0xFFFF;
+    };
+    // 0xC3E's x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), s2 <- 0,
+    // e2 <- #h[20:5] (0x3FF); no jump at p all 1.
+    if (std.mem.eql(u32, bundle, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 })) {
+        state.s[1] = sx16To24((state.getY(state.e[2]) orelse 0) & 0xFFFF);
+        state.s[2] = 0;
+        state.e[2] = (bundle[0] >> 5) & 0xFFFF;
+        return;
+    }
     // 1500 (mk342 - mk344): AAC 0xEE4's x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020
     // loads Y:[e4] into s7 (sign-extended), R4 and A4 (16 bits) and sets p8 (only e4 of e1..e15
     // addressed it; silicon's program read 0x480 from x17's Y:0x14E4 there).  On p6 it jumps to
@@ -4953,7 +4997,15 @@ fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 1554 (kit 365): plus A<h[29:26]> (AAC 0xEA3's 20408012 a0000004: A8 <- A8 + R4, two seed
     // sets); h[29:26] = 0 adds nothing.
     const base: u32 = if ((head >> 26) & 0xF == 0) 0 else state.readA((head >> 26) & 0xF);
-    state.setA(dest_a, (base +% (if (src_r == 0) 0 else state.r[src_r])) & M24);
+    // fact 124, 1571 (kit 417): the addend by h[25:21]: 0 / 6 give 1, 21 gives 0, 22 / 23 (and
+    // 1554's 2) R<h[16:13]>.  With 1554's base, h[25:21] = 0 is an A step (AAC 0xC29's 28000012
+    // a0050515: A10 <- A10 + 1; 0xC4A's 20000012 a0040514: A8 <- A8 + 1, two seed sets and 402's).
+    const addend: u32 = switch ((head >> 21) & 0x1F) {
+        0, 6 => 1,
+        21 => 0,
+        else => if (src_r == 0) 0 else state.r[src_r],
+    };
+    state.setA(dest_a, (base +% addend) & M24);
 }
 
 fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
