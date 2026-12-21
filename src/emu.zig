@@ -1000,10 +1000,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     }
     // 1507 (mk361): AAC 0xD66's 002001d6 13402040 a1aba700 writes e13 and R13 <- e13 - 1 (16
     // bits; gen.py and shifted seeds, p all 0) and nothing else the census frame reads.
-    if (std.mem.eql(u32, bundle, &.{ 0x002001D6, 0x13402040, 0xA1ABA700 })) {
-        const v: u32 = (state.e[13] -% 1) & 0xFFFF;
-        state.e[13] = v;
-        state.r[13] = v;
+    // 1548 (kit 397): its sibling 0xE0B's 001801d6 00002160 a18aeb00 writes R7 <- e12 and keeps
+    // e12 (two seed sets).  Both read e<S2[24:21]> and write R<S2[16:13]>; 0xD66 steps it down by
+    // one and writes it back to the e.  Which S1 bits pick the step and the e write is OPEN: only
+    // those two words.
+    const x16_er = std.mem.eql(u32, bundle, &.{ 0x002001D6, 0x13402040, 0xA1ABA700 }) or
+        std.mem.eql(u32, bundle, &.{ 0x001801D6, 0x00002160, 0xA18AEB00 });
+    if (x16_er) {
+        const step = bundle[1] == 0x13402040;
+        const ei: u32 = (bundle[2] >> 21) & 0xF;
+        const v: u32 = (state.e[ei] -% @intFromBool(step)) & 0xFFFF;
+        if (step) state.e[ei] = v;
+        state.r[(bundle[2] >> 13) & 0xF] = v;
         return;
     }
     // 1494 (mk336, mk337): AAC 0xEA0's 10808017 20000000 417e4611 jumps on p9 (p9 alone of

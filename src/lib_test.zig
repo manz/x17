@@ -4001,6 +4001,16 @@ test "x00's jump controls take sx15({w2[0], w1[31:18]}) (fact 575, 772)" {
     }
 }
 
+test "AAC 0xE0B: x16 copies e<S2[24:21]> into R<S2[16:13]> (1548)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[12] = 0x10C0;
+    st.r[7] = 0x3007;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x001801D6, 0x00002160, 0xA18AEB00 });
+    try testing.expectEqual(@as(u32, 0x10C0), st.r[7]);
+    try testing.expectEqual(@as(u32, 0x10C0), st.e[12]);
+}
+
 test "AAC 0xD5F: x00 A<w3[23:20]> <- R<w4[27:24]> and e12 <- Y:[e10] with w5[4] (1546, 1547)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
