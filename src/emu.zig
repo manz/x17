@@ -921,6 +921,18 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         if (state.p[6] != 0) state.pending_jmp_offset = 7;
         return;
     }
+    // 1562 (kits 411, 412): AAC 0xF18's x18 00000018 46a40004 17000a0c a4001004 loads A8 <-
+    // Y:[e2] (old e2; 0x520 from Y:[0x200]), writes e2 <- R2 - 0xA (16 bits; R2 0 / 0x100 / 0x3002
+    // / 0x1122) and jumps on p8 (p_k = bit 3 of k alone jumped) to q + w1[29:18] = q + 0x1A9 (the
+    // partial frame lands in R2's store), x19's jump field.  Fields of the loads and the - 0xA
+    // OPEN.  Only that word.
+    if (std.mem.eql(u32, bundle, &.{ 0x00000018, 0x46A40004, 0x17000A0C, 0xA4001004 })) {
+        const y = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
+        state.e[2] = (state.r[2] -% 0xA) & 0xFFFF;
+        state.setA(8, y);
+        if (state.p[8] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
+        return;
+    }
     // 1500 (mk342 - mk344): AAC 0xEE4's x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020
     // loads Y:[e4] into s7 (sign-extended), R4 and A4 (16 bits) and sets p8 (only e4 of e1..e15
     // addressed it; silicon's program read 0x480 from x17's Y:0x14E4 there).  On p6 it jumps to

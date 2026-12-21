@@ -4116,6 +4116,21 @@ test "x19mac: w2[24] = 0 keeps the e, w2[28] = 1 sums e + R into R (1561)" {
     try testing.expectEqual(@as(u32, 0x4075), st.r[5]);
 }
 
+test "AAC 0xF18 loads A8, steps e2 off R2, jumps on p8 (1562)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[2] = 0x200;
+    st.r[2] = 0x100;
+    try st.putY(testing.allocator, 0x200, 0x520);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000018, 0x46A40004, 0x17000A0C, 0xA4001004 });
+    try testing.expectEqual(@as(u32, 0x520), st.readA(8));
+    try testing.expectEqual(@as(u32, 0xF6), st.e[2]);
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[8] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000018, 0x46A40004, 0x17000A0C, 0xA4001004 });
+    try testing.expectEqual(@as(?i32, 0x1A9), st.pending_jmp_offset);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
