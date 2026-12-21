@@ -1073,6 +1073,9 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x22000019_00064214,
+        0x88A73804_00C80508,
+        0x0884C804_20000501,
         0x40000003_00000000,
         0x00000003_3FE8A119,
         0x40000003_1FC80001,
@@ -2702,6 +2705,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (pt.s2 != 0) state.s[pt.s2] = pt.s2v;
         if (pt.a != 0) state.setA(pt.a, pt.av);
         if (pt.e != 0) state.e[pt.e] = pt.ev;
+        if (pt.e2 != 0) state.e[pt.e2] = pt.e2v;
+        if (pt.p != 0) state.p[pt.p] = pt.pv;
     };
     // 1626 (kit 475, 1622's counter rule): AAC 0x149B's e1 count writes p7 <- (new e1 > 0),
     // signed 16-bit, as 0x1479's e3 does; the generic left p7 at 1 past zero.  Only that word.
@@ -9887,7 +9892,7 @@ fn aac1613(state: *State, bundle: []const u32) bool {
 
 /// 1614 (kits 469, 471): the s / A writes of AAC 0x1D40 to 0x1D5F's words that x17's generic
 /// decodes, applied after it (its other writes kept).  Values from the state before the bundle.
-const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, a: u5 = 0, av: u32 = 0, e: u5 = 0, ev: u32 = 0 };
+const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, a: u5 = 0, av: u32 = 0, e: u5 = 0, ev: u32 = 0, e2: u5 = 0, e2v: u32 = 0, p: u5 = 0, pv: u8 = 0 };
 
 fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
@@ -9899,7 +9904,23 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
             return (st.readA(k) +% 1) & 0xFFFF;
         }
     };
-    if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
+    const ey = struct {
+        fn y(st: *State, k: u5) u32 {
+            return (st.getY(st.e[k]) orelse 0) & 0xFFFF;
+        }
+    };
+    if (wordsEq(bundle, &.{ 0x0884C804, 0x20000501, 0x00020000, 0x10000000, 0x00020000, 0x03C40000 })) {
+        // 1629 (kit 488, ck91): 1AB5's R1 + #0x1099 lands in e2 (the generic's e3 kept), and
+        // A1 <- Y:[old e2].
+        return .{ .e = 3, .ev = state.e[3], .e2 = 2, .e2v = (state.r[1] +% 0x1099) & 0xFFFF, .a = 1, .av = ey.y(state, 2) };
+    } else if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 })) {
+        // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
+        return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
+        // 1629: 1ABB's p1 <- (Y:[e2] != 0) (kit 488: Y 0xA02 / 0xD02 set it; the route's 0 left
+        // it clear at ck91).  INFERRED test.
+        return .{ .p = 1, .pv = @intFromBool(ey.y(state, 2) != 0) };
+    } else if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
         // 1D40: s9 <- s5 - s2, A11 += 1 (its s10 <- 0xFFBF8F under every seed frame is OPEN).
         return .{ .s = 9, .sv = sub1613(s[5], s[2]), .a = 11, .av = x.inc(state, 11) };
     } else if (wordsEq(bundle, &.{ 0x5C02D1F5, 0xA1600082 })) {
