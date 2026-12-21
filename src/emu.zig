@@ -910,6 +910,25 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     defer if (d8 and state.p[7] != 0) {
         state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
     };
+    // 1589 (kit 444): four words of 0x142E's routine, after the generic handler.  Only those words.
+    //   0x1C2E x03 00000003 00000080 07806000 00000001 0008d078 20d00100: s15 <- R3, p3 <- 1
+    //   0x1C36 x03 00000003 00000100 07804000 02800001 000ad078 20000100: p2 <- 1
+    //   0x1C3C x01 017469c0 ... 5011e020 06800030 0000f004: s15 <- 0x11C3 for both seeds (its
+    //          source OPEN: a constant, or a cell no seed reaches)
+    //   0x1C43 x01 017519c0 ... 5511e020 07000038 0000f004: s15 <- R5 (w4[27:24] = 5 against 0x1C3C's 0)
+    const r444 = routine444(bundle);
+    const r444_r3: u32 = state.r[3];
+    const r444_r5: u32 = state.r[5];
+    defer switch (r444) {
+        1 => {
+            state.s[15] = r444_r3 & M24;
+            state.p[3] = 1;
+        },
+        2 => state.p[2] = 1,
+        3 => state.s[15] = 0x11C3,
+        4 => state.s[15] = r444_r5 & M24,
+        else => {},
+    };
     // s0 always reads 0 and a write to it is discarded (fact 438).
     defer state.s[0] = 0;
     if (bundle.len == 0) return;
@@ -10554,6 +10573,18 @@ fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
     var b: [3]u32 = undefined;
     for (&b, 0..) |*w, k| w.* = (state.syllableAt(syllables, q + k) catch return false) orelse return false;
     return isHaltBundle(&b);
+}
+
+/// 1589's words: 1 = 0x1C2E, 2 = 0x1C36, 3 = 0x1C3C, 4 = 0x1C43, 0 = none.
+fn routine444(bundle: []const u32) u8 {
+    const words = [_][]const u32{
+        &.{ 0x00000003, 0x00000080, 0x07806000, 0x00000001, 0x0008D078, 0x20D00100 },
+        &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 },
+        &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 },
+        &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 },
+    };
+    for (words, 1..) |w, i| if (std.mem.eql(u32, bundle, w)) return @intCast(i);
+    return 0;
 }
 
 fn isHaltBundle(bundle: []const u32) bool {

@@ -4415,6 +4415,22 @@ test "AAC 0x142E calls the base + 0x1AA9 (1588)" {
     try testing.expect(st.call_pending);
 }
 
+test "AAC 0x1C2E to 0x1C43 s15 and p writes (1589)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[3] = 0x3003;
+    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000080, 0x07806000, 0x00000001, 0x0008D078, 0x20D00100 });
+    try testing.expectEqual(@as(u32, 0x3003), st.s[15]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 });
+    try testing.expectEqual(@as(u8, 1), st.p[2]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 });
+    try testing.expectEqual(@as(u32, 0x11C3), st.s[15]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
+    try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
