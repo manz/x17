@@ -76,6 +76,15 @@ pub fn build(b: *std.Build) void {
     host_mod.addImport("emu", emu_mod);
     host_mod.addImport("asm", asm_mod);
 
+    // In-process playback (play.play) for dependents testing images under the host model.
+    const play_mod = b.addModule("play", .{
+        .root_source_file = b.path("src/play.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    for ([_][]const u8{ "isa", "asm", "emu", "image", "host" }, [_]*std.Build.Module{ isa_mod, asm_mod, emu_mod, image_mod, host_mod }) |name, m|
+        play_mod.addImport(name, m);
+
     exe_mod.addImport("clap", clap_mod);
     exe_mod.addImport("image", image_mod);
     exe_mod.addImport("emu", emu_mod);
