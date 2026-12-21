@@ -1986,6 +1986,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         }
         if (w50) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
     };
+    // 1587 (kits 437, 441): AAC 0x10E9's x02 000101c2 00000000 0000e000 00080000 00000808
+    // c0000024 leaves p7 = 0 from p all 0 and all 1 (x17's generic p write set it).  Only that
+    // word.
+    const e9w = bundle.len == 6 and bundle[0] == 0x000101C2 and bundle[1] == 0 and bundle[2] == 0x0000E000 and bundle[3] == 0x00080000 and bundle[4] == 0x00000808 and bundle[5] == 0xC0000024;
+    defer if (e9w) {
+        state.p[7] = 0;
+    };
     // 1579 (kit 433): AAC 0x10DC's 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside
     // the generic e4 -= 1, A12 += 1 (0x111 at X:[0x2C0], 0x5B45 at X:[0x160]).  Only that word.
     const dc = bundle.len == 3 and bundle[0] == 0x3282AD57 and bundle[1] == 0x9802A076 and bundle[2] == 0xC6044D01;
@@ -10558,6 +10565,14 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // odd or even (mk51, mk52); 824's "x even" does not hold for it.  Only that word.
     if (head == 0x5D5E016D) {
         state.p[7] = 0;
+        return;
+    }
+    // 1586 (kits 433, 441, 442): 5d1d016d (AAC 0x10E3; row 010 under rel 10 as 981's 7975016d)
+    // is p7 <- (s3 != 0): zeroing s3 alone of s3, s5, s6, s9 .. s15 cleared it, and the route
+    // frame (s3 = 0) gave 0 where 981's "always set" gives 1.  Which field names s3 (h[22:19]?)
+    // is OPEN, and whether 981's word reads s3 too.  Only that word.
+    if (head == 0x5D1D016D) {
+        state.p[7] = @intFromBool(state.s[3] & M24 != 0);
         return;
     }
     // 1412 (mk194), 1420 (mk209 - mk211): 549a096d (AAC 0x1761) is p5 <- (s1 != s3), not a

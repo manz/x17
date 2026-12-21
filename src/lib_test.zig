@@ -4385,6 +4385,25 @@ test "AAC 0x10EF jumps to q + 0x11 when p7 = 0 (1585)" {
     try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
 }
 
+test "AAC 0x10E3's ptst is p7 <- (s3 != 0) (1586)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{0x5D1D016D});
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+    st.s[3] = 0x323;
+    try emu.executeBundle(testing.allocator, &st, &.{0x5D1D016D});
+    try testing.expectEqual(@as(u8, 1), st.p[7]);
+}
+
+test "AAC 0x10E9 clears p7 (1587)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.p = @splat(1);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x000101C2, 0x00000000, 0x0000E000, 0x00080000, 0x00000808, 0xC0000024 });
+    try testing.expectEqual(@as(u8, 0), st.p[7]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
