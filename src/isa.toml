@@ -506,7 +506,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1C9A x19 154118d9 1fc80003 80d80001 c0060000 (1607, kits 465, 466): s2 <- 0, A12 += 1; jumps q + sx11(w1[28:18]) (= 0x1C8C) on p1 alone.  Only that word.
 # AAC 0x1CBC x04 (1608, kit 467, ck65): s2 <- X:[A12], R1 <- Y:[e1], A11 <- A10, e1 += 2; e3 untouched.  0x1CC4 x03 (1609, ck62): also s5 <- 0, A9 <- A7 + 2, e1 <- Y:[e1]; s6 <- low24(2 s1 s2).  Only those words.
 # AAC 0x1CCA..0x1CEB (1610, kit 467): word-exact rules in aac1610; products are low24(2ab), Y loads Y:[e3] << 8 at 24 bits.  Only those words.
-# AAC 0x1CEF..0x1D37 (1611, 1612, kit 468, ck67): word-exact rules in aac1611 and patches after the generic for 0x1CF2 (e2 -= 1, p1 <- e2 > 0), 0x1CF8 (s6 <- low24(2 s1 s7), back-jump to 0x1CD8), 0x1D17, 0x1D2B, 0x1D31, 0x1D37; 0x1D1D's A8 <- A17 - 1, 0x1D31's A14 <- A17 (kit 470).  Only those words.
+# AAC 0x1CEF..0x1D37 (1611, 1612, kit 468, ck67): word-exact rules in aac1611 and patches after the generic for 0x1CF2 (e2 -= 1, p1 <- e2 > 0), 0x1CF8 (s6 <- low24(2 s1 s7), back-jump to 0x1CD8), 0x1D17, 0x1D2B, 0x1D31, 0x1D37; 0x1D11's A17 <- R3 + A6 (kit 473); 0x1D1D's A8 <- A17 - 1, 0x1D31's A14 <- A17 (kit 470).  Only those words.
 # AAC 0x1D3D..0x1D67 (1613, 1614, kits 469, 471): s sums / differences named by one-bit seeds; X loads; 0x1D3D counts e5 into p1, 0x1D63 jumps to 0x1D3D (on p1, inferred); 0x1D40's s10 <- 0xFFBF8F OPEN.  Only those words.
 # AAC 0x1D6B (1615, kit 472): s4 <- s1 - s7, A4 += 1.  0x1D6F: e5 / A2 / R4 <- s8, s8 <- 1.  Only those words.
 # AAC 0x1C63 x12 07c00012 22084000 (1598, kits 454-456): p1 <- (A1 != 0x800) (16 A1 values); w1[14] set, field OPEN.  Only that word.

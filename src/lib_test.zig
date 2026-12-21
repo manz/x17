@@ -4637,6 +4637,16 @@ test "AAC 0x1D63 subtracts s6 from s1 and jumps back to 0x1D3D on p1 (1613)" {
     }
 }
 
+test "AAC 0x1D11 aims A17 at R3 + A6 (kit 473)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[3] = 0x180;
+    st.setA(6, 0x680);
+    st.setA(17, 0x11C3);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x80002028, 0x00A204A4, 0x08000006, 0x00080200, 0x00C00E00 });
+    try testing.expectEqual(@as(u32, 0x800), st.readA(17));
+}
+
 test "a br in a taken br's first slot queues (1591)" {
     // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
     var buf: [24]u32 = @splat(0x40000005);

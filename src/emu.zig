@@ -9775,7 +9775,9 @@ fn aac1611(state: *State, bundle: []const u32) bool {
         s[6] = s6;
         state.r[3] = r3;
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x80002028, 0x00A204A4, 0x08000006, 0x00080200, 0x00C00E00 })) {
-        // 1D11: s2 <- 0, s4 <- mul(s2, s5), e5 <- e1.
+        // 1D11: s2 <- 0, s4 <- mul(s2, s5), e5 <- e1, A17 <- R3 + A6 (kit 473, ck72: 0x800 on the
+        // route, where 0x1D1D / 0x1D31 read it).
+        state.setA(17, (state.r[3] +% state.readA(6)) & 0xFFFF);
         s[4] = mul1610(s[2], s[5]);
         s[2] = 0;
         state.e[5] = state.e[1];
