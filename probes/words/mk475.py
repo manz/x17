@@ -1,0 +1,71 @@
+"""Four-hundred-and-seventy-fifth round: AAC 0x1455 to 0x14D1, word by word.
+
+With 0x144A's p7 fixed (kit 474), the route falls through 0x1450 and stops at 0x145B; the stretch
+to 0x14D1 has seven words with no form.  Each word alone: kit 463's A frame p all 0 / 1 and B frame
+p all 0 (QQQQ_S_P), and kit 471's one-bit seeds (QQQQ_u).  Read 292 bytes.  Wipe first.
+
+    python3 -I mk475.py [OUTDIR]
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+sys.path.insert(0, HERE)
+import kitlib as K  # noqa: E402
+import mk463  # noqa: E402
+import mk471  # noqa: E402
+
+WORDS = [
+    (0x1455, [0x0201DFD4, 0x8202C103]),
+    (0x1457, [0x98A80019, 0x00004500, 0x0840220A, 0x80000000]),
+    (0x145B, [0x0040000F, 0xA1008000]),
+    (0x145D, [0x8001DFF6, 0x00040003, 0xC0050424]),
+    (0x1460, [0x070081C3, 0x00000128, 0x014C0000, 0x08001004, 0x04000000, 0x00100100]),
+    (0x1466, [0x30100019, 0xA6213500, 0x11803000, 0x4B508001]),
+    (0x146A, [0x00202019, 0x00345003, 0x014E0000, 0x00030002]),
+    (0x146E, [0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000]),
+    (0x1475, [0x9C01A038, 0x02570103, 0x00910330, 0xEA000000]),
+    (0x1479, [0x00200019, 0x12543003, 0x3ECC0330, 0x0A030000]),
+    (0x147D, [0x42400019, 0x08028000, 0x00003000, 0x61508001]),
+    (0x1481, [0x50000016, 0x8941A202, 0xA0A00148]),
+    (0x1484, [0x4B0101C5]),
+    (0x1485, [0x18000012, 0xA0030523]),
+    (0x1487, [0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102]),
+    (0x148D, [0x80000013, 0xA0280810]),
+    (0x148F, [0x470081C5]),
+    (0x1490, [0x8040200F, 0xA3708019]),
+    (0x1492, [0x8021A016, 0x02185000, 0xE02AA700]),
+    (0x1495, [0x00000003, 0x0000A118, 0x01400224, 0x89801C07, 0x00041810, 0x00300100]),
+    (0x149B, [0x40000003, 0x00000000, 0x0140E000, 0x80800401, 0x00046820, 0x00140102]),
+    (0x14A1, [0x00000003, 0x3FE8A119, 0xB0080284, 0x18000004, 0x00001810, 0x003DC000]),
+    (0x14A7, [0xC0800019, 0x09C28001, 0x00003000, 0x60538001]),
+    (0x14AB, [0x00000002, 0x2000A118, 0x00080284, 0x18000004, 0x00081810, 0x00001E00]),
+    (0x14B1, [0x40800010, 0x61640000]),
+    (0x14B3, [0x00000019, 0x2000A001, 0x20C80284, 0xC0020000]),
+    (0x14B7, [0x4031200A]),
+    (0x14B8, [0x80029E76, 0x01200000, 0x80332600]),
+    (0x14BB, [0x20029E4F, 0x20C38000]),
+    (0x14BD, [0x41C00628]),
+    (0x14C1, [0x00000003, 0x00000002, 0x0140E000, 0x04002008, 0x0004683C, 0x00140102]),
+    (0x14C7, [0x80000019, 0xFFE80002, 0x80C80000, 0xC0050003]),
+    (0x14CB, [0x18E00019, 0x08028003, 0x00003000, 0x61560001]),
+    (0x14CF, [0x10000012, 0xA0020575]),
+    (0x14D1, [0xC0000010, 0x28B87F8D]),
+]
+
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    rows = []
+    for q, w in WORDS:
+        rows += [("%04x_%s_%d" % (q, s, p), mk463.kit(w, s == "B", p)) for s, p in (("A", 0), ("A", 1), ("B", 0))]
+        rows += [("%04x_u" % q, mk471.kit(w, 1))]
+    with open(os.path.join(out, "INDEX"), "w") as f:
+        for i, (name, words) in enumerate(rows, 1):
+            K.write(out, name, words)
+            f.write("%d %s one 292\n" % (i, name))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "out475"))
