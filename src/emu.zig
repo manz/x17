@@ -2664,9 +2664,11 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         try common.apply(gpa, state);
         // 1527 (census t1): mode 6 with w5[18] also runs the A slot's yd write, A<w2[21:17]> <-
         // the fresh Y word (AAC 0xBF3: A1 = R2's word).  Mode 6's A slot otherwise is OPEN.
-        // 1541 (kit 389): mode 1 too (AAC 0xCA6: A2 = s2 = Y:[e7], two seeds, two patterns).
+        // 1541 (kit 389): mode 1 too (AAC 0xCA6: A2 = s2 = Y:[e7], two seeds, two patterns),
+        // with the fresh read w5[12] only: 0x6B4's mode-1 00000002 00000310 00040000 10080000
+        // 00000808 c1040800 (w5[12] = 0) leaves A2 alone (ck22 at 0xC99).
         const mode: u32 = (bundle[4] >> 11) & 7;
-        if ((mode == 6 or mode == 1) and (bundle[5] >> 18) & 1 == 1 and (bundle[2] >> 17) & 0x1F != 0)
+        if ((mode == 6 or mode == 1) and (bundle[5] >> 18) & 1 == 1 and (bundle[5] >> 12) & 1 == 1 and (bundle[2] >> 17) & 0x1F != 0)
             state.setA((bundle[2] >> 17) & 0x1F, y_side);
         // 1314 (mk79): 00a75c02 20000110 00000000 03000000 40021028 e0020604 also loads
         // e2 <- #head[26:11], whatever e2 and s5 held (two seed sets).  Which

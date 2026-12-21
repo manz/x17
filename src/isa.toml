@@ -459,7 +459,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x12.agu every head[31:29] (562, retracting 553): e<h[12:9]>, s<2*w1[2:0] + h[31]>, R<w1[24:21]> <- AGU10 all write; w1[28] unread.  own: cbe012d2 23780001 / 33780001, e6 = 0x760.
 # x18 class 000 e AGU fn 6 (1539, census t1, kit 361): with w2[15] = 1, e<w1[25:22]> <- e<w3[28:25]> + R<w3[14:11]> (AAC 0xCA2, 0xD4E, 0xDFA: e7 + R7), not x alone.
 # x18 class 010 w1[30] (1540, kit 389): e<w1[23:20]> <- #head[20:5]; R<w3[10:7]> <- AGU10[w1[27:24]](e<w3[28:25]>, R<w3[14:11]>); A<w2[9:5]> <- A<w2[4:0]> + the AGU3 sum (AAC 0xC9E; replaced 1052's word patch).
-# x02 mode 1 A load (1541, kit 389): with w5[18], A<w2[21:17]> <- the Y-side word, as mode 6 (AAC 0xCA6 A2 = s2).
+# x02 mode 1 A load (1541, kit 389): with w5[18] and the fresh read w5[12], A<w2[21:17]> <- the Y word, as mode 6 (0x6B4, w5[12] = 0, writes no A) (AAC 0xCA6 A2 = s2).
 # x12 p set (1538, census t1): class 001 / 011 with S[20:19] = 10 sets p<S[28:25]> <- 1 beside the AGU (AAC 0xC91 p4).  Constant (kit 389: any A7, any p).
 # Jump cancel (1537, ck21): 1533's live jumps hold only for the same target; a jump to another target issued in a live jump's delay slots cancels it (AAC 0x199F +0x22 with 0x19A9 +6 in its second slot, both on p6: silicon ran 0x19AC, 0x19AD, then 0x19AF).
 # x03 Y store (1536, mk385 / mk386): 902 / 898's Y:[e<w3[30:27]>] <- s<w5[12:9]> runs with w5[20] = 1 too (AAC 0xC65: Y:[e4] <- s3, both seed sets).  e4 set by an lde just before it (0x1100, 0x1200) stored nowhere in Y 0..0x3FFF: OPEN.
