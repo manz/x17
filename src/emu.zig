@@ -900,6 +900,16 @@ fn pAllOrNone(state: *const State, ps: []const u4) ?bool {
 fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     // The word-exact hooks' defers outgrow the default comptime branch quota.
     @setEvalBranchQuota(4000);
+    // 1580 (kits 434-436, ck46): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b also jumps on
+    // p7 (p_k = bits 0..2 of k jumped, bit 3 not) to q + w1[29:18] = q + 4, 0x10DC, which then
+    // runs twice (its delay slot and its target).  1562 / 1563's predicate field w1[30:27] is 0
+    // here; h[29:26] = 7 when it is 0 fits all three, OPEN.  Only that word.
+    const d8 = bundle.len == 4 and bundle[0] == 0x1CA00018 and bundle[1] == 0x0013E306 and bundle[2] == 0x80000000 and bundle[3] == 0xA006002B;
+    // Its 1501 s3 / s5 moves do not show when 0x10DC follows (kits 435, 436: s5 keeps its seed,
+    // or holds the first 0x10DC's load when taken), OPEN.
+    defer if (d8 and state.p[7] != 0) {
+        state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
+    };
     // s0 always reads 0 and a write to it is discarded (fact 438).
     defer state.s[0] = 0;
     if (bundle.len == 0) return;
@@ -1932,6 +1942,13 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 1578 (kits 431, 432): AAC 0x10CB's 005001d7 8002a060 c0005401 loads s5 <- X:[A12] and steps
     // neither e4 nor A12 (x17's generic x17 read stepped both); its p6 is the generic one.  Only
     // that word.
+    // 1579 (kit 433): AAC 0x10DC's 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside
+    // the generic e4 -= 1, A12 += 1 (0x111 at X:[0x2C0], 0x5B45 at X:[0x160]).  Only that word.
+    const dc = bundle.len == 3 and bundle[0] == 0x3282AD57 and bundle[1] == 0x9802A076 and bundle[2] == 0xC6044D01;
+    const dc_x: u32 = if (dc) (state.getX(state.readA(12)) orelse 0) & M24 else 0;
+    defer if (dc) {
+        state.s[3] = dc_x;
+    };
     const cb = bundle.len == 3 and bundle[0] == 0x005001D7 and bundle[1] == 0x8002A060 and bundle[2] == 0xC0005401;
     const cb_e4: u32 = state.e[4];
     const cb_a12: u32 = state.readA(12);

@@ -4304,6 +4304,26 @@ test "AAC 0x10CB loads s5 from X:[A12] without steps (1578)" {
     try testing.expectEqual(@as(u32, 0x1040), st.e[4]);
 }
 
+test "AAC 0x10DC loads s3 from X:[old A12] (1579)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(12, 0x2C0);
+    try st.putX(testing.allocator, 0x2C0, 0x111);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x3282AD57, 0x9802A076, 0xC6044D01 });
+    try testing.expectEqual(@as(u32, 0x111), st.s[3]);
+    try testing.expectEqual(@as(u32, 0x2C1), st.readA(12));
+}
+
+test "AAC 0x10D8 jumps to q + 4 on p7 (1580)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B });
+    try testing.expectEqual(@as(?i32, null), st.pending_jmp_offset);
+    st.p[7] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B });
+    try testing.expectEqual(@as(?i32, 4), st.pending_jmp_offset);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
