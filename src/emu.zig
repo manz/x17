@@ -10033,12 +10033,10 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         }
         state.setA(4, (a10 +% 1) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
-        // 1632 (kit 490): 14D1 leaves whatever p holds; taken as a return (the link, or 0x2FB
-        // empty).  INFERRED.
-        const back: usize = state.link orelse empty_link;
-        state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
-        state.link = null;
-        state.call_pending_moves = true;
+        // 1632 (kit 490), 1633 (ck94): 14D1 leaves whatever p holds, but not by a return (silicon
+        // reaches 0x2FB once, before it).  Read as bcc p0 #0x18D: q - 0x1CC = 0x1305, a bundle
+        // start (head bit 30's + 1 would land mid-bundle).  INFERRED target.
+        state.pending_jmp_offset = -0x1CC;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
