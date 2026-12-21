@@ -10038,10 +10038,11 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.setA(4, (a10 +% 1) & 0xFFFF);
         jump1619(state, bundle);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
-        // 1632 (kit 490), 1633 (ck94): 14D1 leaves whatever p holds, but not by a return (silicon
-        // reaches 0x2FB once, before it).  Read as bcc p0 #0x18D: q - 0x1CC = 0x1305, a bundle
-        // start (head bit 30's + 1 would land mid-bundle).  INFERRED target.
-        state.pending_jmp_offset = -0x1CC;
+        // 1632 (kit 490), 1633 (ck94), 1637 (kit 494): 14D1 leaves whatever p holds, not by a
+        // return: kit 494's sled caught its landing 0x1C2 .. 0x1C4 syllables back, and 0x130D's
+        // path writes a Y:0x2ED2 silicon leaves 0, so q - 0x1C2 = 0x130F (bcc's x4 reading,
+        // q - 0x1CC, is 10 short; how the class-001 second encodes it is OPEN).
+        state.pending_jmp_offset = -0x1C2;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
