@@ -4432,6 +4432,20 @@ test "AAC 0x1C2E to 0x1C43 s15 and p writes (1589)" {
     try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
 }
 
+test "AAC 0x1C52 clears s3 and 0x1C5B keeps p1 to p3 (1590)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[3] = 0x323;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x9C600018, 0x00001007, 0x40004000, 0xC6008001 });
+    try testing.expectEqual(@as(u32, 0), st.s[3]);
+    st.p[1] = 1;
+    st.p[2] = 1;
+    st.p[3] = 1;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x50144830, 0x4416022C });
+    try testing.expectEqual(@as(u8, 1), st.p[1]);
+    try testing.expectEqual(@as(u8, 1), st.p[3]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

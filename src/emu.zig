@@ -920,6 +920,7 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const r444_r3: u32 = state.r[3];
     const r444_r5: u32 = state.r[5];
     const r444_e1: u32 = state.e[1];
+    const r444_p = [3]u8{ state.p[1], state.p[2], state.p[3] };
     defer switch (r444) {
         1 => {
             state.s[15] = r444_r3 & M24;
@@ -933,6 +934,15 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             state.e[1] = (r444_e1 -% 0x18) & 0xFFFF;
         },
         4 => state.s[15] = r444_r5 & M24,
+        // 1590 (kit 445): 0x1C52's x18 also clears s3 (both seeds, both p).
+        5 => state.s[3] = 0,
+        // 1590 (kit 445): 0x1C5B / 0x1C5D's bcc leave p1 .. p3 as they were (x17's generic
+        // cleared them; from p all 1 silicon kept 1, ck51 / ck52 had p1 = p3 = 1 after them).
+        6, 7 => {
+            state.p[1] = r444_p[0];
+            state.p[2] = r444_p[1];
+            state.p[3] = r444_p[2];
+        },
         else => {},
     };
     // s0 always reads 0 and a write to it is discarded (fact 438).
@@ -10581,13 +10591,17 @@ fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
     return isHaltBundle(&b);
 }
 
-/// 1589's words: 1 = 0x1C2E, 2 = 0x1C36, 3 = 0x1C3C, 4 = 0x1C43, 0 = none.
+/// 1589's words: 1 = 0x1C2E, 2 = 0x1C36, 3 = 0x1C3C, 4 = 0x1C43; 1590's: 5 = 0x1C52, 6 = 0x1C5B,
+/// 7 = 0x1C5D; 0 = none.
 fn routine444(bundle: []const u32) u8 {
     const words = [_][]const u32{
         &.{ 0x00000003, 0x00000080, 0x07806000, 0x00000001, 0x0008D078, 0x20D00100 },
         &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 },
         &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 },
         &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 },
+        &.{ 0x9C600018, 0x00001007, 0x40004000, 0xC6008001 },
+        &.{ 0x50144830, 0x4416022C },
+        &.{ 0x50344890, 0x4016022C },
     };
     for (words, 1..) |w, i| if (std.mem.eql(u32, bundle, w)) return @intCast(i);
     return 0;
