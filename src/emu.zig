@@ -4262,8 +4262,13 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // R slot loads R12 <- Y:[e4]) also writes its Y address e<w4[8:5]> = e4 <- R<head[30:27]> -
     // #head[26:11] (w1[10:7] = 11, 508's y - i): R2 0x3002 gave 0x2FFC / 0x2FF2 for # = 6 / 0x10,
     // and a longer program's R2 0x12A6 gave 0x12A0.  Only that word, any #.
-    if (x01 and h & 0xF80007FF == 0x100001C1 and std.mem.eql(u32, bundle[1..7], &.{ 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 }))
-        state.e[(w4 >> 5) & 0xF] = (r_y_pre -% imm) & 0xFFFF;
+    // 1529 (census t1, kit 381): every x01 Y-read R slot (w5[21] = 0) with w1[10:7] = 10 / 11
+    // does: AAC 0xC0C's 882151c1 00000541 0380c0c0 40000000 00000060 00001800 00000000 writes
+    // e3 <- R1 + 0x42A (0x342B from gen.py's R1; on the route 0x14E4, where 0xC13 then reads the
+    // 0x480 silicon shows).  Index 0 writes nothing.
+    const fn_y = (w1 >> 7) & 0xF;
+    if (x01 and r_dest != 0 and (w5 >> 21) & 1 == 0 and (fn_y == 10 or fn_y == 11) and (w4 >> 5) & 0xF != 0)
+        state.e[(w4 >> 5) & 0xF] = (if (fn_y == 10) r_y_pre +% imm else r_y_pre -% imm) & 0xFFFF;
     // 842: this selector makes the rest of the run execute each bundle twice.
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
     // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.

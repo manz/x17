@@ -11778,6 +11778,15 @@ test "0x1777's repeat lags p5 by one pass (1523, mk374)" {
     }
 }
 
+test "AAC 0xC0C: x01's Y-read R slot moves its address e by R +/- # (1529)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[1] = 0x10BA;
+    st.e[3] = 0x13C2;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0x00000000 });
+    try testing.expectEqual(@as(u32, 0x14E4), st.e[3]);
+}
+
 test "AAC 0xBF9: ste's p8 is R2 == 0 alone (1528, mk380)" {
     for ([_][3]u32{ .{ 0, 0x13CB, 1 }, .{ 0, 0, 1 }, .{ 1, 0, 0 }, .{ 0x8000, 0, 0 }, .{ 0x3002, 0x3006, 0 } }) |c| {
         var st = emu.State{};
