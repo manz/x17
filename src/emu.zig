@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x40000003_00000000,
         0x00000003_3FE8A119,
         0x40000003_1FC80001,
         0x8021A016_02185000,
@@ -2701,6 +2702,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (pt.s2 != 0) state.s[pt.s2] = pt.s2v;
         if (pt.a != 0) state.setA(pt.a, pt.av);
         if (pt.e != 0) state.e[pt.e] = pt.ev;
+    };
+    // 1626 (kit 475, 1622's counter rule): AAC 0x149B's e1 count writes p7 <- (new e1 > 0),
+    // signed 16-bit, as 0x1479's e3 does; the generic left p7 at 1 past zero.  Only that word.
+    const w149b = full and wordsEq(bundle, &.{ 0x40000003, 0x00000000, 0x0140E000, 0x80800401, 0x00046820, 0x00140102 });
+    defer if (w149b) {
+        state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[1])))) > 0);
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {
@@ -11150,8 +11157,9 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     var shadow: ?u8 = null;
     // Inside x17.ms 010's shadow a Y store is lost or misaddressed (fact 465): refused.
     var wedge_shadow = false;
-    // 1618, 1620, 1623 (kits 477, 480, 482, 483): a long END stops fetch 27 syllables past
-    // its last one; the bundles that fit run.  Null outside such a shadow.
+    // 1618, 1620, 1623, 1625 (kits 477, 480, 482..484, mk89): after a long END the bundles
+    // ending within 27 syllables of its last one run, and a taken jump's two delay bundles
+    // run even past that (the route's 0x14AB, 0x14A1's second).  Null outside such a shadow.
     var long_limit: ?usize = null;
     // The gap since the latest halt-deadline armer (fact 98, 477, 484), null when none ran.
     var since_armer: ?DeadlineGap = null;
@@ -11195,7 +11203,7 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             if (second == null or !stSecond(second.?)) len = 1;
         }
         if (i + len > p_len) return RunError.UnknownBundleLength;
-        if (long_limit) |lim| if (i + len > lim) return bundles_run;
+        if (long_limit) |lim| if (i + len > lim and state.jump_delay == 0) return bundles_run;
         const direct = stock and i + len <= syllables.len and state.p_patches.count() == 0;
         const slice = if (direct) syllables[i .. i + len] else blk: {
             for (0..len) |k| pbuf[k] = try state.syllableAt(syllables, i + k) orelse return RunError.UnknownBundleLength;
