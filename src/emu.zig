@@ -8417,7 +8417,7 @@ const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, n
 fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
-    // facts 1007-1009: with S2[23:9] != 0 the row is a jump, q + sx15(S2[23:9]) on p<S1[21:18]> after
+    // facts 1007-1009: with S2[23:9] != 0 the row is a jump, q + sx15(S2[23:9]) on p<S1[6:3]> (1551) after
     // two delay bundles (q + 0x12 on p6 measured), x16Jump's offset field.  Measured with
     // no slot destinations: anything beside it is refused.
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
@@ -8427,7 +8427,10 @@ fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const dest_e: u32 = ((s1 & 7) << 1) | (h >> 31);
     if (off != 0) {
         if ((s1 >> 25) & 0xF != 0 or (s1 >> 11) & 0xF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
-        const ps: u32 = (s1 >> 18) & 0xF;
+        // 1551 (kits 399, 400): the predicate is p<S1[6:3]>, not S1[21:18]: AAC 0xE06's 0118000d
+        // (S1[21:18] = 6, S1[6:3] = 1) jumps iff p1, whatever p6; 1007-1009's 01180032 has both
+        // fields 6 (its bisect gave p6).  With 1550 it ends AAC's 0xD5F loop at e13 = 0.
+        const ps: u32 = (s1 >> 3) & 0xF;
         if (ps == 0) return RunError.UnknownForm;
         if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
         if (dest_e != 0) state.e[dest_e] = (h >> 5) & 0xFFFF;
@@ -12044,7 +12047,7 @@ test "jmp mode 12 with p clear jumps W + imm after two slots (fact 1004)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "x16 class 100 with an offset jumps on p<S1[21:18]> (facts 1007-1009)" {
+test "x16 class 100 with an offset jumps on p<S1[6:3]> (facts 1007-1009, 1551)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try executeBundle(testing.allocator, &state, &.{ 0x00007ff6, 0x01180032, 0x80002400 });
