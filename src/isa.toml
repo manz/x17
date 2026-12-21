@@ -511,6 +511,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1D6B (1615, kit 472): s4 <- s1 - s7, A4 += 1.  0x1D6F: e5 / A2 / R4 <- s8, s8 <- 1.  Only those words.
 # AAC 0x1455..0x14CB (1616, kits 475, 476): 0x1457 e1 <- R3 + 0x1500; y8 loads (24-bit Y << 8), X loads before A steps, #head[20:5] A loads; 0x1479's p7 <- (Y:[e5] != 0) inferred.  Jumps at 0x146E, 0x1487, 0x1492, 0x14A1, 0x14C7 unmodelled.  Only those words.
 # AAC 0x146E x01 / 0x1492 x16 (1617, kit 475): END in every frame and p, but 18 bundles run after it (kit 477: 9 st pairs at o0, nop + 8 at o1; x00's END 1 / 0, as 759) (1618); 0x146E s1 <- 0, 0x1492 s1 <- X:[A7].  0x146E is packet 0's hand-back on the route.  Only those words.
+# AAC 0x1487 x03 / 0x14A1 x03 (1619, kits 475, 478): fall-through writes as 1616's; jump q + sx11(w1[28:18]) (-14 / -6) on p7 alone; targets from the word (1607's field), taken-path writes assumed equal.  Only those words.
 # AAC 0x1C63 x12 07c00012 22084000 (1598, kits 454-456): p1 <- (A1 != 0x800) (16 A1 values); w1[14] set, field OPEN.  Only that word.
 # AAC 0x1C60 x16 80000136 82140000 40004080 (1594, kit 453): A1 <- A1 + R2 (old), R2 <- 9, e1 <- 9 (ck55, ck58); nothing else, no jump.  Only that word.
 # AAC 0x1C52 (1593, ck56, kit 452): also p2 <- p4 (p4 unchanged).

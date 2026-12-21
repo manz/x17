@@ -1071,6 +1071,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00000003_3FE8A119,
+        0x40000003_1FC80001,
         0x8021A016_02185000,
         0xB0A80001_0000A500,
         0x18E00019_08028003,
@@ -10002,6 +10004,21 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         s[1] = 0;
         state.end_pending = true;
         state.end_long = true;
+    } else if (wordsEq(bundle, &.{ 0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102 })) {
+        // 1619 (kits 475, 478): 0x1487 writes s2 <- X:[A5], A5 -= 2 (fall-through rows) and, on
+        // p7 alone, jumps q + sx11(w1[28:18]) = -14 (0x1479), as 1607's word reads.
+        s[2] = (state.getX(state.readA(5)) orelse 0) & M24;
+        state.setA(5, (state.readA(5) -% 2) & 0xFFFF);
+        jump1619(state, bundle);
+    } else if (wordsEq(bundle, &.{ 0x00000003, 0x3FE8A119, 0xB0080284, 0x18000004, 0x00001810, 0x003DC000 })) {
+        // 1619 (kits 475, 478): 0x14A1 writes s1 <- 0, s2 <- y8(e3), e3 += 1, A4 += 1 and, on p7
+        // alone, jumps q + sx11(w1[28:18]) = -6 (0x149B).  The taken path's writes and the
+        // target are read off the fall-through rows and the word.
+        s[2] = y8_1610(state, state.e[3]);
+        s[1] = 0;
+        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
+        incA1613(state, 4);
+        jump1619(state, bundle);
     } else if (wordsEq(bundle, &.{ 0x8021A016, 0x02185000, 0xE02AA700 })) {
         // 1617 (kit 475): 0x1492 likewise: s1 <- X:[A7], then END.
         s[1] = (state.getX(state.readA(7)) orelse 0) & M24;
@@ -10009,6 +10026,13 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.end_long = true;
     } else return false;
     return true;
+}
+
+/// 1619 (kit 478): AAC 0x1487 / 0x14A1 jump q + sx11(w1[28:18]) on p7 alone.
+fn jump1619(state: *State, bundle: []const u32) void {
+    if (state.p[7] == 0) return;
+    const f: u32 = (bundle[1] >> 18) & 0x7FF;
+    state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
 }
 
 fn sx16To24(v: u32) u32 {
