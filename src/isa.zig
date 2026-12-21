@@ -77,12 +77,38 @@ pub const forms: []const Form = forms_parsed.items[0..forms_parsed.len];
 /// - more specific forms (larger mask) are listed before less specific ones
 /// by convention; we trust that convention and do not score.
 pub fn classify(word: u32) ?*const Form {
-    for (forms) |*f| {
+    // Only the forms whose low five bits can match are scanned, in file order.
+    for (form_buckets[word & 0x1F].slice()) |i| {
+        const f = &forms[i];
         // value bits outside the mask are assembly defaults (ldi assembles head[29:27] = 1).
         if ((word & f.mask) == (f.value & f.mask)) return f;
     }
     return null;
 }
+
+const Bucket = struct {
+    idx: [MAX_FORMS]u8 = undefined,
+    len: usize = 0,
+    fn slice(b: *const Bucket) []const u8 {
+        return b.idx[0..b.len];
+    }
+};
+
+/// forms grouped by the low five bits a word can have, file order kept within each group.
+const form_buckets: [32]Bucket = blk: {
+    @setEvalBranchQuota(100000);
+    var t: [32]Bucket = @splat(.{});
+    for (0..32) |v| {
+        for (forms, 0..) |f, i| {
+            const m = f.mask & 0x1F;
+            if ((v & m) == (f.value & m)) {
+                t[v].idx[t[v].len] = i;
+                t[v].len += 1;
+            }
+        }
+    }
+    break :blk t;
+};
 
 // ---------------------------------------------------------------------------
 // Operands
