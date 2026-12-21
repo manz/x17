@@ -461,6 +461,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x16 class-100 jump predicate (1551, kits 399, 400): p<S1[6:3]>, not S1[21:18] (AAC 0xE06 0118000d jumps iff p1, whatever p6; 1007's 01180032 has both fields 6).
 # AAC 0xE0F (1552, kits 365, 401, 402): x19 0a000019 081c0068 (any w2) 75600000 also loads e13 <- Y:[e10]; word-scoped, fields OPEN; its p10 / p13 set OPEN (not the loaded word's sign).
 # x16 e -> R step (1553, kit 403): in 1548's pair plus AAC 0xE13 (002001d6 08002040 a0e2a700: R5 <- e7 + 1), S1[27:24] picks the step (0 copy, 3 -1, 8 +1), S1[28] writes the e back; three words only.
+# x12 A set (1554, kit 365): A<2*S[2:0]> <- A<h[29:26]> + R<h[16:13]> (AAC 0xEA3 A8 <- A8 + R4); h[29:26] = 0 is the plain set.
+# AAC 0xEAF (1555, kit 365): x16 00e268d6 02845006 e10aa400 also writes A12 <- #h[20:5] and e8 <- e8 + 1; word-scoped, fields OPEN.
 # 1509 refined (1550, kit 399, ck31): AAC 0xD69's 00000010 ba040200 writes p1 <- (e13 != 0), not 1; word-scoped (S1[12:9] != 0 in other bccs without one), e13 vs R13 OPEN.
 # x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (AAC 0xE06 e10 <- 0x274A), 860's form.
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (AAC 0xD66) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (0xE0B) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.

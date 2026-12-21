@@ -1793,6 +1793,14 @@ fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 0x100, 0x600 alike) also loads e13 <- Y:[e10] (not R-indexed; 0x400 on the loop's first
     // exit).  Which fields name e13 / e10 (w1[6:3], head[27:24]?) is OPEN; so is its p10 / p13
     // set (1 in kit 401 from loads of 0 and 0xCC3D, 0 in kit 365 from 0 and in kit 402 from 0x5A0).
+    // 1555 (kit 365): AAC 0xEAF's 00e268d6 02845006 e10aa400 also writes A12 <- #head[20:5]
+    // (0x1346, both seed sets) and e8 <- e8 + 1.  Fields OPEN (A<2*S1[2:0] + head[31]>, 1549's
+    // e form, and S2[24:21] = 8?); its s7 write reads stale memory.  Only that word.
+    const eaf = std.mem.eql(u32, bundle, &.{ 0x00E268D6, 0x02845006, 0xE10AA400 });
+    defer if (eaf) {
+        state.setA(12, (bundle[0] >> 5) & 0xFFFF);
+        state.e[8] = (state.e[8] +% 1) & 0xFFFF;
+    };
     const e0f = bundle.len == 4 and bundle[0] == 0x0A000019 and bundle[1] == 0x081C0068 and bundle[3] == 0x75600000;
     const e0f_y: u32 = if (e0f) (state.getY(state.e[10]) orelse 0) & 0xFFFF else 0;
     defer if (e0f) {
@@ -4862,7 +4870,10 @@ fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const e_val: u32 = (state.r[src_r] +% state.e[(head >> 5) & 0xF]) & 0xFFFF;
     if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_a == 0) return;
-    state.setA(dest_a, if (src_r == 0) 0 else state.r[src_r]);
+    // 1554 (kit 365): plus A<h[29:26]> (AAC 0xEA3's 20408012 a0000004: A8 <- A8 + R4, two seed
+    // sets); h[29:26] = 0 adds nothing.
+    const base: u32 = if ((head >> 26) & 0xF == 0) 0 else state.readA((head >> 26) & 0xF);
+    state.setA(dest_a, (base +% (if (src_r == 0) 0 else state.r[src_r])) & M24);
 }
 
 fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {

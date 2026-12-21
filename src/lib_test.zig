@@ -4036,6 +4036,24 @@ test "AAC 0xE13 writes R5 <- e7 + 1, keeping e7 (1553)" {
     }
 }
 
+test "AAC 0xEA3 adds A<h[29:26]> to its A set (1554)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(8, 0x280);
+    st.r[4] = 0x3004;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x20408012, 0xA0000004 });
+    try testing.expectEqual(@as(u32, 0x3284), st.readA(8));
+}
+
+test "AAC 0xEAF loads A12 <- #h[20:5] and steps e8 (1555)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[8] = 0x1080;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00E268D6, 0x02845006, 0xE10AA400 });
+    try testing.expectEqual(@as(u32, 0x1346), st.readA(12));
+    try testing.expectEqual(@as(u32, 0x1081), st.e[8]);
+}
+
 test "AAC 0xD69 writes p1 <- (e13 != 0) (1550)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
