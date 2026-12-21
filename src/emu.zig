@@ -6926,6 +6926,14 @@ fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (dest_s != 0) state.s[dest_s] = imm;
 
     const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
+    // 1530 (mk382): fn 6 is a post-modify, AAC 0xC16's a4000010 aa46000c (in 0xC15's delay slot)
+    // writes e5 <- e5 + R2 and R2 <- 0 (gen.py and shifted seeds, either p preset).  Whether R2's
+    // 0 is a clear or R<4 * h[28:27]> = R0 is OPEN; only fn 6 with h[28:27] = 0 measured.
+    if (fn_op == 6 and x_idx != 0 and dest_r != 0 and y_base == 0) {
+        state.e[x_idx] = (x_val +% state.r[dest_r]) & 0xFFFF;
+        state.r[dest_r] = 0;
+        return;
+    }
     const y_idx: u32 = (4 * y_base) & 0xF;
     const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
     const v = try agu10Eval(fn_op, x_val, y_val);
