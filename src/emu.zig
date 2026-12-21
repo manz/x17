@@ -8420,11 +8420,16 @@ fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     // two delay bundles (q + 0x12 on p6 measured), x16Jump's offset field.  Measured with
     // no slot destinations: anything beside it is refused.
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
+    // 1549 (ck25-ck28): e<2*S1[2:0] + head[31]> <- #head[20:5] beside it, 860's form (AAC 0xE06's
+    // 0004e956 0118000d 81feb200: e10 <- 0x274A, then 0xE09's AGU adds R13: silicon e10 0x282B + n
+    // on pass n at 0x1682).
+    const dest_e: u32 = ((s1 & 7) << 1) | (h >> 31);
     if (off != 0) {
         if ((s1 >> 25) & 0xF != 0 or (s1 >> 11) & 0xF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
         const ps: u32 = (s1 >> 18) & 0xF;
         if (ps == 0) return RunError.UnknownForm;
         if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+        if (dest_e != 0) state.e[dest_e] = (h >> 5) & 0xFFFF;
         return;
     }
     const alu_dest: u32 = (s1 >> 25) & 0xF;

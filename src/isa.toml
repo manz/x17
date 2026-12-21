@@ -458,6 +458,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x17 S1 class 000 + S2 class 111 (554): S2[4:3] = 11 stores Y:[e<S2[24:21]>] <- s<2*S2[2:0]> (pre-move), beside the s<S1[27:24]> write; S2[4:3] = 01 and source 0 OPEN, refused.
 # x12.agu every head[31:29] (562, retracting 553): e<h[12:9]>, s<2*w1[2:0] + h[31]>, R<w1[24:21]> <- AGU10 all write; w1[28] unread.  own: cbe012d2 23780001 / 33780001, e6 = 0x760.
 # x18 class 000 e AGU fn 6 (1539, census t1, kit 361): with w2[15] = 1, e<w1[25:22]> <- e<w3[28:25]> + R<w3[14:11]> (AAC 0xCA2, 0xD4E, 0xDFA: e7 + R7), not x alone.
+# x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (AAC 0xE06 e10 <- 0x274A), 860's form.
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (AAC 0xD66) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (0xE0B) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.
 # x00 A slot R form (1546, kit 395): A<w3[23:20]> <- R<w4[27:24]> with w4[22:21] = 00 and w3[24] = 0, any w5[26:25] (AAC 0xD5F A5 <- R7); the immediate form keeps 873's w5[26:25] = 11.
 # x00 e slot fresh Y (1547, kits 395/396): with w5[4] = 1 and w1[10:7] = 0, e<w1[6:3]> <- Y:[e<w4[8:5]>] instead of the immediate (AAC 0xD5F e12 <- Y:[e10]).  w1[10:7] = 7 (0xCB8, census e7 <- e2 - R7) OPEN.
