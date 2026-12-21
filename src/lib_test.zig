@@ -4543,6 +4543,18 @@ test "AAC 0x1C8C loads s8 from X:[A13] and counts e2 into p1 (1601)" {
     }
 }
 
+test "AAC 0x1C8F loads s8 from X:[A2], steps A2 down and clears s2 (1602)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(2, 0x220);
+    try st.putX(testing.allocator, 0x220, 0x0E0002);
+    st.s[2] = 0x223;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x094118D7, 0x4002A001, 0xD0106000 });
+    try testing.expectEqual(@as(u32, 0x0E0002), st.s[8]);
+    try testing.expectEqual(@as(u32, 0x21F), st.readA(2));
+    try testing.expectEqual(@as(u32, 0), st.s[2]);
+}
+
 test "a br in a taken br's first slot queues (1591)" {
     // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
     var buf: [24]u32 = @splat(0x40000005);
