@@ -1069,6 +1069,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x8021A016_02185000,
+        0xB0A80001_0000A500,
         0x18E00019_08028003,
         0x40800010_61640000,
         0xC0800019_09C28001,
@@ -9991,6 +9993,16 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         s[1] = 0;
         state.e[3] = (state.e[3] +% 1) & 0xFFFF;
         incA1613(state, 4);
+    } else if (wordsEq(bundle, &.{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 })) {
+        // 1617 (kit 475): 0x146E ends the program like 759's END: s1 <- 0, then two more bundles
+        // run (the dump's first two stores land) and it halts, in every frame and p state.  On
+        // the route this is packet 0's hand-back.
+        s[1] = 0;
+        state.end_pending = true;
+    } else if (wordsEq(bundle, &.{ 0x8021A016, 0x02185000, 0xE02AA700 })) {
+        // 1617 (kit 475): 0x1492 likewise: s1 <- X:[A7], then END.
+        s[1] = (state.getX(state.readA(7)) orelse 0) & M24;
+        state.end_pending = true;
     } else return false;
     return true;
 }
