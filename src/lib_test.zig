@@ -4481,6 +4481,19 @@ test "AAC 0x1C60 writes A1 <- A1 + R2 and R2 <- 9 (1594)" {
     try testing.expectEqual(@as(u32, 9), st.r[2]);
 }
 
+test "AAC 0x1C6C writes A7 <- A1 and 0x1C82 e2 <- e4 (1595, 1596)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(1, 0x210);
+    st.setA(7, 0x270);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x84A29DB3, 0x62240303 });
+    try testing.expectEqual(@as(u32, 0x210), st.readA(7));
+    st.e[2] = 0x1020;
+    st.e[4] = 0x1040;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x14402492, 0xA0100001 });
+    try testing.expectEqual(@as(u32, 0x1040), st.e[2]);
+}
+
 test "a br in a taken br's first slot queues (1591)" {
     // kit 446 slot1: q0 br -> q10, q1 br -> q4; q2, q10 run, then q4.
     var buf: [24]u32 = @splat(0x40000005);

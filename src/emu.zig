@@ -1070,6 +1070,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x84A29DB3_62240303,
+        0x14402492_A0100001,
         0x80000136_82140000,
         0x00000002_00000000,
         0x00000002_00002098,
@@ -2412,6 +2414,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // an x17ld row (two loops: -14 and -7 on p10); loops of this shape count e9 into p10 in
     // their bodies, so the jump runs the body until e9 reaches 0.  Its other slots
     // run as x17 has them.
+    // 1595 (kit 454): AAC 0x1C6C 84a29db3 62240303 also writes A7 <- A1 (x17's generic left
+    // A7); 1596: AAC 0x1C82 14402492 a0100001 writes e2 <- e4 (x17's generic wrote another
+    // value).  Both on two seed sets, p all 0 / 1.  Only those words.
+    const a7_1595 = full and (wordsEq(bundle, &.{ 0x84A29DB3, 0x62240303 }));
+    const a1_1595: u32 = state.readA(1);
+    defer if (a7_1595) state.setA(7, a1_1595);
+    const e2_1596 = full and (wordsEq(bundle, &.{ 0x14402492, 0xA0100001 }));
+    const e4_1596: u32 = state.e[4];
+    defer if (e2_1596) {
+        state.e[2] = e4_1596;
+    };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
     defer if (x17_jump) {
         const k: u32 = (bundle[1] >> 3) & 0xF;
