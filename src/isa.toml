@@ -470,7 +470,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x19mac (1561, kit 411): w2[24] = 0 writes no e (not 0); w2[28] = 1 gives R<w3[10:7]> <- e<w3[28:25]> + R<w3[14:11]> (not 0).
 # AAC 0xF18 (1562, kits 411, 412): x18 00000018 46a40004 17000a0c a4001004: A8 <- Y:[e2], e2 <- R2 - 0xA, jump on p8 to q + w1[29:18]; word-scoped.
 # AAC 0xF32 (1563, kits 411, 412): x19 10000019 1b880318 00020000 ec000001: R2 <- R2 + e6, jump on p3 to q + w1[29:18]; word-scoped.
-# AAC 0xF07 (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.
+# AAC 0xF07 (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.  Its p7 is (new e8 > 0), signed 16-bit, not 1569's product test (1647, ck107).
 # x02 multiply (1566, kits 365, 411-413): w1 / w2 as x19mac; op w1[13:11] = 4, w1[17] = 1: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>) (AAC 0xF07 e2 <- s5 * s3). The 0x1CC9 / 0x521 that F47 / F4E / F74 / F07 load from seeds A / B is s5 * s3 / s1 * s7.
 # AAC 0xF1C (1567, kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2]; word-scoped.
 # AAC 0x10C1 (1568, kit 414): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5]; word-scoped.

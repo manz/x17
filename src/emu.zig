@@ -1444,7 +1444,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (x02_mul) |v| {
         state.e[(bundle[1] >> 3) & 0xF] = v;
         const pd: u32 = (bundle[2] >> 13) & 0xF;
-        if (pd != 0) state.p[pd] = @intFromBool(v != 0);
+        // 1647 (ck107): 0xF07's p7 is its loop count's, p7 <- (new e8 > 0) signed 16-bit (1622's
+        // form; f07's e8 step runs first): the route's second 0xEBE call had s5 * s3 = 8 and e8
+        // 1 -> 0, and silicon left p7 0.  Its kit rows (e8 0x1080 -> 0x107F) fit either reading.
+        if (pd != 0) state.p[pd] = if (f07) @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[8])))) > 0) else @intFromBool(v != 0);
     };
     defer if (f07) {
         state.e[8] = (state.e[8] -% 1) & 0xFFFF;

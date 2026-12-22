@@ -4167,16 +4167,24 @@ test "AAC 0xF07 steps e8 down (1565)" {
     try testing.expectEqual(@as(u32, 0x107F), st.e[8]);
 }
 
-test "x02 multiply: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>), p on nonzero (1566, 1569)" {
+test "x02 multiply: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>); 0xF07's p7 counts e8 (1566, 1647)" {
+    // 1569 read 0xF07's p7 as (product != 0); ck107's route row (product 8, e8 1 -> 0, p7 0)
+    // makes it (new e8 > 0), which the kit rows (e8 0x1080) also fit.
+    const w = [_]u32{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 };
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[5] = 0x523;
     st.s[3] = 0x323;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    st.e[8] = 0x1080;
+    try emu.executeBundle(testing.allocator, &st, &w);
     try testing.expectEqual(@as(u32, 0x1CC9), st.e[2]);
+    try testing.expectEqual(@as(u32, 0x107F), st.e[8]);
     try testing.expectEqual(@as(u8, 1), st.p[7]);
-    st.s[5] = 0;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    st.s[5] = 1;
+    st.s[3] = 8;
+    st.e[8] = 1;
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u32, 8), st.e[2]);
     try testing.expectEqual(@as(u8, 0), st.p[7]);
 }
 
