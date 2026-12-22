@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x06A00016_00B40034,
         0x00000062_00000040,
         0x001FF820_00000020,
         0x30003004_00000502,
@@ -10144,8 +10145,11 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // other writes are hidden by the stop (OPEN).
         state.end_pending = true;
         state.end_long = true;
-    } else if (wordsEq(bundle, &.{ 0x06A00016, 0x00040004, 0x8A000105 })) {
-        // 1643 (kit 501): 136C s5 <- e8, e8 <- old s5[23:8] (0x1366's form, s5 / e8).
+    } else if (wordsEq(bundle, &.{ 0x06A00016, 0x00040004, 0x8A000105 }) or wordsEq(bundle, &.{ 0x06A00016, 0x00B40034, 0x8BFFF105 })) {
+        // 1643 (kit 501): 136C s5 <- e8, e8 <- old s5[23:8] (0x1366's form, s5 / e8).  1655: 1377
+        // does the same writes (kit 501); its jump on p6 (kit 502; absolute, kit 503) is OPEN and
+        // not taken here: it sits in 0x1369's long-END shadow, whose bounded fetch ends packet 0
+        // at 0x1385 either way (stubs in the shadow never fire: ck116, ck117's PRED).
         const s5 = state.s[5];
         state.s[5] = state.e[8];
         state.e[8] = @intCast((s5 >> 8) & 0xFFFF);
