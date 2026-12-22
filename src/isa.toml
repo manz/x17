@@ -529,6 +529,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1363 / 0x1366 / 0x1369 (1641, kit 498): 0x1363 s6 <- sat24((s6 + s5) << 6) (kit 499; negative clamp INFERRED), s5 <- e8; 0x1366 e8 <- old s6[23:8], s6 <- 2 (kit 499); 0x1369 is 0x1492's long END (1642, kit 500: 9 / 8 cells), other writes OPEN; 0x130E's bundle has the same budget but its sled cells land 1 / 3 late (OPEN).  Only those words.
 # AAC 0x136C / 0x136F / 0x1373 (1643, kit 501): 0x136C s5 <- e8, e8 <- old s5[23:8]; 0x136F s5 <- sat24((s6 + s7) << 6), s6 <- 2, A4 += 1; 0x1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1, p6 <- 1.  0x1377 does 0x136C's writes and jumps on some p (kit 501: p all 1 leaves the kit; OPEN).  Only those words.
 # AAC 0x1325 x19 (1645, kits 504, 505, ck104): p7 <- i16(R6) > K, 0x100 <= K < 0x500 (1646, kits 506, 510; K = 0x100 INFERRED); s7 <- R6, e4 <- 0x2ED8 as the generic.  Only that word.
+# AAC 0x1BB0 .. 0x1BB8 (1649, ck111, ck112, pkt_k1): their stores to Y:[e1] (0x2EAB, 0x2EAA, 0x2EAD, 0x2EAC, 0x2EA9) do not land (silicon 0 there, 0x1BAE's same-form store to 0x2EA4 lands); 0x1EB0 .. 0x1EB9's ytst then set p2 .. p5 on every 0x1BA9 call.  Why OPEN.  Only those words.
 # AAC 0x1C63 x12 07c00012 22084000 (1598, kits 454-456): p1 <- (A1 != 0x800) (16 A1 values); w1[14] set, field OPEN.  Only that word.
 # AAC 0x1C60 x16 80000136 82140000 40004080 (1594, kit 453): A1 <- A1 + R2 (old), R2 <- 9, e1 <- 9 (ck55, ck58); nothing else, no jump.  Only that word.
 # AAC 0x1C52 (1593, ck56, kit 452): also p2 <- p4 (p4 unchanged).

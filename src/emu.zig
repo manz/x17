@@ -1073,6 +1073,11 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x01E5D379_E8010008,
+        0x9DE5D535_21E3AC00,
+        0x9DE5D595_21E39C00,
+        0x9DE5D5B5_21E38C00,
+        0x9DE5D555_21E3A400,
         0x00E5DB19_01442000,
         0x00E00018_08428066,
         0x02C00058_00046562,
@@ -1318,6 +1323,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // silicon's Y:0x2E8C = 2 is OPEN.
     const y1634: ?[2]u32 = if (full and wordsEq(bundle, &.{ 0x40429E6F, 0x20438064 })) .{ state.e[1], (state.getY(state.e[1]) orelse 0) } else null;
     defer if (y1634) |r| {
+        state.putY(gpa, r[0], r[1]) catch {};
+    };
+    // 1649 (ck111, ck112, pkt_k1): AAC 0x1BB0 .. 0x1BB8's stores to Y:[e1] (0x2EAB, 0x2EAA,
+    // 0x2EAD, 0x2EAC, 0x2EA9) leave the cells as they were: silicon holds 0 there at packet end
+    // while 0x1BAE's same-form store of s15 to 0x2EA4 lands, and 0x1EB0 .. 0x1EB9's ytst (even ->
+    // 1) then set p2 .. p5 on the second 0x1BA9 call too.  Why they do not land is OPEN.
+    const hit1649 = (full and (wordsEq(bundle, &.{ 0x9DE5D555, 0x21E3A400 }))) or (full and (wordsEq(bundle, &.{ 0x9DE5D5B5, 0x21E38C00 }))) or
+        (full and (wordsEq(bundle, &.{ 0x9DE5D595, 0x21E39C00 }))) or (full and (wordsEq(bundle, &.{ 0x9DE5D535, 0x21E3AC00 }))) or
+        (full and (wordsEq(bundle, &.{ 0x01E5D379, 0xE8010008, 0x00004203, 0x62578000 })));
+    const y1649: ?[2]u32 = if (hit1649) .{ state.e[1], (state.getY(state.e[1]) orelse 0) } else null;
+    defer if (y1649) |r| {
         state.putY(gpa, r[0], r[1]) catch {};
     };
     // 1580 (kits 434-436, ck46): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b also jumps on
