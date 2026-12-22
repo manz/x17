@@ -10476,6 +10476,80 @@ test "what AAC 0x863 to 0x920 write (1719)" {
     try testing.expectEqual(@as(u8, 1), state.p[11]);
 }
 
+test "AAC 0x83B's p1 is Y:[e4] even (1730, kit 592)" {
+    for ([_][2]u32{ .{ 0, 1 }, .{ 1, 0 }, .{ 2, 1 }, .{ 9, 0 }, .{ 0xFFFF, 0 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.e[4] = 0x12A6;
+        try state.putY(testing.allocator, 0x12A6, c[0]);
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x00004002, 0x00000000, 0x00002000, 0x20000000, 0x00008818, 0x00001000 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[1]);
+        try testing.expectEqual(@as(u32, 8), state.s[3]);
+    }
+}
+
+test "AAC 0xADD and 0xB01 negate on p2 clear (1733)" {
+    for ([_][2]u32{ .{ 0, 0xFFFDDD }, .{ 1, 0x000223 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.p[2] = @intCast(c[0]);
+        state.s[2] = 0x223;
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x09390231, 0x21AD7520 });
+        try testing.expectEqual(c[1], state.s[2]);
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x09398231, 0x22E00720 });
+        try testing.expectEqual(@as(u32, 0x223), state.s[3]);
+    }
+}
+
+test "a count-down bcc with an R destination (1731)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.e[1] = c[0];
+        state.r[3] = 0x3003;
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x00000010, 0xA0663220 });
+        try testing.expectEqual(c[1], state.e[1]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[9]);
+        try testing.expectEqual(@as(u32, 0), state.r[3]);
+    }
+}
+
+test "AAC 0xAEA counts e12 down (1732)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.e[12] = c[0];
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 });
+        try testing.expectEqual(c[1], state.e[12]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[2]);
+    }
+}
+
+test "what AAC 0x835 to 0xAF6 write (1730)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.r[3] = 0x12A4;
+    state.e[2] = 0x31;
+    state.e[4] = 0x12A4;
+    try state.putY(gpa, 0x12A4, 1);
+    try emu.executeBundle(gpa, &state, &.{ 0x98001004, 0x00000501, 0x00100000, 0x20000000, 0x0000082A, 0x32060000 });
+    try testing.expectEqualSlices(u32, &.{ 0x31, 1, 0x12A6 }, state.e[2..5]);
+    state.r[2] = 0x1000;
+    state.setA(5, 0x10);
+    state.setA(8, 0x80);
+    try emu.executeBundle(gpa, &state, &.{ 0x20000017, 0x224AA500, 0xC0204801 });
+    try testing.expectEqual(@as(u32, 0x1090), state.readA(9));
+    // 0x178E and 0x1794: s6 <- the table at X:0x1725 by A5; s3 >> 2, then s5 <- -s3.
+    try state.putX(gpa, 0x1735, 0x0E0005);
+    state.setA(5, 0x10);
+    state.s[3] = 0x323;
+    try emu.executeBundle(gpa, &state, &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E4A0000, 0x00000100 });
+    try emu.executeBundle(gpa, &state, &.{ 0x4F0281D5, 0xA1600301 });
+    try testing.expectEqual(@as(u32, 0x0E0005), state.s[6]);
+    try testing.expectEqual(@as(u32, 0xFFFF38), state.s[5]);
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
