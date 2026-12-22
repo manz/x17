@@ -1073,6 +1073,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x06C00056_00856000,
+        0x00000036_16664000,
         0x00C00056_08046002,
         0x1C000015_2CE383B8,
         0x00000003_00000002,
@@ -10036,6 +10038,14 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // 1638 (kit 495): 132B p6 <- !p6, nothing else (frames A / B; p all 0 gave 1, all 1 gave 0,
         // so !p<k> for another k is not excluded).  INFERRED source.
         state.p[6] = @intFromBool(state.p[6] == 0);
+    } else if (wordsEq(bundle, &.{ 0x00000036, 0x16664000, 0x6A00202C })) {
+        // 1641 (kit 498): 1363 s5 <- e8; also s6 <- 0x2D180 / 0x16880 in frames A / B, from no
+        // single plant (OPEN, kit 499), left unwritten here.
+        state.s[5] = state.e[8];
+    } else if (wordsEq(bundle, &.{ 0x06C00056, 0x00856000, 0xEC350085 })) {
+        // 1641 (kit 498): 1366 s6 <- 2 and e8 <- 6 / 3, read here as old s6[23:8] (INFERRED).
+        state.e[8] = @intCast((state.s[6] >> 8) & 0xFFFF);
+        state.s[6] = 2;
     } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
         // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
         state.s[6] = 2;
