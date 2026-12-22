@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xC0142430_40172109,
         0x80029E76_01200000,
         0x06A00016_00B40034,
         0x00000062_00000040,
@@ -1353,6 +1354,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const y1650: ?u32 = if (full and (wordsEq(bundle, &.{ 0x20E5D8AF, 0x20E98024 }))) state.e[4] else null;
     defer if (y1650) |a| {
         state.putY(gpa, 0x2EC5, state.getY(a) orelse 0) catch {};
+    };
+    // 1660 (ck124, ck125; INFERRED placement): AAC 0x1AB2 (bcc c0142430 40172109) also writes R6 <-
+    // its new e2 (0x109C, 0x109D on the second pass), which silicon holds at 0x1314.
+    const r1660 = full and wordsEq(bundle, &.{ 0xC0142430, 0x40172109 });
+    defer if (r1660) {
+        state.r[6] = state.e[2] & 0xFFFF;
     };
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
@@ -10200,11 +10207,13 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // one, 0x1312 does) and goes on at 0x1312.  That bundle's effects are OPEN; x17 skips
         // it and lands at 0x1312.
         state.pending_jmp_offset = 0x1312 - 0x14D1;
-        // 1644 (ck104): the skipped 0x130E bundle's route writes, s7 <- 0, R6 <- 0x109C, R11 <- 1
-        // (values seen at 0x1314; sources OPEN; 0x14D1's delay bundles are nops).
+        // 1644 (ck104): the skipped 0x130E bundle's route writes, s7 <- 0, R11 <- 1 (values seen
+        // at 0x1314; 0x14D1's delay bundles are nops; R6 is 0x1AB2's, 1660).  1661 (pkt_k1,
+        // INFERRED): e1 <- 0x2ED2, its 0005da4f's #h[20:5], so 0x1312's st.sel leaves Y:0x2E8A's
+        // 0x1A00 (silicon) alone.
         state.s[7] = 0;
-        state.r[6] = 0x109C;
         state.r[11] = 1;
+        state.e[1] = 0x2ED2;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
