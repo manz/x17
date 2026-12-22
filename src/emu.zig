@@ -1072,6 +1072,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x30000016_80002003,
+        0x00000380_CCC80000,
         0x19538016_0000050B,
         0x00000017_360000E0,
         0x00000017_76000120,
@@ -2343,8 +2345,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // (either p6 / p7 order).  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 }))) {
         const s1 = state.s[1];
-        state.r[2] = s1 & 0xFFFF;
-        state.e[10] = s1 & 0xFFFF;
+        // 1741: the exponent goes to Y:[e10] first.  INFERRED: silicon's Y holds one for each
+        // coefficient after packet 3, and this is the only word with both registers live.
+        try state.putY(gpa, state.e[10], state.s[2] & 0xFFFF);
+        // 1742: the table index is |s1|, as 0xACA's (INFERRED: the kits' s1 is positive).
+        state.r[2] = @abs(sx24(s1)) & 0xFFFF;
+        state.e[10] = state.r[2];
         state.setA(3, state.readA(1));
         // 1732 (kit 587): e12 counts down, p2 <- the new e12 > 0 signed.
         state.e[12] = (state.e[12] -% 1) & 0xFFFF;
@@ -2367,7 +2373,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     if (full and (wordsEq(bundle, &.{ 0x0000F800, 0x01800018, 0x00000000, 0x00000003, 0x40100060, 0x00000010, 0x0000700C }))) {
         state.s[7] = 0x1F;
         state.e[3] = (state.getY(state.e[3]) orelse 0) & 0xFFFF;
-        state.pending_jmp_offset = 0x60;
+        if (state.p[4] != 0) state.pending_jmp_offset = 0x60; // kit 596
         return;
     }
     // 1404 (mk184, mk185): AAC 0xA22's x03 (990281e3 a0000119 180d2000 1a000006 00004832
@@ -2393,7 +2399,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         var s5: u32 = state.s[5];
         var s6: u32 = state.s[6];
         var e3: u32 = state.e[3];
-        for (0..n) |_| {
+        // 1742: each step stores X:[A6++] <- s5, 0xA28 one more and 0xA2C the last: the 1024
+        // coefficients.  INFERRED (the kits show registers only): 0xAC2 and 0xAE3 read them there.
+        for (0..n) |i| {
+            state.putX(gpa, (state.readA(6) +% @as(u32, @intCast(i))) & 0xFFFF, s5) catch return RunError.OutOfMemory;
             s5 = s6;
             s6 = sx16To24(state.getY(e3) orelse 0);
             e3 = (e3 +% 1) & 0xFFFF;
@@ -2409,6 +2418,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1405 (mk184): AAC 0xA28's 1e000019 500d0603 00cc0000 00030030 does A6 <- A6 + 1, nothing else
     // moving, with p all clear and the program's.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 }))) {
+        state.putX(gpa, state.readA(6), state.s[5]) catch return RunError.OutOfMemory; // 1742
         state.setA(6, (state.readA(6) +% 1) & 0xFFFF);
         return;
     }
@@ -12523,7 +12533,7 @@ const Pre1708 = struct {
                 state.e[3] = pre.e[3];
             },
             // 1738: the section's width over the codebook's dimension, whose log2 is s4 (0 in the kits,
-            // whose s4 is past any shift).  s2, e2 and R7 all hold the width: which is read is OPEN.
+            // whose s4 is past any shift).  s2, e2 and R7 all hold the width; s2 is read (kit 596).
             7 => state.e[11] = (pre.s[2] >> @intCast(@min(pre.s[4], 24))) & 0xFFFF,
             8 => state.e[6] = pre.e[11],
             9 => {
@@ -12632,7 +12642,9 @@ const Pre1715 = struct {
                 state.s[2] = if (pre.p2) pre.s[2] else (0 -% pre.s[2]) & M24;
                 pre.count(state, 13, 2);
             },
-            10, 11 => state.s[4] = pre.s[2],
+            // 1740: the quad codes pack four values in one symbol, low bits first; s3 is the mask.
+            // The kits' s3 holds every bit of their s2, so they show a copy.
+            10, 11 => state.s[4] = pre.s[2] & pre.s[3],
             12 => {
                 state.e[13] = pre.s[2] & 0xFFFF;
                 state.setA(7, pre.s[2] & 0xFFFF);
@@ -12668,7 +12680,9 @@ const Pre1715 = struct {
                 pre.count(state, 11, 1);
             },
             23 => {
-                state.s[2] = 0;
+                // 1740: on to the next value of the symbol.  INFERRED: the shift is s5, the width of
+                // one value; in the kits every register is past any shift.
+                state.s[2] = (pre.s[2] & M24) >> @intCast(@min(pre.s[5], 24));
                 state.e[7] = (pre.r[10] +% pre.e[15]) & 0xFFFF;
                 pre.count(state, 13, 2);
             },
@@ -12858,6 +12872,8 @@ const words1730 = [_][]const u32{
     &.{ 0x04404014, 0xC2000218 }, // 48: 0xA48
     &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 49: 0xA88
     &.{ 0x20402014, 0xC2000218 }, // 50: 0xA8F
+    &.{ 0x00000380, 0xCCC80000, 0x000000CF, 0x00500001, 0x00200000, 0x1C000000, 0x00000000 }, // 51: 0x1787
+    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 52: 0xA58
 };
 
 const Pre1730 = struct {
@@ -12908,21 +12924,25 @@ const Pre1730 = struct {
                 state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
             },
             7 => {
-                state.e[7] = pre.s1 & 0xFFFF;
+                state.e[7] = @abs(sx24(pre.s1)) & 0xFFFF; // 1742
+                state.r[2] = state.e[7];
                 state.e[12] = (pre.e[7] -% 1) & 0xFFFF;
             },
             8 => {
                 state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
-                state.p[2] = 1;
+                // 1742: the sign 0xADD gives the product, here and in 0xAF6 (INFERRED, as above).
+                state.p[2] = @intFromBool(sx24(pre.s1) > 0);
             },
             4, 9, 10 => state.setA(9, (pre.r[2] +% pre.a[5] +% pre.a[8]) & 0xFFFF),
             11 => state.e[7] = pre.r[1] & 0xFFFF,
             12 => {
                 state.e[7] = pre.r[1] & 0xFFFF;
-                state.p[2] = 1;
+                state.p[2] = @intFromBool(sx24(pre.s1) > 0);
             },
             13 => {
-                state.s[1] = (pre.s2 << 1) & M24;
+                // 1741: the coefficient's exponent plus its band's.  In the kits' seeds that sum is
+                // also 2 * s2.
+                state.s[1] = (pre.s1 +% pre.s3) & M24;
                 state.setA(3, pre.a[2]);
             },
             14 => {
@@ -12990,8 +13010,11 @@ const Pre1730 = struct {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
-            35 => state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF,
-            36 => state.setA(5, (pre.s3 >> 8) & 0xFFFF),
+            35 => {
+                state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF;
+                if (state.p[4] != 0) state.pending_jmp_offset = -0x48; // kit 596
+            },
+            36 => state.setA(5, pre.s3 & 3), // 1743: the quarter step, 0x1721's index
             // Kit 593: as 0x178E and 0x1794, with 0x1721 and s3 + 1.
             37 => {
                 state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
@@ -13033,6 +13056,12 @@ const Pre1730 = struct {
             48 => state.setA(3, (pre.r[2] +% pre.a[1] +% pre.a[2]) & 0xFFFF),
             49 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
             50 => state.setA(3, (pre.r[1] +% pre.a[2] +% pre.a[8]) & 0xFFFF),
+            // 1743.  0x1787 as 0xAAE, INFERRED: its kit rows were cut by its jump.  0xA58: kits 593 .. 596.
+            51 => state.setA(5, pre.s3 & 3),
+            52 => {
+                state.e[6] = (pre.s1 >> 4) & 0xFFFF;
+                state.r[4] = state.e[6];
+            },
             else => unreachable,
         }
     }
@@ -13105,7 +13134,7 @@ const Pre1722 = struct {
             26 => if (p[11] == 0) 6 else null,
             27 => if (p[2] != 0) -3 else null,
             28 => if (p[1] != 0) -0x2C else null,
-            29 => if (p[1] != 0) -0x3A else null,
+            29 => if (p[9] != 0) -0x3A else null, // kit 596
             30 => if (p[1] != 0) 6 else null, // past the quads' count (ck147: e15 is 1 for pairs)
             else => null,
         };
@@ -16552,7 +16581,7 @@ test "AAC 0xA13: A6 <- A12, e3 <- 0x2A70, e4 - 1, p9 (1408, mk187)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "AAC 0xA32: s7 <- 0x1F, e3 <- Y:[e3], jumps to q + 0x60 (1409, mk189)" {
+test "AAC 0xA32: s7 <- 0x1F, e3 <- Y:[e3], jumps to q + 0x60 on p4 (1409, mk189, kit 596)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[3] = 0x2EC7;
@@ -16564,6 +16593,9 @@ test "AAC 0xA32: s7 <- 0x1F, e3 <- Y:[e3], jumps to q + 0x60 (1409, mk189)" {
     try testing.expectEqual(@as(u32, 0x4321), state.e[3]);
     try testing.expectEqual(@as(u32, 0x3003), state.r[3]);
     try testing.expectEqual(@as(u32, 0x2ECC), state.e[5]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[4] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x0000F800, 0x01800018, 0x00000000, 0x00000003, 0x40100060, 0x00000010, 0x0000700C });
     try testing.expectEqual(@as(?i32, 0x60), state.pending_jmp_offset);
 }
 
