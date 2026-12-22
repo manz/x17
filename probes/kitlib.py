@@ -7,6 +7,7 @@ X stores land at 0x22030000 + 4a; a host whose sm1run -r reads after the restore
 run sees X zero-filled (Y survives it), so results go through Y, which every host reads back.
 Seeds (gen.seeds): s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k, A_k = 0x200 + 0x10k, R_k = 0x3000 + k.
 """
+import functools
 import os
 import struct
 import subprocess
@@ -21,6 +22,11 @@ M24 = 0xFFFFFF
 
 
 def asm(*lines):
+    return list(_asm(lines))
+
+
+@functools.lru_cache(maxsize=None)
+def _asm(lines):
     with tempfile.NamedTemporaryFile("w", suffix=".sm", delete=False) as f:
         f.write("\n".join(lines) + "\n")
     try:
