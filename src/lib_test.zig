@@ -10055,6 +10055,49 @@ test "x04 w2[28] jumps q + w1[31:18] (940)" {
     }
 }
 
+test "AAC 0x506 jumps with p3 clear only (1685)" {
+    const gpa = testing.allocator;
+    for (0..16) |k| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        if (k != 0) state.p[k] = 1;
+        try emu.executeBundle(gpa, &state, &.{ 0x88001804, 0x01800518, 0x10000000, 0x08200000, 0x00000000, 0x03000000 });
+        try testing.expectEqual(@as(?i32, if (k == 3) null else 0x60), state.pending_jmp_offset);
+    }
+}
+
+test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.setA(8, a8);
+        try emu.executeBundle(gpa, &state, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 });
+        try testing.expectEqual(@as(u8, @intFromBool(a8 != 0)), state.p[3]);
+        try emu.executeBundle(gpa, &state, &.{ 0x00000018, 0x002C0000, 0x30006000, 0xC0000100 });
+        try testing.expectEqual(@as(?i32, if (a8 != 0) 0xB else null), state.pending_jmp_offset);
+        try testing.expectEqual(@as(u8, 1), state.p[3]);
+    }
+}
+
+test "AAC 0x4FF clears p3 (1687)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    @memset(state.p[1..5], 1);
+    try emu.executeBundle(gpa, &state, &.{ 0x000001D6, 0x90904000, 0x600021AC });
+    try testing.expectEqualSlices(u8, &.{ 1, 1, 0, 1 }, state.p[1..5]);
+}
+
+test "AAC 0x502 keeps p1..p3 (1686)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    @memset(state.p[1..4], 1);
+    try emu.executeBundle(gpa, &state, &.{ 0xF0142030, 0x44660010 });
+    try testing.expectEqualSlices(u8, &.{ 1, 1, 1 }, state.p[1..4]);
+}
+
 test "x16agu's e slot sets p<S2[10:7]> under head[6], !head[9], S1[23] (942)" {
     const gpa = testing.allocator;
     for ([_]struct { h: u32 = 0xB0A689D6, s1: u32 = 0x00A04500, want: u8 = 1 }{
