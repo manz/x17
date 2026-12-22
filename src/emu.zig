@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00040230_40177000,
         0xDC333031_20240305,
         0x06E00016_00040002,
         0x20200010_60449000,
@@ -1386,6 +1387,18 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const e4_1666: ?u32 = if (full and wordsEq(bundle, &.{ 0x06E00016, 0x00040002, 0x8C000105 })) (state.s[6] >> 8) & 0xFFFF else null;
     defer if (e4_1666) |v| {
         state.e[4] = @intCast(v);
+    };
+    // 1667 (kit 540, mk108, mk109): AAC 0x13CC (000001c0 b7840008 ..) leaves e1 = s7, the value it
+    // stores at Y:[e1] (the output ring's ready flag on the route), not the cell's old value; 0x13D3
+    // then hands it to X:0x14A4.  0x1386 (00040230 40177000) steps e1 by 1.  Only those words.
+    const e1_1667: ?u32 = if (!full) null else if (wordsEq(bundle, &.{ 0x000001C0, 0xB7840008, 0x0000001F, 0x00000001, 0x0010C020, 0x14000030, 0x00000000 }))
+        state.s[7] & 0xFFFF
+    else if (wordsEq(bundle, &.{ 0x00040230, 0x40177000 }))
+        (state.e[1] +% 1) & 0xFFFF
+    else
+        null;
+    defer if (e1_1667) |v| {
+        state.e[1] = @intCast(v);
     };
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
