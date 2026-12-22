@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x4000000E_03748700,
         0x00040230_40177000,
         0xDC333031_20240305,
         0x06E00016_00040002,
@@ -1400,6 +1401,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (e1_1667) |v| {
         state.e[1] = @intCast(v);
     };
+    // 1668 (kit 541): AAC 0x19CE (4000000e 03748700, psel's low five bits with a head code 53 has no
+    // row for) writes s7 <- 0 in both frames, p 0 and 1, and nothing else the dump shows.  A
+    // constant or s0 op s0: OPEN.  Only that word.
+    if (full and wordsEq(bundle, &.{ 0x4000000E, 0x03748700 })) {
+        state.s[7] = 0;
+        return;
+    }
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
     // stands.
