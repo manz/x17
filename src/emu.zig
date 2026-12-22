@@ -10043,11 +10043,12 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.setA(4, (a10 +% 1) & 0xFFFF);
         jump1619(state, bundle);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
-        // 1632 (kit 490), 1633 (ck94), 1637 (kit 494): 14D1 leaves whatever p holds, not by a
-        // return: kit 494's sled caught its landing 0x1C2 .. 0x1C4 syllables back, and 0x130D's
-        // path writes a Y:0x2ED2 silicon leaves 0, so q - 0x1C2 = 0x130F (bcc's x4 reading,
-        // q - 0x1CC, is 10 short; how the class-001 second encodes it is OPEN).
-        state.pending_jmp_offset = -0x1C2;
+        // 1632 (kit 490), 1633 (ck94), 1637 (kit 494), 1639 (ck101, ck102, mk90): 14D1 leaves
+        // whatever p holds, not by a return, landing 0x1C3 back at 0x130E, mid-yagu: silicon
+        // decodes 92026100 0005da4f ae700021 40400688 there as one bundle (0x1311 never starts
+        // one, 0x1312 does) and goes on at 0x1312.  That bundle's effects are OPEN; x17 skips
+        // it and lands at 0x1312.
+        state.pending_jmp_offset = 0x1312 - 0x14D1;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
