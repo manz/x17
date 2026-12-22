@@ -1065,6 +1065,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x000001D6_90904000,
         0x00000419_53304000,
         0x9C85D7D5_20839400,
         0x9C85D7B5_20838C00,
@@ -1439,6 +1440,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const p2_1677: ?bool = if (full and wordsEq(bundle, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 })) state.readA(15) & 0xFFFF != 1 else null;
     defer if (p2_1677) |v| {
         state.p[2] = @intFromBool(v);
+    };
+    // 1687 (kit 559): AAC 0x4FF's 000001d6 90904000 600021ac also clears p3 (frames A and B, p all 1).
+    defer if (full and wordsEq(bundle, &.{ 0x000001D6, 0x90904000, 0x600021AC })) {
+        state.p[3] = 0;
     };
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
@@ -3734,9 +3739,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (w3_class == 0b110 and ((bundle[3] >> 8) & 1) == 1) {
             // The class-110 p write and multiply slots run beside the branch (fact 470:
             // own-x18p1 carries w3[8] with branch predicate p0).
+            // 1684 (kit 558): the branch reads its p before that write (AAC 0x4F7's 00000018
+            // 002c0000 30006000 c0000100, p3 for both: clear runs on and ends 1, set jumps).
+            try execX18Br(gpa, state, bundle);
             try x18PWrite(state, bundle);
-            try execX18Mpy(gpa, state, bundle);
-            return execX18Br(gpa, state, bundle);
+            return execX18Mpy(gpa, state, bundle);
         }
         if (w3_class == 0b011 and bundle[3] & 0x101 == 0x100) return execX18Br(gpa, state, bundle);
         if (w3_class == 0b110) {
@@ -4856,7 +4863,10 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 940: w2[31:27] = 00010 jumps q + sx15({w2[0], w1[31:18]}) after two delay bundles,
     // unconditionally as far as measured (a measured one lands q + 0x60; w2[28] = 0 runs on).  own-x04xst's
     // 00011 does not jump.  Its other slots also write e1 (OPEN, unmodelled).
-    if (w2 >> 27 == 0b00010) {
+    // 1685 (kit 558): AAC 0x506's 88001804 01800518 10000000 08200000 00000000 03000000 jumps only
+    // with p3 clear (w1[5:3] = 3, 946's field: INFERRED), no other p entering.  Only that word.
+    const w506 = head == 0x88001804 and w1 == 0x01800518 and w2 == 0x10000000 and w3 == 0x08200000 and w4 == 0 and w5 == 0x03000000;
+    if (w2 >> 27 == 0b00010 and !(w506 and state.p[3] != 0)) {
         const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
         state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
     }
@@ -5396,7 +5406,12 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 1333: 889e1001 00000500 f000c000 20000100 00000000 c0200900 00000000 (an x01) also writes
     // e1 with the value it writes R1 (silicon e1 0x2EBF -> 0x13C2 beside R1 0 -> 0x13C2).  Its
     // e fields (w4[12:9], w1[6:3]) are 0: which field names e1 is OPEN.  Only that word.
-    if (r_dest != 0 and wordsEq(bundle, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 })) state.e[r_dest] = r_val;
+    if (r_dest != 0 and wordsEq(bundle, &.{ 0x889E1001, 0x00000500, 0xF000C000, 0x20000100, 0x00000000, 0xC0200900, 0x00000000 })) {
+        state.e[r_dest] = r_val;
+        // 1683 (kits 558, 559): it also writes p3 <- (A8 != 0) (AAC 0x4F0: the window_sequence 0x4ED
+        // read; A8 0 .. 4, 0x280, 0xFFFF).
+        state.p[3] = @intFromBool(state.readA(8) != 0);
+    }
     // 1370: 989e59c1 00000502 a8010280 c0500020 00b40000 00200900 00000000 also writes e5 with the
     // value it writes R6 (silicon e5 0x80 -> 0x13CB beside R6 0 -> 0x13CB).  Which field names e5
     // is OPEN (1333's sibling landed in e1 beside R1).  Only that word.
@@ -5567,7 +5582,10 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const e_val: u32 = if (fn_read and side == 0) f_val else v;
     // 925: on that fn 10 fresh-read form S[18] clears p1..p3 with h[28] = 1; 949: an
     // h[28] = 0 word leaves p3 set.  The clear is data dependent (907), rule OPEN.
-    if (fn10_read and (sw >> 16) & 3 == 2 and (h >> 28) & 1 == 1) @memset(state.p[1..4], 0);
+    // 1686 (kits 558, 559): AAC 0x502's f0142030 44660010 clears none, p all 1, over a zero, a
+    // positive and a negative Y word.  Only that word.
+    const w502 = h == 0xF0142030 and sw == 0x44660010;
+    if (fn10_read and (sw >> 16) & 3 == 2 and (h >> 28) & 1 == 1 and !w502) @memset(state.p[1..4], 0);
     // the fresh read only runs with the store off, so the order cannot show
     if (store_on) {
         state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
