@@ -1074,6 +1074,9 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x9C85D7D5_20839400,
+        0x9C85D7B5_20838C00,
+        0x00000019_06A00700,
         0x01766800_61CC0088,
         0x40800236_00046200,
         0x80000016_17040005,
@@ -1437,6 +1440,24 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const s11_1672: ?u32 = if (full and wordsEq(bundle, &.{ 0x01766800, 0x61CC0088, 0x00000000, 0x00000003, 0xC8100000, 0x07000008, 0x0000B004 })) state.r[8] else null;
     defer if (s11_1672) |v| {
         state.s[11] = @intCast(v);
+    };
+    // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
+    // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
+    // frame: OPEN.  Only that word.
+    const p8_1673 = full and wordsEq(bundle, &.{ 0x00000019, 0x06A00700, 0x81020000, 0x41E78002 });
+    defer if (p8_1673) {
+        state.p[8] = 1;
+    };
+    // 1674 (kits 542, 545): AAC 0x1FEA (9c85d7b5 20838c00) and 0x1FEE (9c85d7d5 20839400) also
+    // write s4 <- !p1 and !p2, each p set alone.  Only those words.
+    const s4_1674: ?u32 = if (!full) null else if (wordsEq(bundle, &.{ 0x9C85D7B5, 0x20838C00 }))
+        @intFromBool(state.p[1] == 0)
+    else if (wordsEq(bundle, &.{ 0x9C85D7D5, 0x20839400 }))
+        @intFromBool(state.p[2] == 0)
+    else
+        null;
+    defer if (s4_1674) |v| {
+        state.s[4] = v;
     };
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
