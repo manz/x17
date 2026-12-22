@@ -2529,12 +2529,16 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1348 (mk116, mk117): a0200017 60300002 80202004 also writes s1 <- R1 (R1 = 0x100 gave 0x100
     // after an ldi #3, an ldi #0x40, a nop, and with every other register zeroed), and a following
     // tst of A0 - 2 reads R1 through 649's latch (p9 1 from R1 = 0 / 2, 0 from 3 / 0x11).  1326's
-    // + 3, in s1 and in the latch, is void.  Only that word.
+    // + 3, in s1 and in the latch, is void.  Only that word.  1664 (kit 533, mk100 .. mk102): the
+    // value is R1 + A16 (1348's A16 was 0), and A16 takes it too (0x3001 + 0x55 = 0x3056): on the
+    // route A16 0 and R1 2 give the A16 = 2 that 0x1C1F puts in s15.  With p all 1 the words after
+    // it did not run (OPEN).
     const s1_r1p3 = full and (bundle.len == 3 and head == 0xA0200017 and bundle[1] == 0x60300002 and bundle[2] == 0x80202004);
-    const s1_r1_v: u32 = state.r[1] & M24;
+    const s1_r1_v: u32 = (state.r[1] +% state.readA(16)) & 0xFFFF;
     defer if (s1_r1p3) {
         state.s[1] = s1_r1_v;
-        state.a0_now = s1_r1_v & 0xFFFF;
+        state.a0_now = s1_r1_v;
+        state.setA(16, s1_r1_v);
     };
     // 1334, 1352 (mk121): 9ca5d6f5 20a38c00 and 9ca5d6d5 20a39400 (the shape of 9c85d055
     // 20838c00, whose s4 <- 1 mk43 / mk45 measured) also set s<h[24:21]> = s5 <- the constant 1
