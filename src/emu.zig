@@ -1060,6 +1060,7 @@ fn ruleBundle(bundle: []const u32) bool {
     switch (bundle[0]) {
         0x000001C0,
         0x0D0999CB,
+        0x41BF928A,
         0x40C00748,
         0x42E40227,
         0x42ED60E7,
@@ -1351,6 +1352,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const y1650: ?u32 = if (full and (wordsEq(bundle, &.{ 0x20E5D8AF, 0x20E98024 }))) state.e[4] else null;
     defer if (y1650) |a| {
         state.putY(gpa, 0x2EC5, state.getY(a) orelse 0) catch {};
+    };
+    // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
+    // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
+    // stands.
+    const x1657: ?[2]u32 = if (full and (bundle.len == 1 and bundle[0] == 0x41BF928A)) .{ state.readA(18) & 0xFFFF, state.s[15] & M24 } else null;
+    defer if (x1657) |r| {
+        state.putX(gpa, r[0], r[1]) catch {};
     };
     // 1580 (kits 434-436, ck46): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b also jumps on
     // p7 (p_k = bits 0..2 of k jumped, bit 3 not) to q + w1[29:18] = q + 4, 0x10DC, which then
