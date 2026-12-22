@@ -1065,6 +1065,14 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x1C000016_14050400,
+        0xD08691C4_00000505,
+        0x2FA011D7_00060400,
+        0x002001D6_0000A440,
+        0x00000017_320601A0,
+        0x00000016_C5040001,
+        0x05830017_120B00C0,
+        0xB8869004_00000507,
         0x28000012_A8551535,
         0x00000003_00400000,
         0x42000019_00060614,
@@ -1483,6 +1491,70 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.e[2] = v;
         state.p[4] = @intFromBool(sx16(v) > 0);
     };
+    // 1699 (kit 566): AAC 0x5F7's 1c000016 14050400 42020742 also writes p1 <- (R8 >= the group's
+    // end), 16-bit signed: clear with R8 = 0 alone, set with every register 0.  INFERRED: the end is
+    // A10, as 0x5F0's test (no single zero in s, e or A clears p1).
+    const p1_1699: ?u8 = if (full and wordsEq(bundle, &.{ 0x1C000016, 0x14050400, 0x42020742 })) @intFromBool(sx16((state.r[8] -% state.readA(10)) & 0xFFFF) >= 0) else null;
+    defer if (p1_1699) |v| {
+        state.p[1] = v;
+    };
+    // 1700 (kit 565): AAC 0x5FF's word writes e11 <- R10 + 0x10D2, R13 and A2 <- s4.
+    if (full and wordsEq(bundle, &.{ 0xD08691C4, 0x00000505, 0x00040000, 0x00680000, 0x10000000, 0x81040080 })) {
+        const v = state.s[4] & 0xFFFF;
+        state.e[11] = (state.r[10] +% 0x10D2) & 0xFFFF;
+        state.r[13] = v;
+        state.setA(2, v);
+        return;
+    }
+    // 1701 (kits 565, 566): AAC 0x605's 2fa011d7 00060400 4400000a writes e6 <- s2 and p2 <-
+    // (R5 != s2).  p2 clears only with both sides 0; s2 as the other side is INFERRED.
+    if (full and wordsEq(bundle, &.{ 0x2FA011D7, 0x00060400, 0x4400000A })) {
+        const v = state.s[2] & 0xFFFF;
+        state.e[6] = v;
+        state.p[2] = @intFromBool(state.r[5] & 0xFFFF != v);
+        return;
+    }
+    // 1702 (kit 565): AAC 0x608's 002001d6 0000a440 a0c20300 also writes p1 <- p1 or p2 (0 with p
+    // all clear, 1 with all set, 1 on the route with p2 alone).
+    if (full and wordsEq(bundle, &.{ 0x002001D6, 0x0000A440, 0xA0C20300 })) state.p[1] |= state.p[2];
+    // 1703 (kits 565, 566): AAC 0x60B's 00000017 320601a0 4004df40 writes e6 and R10 <- e13 + 1 and
+    // jumps q + sx11(S2[24:14]) = q + 0x13 on p1 alone.
+    if (full and wordsEq(bundle, &.{ 0x00000017, 0x320601A0, 0x4004DF40 })) {
+        const v = (state.e[13] +% 1) & 0xFFFF;
+        if (state.p[1] != 0) state.pending_jmp_offset = 0x13;
+        state.e[6] = v;
+        state.r[10] = v;
+        return;
+    }
+    // 1704 (kit 565): AAC 0x629's 00000016 c5040001 4000e0c0 writes A2 beside R7 <- A2 - R3.
+    const a2_1704: ?u32 = if (full and wordsEq(bundle, &.{ 0x00000016, 0xC5040001, 0x4000E0C0 })) (state.readA(2) -% state.r[3]) & 0xFFFF else null;
+    defer if (a2_1704) |v| {
+        state.setA(2, v);
+    };
+    // 1705 (kits 565, 567): AAC 0x635's word also writes e2 <- e2 + 1 and A5 <- A5 + A7 - R6.
+    const w635 = full and wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x00C00000, 0x106814A7, 0x00000810, 0x05800800 });
+    const e2_1705: u32 = (state.e[2] +% 1) & 0xFFFF;
+    const a5_1705: u32 = (state.readA(5) +% state.readA(7) -% state.r[6]) & 0xFFFF;
+    defer if (w635) {
+        state.e[2] = e2_1705;
+        state.setA(5, a5_1705);
+    };
+    // 1706 (kit 565): AAC 0x63D writes e11 and R7 <- e6 + 1, A6 <- R13.
+    if (full and wordsEq(bundle, &.{ 0x05830017, 0x120B00C0, 0x400000FA })) {
+        const v = (state.e[6] +% 1) & 0xFFFF;
+        state.setA(6, state.r[13] & 0xFFFF);
+        state.e[11] = v;
+        state.r[7] = v;
+        return;
+    }
+    // 1707 (kit 565): AAC 0x640 writes s2 and R8 <- A5, e15 <- R7 + 0x10D2.
+    if (full and wordsEq(bundle, &.{ 0xB8869004, 0x00000507, 0x01400000, 0x78400005, 0x00000810, 0x1B002400 })) {
+        const v = state.readA(5) & 0xFFFF;
+        state.e[15] = (state.r[7] +% 0x10D2) & 0xFFFF;
+        state.s[2] = v;
+        state.r[8] = v;
+        return;
+    }
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
     // frame: OPEN.  Only that word.
