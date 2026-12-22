@@ -10773,6 +10773,31 @@ test "AAC 0xA22 / 0xA28 store s5 along X:[A6] (1742)" {
     try testing.expectEqualSlices(u32, &.{ 7, 0xFFFFFE, 0x482 }, &.{ state.getX(0x480).?, state.getX(0x481).?, state.readA(6) });
 }
 
+test "AAC 0xAA8's ptst compares s3, not s0 (1745)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 0xFFFFE6, 0, 0x1A }, [_]u8{ 0, 1, 1 }) |s3, p2| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.s[3] = s3;
+        try emu.executeBundle(gpa, &state, &.{0x491B816D});
+        try testing.expectEqual(p2, state.p[2]);
+    }
+}
+
+test "AAC's count words set p5 on the stepped count > 0; bcc #0 falls through (1744)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 0, 1, 2 }, [_]u8{ 0, 0, 1 }) |n, p5| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.e[10] = n;
+        try emu.executeBundle(gpa, &state, &.{ 0x59538017, 0xA8000505, 0x000A007A });
+        try testing.expectEqual(p5, state.p[5]);
+        state.p[5] = 1;
+        try emu.executeBundle(gpa, &state, &.{ 0x990301F0, 0x00028000 });
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    }
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {

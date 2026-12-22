@@ -1791,7 +1791,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (pre1722) |pre| pre.apply(state);
     // 1730: AAC 0x835 .. 0xAF6.
     const pre1730 = if (full) Pre1730.read(state, bundle) else null;
-    if (pre1730) |pre| if (pre.k == 18 or pre.k == 28 or pre.k == 34) return pre.apply(state);
+    if (pre1730) |pre| if (pre.k == 18 or pre.k == 28 or pre.k == 34 or pre.k == 52) return pre.apply(state);
     if (pre1730) |pre| if (pre.k == 46) return if (state.p[1] != 0) RunError.UnknownForm else pre.apply(state);
     defer if (pre1730) |pre| pre.apply(state);
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
@@ -6472,6 +6472,8 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const w = (state.syllableAt(state.cur_prog, state.bundle_end + 1) catch null) orelse break :blk 0;
         break :blk @max(0, @as(i32, bundleLen(w) orelse 1) - 2);
     };
+    // 1744 (kits 593, 596): offset 0 falls through whatever p holds (AAC 0x17CF, 990301f0 00028000).
+    if (off9 == 0 and plus == 0) return;
     if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus + slot1;
 }
 
@@ -13027,22 +13029,23 @@ const Pre1730 = struct {
             39 => state.e[6] = pre.y5,
             // Kit 593.
             40 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
-            // Kit 593.  p5 is 1 in every row; what it tests is not known.
+            // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
             41 => {
                 state.setA(2, pre.a[5]);
                 state.e[12] = (pre.e[12] -% 1) & 0xFFFF;
                 state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
             },
-            42 => state.p[5] = 1,
+            42 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
             43 => {
                 state.e[10] = (pre.e[14] -% 1) & 0xFFFF;
                 state.e[14] = (pre.e[10] +% 1) & 0xFFFF;
                 state.setA(5, (pre.a[5] +% 0x80) & 0xFFFF);
-                state.p[5] = 1;
+                state.p[5] = @intFromBool(sx16(state.e[10]) > 0);
             },
             44 => {
                 state.e[10] = (pre.e[10] -% 1) & 0xFFFF;
                 state.e[14] = (pre.e[14] +% 1) & 0xFFFF;
+                state.p[5] = @intFromBool(sx16(state.e[10]) > 0);
             },
             // Kit 593.
             45 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
@@ -13364,7 +13367,8 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // fact 376/377: row c[4:2], b = s<4 * c[1:0]> (s0, s4, s8, s12).  Silicon
     // probe 2026-11-06: c1 is a <= -s4 (7 of 7 rows), not a < 0.  own-ptst-eq is c7 = row 001
     // (a >= b, b = s12); row 111 is b == 0 per the 377 sweep fit.
-    const b_s: u32 = (cond & 3) * 4;
+    // 1745 (ck150): b is s<h[22:19]>, c[1:0] being its high half: AAC 0xAA8's 491b816d tests s3.
+    const b_s: u32 = (head >> 19) & 0xF;
     const b_raw: u32 = state.s[b_s] & M24;
     const b: i32 = if (b_raw & 0x800000 != 0) @as(i32, @bitCast(b_raw | 0xFF000000)) else @as(i32, @bitCast(b_raw));
     // h[18:15] picks the relation between the row's two operands, 0 keeping the row's own
