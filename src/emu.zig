@@ -3651,13 +3651,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // (p1, p2, p5, p9, p14, p15 inert), not unconditionally as 917's S1[8:5] = 0 reads.  The
     // field holding 3 is not separated (S1[22:19] fits it and 917's word).  1491 (sweep of
     // 0xC4C .. 0xC58, AAC 0xC51): with p3 clear it writes e3 <- 0x12A0, its h[20:5], whatever e3,
-    // e0 and R4 held; nothing else moved.  The taken case's writes are unmeasured.  Only that word.
+    // e0 and R4 held; nothing else moved.  Taken, it is given the same write (INFERRED: AAC packet 3's
+    // band count loads through e3 in the second slot).  Only that word.
     if (bundle.len == 3 and head == 0x80025416 and bundle[1] == 0x01180019 and bundle[2] == 0x80004000) {
         if (state.p[3] != 0) {
             state.pending_jmp_offset = 32;
-        } else {
-            state.e[3] = (head >> 5) & 0xFFFF;
         }
+        state.e[3] = (head >> 5) & 0xFFFF;
         return;
     }
     // 1074, 1107: c923016d writes p2 <- (s4 <= 0, signed 16) and nothing else; s6, the
@@ -16733,7 +16733,7 @@ test "236c8672 adds R4 to e3 and clears p3 (fact 1115)" {
     }
 }
 
-test "80025416 jumps +32 on p3 alone and writes e3 <- 0x12A0 otherwise (facts 1114, 1491)" {
+test "80025416 jumps +32 on p3 alone and writes e3 <- 0x12A0 (facts 1114, 1491)" {
     for ([_]struct { mask: u16, taken: bool }{
         .{ .mask = 1 << 3, .taken = true },
         .{ .mask = 0b1110, .taken = true },
@@ -16749,7 +16749,7 @@ test "80025416 jumps +32 on p3 alone and writes e3 <- 0x12A0 otherwise (facts 11
         state.pc = 0xC51;
         try executeBundle(testing.allocator, &state, &.{ 0x80025416, 0x01180019, 0x80004000 });
         try testing.expectEqual(if (c.taken) @as(?i32, 32) else null, state.pending_jmp_offset);
-        if (!c.taken) try testing.expectEqual(@as(u32, 0x12A0), state.e[3]);
+        try testing.expectEqual(@as(u32, 0x12A0), state.e[3]);
     }
 }
 
