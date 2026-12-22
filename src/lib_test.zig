@@ -728,7 +728,8 @@ test "x17 S2 class 101 with S1[28] = 0 loads yd through the mux" {
 
 test "x18 class 111 slots read every source before any write" {
     // fact 491 (x99 presets, 2 of 2): 02c00058 00046562 00670005 e2023000. s6 <- #2
-    // (X slot), s5 <- (s7 + s6) << 6 with the old s6 = 0x4340, Y:[e1] <- the old s5.
+    // (X slot), s5 <- (s7 + s6) << 6 with the old s6, Y:[e1] <- the old s5; 491 read s5's low
+    // 16 bits (0x4340), kit 501 the whole 24 (1643).
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
@@ -738,7 +739,7 @@ test "x18 class 111 slots read every source before any write" {
     state.e[1] = 0x740;
     _ = try emu.runFrom(gpa, &state, &.{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 2), state.s[6]);
-    try testing.expectEqual(@as(u32, 0x4340), state.s[5]);
+    try testing.expectEqual(@as(u32, 0x374340), state.s[5]);
     try testing.expectEqual(@as(?u32, 0x5505), state.getY(0x740));
 }
 
@@ -4166,16 +4167,24 @@ test "AAC 0xF07 steps e8 down (1565)" {
     try testing.expectEqual(@as(u32, 0x107F), st.e[8]);
 }
 
-test "x02 multiply: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>), p on nonzero (1566, 1569)" {
+test "x02 multiply: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>); 0xF07's p7 counts e8 (1566, 1647)" {
+    // 1569 read 0xF07's p7 as (product != 0); ck107's route row (product 8, e8 1 -> 0, p7 0)
+    // makes it (new e8 > 0), which the kit rows (e8 0x1080) also fit.
+    const w = [_]u32{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 };
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[5] = 0x523;
     st.s[3] = 0x323;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    st.e[8] = 0x1080;
+    try emu.executeBundle(testing.allocator, &st, &w);
     try testing.expectEqual(@as(u32, 0x1CC9), st.e[2]);
+    try testing.expectEqual(@as(u32, 0x107F), st.e[8]);
     try testing.expectEqual(@as(u8, 1), st.p[7]);
-    st.s[5] = 0;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
+    st.s[5] = 1;
+    st.s[3] = 8;
+    st.e[8] = 1;
+    try emu.executeBundle(testing.allocator, &st, &w);
+    try testing.expectEqual(@as(u32, 8), st.e[2]);
     try testing.expectEqual(@as(u8, 0), st.p[7]);
 }
 
@@ -4361,7 +4370,7 @@ test "x16 class-100 jump also writes R<S1[14:11]> <- #h[20:5] (1583)" {
     try testing.expectEqual(@as(?i32, 8), st.pending_jmp_offset);
 }
 
-test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
+test "AAC 0x1446, 0x144A and 0x1450 (1584, 1648)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[5] = 0x523;
@@ -4374,9 +4383,10 @@ test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
     try testing.expectEqual(@as(u32, 0x0A01), st.readA(10));
     try testing.expectEqual(@as(u8, 1), st.p[7]);
-    st.e[1] = 0x14E7;
+    // 1648: p7 is (A12 != 0), whatever the load: the route's 0x1446 zeroes A12 first.
+    st.setA(12, 0);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
-    try testing.expectEqual(@as(u32, 0), st.readA(10));
+    try testing.expectEqual(@as(u32, 0x0A01), st.readA(10));
     try testing.expectEqual(@as(u8, 0), st.p[7]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00021FD6, 0x07000006, 0x00010A00 });
     try testing.expectEqual(@as(u32, 0x10FE), st.readA(12));
@@ -6049,7 +6059,7 @@ test "x19a3st's R slot (w1[31:29] != 7) and class 7's e slot (fact 144, 148, 149
 
 test "x19a3 stores X with w2[13:9] = 01101 at the A read before the A write (fact 613)" {
     const gpa = testing.allocator;
-    // 43e00019 08010000 00001b24 68580000: A1 is the store index and the dest (A1 <- A16).
+    // 43e00019 08010000 00001b24 68580000: A1 is the store index; A1 then takes Y:[e4] (1662).
     for ([_]struct { w2: u32 = 0x00001B24, a1: u32, s9: u32, want: ?u32 }{
         .{ .a1 = 0x380, .s9 = 0x4321, .want = 0x004321 },
         .{ .a1 = 0x3A0, .s9 = 0xFF8765, .want = 0xFF8765 },
@@ -6061,9 +6071,12 @@ test "x19a3 stores X with w2[13:9] = 01101 at the A read before the A write (fac
         state.a[1] = c.a1;
         state.a[16] = 0x500;
         state.s[9] = c.s9;
+        state.e[4] = 0x700;
+        try state.putY(gpa, 0x700, 0xA04);
         _ = try emu.runFrom(gpa, &state, &.{ 0x43E00019, 0x08010000, c.w2, 0x68580000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.want, state.readX(c.a1));
-        try testing.expectEqual(@as(u32, 0x500), state.a[1]);
+        try testing.expectEqual(@as(u32, if (c.w2 == 0x00001B24) 0xA04 else 0x500), state.a[1]);
+        try testing.expectEqual(@as(u32, 0x500), state.s[15]);
     }
 }
 
@@ -10182,6 +10195,16 @@ test "x03's counter writes p<w2[16:13]>, not the tested p (922)" {
     try testing.expectEqual(@as(u32, 0), zero.e[8]);
 }
 
+test "AAC 0x14B8's call also sets e1 <- #h[20:5] (1659)" {
+    const gpa = testing.allocator;
+    var state = emu.State{ .call_base = 0x100 };
+    defer state.deinit(gpa);
+    state.pc = 0x14B8;
+    try emu.executeBundle(gpa, &state, &.{ 0x80029E76, 0x01200000, 0x80332600 });
+    try testing.expectEqual(@as(u32, 0x14F3), state.e[1]);
+    try testing.expect(state.call_pending);
+}
+
 test "x16 calls the arm base + S2[21:9] under S1[23:21] = 001 (923, 924, 928)" {
     const gpa = testing.allocator;
     var state = emu.State{ .call_base = 0x100 };
@@ -11761,23 +11784,45 @@ test "an x18 sets p4 (1323)" {
     try testing.expectEqual(@as(u8, 1), st.p[4]);
 }
 
-test "an x03 jump that runs one delay bundle (1325)" {
+test "an x03 jump on p2 runs two delay bundles (1675, kit 549)" {
     const gpa = testing.allocator;
     for ([_]u8{ 0, 1 }) |p2| {
         var st = emu.State{};
         defer st.deinit(gpa);
         st.p[2] = p2;
-        st.r[1] = 0x11;
+        st.r[1] = 3;
         const prog = [_]u32{
             0x0D5001C3, 0x00240040, 0x18190000, 0x00000000, 0x00000000, 0x80008030, // jump +9 on p2
             0x10629574, 0x0B000600, // first delay bundle (yagu)
-            0x0A00004C, // rli R1, #2
+            0x0A00004C, // second: rli R1, #2
             0x00000017,
             0x31308000,
             0xA0000000,
         };
         _ = try emu.runFrom(gpa, &st, &prog, 0, 16);
-        try testing.expectEqual(if (p2 == 1) @as(u32, 0x11) else 2, st.r[1]);
+        try testing.expectEqual(@as(u32, 2), st.r[1]);
+    }
+}
+
+test "a jump in a taken jump's slot runs one bundle at the first target (1675, kit 549)" {
+    const gpa = testing.allocator;
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    const prog = [_]u32{
+        0x4860020B, // jmp +0x10 on p2
+        0x0D5001C3, 0x00240040, 0x18190000, 0x00000000, 0x00000000, 0x80008030, // jump +9 on p2
+        0x10629574, 0x0B000600,
+        0x0A00004C, // rli R1, #2
+    } ++ halt ++ halt ++ [_]u32{
+        0x0A00002C, // the first jump's target: rli R1, #1
+        0x0A00008C, // not reached: rli R1, #4
+    } ++ halt;
+    for ([_]u32{ 2, 1 }, 0..) |r1, p2| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.p[2] = @intCast(p2);
+        st.r[1] = 3;
+        _ = try emu.runFrom(gpa, &st, &prog, 0, 16);
+        try testing.expectEqual(r1, st.r[1]);
     }
 }
 

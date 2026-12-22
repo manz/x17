@@ -198,7 +198,7 @@ pub const State = struct {
     /// the words measured to feed it.
     a0_now: u32 = 0,
     a0_prev: u32 = 0,
-    /// 1325: the pending jump runs one delay bundle, not two.
+    /// 1379: the pending jump runs one delay bundle, not two.
     jump_one_slot: bool = false,
     /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
     jump_no_slot: bool = false,
@@ -1060,6 +1060,7 @@ fn ruleBundle(bundle: []const u32) bool {
     switch (bundle[0]) {
         0x000001C0,
         0x0D0999CB,
+        0x41BF928A,
         0x40C00748,
         0x42E40227,
         0x42ED60E7,
@@ -1073,6 +1074,42 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x9C85D7D5_20839400,
+        0x9C85D7B5_20838C00,
+        0x00000019_06A00700,
+        0x01766800_61CC0088,
+        0x40800236_00046200,
+        0x80000016_17040005,
+        0xD8002819_00004502,
+        0x4000000E_03748700,
+        0x00040230_40177000,
+        0xDC333031_20240305,
+        0x06E00016_00040002,
+        0x20200010_60449000,
+        0x43E00019_08010000,
+        0xC0142430_40172109,
+        0x80029E76_01200000,
+        0x06A00016_00B40034,
+        0x00000062_00000040,
+        0x001FF820_00000020,
+        0x30003004_00000502,
+        0xB0040004_0002A500,
+        0x00001000_02C80000,
+        0x08E10010_62460000,
+        0x20E5D8AF_20E98024,
+        0x01E5D379_E8010008,
+        0x9DE5D535_21E3AC00,
+        0x9DE5D595_21E39C00,
+        0x9DE5D5B5_21E38C00,
+        0x9DE5D555_21E3A400,
+        0x00E5DB19_01442000,
+        0x00E00018_08428066,
+        0x02C00058_00046562,
+        0x06A00016_00040004,
+        0x02E00016_02185560,
+        0x06C00056_00856000,
+        0x00000036_16664000,
+        0x00C00056_08046002,
         0x1C000015_2CE383B8,
         0x00000003_00000002,
         0x40429E6F_20438064,
@@ -1312,6 +1349,123 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (y1634) |r| {
         state.putY(gpa, r[0], r[1]) catch {};
     };
+    // 1649 (ck111, ck112, pkt_k1): AAC 0x1BB0 .. 0x1BB8's stores to Y:[e1] (0x2EAB, 0x2EAA,
+    // 0x2EAD, 0x2EAC, 0x2EA9) leave the cells as they were: silicon holds 0 there at packet end
+    // while 0x1BAE's same-form store of s15 to 0x2EA4 lands, and 0x1EB0 .. 0x1EB9's ytst (even ->
+    // 1) then set p2 .. p5 on the second 0x1BA9 call too.  Why they do not land is OPEN.
+    const hit1649 = (full and (wordsEq(bundle, &.{ 0x9DE5D555, 0x21E3A400 }))) or (full and (wordsEq(bundle, &.{ 0x9DE5D5B5, 0x21E38C00 }))) or
+        (full and (wordsEq(bundle, &.{ 0x9DE5D595, 0x21E39C00 }))) or (full and (wordsEq(bundle, &.{ 0x9DE5D535, 0x21E3AC00 }))) or
+        (full and (wordsEq(bundle, &.{ 0x01E5D379, 0xE8010008, 0x00004203, 0x62578000 })));
+    const y1649: ?[2]u32 = if (hit1649) .{ state.e[1], (state.getY(state.e[1]) orelse 0) } else null;
+    defer if (y1649) |r| {
+        state.putY(gpa, r[0], r[1]) catch {};
+    };
+    // 1650 (ck111, pkt_k1): AAC 0x1329's st.y 20e5d8af 20e98024 also stores its value to Y:0x2EC5, the
+    // immediate it loads e1 with (kit 511), beside the generic's Y:[e4] (0x2ED8): 0x1320 reads the
+    // count back from 0x2EC5 and 0x1324 adds 1, so silicon's second pass has R6 = s6 = s7 = 2 and
+    // packet 0 ends with Y:0x2EC5 = Y:0x2ED8 = 2.  INFERRED from the route.
+    const y1650: ?u32 = if (full and (wordsEq(bundle, &.{ 0x20E5D8AF, 0x20E98024 }))) state.e[4] else null;
+    defer if (y1650) |a| {
+        state.putY(gpa, 0x2EC5, state.getY(a) orelse 0) catch {};
+    };
+    // 1660 (ck124, ck125; INFERRED placement): AAC 0x1AB2 (bcc c0142430 40172109) also writes R6 <-
+    // its new e2 (0x109C, 0x109D on the second pass), which silicon holds at 0x1314.
+    const r1660 = full and wordsEq(bundle, &.{ 0xC0142430, 0x40172109 });
+    defer if (r1660) {
+        state.r[6] = state.e[2] & 0xFFFF;
+    };
+    // 1662 (kits 527, 529): AAC 0x1C1F (43e00019 08010000 00001b24 68580000) leaves A1 <- Y:[e4]
+    // (0xA04 / 0xD04 in kit 463's frames, whatever A16, A1, A11, R2, s9 or e2 hold), not the AGU
+    // value A16; s15 <- A16 and X:[old A1] <- s9 stand.  Only that word.
+    const a1662: ?u32 = if (full and wordsEq(bundle, &.{ 0x43E00019, 0x08010000, 0x00001B24, 0x68580000 })) state.getY(state.e[4] & 0xFFFF) orelse 0 else null;
+    defer if (a1662) |v| state.setA(1, v & 0xFFFF);
+    // 1663 (kits 530, 532): AAC 0x1A7E (20200010 60449000, A16 <- #0) also clears R2 (0x3002 / 0x1122
+    // in kit 463's frames, p 0 and 1).  Only that word.
+    const r1663 = full and wordsEq(bundle, &.{ 0x20200010, 0x60449000 });
+    defer if (r1663) {
+        state.r[2] = 0;
+    };
+    // 1666 (kit 538, mk108): AAC 0x1380 (dc333031 20240305) s6 <- sat24((s6 + s7) << 6), 0x1363's
+    // form, over the generic's unshifted sum; its e1 step is the generic's.  0x1382 (06e00016
+    // 00040002 8c000105) also writes e4 <- s6[23:8] beside the generic's s7 <- e8.  Only those words.
+    const s6_1666: ?u32 = if (full and wordsEq(bundle, &.{ 0xDC333031, 0x20240305 })) satShl6_1641(state.s[6], state.s[7]) else null;
+    defer if (s6_1666) |v| {
+        state.s[6] = v;
+    };
+    const e4_1666: ?u32 = if (full and wordsEq(bundle, &.{ 0x06E00016, 0x00040002, 0x8C000105 })) (state.s[6] >> 8) & 0xFFFF else null;
+    defer if (e4_1666) |v| {
+        state.e[4] = @intCast(v);
+    };
+    // 1667 (kit 540, mk108, mk109): AAC 0x13CC (000001c0 b7840008 ..) leaves e1 = s7, the value it
+    // stores at Y:[e1] (the output ring's ready flag on the route), not the cell's old value; 0x13D3
+    // then hands it to X:0x14A4.  0x1386 (00040230 40177000) steps e1 by 1.  Only those words.
+    const e1_1667: ?u32 = if (!full) null else if (wordsEq(bundle, &.{ 0x000001C0, 0xB7840008, 0x0000001F, 0x00000001, 0x0010C020, 0x14000030, 0x00000000 }))
+        state.s[7] & 0xFFFF
+    else if (wordsEq(bundle, &.{ 0x00040230, 0x40177000 }))
+        (state.e[1] +% 1) & 0xFFFF
+    else
+        null;
+    defer if (e1_1667) |v| {
+        state.e[1] = @intCast(v);
+    };
+    // 1668 (kit 541): AAC 0x19CE (4000000e 03748700, psel's low five bits with a head code 53 has no
+    // row for) writes s7 <- 0 in both frames, p 0 and 1, and nothing else the dump shows.  A
+    // constant or s0 op s0: OPEN.  Only that word.
+    if (full and wordsEq(bundle, &.{ 0x4000000E, 0x03748700 })) {
+        state.s[7] = 0;
+        return;
+    }
+    // 1669 (kit 541): AAC 0x145 (d8002819 00004502 0003b000 90000000) leaves e5 = R11 + 5 (0x3010 /
+    // 0x11C0 in kit 463's frames), not #5: with R11 twice the slot, the output ring's next ready
+    // flag (Y:[5 + 2 slot]).  R11 is read before the word.  Only that word.
+    const e5_1669: ?u32 = if (full and wordsEq(bundle, &.{ 0xD8002819, 0x00004502, 0x0003B000, 0x90000000 })) (state.r[11] +% 5) & 0xFFFF else null;
+    defer if (e5_1669) |v| {
+        state.e[5] = @intCast(v);
+    };
+    // 1670 (kit 542): AAC 0x1FF4 (40800236 00046200 e0250034) writes s4 <- #h[20:5] = 0x11 and
+    // s2 <- 0, both frames, p 0 and 1; whether s2's 0 is a load is OPEN.  Only that word.
+    if (full and wordsEq(bundle, &.{ 0x40800236, 0x00046200, 0xE0250034 })) {
+        state.s[4] = (bundle[0] >> 5) & 0xFFFF;
+        state.s[2] = 0;
+        return;
+    }
+    // 1671 (kit 542): AAC 0xBA6 (80000016 17040005 40016000) also steps A11 by 1.  Only that word.
+    const a11_1671: ?u32 = if (full and wordsEq(bundle, &.{ 0x80000016, 0x17040005, 0x40016000 })) (state.readA(11) +% 1) & 0xFFFF else null;
+    defer if (a11_1671) |v| {
+        state.setA(11, v);
+    };
+    // 1672 (kits 541, 543): AAC 0x215 (01766800 61cc0088 ..) also writes s11 <- R8, read before the
+    // word (0x3008, 0x1188 and a planted 0x77), p all 0.  With p all 1 it leaves the kit: OPEN.
+    // Only that word.
+    const s11_1672: ?u32 = if (full and wordsEq(bundle, &.{ 0x01766800, 0x61CC0088, 0x00000000, 0x00000003, 0xC8100000, 0x07000008, 0x0000B004 })) state.r[8] else null;
+    defer if (s11_1672) |v| {
+        state.s[11] = @intCast(v);
+    };
+    // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
+    // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
+    // frame: OPEN.  Only that word.
+    const p8_1673 = full and wordsEq(bundle, &.{ 0x00000019, 0x06A00700, 0x81020000, 0x41E78002 });
+    defer if (p8_1673) {
+        state.p[8] = 1;
+    };
+    // 1674 (kits 542, 545): AAC 0x1FEA (9c85d7b5 20838c00) and 0x1FEE (9c85d7d5 20839400) also
+    // write s4 <- !p1 and !p2, each p set alone.  Only those words.
+    const s4_1674: ?u32 = if (!full) null else if (wordsEq(bundle, &.{ 0x9C85D7B5, 0x20838C00 }))
+        @intFromBool(state.p[1] == 0)
+    else if (wordsEq(bundle, &.{ 0x9C85D7D5, 0x20839400 }))
+        @intFromBool(state.p[2] == 0)
+    else
+        null;
+    defer if (s4_1674) |v| {
+        state.s[4] = v;
+    };
+    // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
+    // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
+    // stands.
+    const x1657: ?[2]u32 = if (full and (bundle.len == 1 and bundle[0] == 0x41BF928A)) .{ state.readA(18) & 0xFFFF, state.s[15] & M24 } else null;
+    defer if (x1657) |r| {
+        state.putX(gpa, r[0], r[1]) catch {};
+    };
     // 1580 (kits 434-436, ck46): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b also jumps on
     // p7 (p_k = bits 0..2 of k jumped, bit 3 not) to q + w1[29:18] = q + 4, 0x10DC, which then
     // runs twice (its delay slot and its target).  1562 / 1563's predicate field w1[30:27] is 0
@@ -1376,6 +1530,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 0x1494 (silicon's A1 after it; e1 <- #h[20:5] = 0x14EE before).  Delay bundles as 923's
     // call, unmeasured.  Whether other stop-row words call is OPEN.  Only that word.  1599 (ck59,
     // kit 457): it also stores Y:[e1] <- s7 before the e1 write, like the st.wr run around it.
+    // 1659 (k526, pkt_k1): AAC 0x14B8's x16 call 80029e76 01200000 80332600 also does e1 <- #h[20:5] =
+    // 0x14F3, as 0x142E's (without its Y:[e1] <- s7: Y:0 stays 0): 0x14BB's st.wr then puts s6 at
+    // Y:0x14F3 (silicon 1), not Y:[0].  Only that word.
+    if (full and (bundle.len == 3 and bundle[0] == 0x80029E76 and bundle[1] == 0x01200000 and bundle[2] == 0x80332600)) {
+        state.e[1] = (bundle[0] >> 5) & 0xFFFF;
+        return x16Call(state, bundle);
+    }
     if (full and (bundle.len == 3 and bundle[0] == 0x00029DD7 and bundle[1] == 0x37208000 and bundle[2] == 0xA0355202)) {
         state.putY(gpa, state.e[1], state.s[7] & 0xFFFF) catch return RunError.OutOfMemory;
         state.e[1] = (bundle[0] >> 5) & 0xFFFF;
@@ -1436,7 +1597,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (x02_mul) |v| {
         state.e[(bundle[1] >> 3) & 0xF] = v;
         const pd: u32 = (bundle[2] >> 13) & 0xF;
-        if (pd != 0) state.p[pd] = @intFromBool(v != 0);
+        // 1647 (ck107): 0xF07's p7 is its loop count's, p7 <- (new e8 > 0) signed 16-bit (1622's
+        // form; f07's e8 step runs first): the route's second 0xEBE call had s5 * s3 = 8 and e8
+        // 1 -> 0, and silicon left p7 0.  Its kit rows (e8 0x1080 -> 0x107F) fit either reading.
+        if (pd != 0) state.p[pd] = if (f07) @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[8])))) > 0) else @intFromBool(v != 0);
     };
     defer if (f07) {
         state.e[8] = (state.e[8] -% 1) & 0xFFFF;
@@ -1714,6 +1878,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // wide product keeps, are OPEN).  e1 and stores are unseen by the kit.
     if (full) if (aac1610(state, bundle) or aac1611(state, bundle) or aac1613(state, bundle) or aac1616(state, bundle)) return;
     if (full) if (try aac1631(gpa, state, bundle)) return;
+    if (full) if (try aac1643(gpa, state, bundle)) return;
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
@@ -2449,12 +2614,16 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1348 (mk116, mk117): a0200017 60300002 80202004 also writes s1 <- R1 (R1 = 0x100 gave 0x100
     // after an ldi #3, an ldi #0x40, a nop, and with every other register zeroed), and a following
     // tst of A0 - 2 reads R1 through 649's latch (p9 1 from R1 = 0 / 2, 0 from 3 / 0x11).  1326's
-    // + 3, in s1 and in the latch, is void.  Only that word.
+    // + 3, in s1 and in the latch, is void.  Only that word.  1664 (kit 533, mk100 .. mk102): the
+    // value is R1 + A16 (1348's A16 was 0), and A16 takes it too (0x3001 + 0x55 = 0x3056): on the
+    // route A16 0 and R1 2 give the A16 = 2 that 0x1C1F puts in s15.  With p all 1 the words after
+    // it did not run (OPEN).
     const s1_r1p3 = full and (bundle.len == 3 and head == 0xA0200017 and bundle[1] == 0x60300002 and bundle[2] == 0x80202004);
-    const s1_r1_v: u32 = state.r[1] & M24;
+    const s1_r1_v: u32 = (state.r[1] +% state.readA(16)) & 0xFFFF;
     defer if (s1_r1p3) {
         state.s[1] = s1_r1_v;
-        state.a0_now = s1_r1_v & 0xFFFF;
+        state.a0_now = s1_r1_v;
+        state.setA(16, s1_r1_v);
     };
     // 1334, 1352 (mk121): 9ca5d6f5 20a38c00 and 9ca5d6d5 20a39400 (the shape of 9c85d055
     // 20838c00, whose s4 <- 1 mk43 / mk45 measured) also set s<h[24:21]> = s5 <- the constant 1
@@ -2550,6 +2719,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const w50 = full and (bundle.len == 3 and bundle[0] == 0x00021FD6 and bundle[1] == 0x07000006 and bundle[2] == 0x00010A00);
     const w4x_s5: u32 = state.s[5];
     const w4x_y: u32 = if (w4a) (state.getY(state.e[1]) orelse 0) & 0xFFFF else 0;
+    // 1648 (kits 508, 509, ck110): 0x144A's p7 is (A12 != 0), not the load's: p7 = 1 for every
+    // Y:[e1] (0 included) and 0 only with A12 zeroed; the route's 0x1446 zeroes A12, so both
+    // passes fall through 0x1450.  "!= 0" against "> 0" OPEN.
+    const w4x_a12: u32 = state.readA(12);
     defer if (w46 or w4a or w50) {
         if (w46) {
             state.r[3] = w4x_s5 & 0xFFFF;
@@ -2557,7 +2730,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         }
         if (w4a) {
             state.setA(10, w4x_y);
-            state.p[7] = @intFromBool(w4x_y != 0);
+            state.p[7] = @intFromBool(w4x_a12 != 0);
         }
         if (w50) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
     };
@@ -3724,11 +3897,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     }
     if (low5 == 0x03 and bundle.len >= 6) {
         try x03CondJump(state, bundle);
-        // 1325: 0d5001c3 00240040 18190000 00000000 00000000 80008030 (jump +9 on p2 set) runs one
-        // delay bundle when taken: of the two bundles after it, only the first ran in a kit with
-        // p all 1, both with p all 0.  Only that word.
-        if (state.pending_jmp_offset != null and bundle[0] == 0x0D5001C3 and bundle[1] == 0x00240040 and
-            bundle[2] == 0x18190000 and bundle[3] == 0 and bundle[4] == 0 and bundle[5] == 0x80008030) state.jump_one_slot = true;
+        // 1675 (kit 549, retracting 1325's single slot): 0d5001c3 00240040 18190000 00000000 00000000
+        // 80008030 (jump +9 on p2 set) runs two delay bundles like the others.  In the slot of a
+        // taken jump (AAC 0x463) its second is the first bundle at that jump's target.
         try x03RYRead(state, bundle);
         const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
         if (w4_mode == 5) {
@@ -9940,13 +10111,42 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 })) {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x30003004, 0x00000502, 0x00180000, 0x0000000C, 0x00082828, 0x01404000 })) {
+        // 1653 (kit 513): 1350's R6 + 6 goes to e4, not e1 (e1 kept); s5 <- X:[A4], A12 += 1.
+        return .{ .e = 4, .ev = (state.r[6] +% 6) & 0xFFFF, .e2 = 1, .e2v = state.e[1], .s = 5, .sv = x.ld(state, 4), .a = 12, .av = x.inc(state, 12) };
+    } else if (wordsEq(bundle, &.{ 0x001FF820, 0x00000020, 0x00300194, 0x00400080, 0x0012E080, 0x06000032, 0x0060507A })) {
+        // 1653 (kit 513): 1356's s5 <- X:[A12], e4 <- 0x3FF (both frames), A4 += 1.
+        return .{ .s = 5, .sv = x.ld(state, 12), .e = 4, .ev = 0x3FF, .a = 4, .av = x.inc(state, 4) };
+    } else if (wordsEq(bundle, &.{ 0x00000062, 0x00000040, 0x00180000, 0x0200000C, 0x1C08283A, 0x80024AA0 })) {
+        // 1653 (kit 513): 135D also e4 -= 1 and e8 <- old s7[23:8] (7 / 3 from 0x723 / 0x391).
+        return .{ .e = 4, .ev = (state.e[4] -% 1) & 0xFFFF, .e2 = 8, .e2v = (s[7] >> 8) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x08E10010, 0x62460000 })) {
+        // 1652 (kit 512): 1339's A4 is Y:[e1] (0xA01 / 0xD01), not the generic's 0x800; s7 0x800 is.
+        return .{ .a = 4, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x00001000, 0x02C80000, 0x00300000, 0x00C00003, 0x60A20080, 0x00000012, 0x00006502 })) {
+        // 1652 (kit 512): 133C also A12 <- Y:[e4] (0xA04 / 0xD04) and s5 <- X:[old A12] (0xE000C).
+        return .{ .a = 12, .av = ey.y(state, 4), .s = 5, .sv = x.ld(state, 12) };
+    } else if (wordsEq(bundle, &.{ 0xB0040004, 0x0002A500, 0x004800CA, 0x00300004, 0x00000000, 0x41000000 })) {
+        // 1652 (kit 512): 1347 also e1 <- old R6 + 0x80 (0x3086 / 0x11E6) and A4 -= 1.
+        return .{ .e = 1, .ev = (state.r[6] +% 0x80) & 0xFFFF, .a = 4, .av = (state.readA(4) -% 1) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001 })) {
+        // 1645 (kits 504..506, 510, ck104), 1651 (ck105, ck111): 1325's p7 <- i16(R6) >= i16(A11):
+        // the A frame's A11 = 0x2B0 fits every constant bound the kits found (0x100 -> 0, 0x500 ->
+        // 1), the B frame's 0x158 its 0x1166 -> 1, and the route's A11 = 2 gives pass 1 (R6 1) 0
+        // and pass 2 (R6 2) 1, where silicon leaves.  The operand is INFERRED (A11 not varied).
+        // s7 <- R6, e4 <- 0x2ED8 are the generic's.
+        const r6: i16 = @bitCast(@as(u16, @truncate(state.r[6])));
+        const a11: i16 = @bitCast(@as(u16, @truncate(state.readA(11))));
+        return .{ .p = 7, .pv = @intFromBool(r6 >= a11) };
     } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
         // 1629, 1630, 1632: 1ABB's p1 <- !p1 (kits 488..490 set it from 0 whatever Y:[e2], e2 or
         // e3; the route's p1 1 came out 0 at ck91).  INFERRED; e1 <- R1 + #0x1096 is the generic's.
         return .{ .p = 1, .pv = @intFromBool(state.p[1] == 0) };
     } else if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
-        // 1D40: s9 <- s5 - s2, A11 += 1 (its s10 <- 0xFFBF8F under every seed frame is OPEN).
-        return .{ .s = 9, .sv = sub1613(s[5], s[2]), .a = 11, .av = x.inc(state, 11) };
+        // 1D40: s9 <- s5 - s2, A11 += 1; 1654 (kits 515, 516, ck114, ck115): s10 <- X:[A16] (A16
+        // aimed at a plant reads it back; unset, the loader's A16 gave kits 469 / 514 / 515 their
+        // fixed 0xFFBF8F / 0xFFDC0F; the route's reads 0).
+        return .{ .s = 9, .sv = sub1613(s[5], s[2]), .s2 = 10, .s2v = x.ld(state, 16), .a = 11, .av = x.inc(state, 11) };
     } else if (wordsEq(bundle, &.{ 0x5C02D1F5, 0xA1600082 })) {
         // 1D43: s1 <- X:[A9], s5 <- s7 + s10.
         return .{ .s = 1, .sv = x.ld(state, 9), .s2 = 5, .s2v = add1613(s[7], s[10]) };
@@ -10012,6 +10212,18 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
 /// (A2 / A3 / A5 / A4) and Y:[#head[20:5]] <- that new s2 (0x2E85 / 0x2E86 / 0x2E83 / 0x2E84;
 /// silicon's packet end holds 0x31 at 0x2E86 and 0xCFF at 0x2E83 where the generic stored the old
 /// s2 at Y:[e1]).  INFERRED from the packet's end state, no kit.
+/// 1643 (kit 501): 0x136F s5 <- sat24((s6 + s7) << 6) (0x1363's form; fact 491's 0x4340 was
+/// its low 16 bits), s6 <- 2, A4 += 1, and Y:[e1] <- the old s5 (491).
+fn aac1643(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+    if (!wordsEq(bundle, &.{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000 })) return false;
+    const s5 = state.s[5];
+    state.s[5] = satShl6_1641(state.s[6], state.s[7]);
+    state.s[6] = 2;
+    incA1613(state, 4);
+    try state.putY(gpa, state.e[1], s5);
+    return true;
+}
+
 fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     if (bundle.len != 4 or bundle[1] != 0x48010008 or bundle[2] != 0x00004202) return false;
     switch (bundle[0]) {
@@ -10029,12 +10241,57 @@ fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     return true;
 }
 
+/// 1641 / 1643: sat24((a + b) << 6), a and b signed 24-bit (the negative clamp INFERRED).
+fn satShl6_1641(a: u32, b: u32) u32 {
+    const sum: i64 = @as(i64, sx24(a)) + sx24(b);
+    const v = std.math.clamp(sum * 64, -0x800000, 0x7FFFFF);
+    return @intCast(@as(u64, @bitCast(v)) & M24);
+}
+
 fn aac1616(state: *State, bundle: []const u32) bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x1C000015, 0x2CE383B8 })) {
-        // 1638 (kit 495): 132B p6 <- !p6, nothing else (frames A / B; p all 0 gave 1, all 1 gave 0,
-        // so !p<k> for another k is not excluded).  INFERRED source.
-        state.p[6] = @intFromBool(state.p[6] == 0);
+        // 1638 (kit 495), 1646 (kit 506): 132B p6 <- !p7, nothing else (single-p rows: only p7 in
+        // gives 0).
+        state.p[6] = @intFromBool(state.p[7] == 0);
+    } else if (wordsEq(bundle, &.{ 0x00000036, 0x16664000, 0x6A00202C })) {
+        // 1641 (kits 498, 499): 1363 s6 <- (s6 + s5) << 6, saturating (0x7FFFFF seen; the
+        // negative clamp is INFERRED), and s5 <- e8; operands read first.
+        state.s[6] = satShl6_1641(state.s[6], state.s[5]);
+        state.s[5] = state.e[8];
+    } else if (wordsEq(bundle, &.{ 0x06C00056, 0x00856000, 0xEC350085 })) {
+        // 1641 (kits 498, 499): 1366 e8 <- old s6[23:8], s6 <- 2.
+        state.e[8] = @intCast((state.s[6] >> 8) & 0xFFFF);
+        state.s[6] = 2;
+    } else if (wordsEq(bundle, &.{ 0x02E00016, 0x02185560, 0xEE28AC60 })) {
+        // 1642 (kit 500): 1369 is the same long END as 0x1492 (9 / 8 sled cells at o0 / o1); its
+        // other writes are hidden by the stop (OPEN).
+        state.end_pending = true;
+        state.end_long = true;
+    } else if (wordsEq(bundle, &.{ 0x06A00016, 0x00040004, 0x8A000105 }) or wordsEq(bundle, &.{ 0x06A00016, 0x00B40034, 0x8BFFF105 })) {
+        // 1643 (kit 501): 136C s5 <- e8, e8 <- old s5[23:8] (0x1366's form, s5 / e8).  1655, 1656:
+        // 1377 does the same writes (kit 501).  1665: on p6 it cancels 0x1369's long-END stop and the
+        // program runs on through 0x1380 .. 0x13EB: 0x138A clears Y:0x2EC2, 0x13B6 stores X:0x14A2 <- 1,
+        // and 0x13CC / 0x13EB jump to 0x1AD.  Not a jump to 0x1AD itself (1656, 1658 void; mk103 ..
+        // mk107).  Its kit behaviour (kits 502, 503, 523 - 525, 535, 536) is OPEN.
+        if (bundle[1] == 0x00B40034 and state.p[6] != 0) {
+            state.shadow_jr = .not_taken;
+        }
+        const s5 = state.s[5];
+        state.s[5] = state.e[8];
+        state.e[8] = @intCast((s5 >> 8) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x00E00018, 0x08428066, 0x0002A451, 0x02060000 })) {
+        // 1643 (kit 501): 1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1, p6 <- 1 (p6 1 in both p
+        // frames: a set or a true test, INFERRED as set).
+        state.s[7] = (state.getX(state.readA(4)) orelse 0) & M24;
+        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
+        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
+        incA1613(state, 12);
+        state.p[6] = 1;
+    } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
+        // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
+        state.s[6] = 2;
+        incA1613(state, 4);
     } else if (wordsEq(bundle, &.{ 0x80000019, 0xFFE80002, 0x80C80000, 0xC0050003 })) {
         // 1632 (kit 490), 1635 (ck97): 14C7 A4 <- A10 + 1, and an x03-style jr on p7 to
         // q + sx11(w1[28:18]) = q - 6 = 0x14C1 (1619's field): the route's e8 loop.  Kit 490's p-all-1
@@ -10043,11 +10300,19 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.setA(4, (a10 +% 1) & 0xFFFF);
         jump1619(state, bundle);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
-        // 1632 (kit 490), 1633 (ck94), 1637 (kit 494): 14D1 leaves whatever p holds, not by a
-        // return: kit 494's sled caught its landing 0x1C2 .. 0x1C4 syllables back, and 0x130D's
-        // path writes a Y:0x2ED2 silicon leaves 0, so q - 0x1C2 = 0x130F (bcc's x4 reading,
-        // q - 0x1CC, is 10 short; how the class-001 second encodes it is OPEN).
-        state.pending_jmp_offset = -0x1C2;
+        // 1632 (kit 490), 1633 (ck94), 1637 (kit 494), 1639 (ck101, ck102, mk90): 14D1 leaves
+        // whatever p holds, not by a return, landing 0x1C3 back at 0x130E, mid-yagu: silicon
+        // decodes 92026100 0005da4f ae700021 40400688 there as one bundle (0x1311 never starts
+        // one, 0x1312 does) and goes on at 0x1312.  That bundle's effects are OPEN; x17 skips
+        // it and lands at 0x1312.
+        state.pending_jmp_offset = 0x1312 - 0x14D1;
+        // 1644 (ck104): the skipped 0x130E bundle's route writes, s7 <- 0, R11 <- 1 (values seen
+        // at 0x1314; 0x14D1's delay bundles are nops; R6 is 0x1AB2's, 1660).  1661 (pkt_k1,
+        // INFERRED): e1 <- 0x2ED2, its 0005da4f's #h[20:5], so 0x1312's st.sel leaves Y:0x2E8A's
+        // 0x1A00 (silicon) alone.
+        state.s[7] = 0;
+        state.r[11] = 1;
+        state.e[1] = 0x2ED2;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);

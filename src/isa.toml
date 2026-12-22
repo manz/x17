@@ -470,7 +470,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x19mac (1561, kit 411): w2[24] = 0 writes no e (not 0); w2[28] = 1 gives R<w3[10:7]> <- e<w3[28:25]> + R<w3[14:11]> (not 0).
 # AAC 0xF18 (1562, kits 411, 412): x18 00000018 46a40004 17000a0c a4001004: A8 <- Y:[e2], e2 <- R2 - 0xA, jump on p8 to q + w1[29:18]; word-scoped.
 # AAC 0xF32 (1563, kits 411, 412): x19 10000019 1b880318 00020000 ec000001: R2 <- R2 + e6, jump on p3 to q + w1[29:18]; word-scoped.
-# AAC 0xF07 (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.
+# AAC 0xF07 (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.  Its p7 is (new e8 > 0), signed 16-bit, not 1569's product test (1647, ck107).
 # x02 multiply (1566, kits 365, 411-413): w1 / w2 as x19mac; op w1[13:11] = 4, w1[17] = 1: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>) (AAC 0xF07 e2 <- s5 * s3). The 0x1CC9 / 0x521 that F47 / F4E / F74 / F07 load from seeds A / B is s5 * s3 / s1 * s7.
 # AAC 0xF1C (1567, kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2]; word-scoped.
 # AAC 0x10C1 (1568, kit 414): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5]; word-scoped.
@@ -489,7 +489,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # rop class 110 (1581, kit 437): h[31:29] = 110 decodes as rop's 011 / 100 (cc2c2107: s3 <- e8 + R1, AGU10 fn 6).
 # AAC 0x10E6 / 0x10EF (1582, kits 437, 438): e4 <- R<h[30:27]> + #h[26:11] as 1353's x04; 0x10EF also A12 <- Y:[old e4], e3 kept; 0x10E6 sets p7 from p all 0 (condition OPEN).
 # x16 class-100 jump (1583, kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside it (00000036 01780838 80001000: R1 <- 1, q + 8 on p7); taken, unmeasured.
-# AAC 0x1446 / 0x144A / 0x1450 (1584, kit 439): R3, A12 <- s5; A10 <- Y:[e1] and p7 <- (Y:[e1] != 0) (kit 474, ck76); A12 <- #h[20:5].
+# AAC 0x1446 / 0x144A / 0x1450 (1584, kit 439): R3, A12 <- s5; A10 <- Y:[e1] and p7 <- (A12 != 0) (1648, kits 508, 509; 1584's (Y:[e1] != 0) was A12's in kit 474); A12 <- #h[20:5].
 # AAC 0x10EF (1585, kits 437, 440): jumps when p7 = 0 to 940's field q + {w2[0], w1[31:18]} = q + 0x11 (landing unmeasured).
 # ptst 5d1d016d (1586, kits 441, 442; AAC 0x10E3): p7 <- (s3 != 0), not 981's always-set; the field naming s3 is OPEN.
 # AAC 0x10E9 (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).
@@ -507,7 +507,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1CBC x04 (1608, kit 467, ck65): s2 <- X:[A12], R1 <- Y:[e1], A11 <- A10, e1 += 2; e3 untouched.  0x1CC4 x03 (1609, ck62): also s5 <- 0, A9 <- A7 + 2, e1 <- Y:[e1]; s6 <- low24(2 s1 s2).  Only those words.
 # AAC 0x1CCA..0x1CEB (1610, kit 467): word-exact rules in aac1610; products are low24(2ab), Y loads Y:[e3] << 8 at 24 bits.  Only those words.
 # AAC 0x1CEF..0x1D37 (1611, 1612, kit 468, ck67): word-exact rules in aac1611 and patches after the generic for 0x1CF2 (e2 -= 1, p1 <- e2 > 0), 0x1CF8 (s6 <- low24(2 s1 s7), back-jump to 0x1CD8), 0x1D17, 0x1D2B, 0x1D31, 0x1D37; 0x1D11's A17 <- R3 + A6 (kit 473); 0x1D1D's A8 <- A17 - 1, 0x1D31's A14 <- A17 (kit 470).  Only those words.
-# AAC 0x1D3D..0x1D67 (1613, 1614, kits 469, 471): s sums / differences named by one-bit seeds; X loads; 0x1D3D counts e5 into p1, 0x1D63 jumps to 0x1D3D (on p1, inferred); 0x1D40's s10 <- 0xFFBF8F OPEN.  Only those words.
+# AAC 0x1D3D..0x1D67 (1613, 1614, kits 469, 471): s sums / differences named by one-bit seeds; X loads; 0x1D3D counts e5 into p1, 0x1D63 jumps to 0x1D3D (on p1, inferred); 0x1D40's s10 <- X:[A16] (1654, kits 515, 516, ck114, ck115).  Only those words.
 # AAC 0x1D6B (1615, kit 472): s4 <- s1 - s7, A4 += 1.  0x1D6F: e5 / A2 / R4 <- s8, s8 <- 1.  Only those words.
 # AAC 0x1455..0x14CB (1616, kits 475, 476): 0x1457 e1 <- R3 + 0x1500; y8 loads (24-bit Y << 8), X loads before A steps, #head[20:5] A loads; 0x1479's p7 <- (new e3 > 0), signed 16-bit (1622, kits 481, 482).  Jumps at 0x146E, 0x1487, 0x1492, 0x14A1, 0x14C7 unmodelled.  Only those words.
 # AAC 0x146E x01 / 0x1492 x16 (1617, kit 475): END in every frame and p, but fetch stops 27 syllables past it and the bundles that fit run (kit 477: 9 st pairs at o0, nop + 8 at o1; kit 483: an x03 with no jr costs its 6; x00's END 1 / 0, as 759) (1618, 1623); 0x146E s1 <- 0, 0x1492 s1 <- X:[A7].  0x146E is packet 0's hand-back on the route.  Only those words.
@@ -521,10 +521,33 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1AB5 / 0x1AC0 / 0x1ABB (1629, kit 488, ck91): 0x1AB5 writes e2 <- R1 + #0x1099 and A1 <- Y:[old e2]; 0x1AC0 e1 <- R1 + #0x14E7 and A2 <- Y:[old e1] (the generic's e3 slot is wrong for both: the dest is w3[30:27], the same e as the Y address, INFERRED); 0x1ABB p1 <- !p1, INFERRED (1632: kit 490 set it with e3 at and over e1) (1630: kit 489 set it with Y:[e2] = 0).  Only those words.
 # AAC 0x1ACB (1630, kit 489): s2 <- X:[A2], A4 <- A3; p untouched, no jump.  Only that word.
 # AAC 0x1A9E / 0x1AA2 / 0x1AA6 / 0x1AAA (1631, pkt_k1): s2 <- A<w3[19:15]> and Y:[#head[20:5]] <- that s2.  INFERRED from the packet end state.  Only those words.
-# AAC 0x14C7 / 0x14D1 (1632, kit 490): 0x14C7 A4 <- A10 + 1 and jr on p7 to q + sx11(w1[28:18]) = 0x14C1 (1635, ck97: kit 490's p-all-1 writes were the jump re-running the kit prefix); 0x14D1 always leaves, not a return (1633, ck94), to q - 0x1C2 = 0x130F (1637, kit 494's sled; 0x130D's path writes a Y:0x2ED2 silicon leaves 0).  Only those words.
+# AAC 0x14C7 / 0x14D1 (1632, kit 490): 0x14C7 A4 <- A10 + 1 and jr on p7 to q + sx11(w1[28:18]) = 0x14C1 (1635, ck97: kit 490's p-all-1 writes were the jump re-running the kit prefix); 0x14D1 always leaves, not a return (1633, ck94), landing 0x1C3 back at 0x130E, mid-yagu (1637, 1639: kit 494's sled; ck101 / ck102 find no arrival at 0x130F / 0x130D; mk90's markers: 0x1311 never starts a bundle, 0x1312 does), so silicon runs 92026100 .. 40400688 as one 4-syllable bundle and goes on at 0x1312; on the route it leaves s7 0, R6 0x109C, R11 1 (1644, ck104; sources OPEN).  Only those words.
 # AAC 0x1AAE (1634, ck92, ck96): its store to Y:[e1] does not land (0x2E8B stays 0; 0x1AE2's ytst then sets p1).  Only that word.
 # AAC 0x14C1 x03 (1636, inferred from 1626): e8 -= 1 writes p7 <- (new e8 > 0), signed 16-bit.  Only that word.
-# AAC 0x132B (1638, kit 495): p6 <- !p6 and nothing else (the source p is INFERRED; kit 495 set all p alike).  Only that word.
+# AAC 0x132B (1638, kit 495; 1646, kit 506): p6 <- !p7 and nothing else.  Only that word.
+# AAC 0x134D (1640, kit 497): s6 <- 2, A4 += 1; nothing else.  0x130E's 4-syllable bundle (92026100 .. 40400688) alone stops the kit's dump 1.5 cells in (s2 lo reads 0xF7DD / 0xFBEF): an END-like stop, OPEN.  Only those words.
+# AAC 0x1363 / 0x1366 / 0x1369 (1641, kit 498): 0x1363 s6 <- sat24((s6 + s5) << 6) (kit 499; negative clamp INFERRED), s5 <- e8; 0x1366 e8 <- old s6[23:8], s6 <- 2 (kit 499); 0x1369 is 0x1492's long END (1642, kit 500: 9 / 8 cells), other writes OPEN; 0x130E's bundle has the same budget but its sled cells land 1 / 3 late (OPEN).  Only those words.
+# AAC 0x136C / 0x136F / 0x1373 (1643, kit 501): 0x136C s5 <- e8, e8 <- old s5[23:8]; 0x136F s5 <- sat24((s6 + s7) << 6), s6 <- 2, A4 += 1; 0x1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1, p6 <- 1.  0x1377 does 0x136C's writes (1655) and on p6 cancels 0x1369's long-END stop, so the program runs on (1665: 0x138A clears Y:0x2EC2, 0x13B6 sets X:0x14A2, 0x13CC / 0x13EB jump to 0x1AD; 1656 / 1658's jump to 0x1AD is void); its kit behaviour is OPEN (kits 502, 503, 523 - 525, 535, 536).  Only those words.
+# AAC 0x1325 x19 (1645, kits 504, 505, ck104): p7 <- i16(R6) >= i16(A11) (1651, ck105, ck111; kits 504..506, 510's constant bounds fit A11's plants; operand INFERRED); s7 <- R6, e4 <- 0x2ED8 as the generic.  Only that word.
+# AAC 0x1BB0 .. 0x1BB8 (1649, ck111, ck112, pkt_k1): their stores to Y:[e1] (0x2EAB, 0x2EAA, 0x2EAD, 0x2EAC, 0x2EA9) do not land (silicon 0 there, 0x1BAE's same-form store to 0x2EA4 lands); 0x1EB0 .. 0x1EB9's ytst then set p2 .. p5 on every 0x1BA9 call.  Why OPEN.  Only those words.
+# AAC 0x1329 st.y (1650, kit 511, ck111, pkt_k1): also Y:0x2EC5 <- the value it stores to Y:[e4] (0x2ED8); 0x1320 reads the count back, so the route's second pass has R6 = 2.  INFERRED.  Only that word.
+# AAC 0x1339 / 0x133C / 0x1347 (1652, kit 512): 0x1339 A4 <- Y:[e1]; 0x133C A12 <- Y:[e4], s5 <- X:[old A12]; 0x1347 e1 <- old R6 + 0x80, A4 -= 1; the generic's other writes stand.  Only those words.
+# AAC 0x1350 / 0x1356 / 0x135D (1653, kit 513): 0x1350 e4 <- R6 + 6 (not e1), s5 <- X:[A4], A12 += 1; 0x1356 s5 <- X:[A12], e4 <- 0x3FF, A4 += 1; 0x135D e4 -= 1, e8 <- old s7[23:8].  Only those words.
+# AAC 0x1AF (1657, kit 520): 41bf928a stores X:[A18] <- s15 (X:0x11C4; A18 unseeded in the kits), nothing else.  0x1BC's X:[A17] <- s14 (X:0x11C3) is the generic's; with p all 1 it leaves the kit (OPEN).  Only that word.
+# AAC 0x46D (1664, kit 533, mk100 .. mk102): a0200017 60300002 80202004 does s1 <- R1 + A16 and A16 <- the same sum (p 0; with p all 1 the next words did not run, OPEN).  Only that word.
+# AAC 0x464 (1675, kit 549, retracting 1325's single slot): 0d5001c3 00240040 18190000 00000000 00000000 80008030, jump +9 on p2, runs two delay bundles; in the slot of 0x463's taken jump the second is that jump's first target bundle.
+# AAC 0x1FEA / 0x1FEE (1674, kits 542, 545): 9c85d7b5 20838c00 and 9c85d7d5 20839400 also write s4 <- !p1 / !p2.  Only those words.
+# AAC 0x19F0 (1673, kits 542, 544): 00000019 06a00700 81020000 41e78002 sets p8 in every measured frame; a constant or a compare, OPEN.  Only that word.
+# AAC 0x215 (1672, kits 541, 543): 01766800 61cc0088 .. also writes s11 <- R8 with p all 0; p all 1 OPEN.  Only that word.
+# AAC 0x1FF4 / 0xBA6 (1670, 1671, kit 542): 40800236 00046200 e0250034 writes s4 <- 0x11 (#h[20:5]) and s2 <- 0 (a load or a constant, OPEN); 80000016 17040005 40016000 also steps A11 by 1.  Only those words.
+# AAC 0x145 (1669, kit 541): d8002819 00004502 0003b000 90000000 leaves e5 = R11 + 5 (the output ring's next ready flag), not #5.  Only that word.
+# AAC 0x19CE (1668, kit 541): 4000000e 03748700 writes s7 <- 0, nothing else.  Only that word.
+# AAC 0x13CC / 0x1386 (1667, kit 540): 0x13CC leaves e1 = s7, the value it stores at Y:[e1]; 00040230 40177000 steps e1 by 1.  Only those words.
+# AAC 0x1380 / 0x1382 (1666, kit 538): dc333031 20240305 does s6 <- sat24((s6 + s7) << 6) beside its e1 step; 06e00016 00040002 8c000105 does s7 <- e8 and e4 <- s6[23:8].  Only those words.
+# AAC 0x1A7E (1663, kits 530, 532): 20200010 60449000 does A16 <- #0 and also clears R2.  Only that word.
+# AAC 0x1C1F (1662, kits 527, 529): 43e00019 08010000 00001b24 68580000 does s15 <- A16 and X:[old A1] <- s9 (613), and A1 <- Y:[e4] (0xA04 / 0xD04 in kit 463's frames, independent of A16, A1, A11, R2, s9, e2), not A16.  Only that word.
+# AAC 0x14D1's landing (1660, ck124 / ck125; 1661 INFERRED from pkt_k1): R6 at 0x1314 is 0x1AB2's new e2 (0x109C, then 0x109D on the second pass; x17 has 0x1AB2 write it, placement INFERRED), and the skipped 0x130E bundle sets e1 <- 0x2ED2 (its 0005da4f's #h[20:5]), so 0x1312's st.sel stores s3 at Y:0x2ED2 and Y:0x2E8A keeps 0x1A00.
+# AAC 0x14B8 (1659, k526, pkt_k1): the x16 call 80029e76 01200000 80332600 also sets e1 <- #h[20:5] = 0x14F3 (as 0x142E's 1588, but no Y:[e1] <- s7 store: Y:0 stays 0), so 0x14BB's st.wr stores s6 at Y:0x14F3.  Only that word.
 # AAC 0x1C63 x12 07c00012 22084000 (1598, kits 454-456): p1 <- (A1 != 0x800) (16 A1 values); w1[14] set, field OPEN.  Only that word.
 # AAC 0x1C60 x16 80000136 82140000 40004080 (1594, kit 453): A1 <- A1 + R2 (old), R2 <- 9, e1 <- 9 (ck55, ck58); nothing else, no jump.  Only that word.
 # AAC 0x1C52 (1593, ck56, kit 452): also p2 <- p4 (p4 unchanged).
