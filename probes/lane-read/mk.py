@@ -19,8 +19,11 @@ group.  A bad group is read again at once.
                   every outer, for a host that reads and writes SRAM meanwhile.  Never touched by it:
                   Y:0x1400..0x17FF (0x2203A800..0x2203AFFF) and lane n's rows 0x800..0xBFF
                   (0x22022000 + 0x4000 n, 0x1000 bytes)
-regions x, l0..l3.  inject / inject_a / inject_h: x_d / x_a / x_h with
-one word spoiled after each write (every pass must count it: 160 bad groups).
+  <region>_s      _a with every loaded word stored back where it came from, loads and stores in
+                  turn.  A word read wrong is stored wrong, so it stays bad for the later passes
+                  of that outer and on the second read; a lost store does not show
+regions x, l0..l3.  inject / inject_a / inject_h / inject_s: that kind
+on x with one word spoiled after each write (every pass must count it: 160 bad groups).
 
 Results at Y:0x700, slot k = two halfwords (bits 15:0, 23:8), read 164 bytes:
   0 done (0x5A5)   1 bad groups   2 groups bad again on the second read
@@ -39,7 +42,7 @@ import kitlib as K  # noqa: E402
 
 BASE = {"x": 0x800, "l3": 0x2780, "l0": 0x2A80, "l1": 0x2D80, "l2": 0x3080}
 SIZE, PASSES, STEP = 0x300, 8, 0x5535
-OUTER = {"d": 3000, "f": 1700, "m": 3000, "y": 1900, "j": 2300, "a": 1700, "h": 13000}
+OUTER = {"d": 3000, "f": 1700, "m": 3000, "y": 1900, "j": 2300, "a": 1700, "h": 13000, "s": 7000}
 NOP = "alu s0, s0, s0, #0"
 SLOTS = 41
 COUNT = 0x78  # the slot at Y:0x7F0
@@ -57,7 +60,7 @@ def step(dst, src, fn, r):
 
 
 def put(n, a):
-    return "x02.vs s0, %s, %s, A0, %s, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #%d, #0, #0, R0" % (a, a, a, n)
+    return "x02.vs s0, %s, %s, A0, %s, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #%d, #%d, #0, R0" % (a, a, a, n & 7, n >> 3)
 
 
 def raw(words):
@@ -84,8 +87,12 @@ def busy(a, kind):
     for k in range(1, 9):
         x = (9, "s0", "s0") if k == 1 else (9, "s9", "s%d" % (k - 2)) if k > 2 else ()
         loads.append(load(k, a, *x, mpy=("s%d" % (k - 1 or 8), "s%d" % (k - 2 if k > 2 else 7))))
-    w = ["lde e1, #0x1100", "lde e6, #0x1000"] if kind in "ya" else []
-    for i in range(0, 8, 2):
+    w = ["lde e1, #0x1100", "lde e6, #0x1000"] if kind in "yas" else []
+    if kind == "s":
+        ops = loads[:2] + [x for k in range(1, 7) for x in (put(k, "A7"), loads[k + 1])] + [put(7, "A7"), put(8, "A7")]
+        for i in range(0, 16, 2):
+            w += YLOAD + ["jmp #1, #0, j%d" % i, ops[i], ops[i + 1], NOP, NOP, "j%d: %s" % (i, NOP)] + YSTORE
+    for i in range(0, 8, 2) if kind != "s" else ():
         y = [YLOAD, YSTORE] if kind in "ya" else [[], []]
         if kind in "ja":
             w += y[0] + ["jmp #1, #0, j%d" % i, loads[i], loads[i + 1], NOP, NOP, "j%d: %s" % (i, NOP)] + y[1]
@@ -123,8 +130,8 @@ def source(region, kind, outer, pad, inject=False):
     if inject:
         w += ["lda A3, #%#x" % (base + 0x123), "ldi s1, #0x777", NOP, put(1, "A3")]
     w += ["lda A4, #0"] + [NOP] * (2 + pad)
-    w += ["pass: lda A2, #%#x" % base] + [NOP] * 3
-    g = busy("A2", "a" if kind == "h" else kind) if kind in "myjah" else group("A2", kind == "d")
+    w += ["pass: lda A2, #%#x" % base] + (["lda A7, #%#x" % base] if kind == "s" else []) + [NOP] * 3
+    g = busy("A2", "a" if kind == "h" else kind) if kind in "myjahs" else group("A2", kind == "d")
     w += ["grp: " + g[0]] + g[1:] + CHECK
     w += ["jmp #2, #2, bad", NOP, NOP]
     w += ["cont: pcond p1, R5, A2, #30", NOP, "jmp #3, #1, grp", NOP, NOP]
@@ -168,7 +175,7 @@ def size(body):
 
 def kit(region, kind, outer=None, inject=False):
     outer = outer or OUTER[kind[0]]
-    if kind in "dmyjah":
+    if kind in "dmyjahs":
         return words(source(region, kind, outer, 0, inject))
     want = (2 * int(kind[1]) + 2) % 8
     for pad in range(8):
@@ -201,7 +208,7 @@ def decode(path):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3", "m", "y", "j", "a", "h") for r in BASE]
+    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3", "m", "y", "j", "a", "h", "s") for r in BASE]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (r, k) in enumerate(names, 1):
             K.write(out, "%s_%s" % (r, k), kit(r, k))
@@ -212,6 +219,8 @@ def main(out):
         f.write("%d inject_a one 164\n" % (len(names) + 2))
         K.write(out, "inject_h", kit("x", "h", 20, True))
         f.write("%d inject_h one 164\n" % (len(names) + 3))
+        K.write(out, "inject_s", kit("x", "s", 20, True))
+        f.write("%d inject_s one 164\n" % (len(names) + 4))
 
 
 if __name__ == "__main__":
