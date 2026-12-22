@@ -9950,10 +9950,11 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
     } else if (wordsEq(bundle, &.{ 0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001 })) {
-        // 1645 (kits 504, 505, ck104): 1325's p7 <- i16(R6) > K, 2 <= K < 0x1166 (0, 1, 2, 0x8000,
-        // 0xFFFF give 0; 0x1166, 0x3006 give 1); K = 2 is INFERRED.  s7 <- R6, e4 <- 0x2ED8 are the generic's.
+        // 1645 (kits 504..506, ck104): 1325's p7 <- i16(R6) > K, 0x100 <= K < 0x1000 (0 .. 4, 0x10,
+        // 0x100, 0x8000, 0xFFFF give 0; 0x1000, 0x1165, 0x1166, 0x3006 give 1); K = 0x100 is
+        // INFERRED.  s7 <- R6, e4 <- 0x2ED8 are the generic's.
         const r6: i16 = @bitCast(@as(u16, @truncate(state.r[6])));
-        return .{ .p = 7, .pv = @intFromBool(r6 > 2) };
+        return .{ .p = 7, .pv = @intFromBool(r6 > 0x100) };
     } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
         // 1629, 1630, 1632: 1ABB's p1 <- !p1 (kits 488..490 set it from 0 whatever Y:[e2], e2 or
         // e3; the route's p1 1 came out 0 at ck91).  INFERRED; e1 <- R1 + #0x1096 is the generic's.
@@ -10065,9 +10066,9 @@ fn satShl6_1641(a: u32, b: u32) u32 {
 fn aac1616(state: *State, bundle: []const u32) bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x1C000015, 0x2CE383B8 })) {
-        // 1638 (kit 495): 132B p6 <- !p6, nothing else (frames A / B; p all 0 gave 1, all 1 gave 0,
-        // so !p<k> for another k is not excluded).  INFERRED source.
-        state.p[6] = @intFromBool(state.p[6] == 0);
+        // 1638 (kit 495), 1646 (kit 506): 132B p6 <- !p7, nothing else (single-p rows: only p7 in
+        // gives 0).
+        state.p[6] = @intFromBool(state.p[7] == 0);
     } else if (wordsEq(bundle, &.{ 0x00000036, 0x16664000, 0x6A00202C })) {
         // 1641 (kits 498, 499): 1363 s6 <- (s6 + s5) << 6, saturating (0x7FFFFF seen; the
         // negative clamp is INFERRED), and s5 <- e8; operands read first.
