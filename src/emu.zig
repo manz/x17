@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xD8002819_00004502,
         0x4000000E_03748700,
         0x00040230_40177000,
         0xDC333031_20240305,
@@ -1408,6 +1409,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[7] = 0;
         return;
     }
+    // 1669 (kit 541): AAC 0x145 (d8002819 00004502 0003b000 90000000) leaves e5 = R11 + 5 (0x3010 /
+    // 0x11C0 in kit 463's frames), not #5: with R11 twice the slot, the output ring's next ready
+    // flag (Y:[5 + 2 slot]).  R11 is read before the word.  Only that word.
+    const e5_1669: ?u32 = if (full and wordsEq(bundle, &.{ 0xD8002819, 0x00004502, 0x0003B000, 0x90000000 })) (state.r[11] +% 5) & 0xFFFF else null;
+    defer if (e5_1669) |v| {
+        state.e[5] = @intCast(v);
+    };
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
     // stands.

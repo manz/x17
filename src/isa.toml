@@ -535,6 +535,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1350 / 0x1356 / 0x135D (1653, kit 513): 0x1350 e4 <- R6 + 6 (not e1), s5 <- X:[A4], A12 += 1; 0x1356 s5 <- X:[A12], e4 <- 0x3FF, A4 += 1; 0x135D e4 -= 1, e8 <- old s7[23:8].  Only those words.
 # AAC 0x1AF (1657, kit 520): 41bf928a stores X:[A18] <- s15 (X:0x11C4; A18 unseeded in the kits), nothing else.  0x1BC's X:[A17] <- s14 (X:0x11C3) is the generic's; with p all 1 it leaves the kit (OPEN).  Only that word.
 # AAC 0x46D (1664, kit 533, mk100 .. mk102): a0200017 60300002 80202004 does s1 <- R1 + A16 and A16 <- the same sum (p 0; with p all 1 the next words did not run, OPEN).  Only that word.
+# AAC 0x145 (1669, kit 541): d8002819 00004502 0003b000 90000000 leaves e5 = R11 + 5 (the output ring's next ready flag), not #5.  Only that word.
 # AAC 0x19CE (1668, kit 541): 4000000e 03748700 writes s7 <- 0, nothing else.  Only that word.
 # AAC 0x13CC / 0x1386 (1667, kit 540): 0x13CC leaves e1 = s7, the value it stores at Y:[e1]; 00040230 40177000 steps e1 by 1.  Only those words.
 # AAC 0x1380 / 0x1382 (1666, kit 538): dc333031 20240305 does s6 <- sat24((s6 + s7) << 6) beside its e1 step; 06e00016 00040002 8c000105 does s7 <- e8 and e4 <- s6[23:8].  Only those words.
