@@ -10080,6 +10080,58 @@ test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it
     }
 }
 
+test "AAC 0x516 / 0x520: s3 <- 1, s5 <- e9 beside the count (1688, 1695)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.e[2] = 2;
+    state.e[9] = 0x1090;
+    state.setA(8, 0x280);
+    try emu.executeBundle(gpa, &state, &.{ 0x00600038, 0x80030040, 0x00028048, 0x00000000 });
+    try testing.expectEqualSlices(u32, &.{ 1, 1, 1 }, &.{ @intCast(state.s[3]), state.e[2], state.p[4] });
+    try emu.executeBundle(gpa, &state, &.{ 0x00000003, 0x60180002, 0x18108000, 0x49000008, 0x00004829, 0x201D0000 });
+    try testing.expectEqualSlices(u32, &.{ 0x1090, 0, 0, 0x281 }, &.{ @intCast(state.s[5]), state.e[2], state.p[4], state.readA(8) });
+    try testing.expectEqual(@as(?i32, 6), state.pending_jmp_offset);
+}
+
+test "AAC 0x537 / 0x53D: the pipelined fill's e, A8 and jumps on p3 (1690)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p3| {
+        for ([_]struct { w: [6]u32, e: usize, v: u32, off: i32 }{
+            .{ .w = .{ 0x20950004, 0x60300519, 0x78106000, 0x01200008, 0x00104003, 0x05C00000 }, .e = 2, .v = 0x42A4, .off = 0xC },
+            .{ .w = .{ 0x20002004, 0x6018051B, 0x18106000, 0x83000008, 0x00104005, 0x01C00000 }, .e = 6, .v = 0x3008, .off = 6 },
+        }) |c| {
+            var state = emu.State{};
+            defer state.deinit(gpa);
+            state.r[4] = 0x3004;
+            state.e[5] = 0x1050;
+            state.p[3] = p3;
+            state.setA(8, 0x280);
+            try emu.executeBundle(gpa, &state, &c.w);
+            try testing.expectEqualSlices(u32, &.{ c.v, 0x1050, 0x281 }, &.{ state.e[c.e], state.e[5], state.readA(8) });
+            try testing.expectEqual(@as(?i32, if (p3 == 1) c.off else null), state.pending_jmp_offset);
+        }
+    }
+}
+
+test "AAC 0x514, 0x531, 0x553, 0x560 (1689, 1691, 1693, 1694)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.e[9] = 0x1090;
+    state.r[2] = 0x3002;
+    try emu.executeBundle(gpa, &state, &.{ 0x00000003, 0x00400000, 0x1D800000, 0x10082800, 0x278E0000, 0x00A0C100 });
+    try testing.expectEqual(@as(u32, 0x43C9), state.readA(10));
+    try emu.executeBundle(gpa, &state, &.{ 0x1C0278F4, 0x42000934 });
+    try testing.expectEqual(@as(u32, 0x13C7), state.readA(8));
+    try emu.executeBundle(gpa, &state, &.{ 0x00000002, 0x00000048, 0x00006000, 0x04900000, 0x00007019, 0xC0020800 });
+    try testing.expectEqualSlices(u32, &.{ 0x108F, 0, 1, 0 }, &.{ state.e[2], state.e[9], state.p[3], @intCast(state.s[3]) });
+    state.e[2] = 1;
+    state.p[4] = 1;
+    try emu.executeBundle(gpa, &state, &.{ 0x28000012, 0xA8551535 });
+    try testing.expectEqualSlices(u32, &.{ 0, 0 }, &.{ state.e[2], state.p[4] });
+}
+
 test "AAC 0x4FF clears p3 (1687)" {
     const gpa = testing.allocator;
     var state = emu.State{};

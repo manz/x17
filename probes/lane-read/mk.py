@@ -22,7 +22,10 @@ group.  A bad group is read again at once.
   <region>_s      _a with every loaded word stored back where it came from, loads and stores in
                   turn.  A word read wrong is stored wrong, so it stays bad for the later passes
                   of that outer and on the second read; a lost store does not show
-regions x, l0..l3.  inject / inject_a / inject_h / inject_s: that kind
+  <region>_c      _s, but the complement goes back, two bundles after it is computed, so every word
+                  changes on every pass and the sum stays the same: a lost store shows on the next
+                  pass (not after the last).  The second read of a bad group finds the new words
+regions x, l0..l3.  inject / inject_a / inject_h / inject_s / inject_c: that kind
 on x with one word spoiled after each write (every pass must count it: 160 bad groups).
 
 Results at Y:0x700, slot k = two halfwords (bits 15:0, 23:8), read 164 bytes:
@@ -42,7 +45,7 @@ import kitlib as K  # noqa: E402
 
 BASE = {"x": 0x800, "l3": 0x2780, "l0": 0x2A80, "l1": 0x2D80, "l2": 0x3080}
 SIZE, PASSES, STEP = 0x300, 8, 0x5535
-OUTER = {"d": 3000, "f": 1700, "m": 3000, "y": 1900, "j": 2300, "a": 1700, "h": 13000, "s": 7000}
+OUTER = {"d": 3000, "f": 1700, "m": 3000, "y": 1900, "j": 2300, "a": 1700, "h": 13000, "s": 7000, "c": 5000}
 NOP = "alu s0, s0, s0, #0"
 SLOTS = 41
 COUNT = 0x78  # the slot at Y:0x7F0
@@ -81,18 +84,28 @@ def group(a, dense):
 YLOAD, YSTORE = ["ldy s13, e6"], raw([0x2007C00F, 0x20038000 | 10 << 21])
 
 
+TEMP = {k: 14 if k % 2 else 12 for k in range(1, 9)}
+
+
 def busy(a, kind):
     """group's sum with a multiply in every load, Y traffic (y, a) and taken jumps (j, a) around them."""
     loads = []
     for k in range(1, 9):
         x = (9, "s0", "s0") if k == 1 else (9, "s9", "s%d" % (k - 2)) if k > 2 else ()
         loads.append(load(k, a, *x, mpy=("s%d" % (k - 1 or 8), "s%d" % (k - 2 if k > 2 else 7))))
-    w = ["lde e1, #0x1100", "lde e6, #0x1000"] if kind in "yas" else []
+    w = ["lde e1, #0x1100", "lde e6, #0x1000"] if kind in "yasc" else []
+    if kind == "c":
+        ops = loads[:2]
+        for k in range(1, 9):
+            ops += [loads[k + 1] if k < 7 else NOP] + ([put(TEMP[k - 1], "A7")] if k > 1 else [])
+            ops += ["alu s%d, s11, s%d, #16" % (TEMP[k], k)]
+        ops += [NOP, put(TEMP[8], "A7"), NOP]
     if kind == "s":
         ops = loads[:2] + [x for k in range(1, 7) for x in (put(k, "A7"), loads[k + 1])] + [put(7, "A7"), put(8, "A7")]
-        for i in range(0, 16, 2):
+    if kind in "sc":
+        for i in range(0, len(ops), 2):
             w += YLOAD + ["jmp #1, #0, j%d" % i, ops[i], ops[i + 1], NOP, NOP, "j%d: %s" % (i, NOP)] + YSTORE
-    for i in range(0, 8, 2) if kind != "s" else ():
+    for i in range(0, 8, 2) if kind not in "sc" else ():
         y = [YLOAD, YSTORE] if kind in "ya" else [[], []]
         if kind in "ja":
             w += y[0] + ["jmp #1, #0, j%d" % i, loads[i], loads[i + 1], NOP, NOP, "j%d: %s" % (i, NOP)] + y[1]
@@ -130,8 +143,8 @@ def source(region, kind, outer, pad, inject=False):
     if inject:
         w += ["lda A3, #%#x" % (base + 0x123), "ldi s1, #0x777", NOP, put(1, "A3")]
     w += ["lda A4, #0"] + [NOP] * (2 + pad)
-    w += ["pass: lda A2, #%#x" % base] + (["lda A7, #%#x" % base] if kind == "s" else []) + [NOP] * 3
-    g = busy("A2", "a" if kind == "h" else kind) if kind in "myjahs" else group("A2", kind == "d")
+    w += ["pass: lda A2, #%#x" % base] + (["lda A7, #%#x" % base] if kind in "sc" else []) + (["ldi s11, #-1"] if kind == "c" else []) + [NOP] * 3
+    g = busy("A2", "a" if kind == "h" else kind) if kind in "myjahsc" else group("A2", kind == "d")
     w += ["grp: " + g[0]] + g[1:] + CHECK
     w += ["jmp #2, #2, bad", NOP, NOP]
     w += ["cont: pcond p1, R5, A2, #30", NOP, "jmp #3, #1, grp", NOP, NOP]
@@ -175,7 +188,7 @@ def size(body):
 
 def kit(region, kind, outer=None, inject=False):
     outer = outer or OUTER[kind[0]]
-    if kind in "dmyjahs":
+    if kind in "dmyjahsc":
         return words(source(region, kind, outer, 0, inject))
     want = (2 * int(kind[1]) + 2) % 8
     for pad in range(8):
@@ -202,13 +215,17 @@ def decode(path):
                 a = (e[2] & 0xFFFF) - 8 + k
                 i = a - base
                 want = (i // 2) * STEP ^ (0xFFFFFF if i & 1 else 0)
-                if e[3 + k] != want or e[11 + k] != want:
+                flips = f[0].split("_")[1][:1] == "c" or f[0] == "inject_c"
+                if flips and e[1] & 1:
+                    want ^= 0xFFFFFF
+                after = want ^ 0xFFFFFF if flips else want
+                if e[3 + k] != want or e[11 + k] != after:
                     print("   outer %d pass %d X:0x%04X want %06x read %06x again %06x" % (e[0], e[1], a, want, e[3 + k], e[11 + k]))
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3", "m", "y", "j", "a", "h", "s") for r in BASE]
+    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3", "m", "y", "j", "a", "h", "s", "c") for r in BASE]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (r, k) in enumerate(names, 1):
             K.write(out, "%s_%s" % (r, k), kit(r, k))
@@ -221,6 +238,8 @@ def main(out):
         f.write("%d inject_h one 164\n" % (len(names) + 3))
         K.write(out, "inject_s", kit("x", "s", 20, True))
         f.write("%d inject_s one 164\n" % (len(names) + 4))
+        K.write(out, "inject_c", kit("x", "c", 20, True))
+        f.write("%d inject_c one 164\n" % (len(names) + 5))
 
 
 if __name__ == "__main__":

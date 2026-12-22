@@ -1065,6 +1065,11 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x28000012_A8551535,
+        0x00000003_00400000,
+        0x42000019_00060614,
+        0x00000002_00000048,
+        0x1C0278F4_42000934,
         0x000001D6_90904000,
         0x00000419_53304000,
         0x9C85D7D5_20839400,
@@ -1444,6 +1449,44 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1687 (kit 559): AAC 0x4FF's 000001d6 90904000 600021ac also clears p3 (frames A and B, p all 1).
     defer if (full and wordsEq(bundle, &.{ 0x000001D6, 0x90904000, 0x600021AC })) {
         state.p[3] = 0;
+    };
+    // 1689 (kit 560): AAC 0x514's 1c0278f4 42000934 also writes A8 <- #head[20:5] = 0x13C7.
+    defer if (full and wordsEq(bundle, &.{ 0x1C0278F4, 0x42000934 })) {
+        state.setA(8, 0x13C7);
+    };
+    // 1691 (kit 560): AAC 0x531's 00000002 00000048 00006000 04900000 00007019 c0020800 also writes
+    // e2 <- e9 - 1, p3 <- (that > 0, signed 16) and e9 <- 0, and its s3 is 0 (x17's X word read
+    // 0xE00000 there).  Only that word.
+    const e9_1691: ?u32 = if (full and wordsEq(bundle, &.{ 0x00000002, 0x00000048, 0x00006000, 0x04900000, 0x00007019, 0xC0020800 })) (state.e[9] -% 1) & 0xFFFF else null;
+    defer if (e9_1691) |v| {
+        state.e[2] = v;
+        state.e[9] = 0;
+        state.p[3] = @intFromBool(sx16(v) > 0);
+        state.s[3] = 0;
+    };
+    // 1692 (kits 560, 561): AAC 0x54F's 42000019 00060614 0a6a2000 21d60000 also writes p3: 0 in
+    // both frames, with s, e or R all zero and through the whole grouping loop, 1 with every A zero.
+    // Which A it tests is OPEN: that case is refused.
+    if (full and wordsEq(bundle, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 })) {
+        for (1..16) |k| {
+            if (state.readA(k) & 0xFFFF != 0) break;
+        } else return RunError.UnknownForm;
+    }
+    defer if (full and wordsEq(bundle, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 })) {
+        state.p[3] = 0;
+    };
+    // 1693 (kit 560): AAC 0x553's 00000003 00400000 1d800000 10082800 278e0000 00a0c100 also writes
+    // A10 <- R2 + 0x13C7 (w4[31:17]; 0x3002 gave 0x43C9), R2 read before the word.
+    const a10_1693: ?u32 = if (full and wordsEq(bundle, &.{ 0x00000003, 0x00400000, 0x1D800000, 0x10082800, 0x278E0000, 0x00A0C100 })) (state.r[2] +% 0x13C7) & 0xFFFF else null;
+    defer if (a10_1693) |v| {
+        state.setA(10, v);
+    };
+    // 1694 (kit 560): AAC 0x560's 28000012 a8551535 also counts e2 <- e2 - 1, p4 <- (new e2 > 0),
+    // as 0x55C does.  Only that word.
+    const e2_1694: ?u32 = if (full and wordsEq(bundle, &.{ 0x28000012, 0xA8551535 })) (state.e[2] -% 1) & 0xFFFF else null;
+    defer if (e2_1694) |v| {
+        state.e[2] = v;
+        state.p[4] = @intFromBool(sx16(v) > 0);
     };
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
@@ -3707,6 +3750,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             state.s[8] = 0;
             return;
         }
+        // 1688 (kit 560): AAC 0x516's 00600038 80030040 00028048 00000000: s3 <- #1 (head), e2 <-
+        // e2 - 1, p4 <- (new e2 > 0, signed 16).  Only that word.
+        if (wordsEq(bundle, &.{ 0x00600038, 0x80030040, 0x00028048, 0x00000000 })) {
+            state.s[3] = 1;
+            state.e[2] = (state.e[2] -% 1) & 0xFFFF;
+            state.p[4] = @intFromBool(sx16(state.e[2]) > 0);
+            return;
+        }
         // 1054: 8e000018 42250831 28110635 ec0781d2, any p: s2 <- s4, s8 <- 0,
         // e2 <- e6 + 1, e6 <- e3 - 1, A3 <- A15 + 1, operands read first.  Only that word.
         if (head == 0x8E000018 and bundle[1] == 0x42250831 and bundle[2] == 0x28110635 and bundle[3] == 0xEC0781D2) {
@@ -3894,6 +3945,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.e[9] = (state.e[2] +% state.r[6]) & 0xFFFF;
         state.setA(6, (state.a[6] +% 1) & 0xFFFF);
         state.s[2] = 0;
+        return;
+    }
+    // 1695 (kit 560): AAC 0x520's 00000003 60180002 18108000 49000008 00004829 201d0000 is 0x526's
+    // word with the jump at + 6 (0x51A's is + 0xC) and s5 <- e9 beside it.  Only that word.
+    if (wordsEq(bundle, &.{ 0x00000003, 0x60180002, 0x18108000, 0x49000008, 0x00004829, 0x201D0000 })) {
+        const e9 = state.e[9];
+        try executeBundle(gpa, state, &.{ 0x00000003, 0x60180002, 0x18108000, 0x01000008, 0x00004001, 0x001D0000 });
+        state.s[5] = @intCast(sx16To24(e9));
         return;
     }
     if (low5 == 0x03 and bundle.len >= 6) {
@@ -4840,6 +4899,7 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const yd: u32 = (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF;
     const r_y_pre: u32 = state.r[(head >> 27) & 0xF];
     const e_ctr_src: u32 = state.e[(w3 >> 23) & 0xF];
+    const p3_pre = state.p[3];
     const dest_r: u32 = (w3 >> 19) & 0xF;
     const r_val: u32 = if (dest_r == 0) 0 else switch (rsel) {
         // fact 522: w5[30] = 1 in mode w1[13:11] = 4 routes the low half of
@@ -4910,13 +4970,24 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         const pd: u32 = (w2 >> 13) & 0xF;
         if (pd != 0) state.p[pd] = @intFromBool(sx16(e_new) > 0);
     }
+    // 1690 (kit 560): AAC 0x537's 20950004 60300519 78106000 01200008 00104003 05c00000 and 0x53D's
+    // 20002004 6018051b 18106000 83000008 00104005 01c00000, with 0x543 a pipelined fill: both step
+    // the store's A8 by 1, jump q + w1[23:18] (0xC / 6) after two slots with the counter's p3 set
+    // before the word, and their R + # goes to e<{w1[2:0], h[31]}> (e2 / e6; 1353's e4 fits), not
+    // e<w5[27:24]>.  Only those words.
+    const w537 = wordsEq(bundle, &.{ 0x20950004, 0x60300519, 0x78106000, 0x01200008, 0x00104003, 0x05C00000 });
+    const w53d = wordsEq(bundle, &.{ 0x20002004, 0x6018051B, 0x18106000, 0x83000008, 0x00104005, 0x01C00000 });
+    if (w537 or w53d) {
+        state.setA(8, (x_addr +% 1) & 0xFFFF);
+        if (p3_pre != 0) state.pending_jmp_offset = if (w537) 0xC else 6;
+    }
     // 1526 (ck10, mk375): off the 940 jump form, w1[10:7] = 10 / 11 writes e<w5[27:24]> <-
     // R<head[30:27]> +/- #head[26:11] (1361's e2 <- R2 - 8; AAC 0xBDD's e3 <- R1 - 9: 0x2FF8,
     // 0x1108, 0x10B1 on the route), both with w1[13:11] = 0.  The field is INFERRED from those
     // two words: 0x506 (a 940 jump word) and 0x18D0 (1394, w1[13:11] = 4, w5[27:24] = 1) wrote no
     // e there; 1353's jump word has its own row above.
     const fn_e = (w1 >> 7) & 0xF;
-    const e_slot: u32 = (w5 >> 24) & 0xF;
+    const e_slot: u32 = if (w537 or w53d) ((w1 & 7) << 1) | (head >> 31) else (w5 >> 24) & 0xF;
     if (w2 >> 27 != 0b00010 and (w1 >> 11) & 7 == 0 and (fn_e == 10 or fn_e == 11) and e_slot != 0) {
         const i: u32 = (head >> 11) & 0xFFFF;
         state.e[e_slot] = (if (fn_e == 10) r_y_pre +% i else r_y_pre -% i) & 0xFFFF;
