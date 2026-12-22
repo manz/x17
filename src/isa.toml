@@ -535,6 +535,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # AAC 0x1350 / 0x1356 / 0x135D (1653, kit 513): 0x1350 e4 <- R6 + 6 (not e1), s5 <- X:[A4], A12 += 1; 0x1356 s5 <- X:[A12], e4 <- 0x3FF, A4 += 1; 0x135D e4 -= 1, e8 <- old s7[23:8].  Only those words.
 # AAC 0x1AF (1657, kit 520): 41bf928a stores X:[A18] <- s15 (X:0x11C4; A18 unseeded in the kits), nothing else.  0x1BC's X:[A17] <- s14 (X:0x11C3) is the generic's; with p all 1 it leaves the kit (OPEN).  Only that word.
 # AAC 0x46D (1664, kit 533, mk100 .. mk102): a0200017 60300002 80202004 does s1 <- R1 + A16 and A16 <- the same sum (p 0; with p all 1 the next words did not run, OPEN).  Only that word.
+# AAC 0x1380 / 0x1382 (1666, kit 538): dc333031 20240305 does s6 <- sat24((s6 + s7) << 6) beside its e1 step; 06e00016 00040002 8c000105 does s7 <- e8 and e4 <- s6[23:8].  Only those words.
 # AAC 0x1A7E (1663, kits 530, 532): 20200010 60449000 does A16 <- #0 and also clears R2.  Only that word.
 # AAC 0x1C1F (1662, kits 527, 529): 43e00019 08010000 00001b24 68580000 does s15 <- A16 and X:[old A1] <- s9 (613), and A1 <- Y:[e4] (0xA04 / 0xD04 in kit 463's frames, independent of A16, A1, A11, R2, s9, e2), not A16.  Only that word.
 # AAC 0x14D1's landing (1660, ck124 / ck125; 1661 INFERRED from pkt_k1): R6 at 0x1314 is 0x1AB2's new e2 (0x109C, then 0x109D on the second pass; x17 has 0x1AB2 write it, placement INFERRED), and the skipped 0x130E bundle sets e1 <- 0x2ED2 (its 0005da4f's #h[20:5]), so 0x1312's st.sel stores s3 at Y:0x2ED2 and Y:0x2E8A keeps 0x1A00.

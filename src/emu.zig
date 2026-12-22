@@ -1074,6 +1074,8 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xDC333031_20240305,
+        0x06E00016_00040002,
         0x20200010_60449000,
         0x43E00019_08010000,
         0xC0142430_40172109,
@@ -1373,6 +1375,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const r1663 = full and wordsEq(bundle, &.{ 0x20200010, 0x60449000 });
     defer if (r1663) {
         state.r[2] = 0;
+    };
+    // 1666 (kit 538, mk108): AAC 0x1380 (dc333031 20240305) s6 <- sat24((s6 + s7) << 6), 0x1363's
+    // form, over the generic's unshifted sum; its e1 step is the generic's.  0x1382 (06e00016
+    // 00040002 8c000105) also writes e4 <- s6[23:8] beside the generic's s7 <- e8.  Only those words.
+    const s6_1666: ?u32 = if (full and wordsEq(bundle, &.{ 0xDC333031, 0x20240305 })) satShl6_1641(state.s[6], state.s[7]) else null;
+    defer if (s6_1666) |v| {
+        state.s[6] = v;
+    };
+    const e4_1666: ?u32 = if (full and wordsEq(bundle, &.{ 0x06E00016, 0x00040002, 0x8C000105 })) (state.s[6] >> 8) & 0xFFFF else null;
+    defer if (e4_1666) |v| {
+        state.e[4] = @intCast(v);
     };
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
