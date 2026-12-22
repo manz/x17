@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00C00056_08046002,
         0x1C000015_2CE383B8,
         0x00000003_00000002,
         0x40429E6F_20438064,
@@ -10035,6 +10036,10 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // 1638 (kit 495): 132B p6 <- !p6, nothing else (frames A / B; p all 0 gave 1, all 1 gave 0,
         // so !p<k> for another k is not excluded).  INFERRED source.
         state.p[6] = @intFromBool(state.p[6] == 0);
+    } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
+        // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
+        state.s[6] = 2;
+        incA1613(state, 4);
     } else if (wordsEq(bundle, &.{ 0x80000019, 0xFFE80002, 0x80C80000, 0xC0050003 })) {
         // 1632 (kit 490), 1635 (ck97): 14C7 A4 <- A10 + 1, and an x03-style jr on p7 to
         // q + sx11(w1[28:18]) = q - 6 = 0x14C1 (1619's field): the route's e8 loop.  Kit 490's p-all-1
