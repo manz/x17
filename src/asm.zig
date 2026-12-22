@@ -17,7 +17,7 @@
 //! Errors are `Diagnostic`s: code, span, expected/found message, hint,
 //! printed as a rust-style caret block.
 //!
-//! `.include` and macros expand before pass 1 (expand.zig).
+//! `.include`, macros and `.if` expand before pass 1 (expand.zig).
 //!
 //! Placement and images (`assembleProgram`, image.zig): `.pass init` /
 //! `.pass decoder [, ROW]` open a program at row 0 / row 0x40 (or ROW), `.org row` moves
@@ -85,6 +85,7 @@ pub const ErrorCode = enum {
     e0030_bad_placement,
     e0031_data_range,
     e0032_bad_map,
+    e0033_bad_conditional,
 
     pub fn text(c: ErrorCode) []const u8 {
         return switch (c) {
@@ -120,6 +121,7 @@ pub const ErrorCode = enum {
             .e0030_bad_placement => "E0030",
             .e0031_data_range => "E0031",
             .e0032_bad_map => "E0032",
+            .e0033_bad_conditional => "E0033",
         };
     }
 };
@@ -1949,6 +1951,21 @@ fn expectEnd(lex: *Lexer) ?Diagnostic {
     return d;
 }
 
+pub const ConstResult = union(enum) { ok: i64, err: Diagnostic };
+
+/// The constant expression that fills `raw` from byte `at` to its comment, for the
+/// expander: every symbol must already be in `symbols`.
+pub fn evalConst(raw: []const u8, at: usize, symbols: *const SymbolTable) ConstResult {
+    var lex = Lexer{ .src = raw, .i = at };
+    const env: Env = .{ .symbols = symbols };
+    const val = switch (parseExpr(&lex, &env)) {
+        .ok => |v| v,
+        .err => |r| return .{ .err = r.err },
+    };
+    if (expectEnd(&lex)) |d| return .{ .err = d };
+    return .{ .ok = val.v };
+}
+
 fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTable, env: *const Env) !LineResult {
     if (std.mem.eql(u8, dir.text, ".const")) {
         const name = switch (nextTok(lex)) {
@@ -2041,7 +2058,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
     var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(dir) };
     var buf: [96]u8 = undefined;
     d.setMsg(std.fmt.bufPrint(&buf, "unknown directive '{s}'", .{dir.text}) catch buf[0..0]);
-    d.setHint("directives: .const, .assert, .org, .mode, .map, .pass, .xdata, .ydata, .param");
+    d.setHint("directives: .const, .assert, .if, .org, .mode, .map, .pass, .xdata, .ydata, .param");
     return .{ .err = d };
 }
 

@@ -54,7 +54,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
 ## Status
 
 - `x17 asm`: two-pass assembler, labels, `.const`, constant expressions,
-  branch targets, `.assert`, `.include`, macros (ASSEMBLY.md).
+  branch targets, `.assert`, `.include`, macros, `.if` (ASSEMBLY.md).
   `examples/labels.sm`, `examples/macros.sm`.
 - `x17 image`: init passes, the decoder at row 0x40, per-pass X/Y data and
   the parameter block, written as one image file plus a JSON debug sidecar
