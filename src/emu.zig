@@ -1035,15 +1035,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     }
 }
 
-/// 1400, 1401: true when every p in `ps` is set, false when none is, null for a mix.
-fn pAllOrNone(state: *const State, ps: []const u4) ?bool {
-    var n: usize = 0;
-    for (ps) |k| n += @intFromBool(state.p[k] != 0);
-    if (n == ps.len) return true;
-    if (n == 0) return false;
-    return null;
-}
-
 /// The word-exact rules key on a bundle's first word (and second, where they fix one): a bundle
 /// no rule names runs executeSlotsImpl's lean instance, its `full and` rules compiled out (same
 /// result, those rules being false for it).  A new word-exact rule guards its condition with
@@ -1918,25 +1909,19 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[3] = v;
         return;
     }
-    // 1400 (mk179): AAC 0x9C4's x03 (00000003 06000000 10000000 28200000 00000000 00224000)
-    // also jumps to q + 0x180 after two slots on a p that is clear: p all clear took it, p all set
-    // and the program's p (p1..p4, p6, p8..p10, p12..p14 set) did not.  Which of those p is OPEN:
-    // a mix of them is refused.  Its load runs as before.  mk301: p6 clear and p7 set (packet 1's p)
-    // left it untaken too, so p6 / p7 are not the one.
+    // 1400, 1681 (mk179, kit 557): AAC 0x9C4's x03 (00000003 06000000 10000000 28200000 00000000
+    // 00224000) also jumps to q + 0x180 after two slots when p<w5[17:14]> = p9 is clear, as x03CondJump's
+    // rows do; no other p enters.  Its load runs as before.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x00000003, 0x06000000, 0x10000000, 0x28200000, 0x00000000, 0x00224000 }))) {
-        const set = pAllOrNone(state, &.{ 1, 2, 3, 4, 8, 9, 10, 12, 13, 14 }) orelse return RunError.UnknownForm;
-        if (!set) state.pending_jmp_offset = 0x180;
+        if (state.p[9] == 0) state.pending_jmp_offset = 0x180;
     }
-    // 1401 (mk180): AAC 0x9D4's 00e02ff8 48010004 41900001 00000200 writes s7 <- e5 and A8 <-
-    // 0x17F (head[13:5]), every other s / e / R / A / p kept, and jumps to q + 0x32 after two
-    // slots on a p set in the program's pattern (p1..p4, p6, p8, p10, p12..p14): p all set and
-    // the program's p took it, p all clear did not.  Which p is OPEN: a mix is refused.  mk302:
-    // packet 1's p (p6 clear, p7 set) took it too, so p6 / p7 are not the one.
+    // 1401, 1682 (mk180, kit 557): AAC 0x9D4's 00e02ff8 48010004 41900001 00000200 writes s7 <- e5
+    // and A8 <- 0x17F (head[13:5]), every other s / e / R / A / p kept, and jumps to q + 0x32 after
+    // two slots when p4 is set; no other p enters.
     if (full and (wordsEq(bundle, &.{ 0x00E02FF8, 0x48010004, 0x41900001, 0x00000200 }))) {
-        const set = pAllOrNone(state, &.{ 1, 2, 3, 4, 8, 10, 12, 13, 14 }) orelse return RunError.UnknownForm;
         state.s[7] = state.e[5];
         state.setA(8, (bundle[0] >> 5) & 0x1FF);
-        if (set) state.pending_jmp_offset = 0x32;
+        if (state.p[4] != 0) state.pending_jmp_offset = 0x32;
         return;
     }
     // 1402, 1679 (mk181, mk182, kits 553, 554): AAC 0xA16's x03 (00000003 00300120 78012000
@@ -14663,7 +14648,7 @@ test "00000016 01181848 80012800 jumps to q + 0x94 on p9 (AAC 0x92A, 1399)" {
     try testing.expectEqual(@as(?i32, 0x94), state.pending_jmp_offset);
 }
 
-test "AAC 0x9C4's x03 jumps q + 0x180 with its p clear, refuses a mix (1400)" {
+test "AAC 0x9C4's x03 jumps q + 0x180 on p9 clear (1400, 1681)" {
     const w = [_]u32{ 0x00000003, 0x06000000, 0x10000000, 0x28200000, 0x00000000, 0x00224000 };
     var clear = State{};
     defer clear.deinit(testing.allocator);
@@ -14674,13 +14659,16 @@ test "AAC 0x9C4's x03 jumps q + 0x180 with its p clear, refuses a mix (1400)" {
     for ([_]u4{ 1, 2, 3, 4, 6, 8, 9, 10, 12, 13, 14 }) |k| set.p[k] = 1;
     try executeBundle(testing.allocator, &set, &w);
     try testing.expectEqual(@as(?i32, null), set.pending_jmp_offset);
-    var mix = State{};
-    defer mix.deinit(testing.allocator);
-    mix.p[1] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &mix, &w));
+    for (1..16) |k| {
+        var one = State{};
+        defer one.deinit(testing.allocator);
+        one.p[k] = 1;
+        try executeBundle(testing.allocator, &one, &w);
+        try testing.expectEqual(@as(?i32, if (k == 9) null else 0x180), one.pending_jmp_offset);
+    }
 }
 
-test "AAC 0x9D4's word: s7 <- e5, A8 <- 0x17F, jumps q + 0x32 with its p set (1401)" {
+test "AAC 0x9D4's word: s7 <- e5, A8 <- 0x17F, jumps q + 0x32 on p4 set (1401, 1682)" {
     const w = [_]u32{ 0x00E02FF8, 0x48010004, 0x41900001, 0x00000200 };
     var state = State{};
     defer state.deinit(testing.allocator);
@@ -14694,6 +14682,13 @@ test "AAC 0x9D4's word: s7 <- e5, A8 <- 0x17F, jumps q + 0x32 with its p set (14
     defer clear.deinit(testing.allocator);
     try executeBundle(testing.allocator, &clear, &w);
     try testing.expectEqual(@as(?i32, null), clear.pending_jmp_offset);
+    for (1..16) |k| {
+        var one = State{};
+        defer one.deinit(testing.allocator);
+        one.p[k] = 1;
+        try executeBundle(testing.allocator, &one, &w);
+        try testing.expectEqual(@as(?i32, if (k == 4) 0x32 else null), one.pending_jmp_offset);
+    }
 }
 
 test "AAC 0xA16's x03 crosses e3 / e4, clears s6, sets p9 (1402)" {
