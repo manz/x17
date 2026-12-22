@@ -1072,6 +1072,23 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00004002_00000000,
+        0x0D118063_00000000,
+        0x4F0281D5_A1600301,
+        0x98001004_00000501,
+        0x409DD001_0002A502,
+        0x00041110_40173000,
+        0x00000010_A0663220,
+        0x98A54E13_23AC7B02,
+        0x84200019_08028838,
+        0x000001C2_00000038,
+        0x05380179_00000180,
+        0x22E18137_224AA500,
+        0x20000017_224AA500,
+        0x00000002_0000A0B8,
+        0x00000162_0000A0B8,
+        0x9C000019_23040111,
+        0x1C200016_00E55000,
         0xA0955417_68202506,
         0xB0000417_0C033B06,
         0x00982450_80E04000,
@@ -1731,6 +1748,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return pre.apply(state);
     };
     defer if (pre1722) |pre| pre.apply(state);
+    // 1730: AAC 0x835 .. 0xAF6.
+    const pre1730 = if (full) Pre1730.read(state, bundle) else null;
+    defer if (pre1730) |pre| pre.apply(state);
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
     // frame: OPEN.  Only that word.
@@ -2249,11 +2269,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (!wordsEq(bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) return RunError.UnknownForm;
     }
     // 1413 (mk196): AAC 0x9D9's 9c000016 00850003 feb50007 (0x9D4's second delay bundle) stores
-    // Y:[e5] <- s7 and writes e8 <- s15, nothing else in the watched Y written.  A7 <- 0 (x17's
-    // earlier reading) was not in the readout and is dropped.  Only that word.
+    // Y:[e5] <- s7 and writes e8 <- s15, nothing else in the watched Y written.  1732 (kit 587): A7
+    // <- s15 too.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x9C000016, 0x00850003, 0xFEB50007 }))) {
         state.putY(gpa, state.e[5], state.s[7] & 0xFFFF) catch return RunError.OutOfMemory;
         state.e[8] = state.s[15] & 0xFFFF;
+        state.setA(7, state.e[8]);
         return;
     }
     // 1414 (mk197), 1429 (mk217): AAC 0xAA4's a2000010 be07636d (x17 read bcc #0xe, #0x16d) does
@@ -2267,12 +2288,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.p[1] = @intFromBool(e11 > 0);
         return;
     }
-    // 1416 (mk199, mk200): AAC 0xAF0's 70848017 43000140 41fb4644 writes R2 <- 0xEF60 and A9 <- old
-    // R2 + 0x270 (R2 0x3002 / 0x1234 / 0), and on p2 alone jumps to q - 0x13 after its two slots
+    // 1416 (mk199, mk200): AAC 0xAF0's 70848017 43000140 41fb4644 writes R2 <- -e10 and A9 <- old
+    // R2 + A7 (R2 0x3002 / 0x1234 / 0 at e10 0x10A0, A7 0x270; 0xAD0 negates e7 the same way), and on p2 alone jumps to q - 0x13 after its two slots
     // (ladder: s9 0xB, s3 / s4 set); the other p fall through.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x70848017, 0x43000140, 0x41FB4644 }))) {
-        state.setA(9, (state.r[2] +% 0x270) & 0xFFFF);
-        state.r[2] = 0xEF60;
+        state.setA(9, (state.r[2] +% state.readA(7)) & 0xFFFF);
+        state.r[2] = (0 -% state.e[10]) & 0xFFFF;
         if (state.p[2] != 0) state.pending_jmp_offset = -0x13;
         return;
     }
@@ -2284,7 +2305,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.r[2] = s1 & 0xFFFF;
         state.e[10] = s1 & 0xFFFF;
         state.setA(3, state.readA(1));
-        state.p[2] = 1;
+        // 1732 (kit 587): e12 counts down, p2 <- the new e12 > 0 signed.
+        state.e[12] = (state.e[12] -% 1) & 0xFFFF;
+        state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
         return;
     }
     // 1408 (mk187): AAC 0xA13's 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5]
@@ -8501,7 +8524,9 @@ fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 1272, 1320, 1559 (kit 411): with no x, no R dest and fn 0, e<S[8:5]> <- e - 1 (0xF45's
     // 00600310 a007b1a0: e13; 1272's e1, 1320's e11), and p<S[12:9]> <- (new e > 0, s16)
     // (0xF45: p8 1 from p all 0 with e13 0x10CF / 0x99F).  The p test at 0 and below is OPEN.
-    if (fn_op == 0 and x_idx == 0 and dest_r == 0 and (s1 >> 5) & 0xF != 0) {
+    // 1731 (kit 586): beside an R dest too (AAC 0xA9E's 00000010 a0663220: R3 <- 0, p9 on e1).
+    if (fn_op == 0 and x_idx == 0 and (s1 >> 5) & 0xF != 0) {
+        if (dest_r != 0) state.r[dest_r] = 0;
         const ei: u32 = (s1 >> 5) & 0xF;
         state.e[ei] = (state.e[ei] -% 1) & 0xFFFF;
         const pd: u32 = (s1 >> 9) & 0xF;
@@ -8528,7 +8553,10 @@ fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         const a_val: u32 = if (a_idx == 0) 0 else state.s[a_idx];
         const b_val: u32 = if (b_idx == 0) 0 else state.s[b_idx];
         const op = ALU05[code];
-        state.s[alu_dest] = alu05Eval(op, sx24(a_val), sx24(b_val));
+        // 1733 (kit 592): op 0x11 at m 2 # 7 negates on p2 clear alone, else copies (AAC 0xADD's
+        // 09390231 s2, 0xB01's 09398231 s3).
+        const keep = head & 0x03F807E0 == 0x01380220 and state.p[2] != 0;
+        state.s[alu_dest] = if (keep) b_val else alu05Eval(op, sx24(a_val), sx24(b_val));
     }
 
     // AGU half.  dest_R == 0 AND dest_e == 0 means noop.
@@ -12736,6 +12764,108 @@ const Pre1719 = struct {
     }
 };
 
+/// 1730 (kit 586): AAC 0x835 .. 0xAF6: what they write beside the generic, or in its place.
+const words1730 = [_][]const u32{
+    &.{ 0x98001004, 0x00000501, 0x00100000, 0x20000000, 0x0000082A, 0x32060000 }, // 1: 0x835
+    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 2: 0x849
+    &.{ 0x00041110, 0x40173000 }, // 3: 0x85E
+    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 4: 0xAF3
+    &.{ 0x98A54E13, 0x23AC7B02 }, // 5: 0xABC
+    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 6: 0xAC2
+    &.{ 0x000001C2, 0x00000038, 0x01460000, 0x03900001, 0x04000006, 0x800209C0 }, // 7: 0xACA
+    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 8: 0xAD0
+    &.{ 0x22E18137, 0x224AA500, 0xCA204401 }, // 9: 0xAD4
+    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 10: 0xAF3
+    &.{ 0x00000002, 0x0000A0B8, 0x0002042C, 0x00000001, 0x00122808, 0x00404A00 }, // 11: 0xAD7
+    &.{ 0x00000162, 0x0000A0B8, 0x0002444C, 0x00000001, 0x04122808, 0x00404A9C }, // 12: 0xAF6
+    &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 }, // 13: 0xADF
+    &.{ 0x1C200016, 0x00E55000, 0xE2182300 }, // 14: 0xAE3
+    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E4A0000, 0x00000100 }, // 15: 0x178E
+    &.{ 0x4F0281D5, 0xA1600301 }, // 16: 0x1794
+    &.{ 0x00004002, 0x00000000, 0x00002000, 0x20000000, 0x00008818, 0x00001000 }, // 17: 0x83B
+};
+
+const Pre1730 = struct {
+    k: usize,
+    s1: u32,
+    s2: u32,
+    s3: u32,
+    e: [16]u32,
+    r: [16]u32,
+    a: [10]u32,
+    y4: u32,
+    y7: u32,
+    x: [4]u32,
+    x5: u32,
+
+    fn read(state: *const State, bundle: []const u32) ?Pre1730 {
+        const k = inline for (words1730, 1..) |w, i| {
+            if (wordsEq(bundle, w)) break i;
+        } else return null;
+        var a: [10]u32 = undefined;
+        for (&a, 0..) |*v, i| v.* = state.readA(@as(u32, @intCast(i))) & 0xFFFF;
+        var x: [4]u32 = undefined;
+        for (&x, a[0..4]) |*v, at| v.* = (state.getX(at) orelse 0) & M24;
+        return .{ .k = k, .s1 = state.s[1], .s2 = state.s[2], .s3 = state.s[3], .e = state.e, .r = state.r, .a = a, .x = x, .x5 = (state.getX(a[5]) orelse 0) & M24, .y4 = (state.getY(state.e[4]) orelse 0) & 0xFFFF, .y7 = (state.getY(state.e[7]) orelse 0) & 0xFFFF };
+    }
+
+    fn apply(pre: Pre1730, state: *State) void {
+        switch (pre.k) {
+            1 => {
+                state.e[2] = pre.e[2];
+                state.e[3] = pre.y4;
+                state.e[4] = (pre.r[3] +% 2) & 0xFFFF;
+                state.setA(8, pre.y4);
+            },
+            2 => {
+                state.e[4] = (pre.r[8] +% 0x13BA) & 0xFFFF;
+                state.p[2] = 0;
+            },
+            3 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
+            5 => state.setA(5, pre.a[6]),
+            6 => {
+                state.s[1] = pre.x[2];
+                state.e[7] = pre.y7;
+                state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
+            },
+            7 => {
+                state.e[7] = pre.s1 & 0xFFFF;
+                state.e[12] = (pre.e[7] -% 1) & 0xFFFF;
+            },
+            8 => {
+                state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
+                state.p[2] = 1;
+            },
+            4, 9, 10 => state.setA(9, (pre.r[2] +% pre.a[5] +% pre.a[8]) & 0xFFFF),
+            11 => state.e[7] = pre.r[1] & 0xFFFF,
+            12 => {
+                state.e[7] = pre.r[1] & 0xFFFF;
+                state.p[2] = 1;
+            },
+            13 => {
+                state.s[1] = (pre.s2 << 1) & M24;
+                state.setA(3, pre.a[2]);
+            },
+            14 => {
+                state.s[1] = pre.x[3];
+                state.e[14] = pre.s1 & 0xFFFF;
+            },
+            // Kit 587.  The table at X:0x1725 is indexed by A5.
+            15 => {
+                state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
+                state.setA(5, (pre.a[5] +% 0x1725) & 0xFFFF);
+            },
+            16 => {
+                state.s[5] = (0 -% pre.s3) & M24;
+                state.s[6] = pre.x5;
+            },
+            // Kits 589, 592: p1 is Y:[e4] even (0, 2, 8 give 1; 1, 3, 9, 0x7FFF, 0xFFFF give 0).
+            17 => state.p[1] = @intFromBool(pre.y4 & 1 == 0),
+            else => unreachable,
+        }
+    }
+};
+
 /// 1722 (kits 580 to 583): the group loop, AAC 0x6B4 .. 0x7B7, and 0x8D5 and 0x924, as 1719.  From
 /// 0x6D6 on the generic does not run.
 const words1722 = [_][]const u32{
@@ -16171,10 +16301,12 @@ test "AAC 0xA93: e9 <- 0x3FE, A1 <- A12 (1417, 1518)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "AAC 0xAF0: R2 <- 0xEF60, A9 <- R2 + 0x270, jump back on p2 (1416, mk200)" {
+test "AAC 0xAF0: R2 <- -e10, A9 <- R2 + A7, jump back on p2 (1416, mk200)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.r[2] = 0x1234;
+    state.e[10] = 0x10A0;
+    state.setA(7, 0x270);
     try executeBundle(testing.allocator, &state, &.{ 0x70848017, 0x43000140, 0x41FB4644 });
     try testing.expectEqual(@as(u32, 0xEF60), state.r[2]);
     try testing.expectEqual(@as(u32, 0x14A4), state.readA(9));
@@ -16190,6 +16322,7 @@ test "AAC 0xAEA: R2 <- s1, e10 <- s1, A3 <- A1, p2 (1415, mk198)" {
     defer state.deinit(testing.allocator);
     state.s[1] = 0x123;
     state.setA(1, 0x210);
+    state.e[12] = 2;
     try executeBundle(testing.allocator, &state, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 });
     try testing.expectEqual(@as(u32, 0x123), state.r[2]);
     try testing.expectEqual(@as(u32, 0x123), state.e[10]);
