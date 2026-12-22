@@ -1073,6 +1073,9 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00E00018_08428066,
+        0x02C00058_00046562,
+        0x06A00016_00040004,
         0x02E00016_02185560,
         0x06C00056_00856000,
         0x00000036_16664000,
@@ -1718,6 +1721,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // wide product keeps, are OPEN).  e1 and stores are unseen by the kit.
     if (full) if (aac1610(state, bundle) or aac1611(state, bundle) or aac1613(state, bundle) or aac1616(state, bundle)) return;
     if (full) if (try aac1631(gpa, state, bundle)) return;
+    if (full) if (try aac1643(gpa, state, bundle)) return;
     if (full and (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 }))) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
@@ -10016,6 +10020,18 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
 /// (A2 / A3 / A5 / A4) and Y:[#head[20:5]] <- that new s2 (0x2E85 / 0x2E86 / 0x2E83 / 0x2E84;
 /// silicon's packet end holds 0x31 at 0x2E86 and 0xCFF at 0x2E83 where the generic stored the old
 /// s2 at Y:[e1]).  INFERRED from the packet's end state, no kit.
+/// 1643 (kit 501): 0x136F s5 <- sat24((s6 + s7) << 6) (0x1363's form; fact 491's 0x4340 was
+/// its low 16 bits), s6 <- 2, A4 += 1, and Y:[e1] <- the old s5 (491).
+fn aac1643(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+    if (!wordsEq(bundle, &.{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000 })) return false;
+    const s5 = state.s[5];
+    state.s[5] = satShl6_1641(state.s[6], state.s[7]);
+    state.s[6] = 2;
+    incA1613(state, 4);
+    try state.putY(gpa, state.e[1], s5);
+    return true;
+}
+
 fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     if (bundle.len != 4 or bundle[1] != 0x48010008 or bundle[2] != 0x00004202) return false;
     switch (bundle[0]) {
@@ -10033,6 +10049,13 @@ fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     return true;
 }
 
+/// 1641 / 1643: sat24((a + b) << 6), a and b signed 24-bit (the negative clamp INFERRED).
+fn satShl6_1641(a: u32, b: u32) u32 {
+    const sum: i64 = @as(i64, sx24(a)) + sx24(b);
+    const v = std.math.clamp(sum * 64, -0x800000, 0x7FFFFF);
+    return @intCast(@as(u64, @bitCast(v)) & M24);
+}
+
 fn aac1616(state: *State, bundle: []const u32) bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x1C000015, 0x2CE383B8 })) {
@@ -10042,9 +10065,7 @@ fn aac1616(state: *State, bundle: []const u32) bool {
     } else if (wordsEq(bundle, &.{ 0x00000036, 0x16664000, 0x6A00202C })) {
         // 1641 (kits 498, 499): 1363 s6 <- (s6 + s5) << 6, saturating (0x7FFFFF seen; the
         // negative clamp is INFERRED), and s5 <- e8; operands read first.
-        const sum: i64 = @as(i64, sx24(state.s[6])) + sx24(state.s[5]);
-        const v = std.math.clamp(sum * 64, -0x800000, 0x7FFFFF);
-        state.s[6] = @intCast(@as(u64, @bitCast(v)) & M24);
+        state.s[6] = satShl6_1641(state.s[6], state.s[5]);
         state.s[5] = state.e[8];
     } else if (wordsEq(bundle, &.{ 0x06C00056, 0x00856000, 0xEC350085 })) {
         // 1641 (kits 498, 499): 1366 e8 <- old s6[23:8], s6 <- 2.
@@ -10055,6 +10076,19 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // other writes are hidden by the stop (OPEN).
         state.end_pending = true;
         state.end_long = true;
+    } else if (wordsEq(bundle, &.{ 0x06A00016, 0x00040004, 0x8A000105 })) {
+        // 1643 (kit 501): 136C s5 <- e8, e8 <- old s5[23:8] (0x1366's form, s5 / e8).
+        const s5 = state.s[5];
+        state.s[5] = state.e[8];
+        state.e[8] = @intCast((s5 >> 8) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x00E00018, 0x08428066, 0x0002A451, 0x02060000 })) {
+        // 1643 (kit 501): 1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1, p6 <- 1 (p6 1 in both p
+        // frames: a set or a true test, INFERRED as set).
+        state.s[7] = (state.getX(state.readA(4)) orelse 0) & M24;
+        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
+        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
+        incA1613(state, 12);
+        state.p[6] = 1;
     } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
         // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
         state.s[6] = 2;

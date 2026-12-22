@@ -728,7 +728,8 @@ test "x17 S2 class 101 with S1[28] = 0 loads yd through the mux" {
 
 test "x18 class 111 slots read every source before any write" {
     // fact 491 (x99 presets, 2 of 2): 02c00058 00046562 00670005 e2023000. s6 <- #2
-    // (X slot), s5 <- (s7 + s6) << 6 with the old s6 = 0x4340, Y:[e1] <- the old s5.
+    // (X slot), s5 <- (s7 + s6) << 6 with the old s6, Y:[e1] <- the old s5; 491 read s5's low
+    // 16 bits (0x4340), kit 501 the whole 24 (1643).
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
@@ -738,7 +739,7 @@ test "x18 class 111 slots read every source before any write" {
     state.e[1] = 0x740;
     _ = try emu.runFrom(gpa, &state, &.{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 2), state.s[6]);
-    try testing.expectEqual(@as(u32, 0x4340), state.s[5]);
+    try testing.expectEqual(@as(u32, 0x374340), state.s[5]);
     try testing.expectEqual(@as(?u32, 0x5505), state.getY(0x740));
 }
 
