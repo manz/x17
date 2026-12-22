@@ -10435,7 +10435,7 @@ test "the x17 jumps' p and offset (1735), and 0x184C's" {
         .{ .w = &.{ 0x00000017, 0x76000120, 0x40018467 }, .p = 11, .on = 0, .to = 6 },
         .{ .w = &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, .p = 2, .on = 1, .to = -3 },
         .{ .w = &.{ 0x00000017, 0x360000E0, 0x41F50622 }, .p = 1, .on = 1, .to = -0x2C },
-        .{ .w = &.{ 0x00000017, 0x36040080, 0x41F18623 }, .p = 1, .on = 1, .to = -0x3A },
+        .{ .w = &.{ 0x00000017, 0x36040080, 0x41F18623 }, .p = 9, .on = 1, .to = -0x3A },
         .{ .w = &.{ 0x19538016, 0x0000050B, 0x6001A000 }, .p = 1, .on = 1, .to = 6 },
     }) |c| for ([_]u8{ 0, 1 }) |v| {
         var state = emu.State{};
@@ -10711,6 +10711,66 @@ test "AAC 0x17C4 and 0x17C9 (1730, kit 593)" {
     try testing.expectEqual(@as(u32, 0x10DF), state.e[10]);
     try testing.expectEqual(@as(u32, 0x10A1), state.e[14]);
     try testing.expectEqual(@as(u32, 0x2D0), state.readA(5));
+}
+
+test "AAC's quad codes: 0x187D / 0x1888 mask one value, 0x1885 moves to the next (1740)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.s[2] = 0x81;
+    state.s[3] = 3;
+    state.s[5] = 2;
+    try emu.executeBundle(gpa, &state, &.{ 0x09821BF1, 0x20C01B00 });
+    try testing.expectEqual(@as(u32, 1), state.s[4]);
+    try emu.executeBundle(gpa, &state, &.{ 0xD00000D7, 0x68128303, 0x05E48077 });
+    try testing.expectEqual(@as(u32, 0x20), state.s[2]);
+}
+
+test "AAC's dequantiser: exponent sum, its store, |q| and the sign (1741, 1742)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.s[1] = 9;
+    state.s[2] = 0x100;
+    state.s[3] = 5;
+    try emu.executeBundle(gpa, &state, &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 });
+    try testing.expectEqual(@as(u32, 14), state.s[1]);
+    state.s[1] = 0xFFFFFD;
+    state.s[2] = 14;
+    state.e[10] = 0x2A70;
+    try emu.executeBundle(gpa, &state, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 });
+    try testing.expectEqual(@as(?u32, 14), state.getY(0x2A70));
+    try testing.expectEqualSlices(u32, &.{ 3, 3 }, &.{ state.r[2], state.e[10] });
+    for ([_]u32{ 0xFFFFFD, 3 }, [_]u8{ 0, 1 }) |q, p2| {
+        state.s[1] = q;
+        try emu.executeBundle(gpa, &state, &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 });
+        try testing.expectEqual(p2, state.p[2]);
+    }
+}
+
+test "AAC 0xAAE: A5 <- s3 & 3 (1743)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 0x323, 0x191, 0xFFFFE6 }, [_]u32{ 3, 1, 2 }) |s3, a5| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.s[3] = s3;
+        try emu.executeBundle(gpa, &state, &.{ 0xB8000016, 0x00058002, 0xE6000030 });
+        try testing.expectEqual(a5, state.readA(5));
+    }
+}
+
+test "AAC 0xA22 / 0xA28 store s5 along X:[A6] (1742)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.s[5] = 7;
+    state.s[6] = 0xFFFFFE;
+    state.setA(6, 0x480);
+    try state.putY(gpa, 0x2A72, 5);
+    state.e[3] = 0x2A72;
+    try emu.executeBundle(gpa, &state, &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 });
+    try emu.executeBundle(gpa, &state, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 });
+    try testing.expectEqualSlices(u32, &.{ 7, 0xFFFFFE, 0x482 }, &.{ state.getX(0x480).?, state.getX(0x481).?, state.readA(6) });
 }
 
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
