@@ -1065,6 +1065,21 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x004801D6_01402000,
+        0xC0000001_00000587,
+        0x0E000010_A4F7E5EE,
+        0x00000017_520B0160,
+        0x51149004_00000503,
+        0x50006804_00000503,
+        0x8C000016_00000005,
+        0x00200214_B3600D00,
+        0x00000237_ABA00008,
+        0x1C000016_00F50000,
+        0x00041770_40172000,
+        0x000001C2_00000100,
+        0x00600036_C1046000,
+        0x09DA1BB0_84004000,
+        0x2200000E_42750400,
         0x1C000016_14050400,
         0xD08691C4_00000505,
         0x2FA011D7_00060400,
@@ -1555,6 +1570,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.r[8] = v;
         return;
     }
+    // 1708 (kits 568, 570): what AAC 0x93E .. 0x9A4 write beside, or in place of, the generic.
+    const pre1708 = if (full) Pre1708.read(state, bundle) else null;
+    if (pre1708) |pre| if (pre.alone()) return pre.apply(state);
+    defer if (pre1708) |pre| pre.apply(state);
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
     // frame: OPEN.  Only that word.
@@ -12144,6 +12163,101 @@ fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
     return isHaltBundle(&b);
 }
 
+/// 1708's words; 13 on have no generic.
+const words1708 = [_][]const u32{
+    &.{ 0x004801D6, 0x01402000, 0xA122A100 }, // 1: 0x93E
+    &.{ 0xC0000001, 0x00000587, 0x28000000, 0x00050140, 0x2E080000, 0x00000900, 0x00000000 }, // 2: 0x953
+    &.{ 0x0E000010, 0xA4F7E5EE }, // 3: 0x95B
+    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 4: 0x95D
+    &.{ 0x51149004, 0x00000503, 0x00000000, 0x00500000, 0x00142838, 0x05404000 }, // 5: 0x962
+    &.{ 0x50006804, 0x00000503, 0x00140000, 0x30000000, 0x00000828, 0x33040000 }, // 6: 0x96B
+    &.{ 0x8C000016, 0x00000005, 0x84000044 }, // 7: 0x977
+    &.{ 0x00200214, 0xB3600D00 }, // 8: 0x97A
+    &.{ 0x00000237, 0xABA00008, 0x05E28859 }, // 9: 0x991
+    &.{ 0x1C000016, 0x00F50000, 0xE9750002 }, // 10: 0x994
+    &.{ 0x00041770, 0x40172000 }, // 11: 0x99B
+    &.{ 0x000001C2, 0x00000100, 0x00012000, 0x01600000, 0x00001038, 0xE0000024 }, // 12: 0x9A4
+    &.{ 0x00600036, 0xC1046000, 0x4000E580 }, // 13: 0x94C
+    &.{ 0x09DA1BB0, 0x84004000 }, // 14: 0x97F
+    &.{ 0x2200000E, 0x42750400 }, // 15: 0x98C
+};
+
+/// 1708: the registers the block's words read, taken before the generic runs.
+const Pre1708 = struct {
+    k: usize,
+    s: [16]u32,
+    e: [16]u32,
+    r3: u32,
+    r8: u32,
+    a10: u32,
+    p1: bool,
+    p2: bool,
+
+    fn read(state: *const State, bundle: []const u32) ?Pre1708 {
+        const k = inline for (words1708, 1..) |w, i| {
+            if (wordsEq(bundle, w)) break i;
+        } else return null;
+        return .{ .k = k, .s = state.s, .e = state.e, .r3 = state.r[3] & 0xFFFF, .r8 = state.r[8] & 0xFFFF, .a10 = state.readA(10) & 0xFFFF, .p1 = state.p[1] != 0, .p2 = state.p[2] != 0 };
+    }
+
+    fn alone(pre: Pre1708) bool {
+        return pre.k >= 13;
+    }
+
+    /// A countdown: e<i> - 1, p<j> <- new e > 0, signed 16.
+    fn count(pre: Pre1708, state: *State, i: usize, j: usize) void {
+        const v = (pre.e[i] -% 1) & 0xFFFF;
+        state.e[i] = v;
+        state.p[j] = @intFromBool(v != 0 and v < 0x8000);
+    }
+
+    fn apply(pre: Pre1708, state: *State) void {
+        switch (pre.k) {
+            1 => { // what could set p1 is OPEN: clear with s, e, R and A all zero too
+                state.e[5] = pre.e[9];
+                state.r[5] = pre.e[9];
+                state.p[1] = 0;
+            },
+            2 => {
+                state.e[15] = pre.r8;
+                state.setA(10, (pre.a10 +% 0x1704) & 0xFFFF);
+            },
+            3 => pre.count(state, 15, 2),
+            4, 11 => state.e[11] = (pre.e[11] +% 1) & 0xFFFF,
+            5 => { // the generic's e5 goes to e6; s7 the same in both frames, its source OPEN
+                state.s[7] = 0x0E000A;
+                state.e[6] = state.e[5];
+                state.e[5] = pre.e[5];
+            },
+            6 => { // the generic's e3 goes to e6, its e6 to A10
+                state.setA(10, state.e[6]);
+                state.e[6] = state.e[3];
+                state.e[3] = pre.e[3];
+            },
+            7 => state.e[11] = 0,
+            8 => state.e[6] = pre.e[11],
+            9 => {
+                state.s[4] = if (pre.p1) pre.s[2] else (0 -% pre.s[2]) & M24;
+                pre.count(state, 6, 1);
+            },
+            10 => state.e[15] = pre.s[4] & 0xFFFF,
+            12 => state.p[9] = 0, // as 1: never seen set
+            13 => {
+                state.s[3] = 1;
+                state.r[7] = pre.r3;
+            },
+            14 => {
+                state.s[4] = pre.s[2] & pre.s[3];
+                state.p[2] = @intFromBool(state.s[4] & M24 == 0);
+            },
+            15 => if (!pre.p2) {
+                state.s[4] = (0 -% pre.s[4]) & M24;
+            },
+            else => unreachable,
+        }
+    }
+};
+
 /// 1589's words: 1 = 0x1C2E, 2 = 0x1C36, 3 = 0x1C3C, 4 = 0x1C43; 1590's: 5 = 0x1C52, 6 = 0x1C5B,
 /// 7 = 0x1C5D; 0 = none.
 fn routine444(bundle: []const u32) u8 {
@@ -12267,6 +12381,13 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // Only that word.
     if (head == 0x549A096D) {
         state.p[5] = @intFromBool(state.s[1] & M24 != state.s[3] & M24);
+        return;
+    }
+    // 1709 (kits 568, 570): AAC 0x982 is p1 <- (s1 == s4), 0x98A p5 <- (s1 == s2): rel 5 against
+    // s<4 * c + h[20:19]>, the index 1412's s3 fits.  Only those words.
+    if (head == 0x44A2896D or head == 0x5492896D) {
+        const b_i: u32 = ((head >> 21) & 3) * 4 + ((head >> 19) & 3);
+        state.p[(head >> 26) & 0xF] = @intFromBool((state.s[1] ^ state.s[b_i]) & M24 == 0);
         return;
     }
     const p_dest: u32 = (head >> 26) & 0xF;

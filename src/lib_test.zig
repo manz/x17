@@ -10152,6 +10152,51 @@ test "AAC 0x5FF .. 0x640: the group loop's table steps (1700, 1704 - 1707)" {
     try testing.expectEqual([3]u32{ 0x40D9, 0xD4BA, 0xD4BA }, .{ state.e[15], state.s[2], state.r[8] });
 }
 
+test "AAC 0x93E .. 0x9A4: beside the generic (1708)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    for (1..16) |k| {
+        const v: u32 = @intCast(k);
+        state.s[k] = 0x100 * v + 0x23;
+        state.e[k] = 0x1000 + 0x10 * v;
+        state.r[k] = 0x3000 + v;
+        state.setA(v, 0x200 + 0x10 * v);
+        state.p[k] = 1;
+    }
+    try emu.executeBundle(gpa, &state, &.{ 0x004801D6, 0x01402000, 0xA122A100 }); // 0x93E
+    try testing.expectEqual([3]u32{ 0x1090, 0x1090, 0 }, .{ state.e[5], state.r[5], @as(u32, state.p[1]) });
+    try emu.executeBundle(gpa, &state, &.{ 0x00600036, 0xC1046000, 0x4000E580 }); // 0x94C
+    try testing.expectEqual([2]u32{ 1, 0x3003 }, .{ state.s[3], state.r[7] });
+    state.e[15] = 1;
+    try emu.executeBundle(gpa, &state, &.{ 0x0E000010, 0xA4F7E5EE }); // 0x95B, the last pass
+    try testing.expectEqual([2]u32{ 0, 0 }, .{ state.e[15], @as(u32, state.p[2]) });
+    state.e[6] = 2;
+    state.p[1] = 0;
+    try emu.executeBundle(gpa, &state, &.{ 0x00000237, 0xABA00008, 0x05E28859 }); // 0x991
+    try testing.expectEqual([3]u32{ 0xFFFDDD, 1, 1 }, .{ state.s[4], state.e[6], @as(u32, state.p[1]) });
+    try emu.executeBundle(gpa, &state, &.{ 0x2200000E, 0x42750400 }); // 0x98C, p2 clear
+    try testing.expectEqual(@as(u32, 0x223), state.s[4]);
+}
+
+test "AAC 0x97F s4 <- s2 & s3, p2 <- result 0 (1708); 0x982 / 0x98A p <- s1 == s4 / s2 (1709)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 4, 5 }) |s2| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.s[1] = 1;
+        state.s[2] = s2;
+        state.s[3] = 1;
+        try emu.executeBundle(gpa, &state, &.{ 0x09DA1BB0, 0x84004000 });
+        try testing.expectEqual([2]u32{ s2 & 1, 1 - (s2 & 1) }, .{ state.s[4], @as(u32, state.p[2]) });
+        try emu.executeBundle(gpa, &state, &.{0x44A2896D});
+        try testing.expectEqual(@as(u32, s2 & 1), @as(u32, state.p[1]));
+        state.s[2] = s2 - 4;
+        try emu.executeBundle(gpa, &state, &.{0x5492896D});
+        try testing.expectEqual(@as(u32, s2 & 1), @as(u32, state.p[5]));
+    }
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
