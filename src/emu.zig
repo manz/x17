@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x02E00016_02185560,
         0x06C00056_00856000,
         0x00000036_16664000,
         0x00C00056_08046002,
@@ -10049,6 +10050,11 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // 1641 (kits 498, 499): 1366 e8 <- old s6[23:8], s6 <- 2.
         state.e[8] = @intCast((state.s[6] >> 8) & 0xFFFF);
         state.s[6] = 2;
+    } else if (wordsEq(bundle, &.{ 0x02E00016, 0x02185560, 0xEE28AC60 })) {
+        // 1642 (kit 500): 1369 is the same long END as 0x1492 (9 / 8 sled cells at o0 / o1); its
+        // other writes are hidden by the stop (OPEN).
+        state.end_pending = true;
+        state.end_long = true;
     } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
         // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
         state.s[6] = 2;
