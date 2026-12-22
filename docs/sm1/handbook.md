@@ -179,7 +179,8 @@ decrements: a pointer step rides on a compute or store bundle instead of costing
 - A taken jump costs 3 bundle times: the jump and its two delay slots, no extra stall (§379).
   The emulator's bundle count already includes them. A not-taken jump still runs its slots
   (§680); its cost is untimed, so count 3.
-- One bundle stream: no second issue path or engine-side coprocessor is known. The packet feed
+- One bundle stream: no second issue path is known. The one hardware assist found is the ALU's
+  variable-length decode (chapter 11). The packet feed
   (§82) is filled from the host side and the engine waits on it: an I/O wait, not parallel work.
 - The four program "lanes" are interleaved banks that let one fetch cover a whole bundle, not
   parallel execution units.
@@ -836,6 +837,42 @@ Offsets are from the sm1 block's MMIO base.
   sampling it profiles a running program (§1117; chapter 10, Measuring). Bits 14-15 seen during
   stalls are undefined (§18, §35, §73).
 - **Do not touch +0x1004.** It is a driver scratch flag; poking it dropped the unit off USB (§331).
+
+### Bit reads and Huffman codes in the ALU
+
+Two ALU functions take their operand from the stream instead of a register. Like `x16.getb`, they
+need the stream enabled, take bits MSB first, and wait when the packet runs out.
+
+| Form | Does | Evidence |
+|---|---|---|
+| `alu.m sD, s0, s0, #0x20, #0x0, #n` | sD <- the next n + 1 bits, right-aligned | §1729 |
+| `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
+
+The three-syllable x17 class carries the decode too, with an e count-down beside it, which makes a
+loop over a run of symbols (§1737), and a read whose length is in an R register (§1736).
+
+**The code table** (§1727) holds two 12-bit entries per X word, high half [23:12] and low half
+[11:0]. Decoding starts at the high half of the table's first word and repeats one step:
+
+- entry[1:0] = 0: a leaf. The symbol is entry[11:2] (0 to 1023), and the decode ends.
+- otherwise entry[1:0] = n is how many bits to take next (1 to 3) and entry[11:3] = k is a word
+  offset from the table's start. With the n bits read as v, the next entry is
+  - v even: the low half of word k + v / 2;
+  - v odd: the high half of word k + v / 2 + 1 (v / 2 rounded down).
+
+So the entries of one node sit in order from the low half of word k on. A code of up to three bits
+costs one step, and a node's fan-out (2, 4 or 8) can differ per node.
+
+- Example: codes 0, 100, 101, 110, 111 for symbols 5, 1, 2, 3, 4 are the five words
+  `005014 016000 000004 00800C 010000`.
+- A table that never reaches a leaf wedges the program, as a read past the packet does: point sT at
+  a real table before the first decode (§1727).
+- Signs and escapes are not part of the decode: read them after it.
+- Verified on a whole AAC packet: the scale factor and spectral tables it uses decode in x17
+  to the register values the engine shows (§1737).
+
+Open: how many cycles a decode takes, and the other function 0x22 variants (peek, skip and
+position are guesses until measured).
 
 ### Fixed by the engine, chosen by the host
 

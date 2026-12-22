@@ -125,7 +125,7 @@ def frame(w, pre=(), shift=False):
 
 
 def one_hot(g):
-    line = {"A": "lda A%d, #%#x", "R": "rimm R%d, #%#x", "e": "lde e%d, #%#x"}[g]
+    line = {"s": "ldi s%d, #%#x", "A": "lda A%d, #%#x", "R": "rimm R%d, #%#x", "e": "lde e%d, #%#x"}[g]
     return mk544.zero("seRA") + K.asm(*[line % (k, 1 << (k - 1)) for k in range(1, 16)]) + NOP2
 
 
