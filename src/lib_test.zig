@@ -6059,7 +6059,7 @@ test "x19a3st's R slot (w1[31:29] != 7) and class 7's e slot (fact 144, 148, 149
 
 test "x19a3 stores X with w2[13:9] = 01101 at the A read before the A write (fact 613)" {
     const gpa = testing.allocator;
-    // 43e00019 08010000 00001b24 68580000: A1 is the store index and the dest (A1 <- A16).
+    // 43e00019 08010000 00001b24 68580000: A1 is the store index; A1 then takes Y:[e4] (1662).
     for ([_]struct { w2: u32 = 0x00001B24, a1: u32, s9: u32, want: ?u32 }{
         .{ .a1 = 0x380, .s9 = 0x4321, .want = 0x004321 },
         .{ .a1 = 0x3A0, .s9 = 0xFF8765, .want = 0xFF8765 },
@@ -6071,9 +6071,12 @@ test "x19a3 stores X with w2[13:9] = 01101 at the A read before the A write (fac
         state.a[1] = c.a1;
         state.a[16] = 0x500;
         state.s[9] = c.s9;
+        state.e[4] = 0x700;
+        try state.putY(gpa, 0x700, 0xA04);
         _ = try emu.runFrom(gpa, &state, &.{ 0x43E00019, 0x08010000, c.w2, 0x68580000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.want, state.readX(c.a1));
-        try testing.expectEqual(@as(u32, 0x500), state.a[1]);
+        try testing.expectEqual(@as(u32, if (c.w2 == 0x00001B24) 0xA04 else 0x500), state.a[1]);
+        try testing.expectEqual(@as(u32, 0x500), state.s[15]);
     }
 }
 

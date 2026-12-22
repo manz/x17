@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x43E00019_08010000,
         0xC0142430_40172109,
         0x80029E76_01200000,
         0x06A00016_00B40034,
@@ -1361,6 +1362,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (r1660) {
         state.r[6] = state.e[2] & 0xFFFF;
     };
+    // 1662 (kits 527, 529): AAC 0x1C1F (43e00019 08010000 00001b24 68580000) leaves A1 <- Y:[e4]
+    // (0xA04 / 0xD04 in kit 463's frames, whatever A16, A1, A11, R2, s9 or e2 hold), not the AGU
+    // value A16; s15 <- A16 and X:[old A1] <- s9 stand.  Only that word.
+    const a1662: ?u32 = if (full and wordsEq(bundle, &.{ 0x43E00019, 0x08010000, 0x00001B24, 0x68580000 })) state.getY(state.e[4] & 0xFFFF) orelse 0 else null;
+    defer if (a1662) |v| state.setA(1, v & 0xFFFF);
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
     // stands.
