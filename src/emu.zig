@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x01766800_61CC0088,
         0x40800236_00046200,
         0x80000016_17040005,
         0xD8002819_00004502,
@@ -1429,6 +1430,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const a11_1671: ?u32 = if (full and wordsEq(bundle, &.{ 0x80000016, 0x17040005, 0x40016000 })) (state.readA(11) +% 1) & 0xFFFF else null;
     defer if (a11_1671) |v| {
         state.setA(11, v);
+    };
+    // 1672 (kits 541, 543): AAC 0x215 (01766800 61cc0088 ..) also writes s11 <- R8, read before the
+    // word (0x3008, 0x1188 and a planted 0x77), p all 0.  With p all 1 it leaves the kit: OPEN.
+    // Only that word.
+    const s11_1672: ?u32 = if (full and wordsEq(bundle, &.{ 0x01766800, 0x61CC0088, 0x00000000, 0x00000003, 0xC8100000, 0x07000008, 0x0000B004 })) state.r[8] else null;
+    defer if (s11_1672) |v| {
+        state.s[11] = @intCast(v);
     };
     // 1657 (kit 520): AAC 0x1AF (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and
     // in the kits, A18 unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4]
