@@ -10155,14 +10155,13 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.end_long = true;
     } else if (wordsEq(bundle, &.{ 0x06A00016, 0x00040004, 0x8A000105 }) or wordsEq(bundle, &.{ 0x06A00016, 0x00B40034, 0x8BFFF105 })) {
         // 1643 (kit 501): 136C s5 <- e8, e8 <- old s5[23:8] (0x1366's form, s5 / e8).  1655, 1656:
-        // 1377 does the same writes (kit 501) and on p6 (kit 502) jumps to the absolute 0x1AA (kit
-        // 503 lands at kit q 0x1A9 .. 0x1AD), leaving 0x1369's long-END shadow: mk92 (no jump) keeps
+        // 1377 does the same writes (kit 501) and on p6 (kit 502) jumps to 0x1AD (kit 503 lands at kit q
+        // 0x1A9 .. 0x1AD; 1658, mk97: a marker at 0x1AC never stores), leaving 0x1369's long-END shadow: mk92 (no jump) keeps
         // Y:0x1083 .. 0x1091 pristine, and 0x1B4 .. 0x210's X -> Y table copy writes them; ck121's
-        // packet-1 e4 0x2ECE / s14 0xFFFFFF follow.  0x1AC and 0x1AD fit every measurement too
-        // (0x1A9's rli does not: Y:0x2ECE / 0xFD95 0x21); 0x1AA is INFERRED.
+        // packet-1 e4 0x2ECE (0x1AE) / s14 0xFFFFFF follow.  0x1AE fits too; 0x1AD is INFERRED.
         if (bundle[1] == 0x00B40034 and state.p[6] != 0) {
             state.shadow_jr = .not_taken;
-            state.pending_jmp_offset = 0x1AA - 0x1377;
+            state.pending_jmp_offset = 0x1AD - 0x1377;
         }
         const s5 = state.s[5];
         state.s[5] = state.e[8];
