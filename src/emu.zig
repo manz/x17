@@ -10107,6 +10107,11 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // one, 0x1312 does) and goes on at 0x1312.  That bundle's effects are OPEN; x17 skips
         // it and lands at 0x1312.
         state.pending_jmp_offset = 0x1312 - 0x14D1;
+        // 1644 (ck104): the skipped 0x130E bundle's route writes, s7 <- 0, R6 <- 0x109C, R11 <- 1
+        // (values seen at 0x1314; sources OPEN; 0x14D1's delay bundles are nops).
+        state.s[7] = 0;
+        state.r[6] = 0x109C;
+        state.r[11] = 1;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
