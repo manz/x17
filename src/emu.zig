@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00E5DB19_01442000,
         0x00E00018_08428066,
         0x02C00058_00046562,
         0x06A00016_00040004,
@@ -9948,6 +9949,11 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 })) {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001 })) {
+        // 1645 (kits 504, 505, ck104): 1325's p7 <- i16(R6) > K, 2 <= K < 0x1166 (0, 1, 2, 0x8000,
+        // 0xFFFF give 0; 0x1166, 0x3006 give 1); K = 2 is INFERRED.  s7 <- R6, e4 <- 0x2ED8 are the generic's.
+        const r6: i16 = @bitCast(@as(u16, @truncate(state.r[6])));
+        return .{ .p = 7, .pv = @intFromBool(r6 > 2) };
     } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
         // 1629, 1630, 1632: 1ABB's p1 <- !p1 (kits 488..490 set it from 0 whatever Y:[e2], e2 or
         // e3; the route's p1 1 came out 0 at ck91).  INFERRED; e1 <- R1 + #0x1096 is the generic's.
