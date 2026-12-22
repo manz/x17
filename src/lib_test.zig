@@ -4370,7 +4370,7 @@ test "x16 class-100 jump also writes R<S1[14:11]> <- #h[20:5] (1583)" {
     try testing.expectEqual(@as(?i32, 8), st.pending_jmp_offset);
 }
 
-test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
+test "AAC 0x1446, 0x144A and 0x1450 (1584, 1648)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.s[5] = 0x523;
@@ -4383,9 +4383,10 @@ test "AAC 0x1446, 0x144A and 0x1450 (1584)" {
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
     try testing.expectEqual(@as(u32, 0x0A01), st.readA(10));
     try testing.expectEqual(@as(u8, 1), st.p[7]);
-    st.e[1] = 0x14E7;
+    // 1648: p7 is (A12 != 0), whatever the load: the route's 0x1446 zeroes A12 first.
+    st.setA(12, 0);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 });
-    try testing.expectEqual(@as(u32, 0), st.readA(10));
+    try testing.expectEqual(@as(u32, 0x0A01), st.readA(10));
     try testing.expectEqual(@as(u8, 0), st.p[7]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00021FD6, 0x07000006, 0x00010A00 });
     try testing.expectEqual(@as(u32, 0x10FE), st.readA(12));

@@ -2562,6 +2562,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const w50 = full and (bundle.len == 3 and bundle[0] == 0x00021FD6 and bundle[1] == 0x07000006 and bundle[2] == 0x00010A00);
     const w4x_s5: u32 = state.s[5];
     const w4x_y: u32 = if (w4a) (state.getY(state.e[1]) orelse 0) & 0xFFFF else 0;
+    // 1648 (kits 508, 509, ck110): 0x144A's p7 is (A12 != 0), not the load's: p7 = 1 for every
+    // Y:[e1] (0 included) and 0 only with A12 zeroed; the route's 0x1446 zeroes A12, so both
+    // passes fall through 0x1450.  "!= 0" against "> 0" OPEN.
+    const w4x_a12: u32 = state.readA(12);
     defer if (w46 or w4a or w50) {
         if (w46) {
             state.r[3] = w4x_s5 & 0xFFFF;
@@ -2569,7 +2573,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         }
         if (w4a) {
             state.setA(10, w4x_y);
-            state.p[7] = @intFromBool(w4x_y != 0);
+            state.p[7] = @intFromBool(w4x_a12 != 0);
         }
         if (w50) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
     };
