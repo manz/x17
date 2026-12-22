@@ -1072,6 +1072,41 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x19538016_0000050B,
+        0x00000017_360000E0,
+        0x00000017_76000120,
+        0x20402014_C2000218,
+        0x0D4298D7_00C42700,
+        0x04404014_C2000218,
+        0x090001C3_1E040028,
+        0xA1538019_37C4050D,
+        0x00000017_36040080,
+        0x00000002_C0000170,
+        0x00000003_00000170,
+        0x59538017_A8000505,
+        0x14A29412_A5906001,
+        0x98421813_2BE0AF02,
+        0x0C000019_082C0030,
+        0x4C0A8135_A1600301,
+        0xB8000016_00058002,
+        0xD80319D9_BEE00380,
+        0x9C00100E_30060301,
+        0x50E30136_5400200C,
+        0x51430056_4C00200A,
+        0xCC82A9D5_A1600180,
+        0xFFFC01E0_0000E837,
+        0x00400018_00042080,
+        0x00BF5802_00000080,
+        0x80A00019_02045004,
+        0x00000018_21040000,
+        0x00008002_00000000,
+        0x0C02FB4F_A00C0210,
+        0x040238AF_A00C0048,
+        0x94000017_01042205,
+        0x80000018_A1040001,
+        0x000021C2_00000008,
+        0x080001D7_130D0400,
+        0x00600019_30041003,
         0x00004002_00000000,
         0x0D118063_00000000,
         0x4F0281D5_A1600301,
@@ -1734,7 +1769,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     };
     // 1715: the rest of those handlers.
-    const pre1715 = if (full) Pre1715.read(state, bundle) else null;
+    const pre1715: ?Pre1715 = if (full) blk: {
+        var pre = Pre1715.read(state, bundle) orelse break :blk null;
+        if (state.stream_on and (pre.k == 21 or pre.k == 22)) pre.yd = streamVlc(state, pre.s[7]) orelse return;
+        break :blk pre;
+    } else null;
     if (pre1715) |pre| if (pre.alone()) return pre.apply(state);
     defer if (pre1715) |pre| pre.apply(state);
     // 1719: AAC 0x863 .. 0x924.
@@ -1750,6 +1789,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (pre1722) |pre| pre.apply(state);
     // 1730: AAC 0x835 .. 0xAF6.
     const pre1730 = if (full) Pre1730.read(state, bundle) else null;
+    if (pre1730) |pre| if (pre.k == 18 or pre.k == 28 or pre.k == 34) return pre.apply(state);
+    if (pre1730) |pre| if (pre.k == 46) return if (state.p[1] != 0) RunError.UnknownForm else pre.apply(state);
     defer if (pre1730) |pre| pre.apply(state);
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
@@ -8512,30 +8553,25 @@ fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // read R8 for 0xF7B).
     _ = y_base;
     const y_idx: u32 = (head >> 25) & 0xF;
-    // 1530 (mk382), 1559 (kit 411): fn 6 with S[20] = 0 is a post-modify: e<S[28:25]> += y and
-    // R<S[24:21]> <- #h[20:5] (0xC16's a4000010 aa46000c: e5 += R2, R2 <- 0; 0xF4C's e8600110
-    // af46000c: e7 += R4, R10 <- 8).  With S[20] = 1 (0xF7B's 12600210 b4f6000c) the sum lands in
-    // R<S[24:21]> as other fns do.
-    if (fn_op == 6 and x_idx != 0 and dest_r != 0 and (s1 >> 20) & 1 == 0) {
-        state.e[x_idx] = (x_val +% (if (y_idx == 0) 0 else state.r[y_idx])) & 0xFFFF;
-        state.r[dest_r] = imm;
-        return;
-    }
-    // 1272, 1320, 1559 (kit 411): with no x, no R dest and fn 0, e<S[8:5]> <- e - 1 (0xF45's
-    // 00600310 a007b1a0: e13; 1272's e1, 1320's e11), and p<S[12:9]> <- (new e > 0, s16)
-    // (0xF45: p8 1 from p all 0 with e13 0x10CF / 0x99F).  The p test at 0 and below is OPEN.
-    // 1731 (kit 586): beside an R dest too (AAC 0xA9E's 00000010 a0663220: R3 <- 0, p9 on e1).
-    if (fn_op == 0 and x_idx == 0 and (s1 >> 5) & 0xF != 0) {
-        if (dest_r != 0) state.r[dest_r] = 0;
-        const ei: u32 = (s1 >> 5) & 0xF;
-        state.e[ei] = (state.e[ei] -% 1) & 0xFFFF;
-        const pd: u32 = (s1 >> 9) & 0xF;
-        if (pd != 0) state.p[pd] = @intFromBool(sx16(state.e[ei]) > 0);
-        return;
-    }
+    // 1734 (kits 411, 586, 593) merges 1272, 1320, 1530, 1559 and 1731.  The sum goes to
+    // e<S[0], h[31:29]> (0xC16's a4000010 aa46000c: e5; 0x17AB's a0000010 b626d2c9: e13) and to
+    // R<S[24:21]> when S[20] = 1 (0xF7B's 12600210 b4f6000c); with S[20] = 0 that R takes #h[20:5].
+    // Beside it e<S[16:13]> <- e<S[8:5]> - 1 and p<S[12:9]> <- (the result > 0, s16).
     const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
-    const v = try agu10Eval(fn_op, x_val, y_val);
-    if (dest_r != 0) state.r[dest_r] = v;
+    const count_from: u32 = (s1 >> 5) & 0xF;
+    const count: u32 = (state.e[count_from] -% 1) & 0xFFFF;
+    const dest_e: u32 = (s1 & 1) << 3 | head >> 29;
+    const posts = dest_e != 0 or (fn_op == 0 and x_idx == 0);
+    if (dest_r != 0 or dest_e != 0) {
+        const v = try agu10Eval(fn_op, x_val, y_val);
+        if (dest_e != 0) state.e[dest_e] = v & 0xFFFF;
+        if (dest_r != 0) state.r[dest_r] = if (posts and (s1 >> 20) & 1 == 0) imm else v;
+    }
+    if (count_from == 0) return;
+    const count_to: u32 = (s1 >> 13) & 0xF;
+    const count_p: u32 = (s1 >> 9) & 0xF;
+    if (count_to != 0) state.e[count_to] = count;
+    if (count_p != 0) state.p[count_p] = @intFromBool(sx16(count) > 0);
 }
 
 fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -12476,8 +12512,8 @@ const Pre1708 = struct {
             },
             3 => pre.count(state, 15, 2),
             4, 11 => state.e[11] = (pre.e[11] +% 1) & 0xFFFF,
-            5 => { // the generic's e5 goes to e6; s7 the same in both frames, its source OPEN
-                state.s[7] = 0x0E000A;
+            5 => { // the generic's e5 goes to e6; s7 is the codebook A10 points at (ck147)
+                state.s[7] = (state.getX(pre.a10) orelse 0) & M24;
                 state.e[6] = state.e[5];
                 state.e[5] = pre.e[5];
             },
@@ -12486,7 +12522,9 @@ const Pre1708 = struct {
                 state.e[6] = state.e[3];
                 state.e[3] = pre.e[3];
             },
-            7 => state.e[11] = 0,
+            // 1738: the section's width over the codebook's dimension, whose log2 is s4 (0 in the kits,
+            // whose s4 is past any shift).  s2, e2 and R7 all hold the width: which is read is OPEN.
+            7 => state.e[11] = (pre.s[2] >> @intCast(@min(pre.s[4], 24))) & 0xFFFF,
             8 => state.e[6] = pre.e[11],
             9 => {
                 state.s[4] = if (pre.p1) pre.s[2] else (0 -% pre.s[2]) & M24;
@@ -12566,7 +12604,9 @@ const Pre1715 = struct {
         state.p[j] = @intFromBool(v != 0 and v < 0x8000);
     }
 
-    /// 0x1852 and 0x187A load the Y latch (no register moved it; which read fills it is INFERRED).
+    /// 1737: 0x1852 and 0x187A load s1 / s2 with 1727's decode through the table at s7 (`yd`): kits
+    /// 575 and 577 have both words read one value, that only the s registers move.  With the stream
+    /// off they load the Y latch (INFERRED).
     fn apply(pre: Pre1715, state: *State) void {
         switch (pre.k) {
             1 => {
@@ -12727,6 +12767,8 @@ const Pre1719 = struct {
             },
             13 => {
                 state.s[4] = signed(state.s[4]);
+                // 1736: a TNS coefficient, the next R5 bits (AAC's 0x8E7 and 0x8E8 extend its sign).
+                state.s[10] = streamBits(state, pre.r[5] & 0x1F) orelse 0;
                 state.p[11] = @intFromBool(sx16(state.e[12]) > 0);
             },
             14 => state.e[14] = pre.s[4] & 0xFFFF,
@@ -12783,6 +12825,39 @@ const words1730 = [_][]const u32{
     &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E4A0000, 0x00000100 }, // 15: 0x178E
     &.{ 0x4F0281D5, 0xA1600301 }, // 16: 0x1794
     &.{ 0x00004002, 0x00000000, 0x00002000, 0x20000000, 0x00008818, 0x00001000 }, // 17: 0x83B
+    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 18: 0xAFE
+    &.{ 0x00600019, 0x30041003, 0x02C60000, 0x1B600800 }, // 19: 0xB03
+    &.{ 0x000021C2, 0x00000008, 0x00018000, 0x00000000, 0x00000868, 0xC0020024 }, // 20: 0xB8C
+    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 21: 0x1ED0
+    &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 22: 0x1ED4
+    &.{ 0x040238AF, 0xA00C0048 }, // 23: 0xA3D
+    &.{ 0x0C02FB4F, 0xA00C0210 }, // 24: 0xA3F
+    &.{ 0x00008002, 0x00000000, 0x00060A00, 0x00000000, 0x00062830, 0xC00C4200 }, // 25: 0xA4A
+    &.{ 0x00000018, 0x21040000, 0x00000066, 0x4031AA80 }, // 26: 0xA5B
+    &.{ 0x80A00019, 0x02045004, 0x02460000, 0x0C232A82 }, // 27: 0xA5F
+    &.{ 0x00BF5802, 0x00000080, 0x00060600, 0x30200000, 0x00121808, 0xC50C1A00 }, // 28: 0xA64
+    &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 }, // 29: 0xA6B
+    &.{ 0xFFFC01E0, 0x0000E837, 0x100C0418, 0x003000A0, 0x02126000, 0x16000002, 0x5203506A }, // 30: 0xA6F
+    &.{ 0xCC82A9D5, 0xA1600180 }, // 31: 0xA76
+    &.{ 0x51430056, 0x4C00200A, 0x2C000001 }, // 32: 0xA78
+    &.{ 0x50E30136, 0x5400200C, 0x26000001 }, // 33: 0xA80
+    &.{ 0x9C00100E, 0x30060301 }, // 34: 0xA86
+    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 35: 0xA8B
+    &.{ 0xB8000016, 0x00058002, 0xE6000030 }, // 36: 0xAAE
+    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E420000, 0x00000100 }, // 37: 0xAB1
+    &.{ 0x4C0A8135, 0xA1600301 }, // 38: 0xAB7
+    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 39: 0x179E
+    &.{ 0x98421813, 0x2BE0AF02 }, // 40: 0x17B4
+    &.{ 0x14A29412, 0xA5906001 }, // 41: 0x17C4
+    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 42: 0x17C6
+    &.{ 0x00000003, 0x00000170, 0x0140A000, 0x57001405, 0x01004835, 0x30300100 }, // 43: 0x17C9
+    &.{ 0x00000002, 0xC0000170, 0x0004A000, 0x75000002, 0x00044835, 0x30001E00 }, // 44: 0x17D1
+    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 45: 0x17E3
+    &.{ 0xA1538019, 0x37C4050D, 0x00000000, 0xE0000001 }, // 46: 0x9FB
+    &.{ 0x090001C3, 0x1E040028, 0x18040000, 0x00200000, 0x00000000, 0x80004030 }, // 47: 0x1DF4
+    &.{ 0x04404014, 0xC2000218 }, // 48: 0xA48
+    &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 49: 0xA88
+    &.{ 0x20402014, 0xC2000218 }, // 50: 0xA8F
 };
 
 const Pre1730 = struct {
@@ -12790,6 +12865,7 @@ const Pre1730 = struct {
     s1: u32,
     s2: u32,
     s3: u32,
+    s5: u32,
     e: [16]u32,
     r: [16]u32,
     a: [10]u32,
@@ -12797,6 +12873,9 @@ const Pre1730 = struct {
     y7: u32,
     x: [4]u32,
     x5: u32,
+    x9: u32,
+    y6: u32,
+    y5: u32,
 
     fn read(state: *const State, bundle: []const u32) ?Pre1730 {
         const k = inline for (words1730, 1..) |w, i| {
@@ -12806,7 +12885,7 @@ const Pre1730 = struct {
         for (&a, 0..) |*v, i| v.* = state.readA(@as(u32, @intCast(i))) & 0xFFFF;
         var x: [4]u32 = undefined;
         for (&x, a[0..4]) |*v, at| v.* = (state.getX(at) orelse 0) & M24;
-        return .{ .k = k, .s1 = state.s[1], .s2 = state.s[2], .s3 = state.s[3], .e = state.e, .r = state.r, .a = a, .x = x, .x5 = (state.getX(a[5]) orelse 0) & M24, .y4 = (state.getY(state.e[4]) orelse 0) & 0xFFFF, .y7 = (state.getY(state.e[7]) orelse 0) & 0xFFFF };
+        return .{ .k = k, .s1 = state.s[1], .s2 = state.s[2], .s3 = state.s[3], .s5 = state.s[5], .e = state.e, .r = state.r, .a = a, .x = x, .x5 = (state.getX(a[5]) orelse 0) & M24, .x9 = (state.getX(a[9]) orelse 0) & M24, .y6 = (state.getY(state.e[6]) orelse 0) & 0xFFFF, .y5 = (state.getY(state.e[5]) orelse 0) & 0xFFFF, .y4 = (state.getY(state.e[4]) orelse 0) & 0xFFFF, .y7 = (state.getY(state.e[7]) orelse 0) & 0xFFFF };
     }
 
     fn apply(pre: Pre1730, state: *State) void {
@@ -12861,6 +12940,99 @@ const Pre1730 = struct {
             },
             // Kits 589, 592: p1 is Y:[e4] even (0, 2, 8 give 1; 1, 3, 9, 0x7FFF, 0xFFFF give 0).
             17 => state.p[1] = @intFromBool(pre.y4 & 1 == 0),
+            // Kit 592.  No store or jump of 0xAFE's shows in it.
+            18 => {
+                state.e[13] = pre.s3 & 0xFFFF;
+                state.r[11] = (pre.r[11] +% 1) & 0xFFFF;
+            },
+            19 => state.setA(6, pre.r[1] & 0xFFFF),
+            20 => state.p[12] = 0, // in every row of kit 592; what it tests is not known
+            // Kit 588.
+            21 => {
+                state.r[3] = pre.r[4];
+                state.setA(7, (pre.a[5] +% pre.a[2]) & 0xFFFF);
+            },
+            22 => {
+                state.setA(4, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
+                state.setA(11, (pre.r[1] +% pre.a[5]) & 0xFFFF);
+            },
+            // Kit 593: the dequantiser and what leads to it.
+            23 => state.e[9] = pre.e[8],
+            24 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
+            25 => state.setA(3, 0x10),
+            26 => {
+                state.r[5] = pre.r[5];
+                state.setA(3, (pre.a[3] -% pre.r[5] +% pre.a[6]) & 0xFFFF);
+            },
+            27 => state.setA(9, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            28 => {
+                state.s[1] = pre.y6 << 8;
+                state.s[3] = pre.x9;
+                state.setA(3, 0x17EB);
+            },
+            29 => {
+                state.s[1] = 0;
+                state.s[2] = pre.y6 << 8;
+                state.s[3] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx24(pre.s1)) * sx24(pre.s3) * 2)))) & M24;
+            },
+            30 => {
+                state.s[5] = pre.x[3];
+                state.setA(3, (pre.r[2] +% pre.a[5]) & 0xFFFF);
+            },
+            31 => {
+                state.s[3] = pre.x[3];
+                state.s[5] = (pre.s3 -% pre.s5) & M24;
+            },
+            // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
+            32 => state.s[5] = 0,
+            33 => state.s[5] = 0,
+            34 => {
+                state.s[3] = (pre.s3 -% 1) & M24;
+                state.setA(3, 0x80);
+            },
+            35 => state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF,
+            36 => state.setA(5, (pre.s3 >> 8) & 0xFFFF),
+            // Kit 593: as 0x178E and 0x1794, with 0x1721 and s3 + 1.
+            37 => {
+                state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
+                state.setA(5, (pre.a[5] +% 0x1721) & 0xFFFF);
+            },
+            38 => {
+                state.s[5] = (pre.s3 +% 1) & M24;
+                state.s[6] = pre.x5;
+            },
+            39 => state.e[6] = pre.y5,
+            // Kit 593.
+            40 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            // Kit 593.  p5 is 1 in every row; what it tests is not known.
+            41 => {
+                state.setA(2, pre.a[5]);
+                state.e[12] = (pre.e[12] -% 1) & 0xFFFF;
+                state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
+            },
+            42 => state.p[5] = 1,
+            43 => {
+                state.e[10] = (pre.e[14] -% 1) & 0xFFFF;
+                state.e[14] = (pre.e[10] +% 1) & 0xFFFF;
+                state.setA(5, (pre.a[5] +% 0x80) & 0xFFFF);
+                state.p[5] = 1;
+            },
+            44 => {
+                state.e[10] = (pre.e[10] -% 1) & 0xFFFF;
+                state.e[14] = (pre.e[14] +% 1) & 0xFFFF;
+            },
+            // Kit 593.
+            45 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
+            // Kits 588, 593, 594.  0x9FB jumps on p1, past the ladder: refused.
+            46 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
+            47 => {
+                state.r[4] = pre.s2 & 0xFFFF;
+                state.setA(2, pre.s2 & 0xFFFF);
+            },
+            // Kits 593, 595.
+            48 => state.setA(3, (pre.r[2] +% pre.a[1] +% pre.a[2]) & 0xFFFF),
+            49 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
+            50 => state.setA(3, (pre.r[1] +% pre.a[2] +% pre.a[8]) & 0xFFFF),
             else => unreachable,
         }
     }
@@ -12894,6 +13066,11 @@ const words1722 = [_][]const u32{
     &.{ 0x00000017, 0x8003012B, 0x60003800 }, // 23: 0x6DE
     &.{ 0xC0A7A016, 0x00000513, 0x6002A000 }, // 24: 0x752
     &.{ 0x00000017, 0x56000180, 0x400598EA }, // 25: 0x75C
+    &.{ 0x00000017, 0x76000120, 0x40018467 }, // 26: 0x87A
+    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 27: 0x95D
+    &.{ 0x00000017, 0x360000E0, 0x41F50622 }, // 28: 0x17DE
+    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 29: 0x17E3
+    &.{ 0x19538016, 0x0000050B, 0x6001A000 }, // 30: 0x184C
 };
 
 const Pre1722 = struct {
@@ -12924,6 +13101,12 @@ const Pre1722 = struct {
             21 => if (p[2] != 0) -0x14 else null,
             22, 23 => if (p[1 + 4 * (k - 22)] != 0) 0 else null,
             24 => if (p[2] != 0) 0x0A else null,
+            // 1735: the p is {w2[0], w1[31:29]}, the offset w2[24:14], as in 14 to 18 above.
+            26 => if (p[11] == 0) 6 else null,
+            27 => if (p[2] != 0) -3 else null,
+            28 => if (p[1] != 0) -0x2C else null,
+            29 => if (p[1] != 0) -0x3A else null,
+            30 => if (p[1] != 0) 6 else null, // past the quads' count (ck147: e15 is 1 for pairs)
             else => null,
         };
     }
@@ -13098,12 +13281,11 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         state.p[7] = 0;
         return;
     }
-    // 1586 (kits 433, 441, 442): 5d1d016d (AAC 0x10E3; row 010 under rel 10 as 981's 7975016d)
-    // is p7 <- (s3 != 0): zeroing s3 alone of s3, s5, s6, s9 .. s15 cleared it, and the route
-    // frame (s3 = 0) gave 0 where 981's "always set" gives 1.  Which field names s3 (h[22:19]?)
-    // is OPEN, and whether 981's word reads s3 too.  Only that word.
-    if (head == 0x5D1D016D) {
-        state.p[7] = @intFromBool(state.s[3] & M24 != 0);
+    // 1586 (kits 433, 441, 442), 1739 (kit 575, ck147): rel 10 is p <- (s<h[22:19]> != 0).  AAC
+    // 0x10E3's 5d1d016d reads s3 (zeroing it alone cleared p7), 0x1847's 450d016d s1 (0 for an
+    // unsigned codebook); 981's 7975016d reads s14 by the same field and was always set.
+    if (head == 0x5D1D016D or head == 0x450D016D) {
+        state.p[(head >> 26) & 0xF] = @intFromBool(state.s[(head >> 19) & 0xF] & M24 != 0);
         return;
     }
     // 1412 (mk194), 1420 (mk209 - mk211): 549a096d (AAC 0x1761) is p5 <- (s1 != s3), not a
