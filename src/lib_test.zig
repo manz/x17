@@ -10031,7 +10031,8 @@ test "x00 control 5 empties the link; with it empty the return lands at 0x2FB (1
 test "x00 control 5's return clears p<w2[17:14]> under w4[5], w5[4], w5[31] (938)" {
     const gpa = testing.allocator;
     for ([_]struct { w2: u32, w5: u32, cleared: ?usize }{
-        .{ .w2 = 0x00004000, .w5 = 0x80000010, .cleared = 1 },
+        .{ .w2 = 0x00004000, .w5 = 0x80000010, .cleared = null }, // AAC 0x1FBB keeps p1 (1697)
+        .{ .w2 = 0x00008000, .w5 = 0x80000010, .cleared = 2 },
         .{ .w2 = 0x00020000, .w5 = 0x80000010, .cleared = 8 },
         .{ .w2 = 0x00004000, .w5 = 0x00000010, .cleared = null }, // w5[31] clear
     }) |c| {
@@ -10063,6 +10064,30 @@ test "AAC 0x506 jumps with p3 clear only (1685)" {
         if (k != 0) state.p[k] = 1;
         try emu.executeBundle(gpa, &state, &.{ 0x88001804, 0x01800518, 0x10000000, 0x08200000, 0x00000000, 0x03000000 });
         try testing.expectEqual(@as(?i32, if (k == 3) null else 0x60), state.pending_jmp_offset);
+    }
+}
+
+test "AAC 0x506: e1 <- R1 + 3, jump taken or not (1696)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p3| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.p[3] = p3;
+        state.r[1] = 0x13C2;
+        try emu.executeBundle(gpa, &state, &.{ 0x88001804, 0x01800518, 0x10000000, 0x08200000, 0x00000000, 0x03000000 });
+        try testing.expectEqual(@as(u32, 0x13C5), state.e[1]);
+    }
+}
+
+test "AAC 0x54F: p3 <- A12 == 0, the other A have no say (1692)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 0, 0x31 }) |a12| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        for (1..16) |k| state.setA(k, if (a12 == 0) 0x100 else 0);
+        state.setA(12, a12);
+        try emu.executeBundle(gpa, &state, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 });
+        try testing.expectEqual(@as(u8, @intFromBool(a12 == 0)), state.p[3]);
     }
 }
 
