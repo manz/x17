@@ -11784,6 +11784,48 @@ test "an x18 sets p4 (1323)" {
     try testing.expectEqual(@as(u8, 1), st.p[4]);
 }
 
+test "the output copy loop interleaves two X channels, e4 - 1 passes (1676, kit 548)" {
+    const gpa = testing.allocator;
+    const prog = [_]u32{
+        0x00000062, 0x00000040, 0x00180000, 0x0200000C, 0x1C08283A, 0x80024AA0,
+        0x00000036, 0x16664000, 0x6A00202C, 0x06C00056, 0x00856000, 0xEC350085,
+        0x02E00016, 0x02185560, 0xEE28AC60, 0x06A00016, 0x00040004, 0x8A000105,
+        0x02C00058, 0x00046562, 0x00670005, 0xE2023000, 0x00E00018, 0x08428066,
+        0x0002A451, 0x02060000, 0x06A00016, 0x00B40034, 0x8BFFF105, 0x02E00016,
+        0x02145560, 0xEE2DAC65, 0x06A00016, 0x00040004, 0x8A000105, 0xDC333031,
+        0x20240305, 0x06E00016, 0x00040002, 0x8C000105, 0x58200087, 0x00040230,
+        0x40177000, 0x41800628, 0x40000005, 0x40000005, 0x00000017, 0x31308000,
+        0xA0000000, 0x40000005, 0x40000005, 0x40000005, 0x40000005, 0x40000005,
+        0x40000005, 0x40000005, 0x40000005, 0x40000005,
+    };
+    for ([_]u32{ 1, 2, 3, 8 }) |n| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        for (0..0x28) |i| {
+            const k: u32 = @intCast(i);
+            try st.putX(gpa, 0x400 + k, 4 * (0x100 + k));
+            try st.putX(gpa, 0x500 + k, 4 * (0x200 + k));
+        }
+        st.s[5] = 2;
+        st.s[6] = 2;
+        st.s[7] = 0x80;
+        st.e[1] = 0x700;
+        st.e[4] = @intCast(n);
+        st.setA(4, 0x401);
+        st.setA(12, 0x500);
+        _ = try emu.runFrom(gpa, &st, &prog, 0, 400);
+        const last = @max(n, 2);
+        var i: u32 = 1;
+        while (i <= last) : (i += 1) {
+            try testing.expectEqual(@as(?u32, 0x100 + i), st.getY(0x700 + 2 * i));
+            try testing.expectEqual(@as(?u32, 0x200 + i), st.getY(0x701 + 2 * i));
+        }
+        try testing.expectEqual(@as(?u32, null), st.getY(0x702 + 2 * last));
+        try testing.expectEqual(0x400 + last, st.readA(4));
+        try testing.expectEqual(0x500 + last, st.readA(12));
+    }
+}
+
 test "an x03 jump on p2 runs two delay bundles (1675, kit 549)" {
     const gpa = testing.allocator;
     for ([_]u8{ 0, 1 }) |p2| {

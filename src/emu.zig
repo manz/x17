@@ -1107,6 +1107,7 @@ fn ruleBundle(bundle: []const u32) bool {
         0x02C00058_00046562,
         0x06A00016_00040004,
         0x02E00016_02185560,
+        0x02E00016_02145560,
         0x06C00056_00856000,
         0x00000036_16664000,
         0x00C00056_08046002,
@@ -1876,6 +1877,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // frames, p all 0 / 1, no jump, no p written.  "y8(e)" is Y:[e] << 8 at 24 bits (1606) and
     // "mul(a, b)" the low 24 bits of 2ab (the seeds' products fit; signed operands, and which bits a
     // wide product keeps, are OPEN).  e1 and stores are unseen by the kit.
+    if (full) {
+        try copyLoop1676(gpa, state, bundle);
+        if (wordsEq(bundle, &.{ 0x02E00016, 0x02145560, 0xEE2DAC65 })) return;
+    }
     if (full) if (aac1610(state, bundle) or aac1611(state, bundle) or aac1613(state, bundle) or aac1616(state, bundle)) return;
     if (full) if (try aac1631(gpa, state, bundle)) return;
     if (full) if (try aac1643(gpa, state, bundle)) return;
@@ -10224,6 +10229,20 @@ fn aac1643(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     return true;
 }
 
+/// 1676 (kit 548): the output copy loop's stores, Y:[e1] <- s5 then e1 += 1.  0x1369 and 0x137A
+/// also do s5 <- sat24((s6 + s7) << 6) and s7 <- X:[A12], operands read first; 0x1380's other
+/// writes are 1666's.
+fn copyLoop1676(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const both = wordsEq(bundle, &.{ 0x02E00016, 0x02185560, 0xEE28AC60 }) or
+        wordsEq(bundle, &.{ 0x02E00016, 0x02145560, 0xEE2DAC65 });
+    if (!both and !wordsEq(bundle, &.{ 0xDC333031, 0x20240305 })) return;
+    state.putY(gpa, state.e[1], state.s[5] & 0xFFFF) catch return RunError.OutOfMemory;
+    if (!both) return;
+    state.e[1] = (state.e[1] +% 1) & 0xFFFF;
+    state.s[5] = satShl6_1641(state.s[6], state.s[7]);
+    state.s[7] = (state.getX(state.readA(12)) orelse 0) & M24;
+}
+
 fn aac1631(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     if (bundle.len != 4 or bundle[1] != 0x48010008 or bundle[2] != 0x00004202) return false;
     switch (bundle[0]) {
@@ -10265,29 +10284,29 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         state.s[6] = 2;
     } else if (wordsEq(bundle, &.{ 0x02E00016, 0x02185560, 0xEE28AC60 })) {
         // 1642 (kit 500): 1369 is the same long END as 0x1492 (9 / 8 sled cells at o0 / o1); its
-        // other writes are hidden by the stop (OPEN).
+        // other writes are copyLoop1676's.
         state.end_pending = true;
         state.end_long = true;
     } else if (wordsEq(bundle, &.{ 0x06A00016, 0x00040004, 0x8A000105 }) or wordsEq(bundle, &.{ 0x06A00016, 0x00B40034, 0x8BFFF105 })) {
         // 1643 (kit 501): 136C s5 <- e8, e8 <- old s5[23:8] (0x1366's form, s5 / e8).  1655, 1656:
-        // 1377 does the same writes (kit 501).  1665: on p6 it cancels 0x1369's long-END stop and the
-        // program runs on through 0x1380 .. 0x13EB: 0x138A clears Y:0x2EC2, 0x13B6 stores X:0x14A2 <- 1,
-        // and 0x13CC / 0x13EB jump to 0x1AD.  Not a jump to 0x1AD itself (1656, 1658 void; mk103 ..
-        // mk107).  Its kit behaviour (kits 502, 503, 523 - 525, 535, 536) is OPEN.
-        if (bundle[1] == 0x00B40034 and state.p[6] != 0) {
+        // 1377 does the same writes (kit 501).  1676 (kit 548, ck131; 1665 void): it is the output
+        // copy loop's branch, to q - 8 (0x136F) on p6 after its two slots, and either way it cancels
+        // 0x1369's long-END stop.
+        if (bundle[1] == 0x00B40034) {
             state.shadow_jr = .not_taken;
+            if (state.p[6] != 0) state.pending_jmp_offset = -8;
         }
         const s5 = state.s[5];
         state.s[5] = state.e[8];
         state.e[8] = @intCast((s5 >> 8) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x00E00018, 0x08428066, 0x0002A451, 0x02060000 })) {
-        // 1643 (kit 501): 1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1, p6 <- 1 (p6 1 in both p
-        // frames: a set or a true test, INFERRED as set).
+        // 1643 (kit 501): 1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1; 1676 (kit 548): p6 <- (new
+        // e4 > 0), signed 16-bit as 0x1479's (kit 501's frames had it true).
         state.s[7] = (state.getX(state.readA(4)) orelse 0) & M24;
         state.e[1] = (state.e[1] +% 1) & 0xFFFF;
         state.e[4] = (state.e[4] -% 1) & 0xFFFF;
         incA1613(state, 12);
-        state.p[6] = 1;
+        state.p[6] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[4])))) > 0);
     } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
         // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
         state.s[6] = 2;
