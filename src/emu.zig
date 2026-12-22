@@ -1464,16 +1464,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.p[3] = @intFromBool(sx16(v) > 0);
         state.s[3] = 0;
     };
-    // 1692 (kits 560, 561): AAC 0x54F's 42000019 00060614 0a6a2000 21d60000 also writes p3: 0 in
-    // both frames, with s, e or R all zero and through the whole grouping loop, 1 with every A zero.
-    // Which A it tests is OPEN: that case is refused.
-    if (full and wordsEq(bundle, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 })) {
-        for (1..16) |k| {
-            if (state.readA(k) & 0xFFFF != 0) break;
-        } else return RunError.UnknownForm;
-    }
-    defer if (full and wordsEq(bundle, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 })) {
-        state.p[3] = 0;
+    // 1692 (kits 560 - 562): AAC 0x54F's 42000019 00060614 0a6a2000 21d60000 also writes p3 <-
+    // (A12 == 0), read before the word: A12 alone zero sets it, every other A zero clears it.
+    const p3_1692: ?u8 = if (full and wordsEq(bundle, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 })) @intFromBool(state.readA(12) & 0xFFFF == 0) else null;
+    defer if (p3_1692) |v| {
+        state.p[3] = v;
     };
     // 1693 (kit 560): AAC 0x553's 00000003 00400000 1d800000 10082800 278e0000 00a0c100 also writes
     // A10 <- R2 + 0x13C7 (w4[31:17]; 0x3002 gave 0x43C9), R2 read before the word.
@@ -4981,6 +4976,9 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         state.setA(8, (x_addr +% 1) & 0xFFFF);
         if (p3_pre != 0) state.pending_jmp_offset = if (w537) 0xC else 6;
     }
+    // 1696 (ck138): 0x506's R<head[30:27]> + #head[26:11] = R1 + 3 goes to e<{w1[2:0], h[31]}> = e1,
+    // 1690's field, jump taken or not: 0x566 then stores the group count at Y:0x13C5.
+    if (w506) state.e[1] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
     // 1526 (ck10, mk375): off the 940 jump form, w1[10:7] = 10 / 11 writes e<w5[27:24]> <-
     // R<head[30:27]> +/- #head[26:11] (1361's e2 <- R2 - 8; AAC 0xBDD's e3 <- R1 - 9: 0x2FF8,
     // 0x1108, 0x10B1 on the route), both with w1[13:11] = 0.  The field is INFERRED from those
@@ -5403,7 +5401,11 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             // 938: with w4[5], w5[4] and w5[31] set the return clears p<w2[17:14]>;
             // moving any of them clears nothing visible (their roles OPEN).  Measured under a
             // call only.
-            if (called and (bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1) {
+            // 1697 (kit 562, ck138): AAC 0x1FBB's 00000000 00000000 00004000 00000005 00000020
+            // 80000010 00000000 keeps p1 on the route and after a nonzero constant; it cleared p1
+            // after 15 zero s, R or A loads.  What it tests is OPEN: kept here, only that word.
+            const w1fbb = wordsEq(bundle, &.{ 0, 0, 0x00004000, 5, 0x20, 0x80000010, 0 });
+            if (called and !w1fbb and (bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1) {
                 const pd: u32 = (w2 >> 14) & 0xF;
                 if (pd != 0) state.p[pd] = 0;
             }
