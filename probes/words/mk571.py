@@ -20,7 +20,7 @@ import mk463  # noqa: E402
 from mk126 import ENABLE  # noqa: E402
 from mk569 import ALL, W, sled  # noqa: E402
 
-ARMER = 0x0400E006  # lde e1, #0x700 with h[30] = 0
+ARMER = 0xA0000026  # lde.arm: the word 479 measured
 CASES = [("626", (1,), 0), ("631", (1,), 0), ("64b", (), 1), ("60b", (1,), 0), ("94f", (), 0), ("94f", ALL, 0), ("95d", (2,), 0),
          ("974", (1,), 0), ("983", (1,), 0), ("997", (1,), 0), ("98b", ALL, 0), ("985", (), 1), ("987", (), 1)]
 
