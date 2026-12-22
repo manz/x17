@@ -6,9 +6,9 @@ word) the predicates are turned to the state that does not jump, so a backward j
 once.  mk126's stream-on, kit 463's frame A and dump:
   <qqq>_p<k>_<a>: the word with only p<k> set (all: every p, 0: none), a nops first (alignment).
   s5: forward counters run, s6: backward ones.
-  forward by d: s5 = N + 2 + len - d (d > len + 2).  Backward by d: s6 = d - 15 - (the p words), s5 = N.
-  no jump: s5 = N, s6 = 0.
-  a backward jump of 17 or less lands in the p words and may never end.
+  forward by d: s5 = N + 2 + len - d (d > len + 2).  Backward by d: s6 = d - 0x3E (the p
+  words are 62 syllables), s5 = N + 2.  no jump: s5 = N, s6 = 0.
+  a backward jump of 0x3E or less lands in the p words and may never end.
   o<qqq>_<k>: the word alone, only p<k> set; n<qqq>_<k>: every p but p<k>.  Cut: it jumped.
 631 (+0x17 on p1) and 64b (-0x54 on p1 clear) are controls.  Read 292 bytes,
 .stream files beside.  Wipe first.
