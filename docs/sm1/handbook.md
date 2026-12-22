@@ -142,6 +142,13 @@ and length: ldi, lde/ldy, x17sty, a 6-word x02, a 4-word x18 and a 4-word x19a43
 there, and the jump still lands right (§661). The target counts words from the jump, so long slot
 bundles add to the offset; labels handle it. Fill slots with work, not nops.
 
+**A jump in a delay slot (§1533, §1591, §1675).** It cancels nothing: both jumps are taken, each
+after its own two slots, and each target counts from its own jump. With the second jump in the
+first one's first slot, control reaches the first target, runs one bundle there (the second jump's
+second slot), then goes to the second target. In its second slot, two bundles run there (Inferred
+from the same rule). Measured with an x03 jump behind a jmp, both on p2 (§1675), and with br and
+x16 jumps (§1591). A third jump issued while two are in flight is undefined.
+
 **Side writes (§345, §349, §360, §429, §654, §658).** Several templates carry a second
 destination field that writes even when the program never asked for it. Zero it unless the
 write is meant:
@@ -407,6 +414,7 @@ unknown.
   entry each packet ends with a plain halt; one that yields continues where it stopped. x17
   models the resume, and refuses a +0x984 arm after a yield (ArmAfterYield).
 - **Jumps:** relative on a predicate (§83, §94), or a call (mode 4, §310). Two delay slots.
+  A jump in another's slot queues behind it (chapter 5, §1591).
   `call LABEL` is jmp mode 4: one syllable, landing at the arm's base (the +0x988 entry, 0 under
   pass 1) + its field, like x00 control 4 (§888, §1257). The assembler writes LABEL minus the
   pass's entry, also in a configure-armed flow's packet-0 run (§1597: a call-built AAC played
@@ -1076,6 +1084,7 @@ guessing.
 - Head low5 0x1A-0x1F: the engine stops before the head issues, whatever bits 29-31 hold, so
   no length is observable (§1224).
 - Ops 0-3 of the x16 ALU (they wedge).
+- A jump issued while two others are in flight (§1591).
 - Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
