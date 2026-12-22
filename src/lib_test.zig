@@ -11845,6 +11845,20 @@ test "9ca5d6f5 / 9ca5d6d5 / 9c85d055 write an inverted p1 / p2 / p1 (1678, kits 
     }
 }
 
+test "an x16 class-100 jump writes s<h[24:21]> beside it (1680, kit 556)" {
+    for ([_]u8{ 0, 1 }) |p1| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[15] = 0x10F0;
+        st.s[3] = 0x323;
+        st.p = @splat(1 - p1);
+        st.p[1] = p1;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00600016, 0x00B78008, 0x81FFEF00 });
+        try testing.expectEqual(@as(u32, 0x10F0), st.s[3]);
+        try testing.expectEqual(@as(?i32, if (p1 == 1) -9 else null), st.pending_jmp_offset);
+    }
+}
+
 test "AAC 0x45F: p2 <- A15 != 1, whatever s2 holds (1677, kits 550 to 552)" {
     const gpa = testing.allocator;
     for ([_][2]u32{ .{ 0, 1 }, .{ 1, 0 }, .{ 2, 1 }, .{ 0x101, 1 }, .{ 0xFFFF, 1 } }) |c| {
