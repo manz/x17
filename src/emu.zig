@@ -5920,12 +5920,20 @@ fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     // other p matters); a field of 0 is unmeasured and taken as always.  A zero offset is
     // unmeasured and does not jump, nor does S1[30:28] != 0.
     // 1711: head[31:30] are the offset's low bits: with them all 8 such words of the AAC image
-    // land on an instruction, 7 without.  INFERRED until kit 573.
+    // land on an instruction, 7 without; measured on 0x974 and 0x983 (kit 573).
     const s1 = bundle[1];
     const ps = (s1 >> 17) & 0xF;
     const taken = ps == 0 or state.p[ps] != 0;
     if ((s1 >> 29) & 3 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and taken) state.pending_jmp_offset = @intCast(4 * (s1 & 0x1FFF) + (h >> 30));
-    // 1712 (kits 568, 570): AAC 0x97F's 09da1bb0 is s<h[18:15]> <- s<h[14:11]> & s<h[29:26]>, with
+    // 1713 (kit 574): 00800410 with S1[15:14] = 01 reads one stream bit while p<S1[20:17]> is clear,
+    // p<S1[28:25]> <- its negation (AAC 0x985 p2, 0x987 p1, 0x181D p5); set, it does nothing.
+    if (h == 0x00800410 and (s1 >> 14) & 3 == 1) {
+        if (state.p[ps] != 0 and ps != 0) return;
+        const bit = streamBits(state, 1) orelse return;
+        if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(bit == 0);
+        return;
+    }
+    // 1712 (kits 568, 570, 573): AAC 0x97F's 09da1bb0 is s<h[18:15]> <- s<h[14:11]> & s<h[29:26]>, with
     // p<S1[28:25]> <- (result == 0).
     if (h & 0xC3F807FF == 0x01D803B0) {
         const v = state.s[(h >> 11) & 0xF] & state.s[(h >> 26) & 0xF] & M24;

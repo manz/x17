@@ -10219,6 +10219,21 @@ test "AAC 0x5FA .. 0x60B: a section's codebook and length, and the escape test (
     }
 }
 
+test "AAC 0x985 / 0x987 / 0x181D read a bit while p is clear, p <- its negation (1713)" {
+    const gpa = testing.allocator;
+    for ([_]struct { s1: u32, k: usize }{ .{ .s1 = 0x84044000, .k = 2 }, .{ .s1 = 0x82024000, .k = 1 }, .{ .s1 = 0x8A0A4000, .k = 5 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.stream_on = true;
+        try state.queueStream(gpa, &.{0x80});
+        for ([_]struct { p: u8, bits: usize }{ .{ .p = 0, .bits = 1 }, .{ .p = 1, .bits = 2 }, .{ .p = 1, .bits = 2 } }) |want| {
+            try emu.executeBundle(gpa, &state, &.{ 0x00800410, c.s1 });
+            try testing.expectEqual(want.p, state.p[c.k]);
+            try testing.expectEqual(want.bits, state.stream_bit);
+        }
+    }
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
