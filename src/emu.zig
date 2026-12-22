@@ -1073,6 +1073,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x20E5D8AF_20E98024,
         0x01E5D379_E8010008,
         0x9DE5D535_21E3AC00,
         0x9DE5D595_21E39C00,
@@ -1335,6 +1336,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const y1649: ?[2]u32 = if (hit1649) .{ state.e[1], (state.getY(state.e[1]) orelse 0) } else null;
     defer if (y1649) |r| {
         state.putY(gpa, r[0], r[1]) catch {};
+    };
+    // 1650 (ck111, pkt_k1): AAC 0x1329's st.y 20e5d8af 20e98024 also stores its value to Y:0x2EC5, the
+    // immediate it loads e1 with (kit 511), beside the generic's Y:[e4] (0x2ED8): 0x1320 reads the
+    // count back from 0x2EC5 and 0x1324 adds 1, so silicon's second pass has R6 = s6 = s7 = 2 and
+    // packet 0 ends with Y:0x2EC5 = Y:0x2ED8 = 2.  INFERRED from the route.
+    const y1650: ?u32 = if (full and (wordsEq(bundle, &.{ 0x20E5D8AF, 0x20E98024 }))) state.e[4] else null;
+    defer if (y1650) |a| {
+        state.putY(gpa, 0x2EC5, state.getY(a) orelse 0) catch {};
     };
     // 1580 (kits 434-436, ck46): AAC 0x10D8's x18 1ca00018 0013e306 80000000 a006002b also jumps on
     // p7 (p_k = bits 0..2 of k jumped, bit 3 not) to q + w1[29:18] = q + 4, 0x10DC, which then
@@ -9973,11 +9982,14 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
     } else if (wordsEq(bundle, &.{ 0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001 })) {
-        // 1645 (kits 504..506, 510, ck104): 1325's p7 <- i16(R6) > K, 0x100 <= K < 0x500 (0 .. 4, 0x10,
-        // 0x100, 0x8000, 0xFFFF give 0; 0x500 .. 0x3006 give 1; kit 510: no s8 / A9 operand); K = 0x100 is
-        // INFERRED.  s7 <- R6, e4 <- 0x2ED8 are the generic's.
+        // 1645 (kits 504..506, 510, ck104), 1651 (ck105, ck111): 1325's p7 <- i16(R6) >= i16(A11):
+        // the A frame's A11 = 0x2B0 fits every constant bound the kits found (0x100 -> 0, 0x500 ->
+        // 1), the B frame's 0x158 its 0x1166 -> 1, and the route's A11 = 2 gives pass 1 (R6 1) 0
+        // and pass 2 (R6 2) 1, where silicon leaves.  The operand is INFERRED (A11 not varied).
+        // s7 <- R6, e4 <- 0x2ED8 are the generic's.
         const r6: i16 = @bitCast(@as(u16, @truncate(state.r[6])));
-        return .{ .p = 7, .pv = @intFromBool(r6 > 0x100) };
+        const a11: i16 = @bitCast(@as(u16, @truncate(state.readA(11))));
+        return .{ .p = 7, .pv = @intFromBool(r6 >= a11) };
     } else if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
         // 1629, 1630, 1632: 1ABB's p1 <- !p1 (kits 488..490 set it from 0 whatever Y:[e2], e2 or
         // e3; the route's p1 1 came out 0 at ck91).  INFERRED; e1 <- R1 + #0x1096 is the generic's.
