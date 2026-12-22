@@ -6,6 +6,12 @@
 //!       ldi a, #b                only `}`.  Parameters substitute as whole
 //!   }                            identifiers.
 //!   name(s1, 4)                  expand; may follow a label.
+//!   .if EXPR / .ifdef NAME       keep the lines to .else / .endif when EXPR is
+//!   .else                        not 0, or when a .const NAME stands above.
+//!   .endif                       EXPR sees macro parameters and the .const
+//!                                lines above it, never labels.  Nests.
+//!
+//! Skipped lines are dropped here: nothing in them is assembled or defined.
 //!
 //! Labels a macro body defines are renamed per expansion, so a macro used
 //! twice does not bind a label twice.  Every expanded line keeps where it came
@@ -43,6 +49,16 @@ const Macro = struct {
     body: []const Line,
 };
 
+/// One open `.if` / `.ifdef`.
+const Cond = struct {
+    line: Line,
+    /// The lines around it are kept.
+    outer: bool,
+    /// The lines of the current arm are kept.
+    active: bool,
+    seen_else: bool = false,
+};
+
 const max_include_depth = 16;
 const max_macro_depth = 32;
 
@@ -54,6 +70,10 @@ pub const Expander = struct {
     macros: std.StringHashMapUnmanaged(Macro) = .empty,
     includes: std.ArrayList([]const u8) = .empty,
     out: std.ArrayList(Line) = .empty,
+    /// The `.const` lines emitted so far that need no label.
+    consts: asm_mod.SymbolTable = .empty,
+    /// Every `.const` name emitted so far, for `.ifdef`.
+    names: std.StringHashMapUnmanaged(void) = .empty,
     expansions: usize = 0,
     failure: ?Failure = null,
 
@@ -73,12 +93,15 @@ pub const Expander = struct {
     }
 
     fn block(self: *Expander, lines: []const Line, call: ?Call, depth: usize) Error!void {
+        var conds: std.ArrayList(Cond) = .empty;
         var i: usize = 0;
         while (i < lines.len) : (i += 1) {
             var l = lines[i];
             if (call) |c| l.call = c;
             const t = std.mem.trim(u8, l.text, " \t");
             if (t.len == 0 or t[0] == ';' or t[0] == '#') continue;
+            if (try self.conditional(&conds, l, t)) continue;
+            if (conds.getLastOrNull()) |c| if (!c.active) continue;
             if (startsWord(t, ".macro")) {
                 i = try self.define(lines, i);
                 continue;
@@ -88,7 +111,83 @@ pub const Expander = struct {
                 continue;
             }
             if (try self.expandCall(l, depth)) continue;
+            if (startsWord(t, ".const")) try self.constant(l);
             try self.out.append(self.arena, l);
+        }
+        if (conds.getLastOrNull()) |c| {
+            const off = indentOf(c.line.text);
+            const word = std.mem.trimStart(u8, c.line.text, " \t");
+            const len: usize = if (startsWord(word, ".ifdef")) ".ifdef".len else ".if".len;
+            return self.fail(c.line, .e0033_bad_conditional, off, off + len, "this conditional is never closed", "close it with .endif in the same file or macro body");
+        }
+    }
+
+    /// Handles `.if`, `.ifdef`, `.else` and `.endif`; false for any other line.
+    fn conditional(self: *Expander, conds: *std.ArrayList(Cond), l: Line, t: []const u8) Error!bool {
+        const off = indentOf(l.text);
+        const ifdef = startsWord(t, ".ifdef");
+        if (ifdef or startsWord(t, ".if")) {
+            const outer = if (conds.getLastOrNull()) |c| c.active else true;
+            const at = off + @as(usize, if (ifdef) ".ifdef".len else ".if".len);
+            // An `.if` in skipped text is only counted: its expression may name anything.
+            const active = outer and if (ifdef) try self.defined(l, at) else try self.truth(l, at);
+            try conds.append(self.arena, .{ .line = l, .outer = outer, .active = active });
+            return true;
+        }
+        const is_else = startsWord(t, ".else");
+        if (!is_else and !startsWord(t, ".endif")) return false;
+        const end = off + @as(usize, if (is_else) ".else".len else ".endif".len);
+        if (conds.items.len == 0) return self.fail(l, .e0033_bad_conditional, off, end, "no open .if above this line", ".if EXPR ... .else ... .endif, in one file or macro body");
+        const tail = std.mem.trim(u8, l.text[end..], " \t");
+        if (tail.len != 0 and tail[0] != ';') return self.fail(l, .e0007_extra_tokens, end + 1, l.text.len, "unexpected text after the directive", ".else and .endif stand alone");
+        if (!is_else) {
+            _ = conds.pop();
+            return true;
+        }
+        const c = &conds.items[conds.items.len - 1];
+        if (c.seen_else) return self.fail(l, .e0033_bad_conditional, off, end, "this .if already has an .else", "nest another .if inside the .else");
+        c.seen_else = true;
+        c.active = c.outer and !c.active;
+        return true;
+    }
+
+    fn truth(self: *Expander, l: Line, at: usize) Error!bool {
+        switch (asm_mod.evalConst(l.text, at, &self.consts)) {
+            .ok => |v| return v != 0,
+            .err => |e| {
+                var d = e;
+                if (d.code == .e0018_undefined_symbol) d.setHint(".if sees macro parameters and the .const lines above it, not labels");
+                self.failure = .{ .line = l, .diag = d };
+                return error.Expand;
+            },
+        }
+    }
+
+    fn defined(self: *Expander, l: Line, at: usize) Error!bool {
+        var p = at;
+        skipSpace(l.text, &p);
+        const s = p;
+        while (p < l.text.len and isIdentChar(l.text[p])) p += 1;
+        const tail = std.mem.trim(u8, l.text[p..], " \t");
+        if (p == s or isDigit(l.text[s]) or (tail.len != 0 and tail[0] != ';'))
+            return self.fail(l, .e0033_bad_conditional, @min(s, l.text.len), l.text.len, "expected one constant name", ".ifdef NAME");
+        return self.names.contains(l.text[s..p]);
+    }
+
+    /// Notes a `.const NAME = expr` for later `.if` lines.  A malformed line, or a value
+    /// that needs a label, is left for the assembler's passes.
+    fn constant(self: *Expander, l: Line) Error!void {
+        var p = indentOf(l.text) + ".const".len;
+        skipSpace(l.text, &p);
+        const s = p;
+        while (p < l.text.len and isIdentChar(l.text[p])) p += 1;
+        const name = l.text[s..p];
+        skipSpace(l.text, &p);
+        if (name.len == 0 or p >= l.text.len or l.text[p] != '=') return;
+        try self.names.put(self.arena, name, {});
+        switch (asm_mod.evalConst(l.text, p + 1, &self.consts)) {
+            .ok => |v| try self.consts.put(self.arena, name, v),
+            .err => {},
         }
     }
 
@@ -259,6 +358,10 @@ fn startsWord(t: []const u8, w: []const u8) bool {
     return std.mem.startsWith(u8, t, w) and (t.len == w.len or !isIdentChar(t[w.len]));
 }
 
+fn indentOf(s: []const u8) usize {
+    return s.len - std.mem.trimStart(u8, s, " \t").len;
+}
+
 fn skipSpace(s: []const u8, p: *usize) void {
     while (p.* < s.len and (s[p.*] == ' ' or s[p.*] == '\t')) p.* += 1;
 }
@@ -421,4 +524,89 @@ test "macro errors: unclosed, nested, duplicate, argument count, recursion" {
     try expectFail(null, ".macro m(a) {\n}\nm(1, 2)", .e0028_macro_call, "m(1, 2)");
     try expectFail(null, ".macro m() {\nm()\n}\nm()", .e0028_macro_call, "m");
     try expectFail(null, ".macro m(a {\n}", .e0027_bad_macro, "{");
+}
+
+test ".if picks an arm per macro expansion; skipped labels are not defined" {
+    var a = std.heap.ArenaAllocator.init(testing.allocator);
+    defer a.deinit();
+    const x = try run(a.allocator(), null,
+        \\.macro theta(ST) {
+        \\    .if ST
+        \\here: ldi s1, #1
+        \\    .else
+        \\here: ldi s1, #2
+        \\    .endif
+        \\    bcc #0, here
+        \\}
+        \\theta(0)
+        \\theta(1)
+    );
+    try expectLines(&x, &.{ "__m1_here: ldi s1, #2", "bcc #0, __m1_here", "__m2_here: ldi s1, #1", "bcc #0, __m2_here" });
+}
+
+test ".if evaluates constants above it, nests, and guards macros and includes" {
+    var a = std.heap.ArenaAllocator.init(testing.allocator);
+    defer a.deinit();
+    const x = try run(a.allocator(), null,
+        \\.const VARIANT = 1
+        \\.const WIDE = VARIANT * 2 + 1
+        \\.if VARIANT == 1 ; music
+        \\  .if WIDE > 3
+        \\ldi s1, #1
+        \\  .else
+        \\ldi s1, #2
+        \\  .endif
+        \\.macro m() {
+        \\ldi s2, #1
+        \\}
+        \\.else
+        \\.include "missing.sm"
+        \\  .if NOT_DEFINED
+        \\  .else
+        \\not even source
+        \\  .endif
+        \\.macro m() {
+        \\ldi s2, #2
+        \\}
+        \\.endif
+        \\m()
+    );
+    try expectLines(&x, &.{ ".const VARIANT = 1", ".const WIDE = VARIANT * 2 + 1", "ldi s1, #2", "ldi s2, #1" });
+}
+
+test ".ifdef sees kept .const lines above it, in any file" {
+    var a = std.heap.ArenaAllocator.init(testing.allocator);
+    defer a.deinit();
+    const files: Files = .{ .entries = &.{.{ "cfg.sm", ".const STEREO = 0\n.if STEREO\n.const PAIR = 1\n.endif" }} };
+    const x = try run(a.allocator(), &files,
+        \\.include "cfg.sm"
+        \\.ifdef STEREO
+        \\ldi s1, #1
+        \\.endif
+        \\.ifdef PAIR
+        \\ldi s1, #2
+        \\.endif
+        \\.ifdef LATER
+        \\ldi s1, #3
+        \\.else
+        \\ldi s1, #4
+        \\.endif
+        \\.const LATER = 1
+    );
+    try expectLines(&x, &.{ ".const STEREO = 0", "ldi s1, #1", "ldi s1, #4", ".const LATER = 1" });
+}
+
+test "conditional errors: unclosed, stray, second .else, unknown symbol, label" {
+    try expectFail(null, "  .if 1\nldi s1, #1", .e0033_bad_conditional, ".if");
+    try expectFail(null, ".ifdef A", .e0033_bad_conditional, ".ifdef");
+    try expectFail(null, ".endif", .e0033_bad_conditional, ".endif");
+    try expectFail(null, ".else", .e0033_bad_conditional, ".else");
+    try expectFail(null, ".if 0\n.else\n.else\n.endif", .e0033_bad_conditional, ".else");
+    try expectFail(null, ".if 1\n.endif junk", .e0007_extra_tokens, "junk");
+    try expectFail(null, ".if NOPE\n.endif", .e0018_undefined_symbol, "NOPE");
+    try expectFail(null, "top: x17.halt\n.if top == 0\n.endif", .e0018_undefined_symbol, "top");
+    try expectFail(null, ".if 1 2\n.endif", .e0007_extra_tokens, "2");
+    try expectFail(null, ".ifdef A B\n.endif", .e0033_bad_conditional, "A B");
+    // A body's conditional closes in the body.
+    try expectFail(null, ".macro m() {\n.if 1\n}\nm()\n.endif", .e0033_bad_conditional, ".if");
 }
