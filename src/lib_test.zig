@@ -11826,6 +11826,25 @@ test "the output copy loop interleaves two X channels, e4 - 1 passes (1676, kit 
     }
 }
 
+test "9ca5d6f5 / 9ca5d6d5 / 9c85d055 write an inverted p1 / p2 / p1 (1678, kits 545, 546)" {
+    const Row = struct { w: [2]u32, s: usize, p: usize };
+    for ([_]Row{
+        .{ .w = .{ 0x9CA5D6F5, 0x20A38C00 }, .s = 5, .p = 1 },
+        .{ .w = .{ 0x9CA5D6D5, 0x20A39400 }, .s = 5, .p = 2 },
+        .{ .w = .{ 0x9C85D055, 0x20838C00 }, .s = 4, .p = 1 },
+    }) |r| {
+        for (1..4) |set| {
+            var st = emu.State{};
+            defer st.deinit(testing.allocator);
+            st.e[1] = 0x40;
+            st.s[r.s] = 0x777;
+            st.p[set] = 1;
+            try emu.executeBundle(testing.allocator, &st, &r.w);
+            try testing.expectEqual(@as(u32, @intFromBool(set != r.p)), st.s[r.s]);
+        }
+    }
+}
+
 test "AAC 0x45F: p2 <- A15 != 1, whatever s2 holds (1677, kits 550 to 552)" {
     const gpa = testing.allocator;
     for ([_][2]u32{ .{ 0, 1 }, .{ 1, 0 }, .{ 2, 1 }, .{ 0x101, 1 }, .{ 0xFFFF, 1 } }) |c| {

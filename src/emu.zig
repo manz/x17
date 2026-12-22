@@ -2637,14 +2637,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.a0_now = s1_r1_v;
         state.setA(16, s1_r1_v);
     };
-    // 1334, 1352 (mk121): 9ca5d6f5 20a38c00 and 9ca5d6d5 20a39400 (the shape of 9c85d055
-    // 20838c00, whose s4 <- 1 mk43 / mk45 measured) also set s<h[24:21]> = s5 <- the constant 1
-    // beside their Y store and e1 load (1 with Y scrubbed and every register zeroed).  Only those
-    // words.
-    const s5_one = full and (bundle.len == 2 and ((head == 0x9CA5D6F5 and bundle[1] == 0x20A38C00) or
-        (head == 0x9CA5D6D5 and bundle[1] == 0x20A39400)));
-    defer if (s5_one) {
-        state.s[(head >> 21) & 0xF] = 1;
+    // 1334, 1352, 1678 (mk121, kits 545, 546): 9ca5d6f5 20a38c00 and 9ca5d6d5 20a39400 (the shape
+    // of 9c85d055 20838c00) also write s<h[24:21]> = s5 beside their Y store and e1 load: !p1 for
+    // the first, !p2 for the second, read before the word.  Only those words.
+    const s5_1678: ?u32 = if (full and bundle.len == 2 and head == 0x9CA5D6F5 and bundle[1] == 0x20A38C00)
+        @intFromBool(state.p[1] == 0)
+    else if (full and bundle.len == 2 and head == 0x9CA5D6D5 and bundle[1] == 0x20A39400)
+        @intFromBool(state.p[2] == 0)
+    else
+        null;
+    defer if (s5_1678) |v| {
+        state.s[(head >> 21) & 0xF] = v;
     };
     // 1323: 1c629618 08010a42 c0030082 06000001 writes p4 <- 1 from all-zero and
     // seeded registers, p all 0 and all 1, p1..p3 untouched; x17's slots changed nothing.  It
@@ -2950,11 +2953,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     }
     // mk43, mk45: 9c85d055 20838c00 stores Y:[e1] <- s4 (16 bits), then e1 <- #h[20:5] = 0x2E82
-    // and s4 <- 1, under two seed sets.  Only that word.
+    // and s4 <- !p1 (1678, kit 546).  Only that word.
     if (full and (bundle.len == 2 and head == 0x9C85D055 and bundle[1] == 0x20838C00)) {
         state.putY(gpa, state.e[1], state.s[4] & 0xFFFF) catch return RunError.OutOfMemory;
         state.e[1] = (head >> 5) & 0xFFFF;
-        state.s[4] = 1;
+        state.s[4] = @intFromBool(state.p[1] == 0);
         return;
     }
     // mk45: 428215af 20838202 writes s4 <- R1 and e2 <- #h[20:5] = 0x10AD, under two seed sets.
