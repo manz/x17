@@ -10192,6 +10192,16 @@ test "x03's counter writes p<w2[16:13]>, not the tested p (922)" {
     try testing.expectEqual(@as(u32, 0), zero.e[8]);
 }
 
+test "AAC 0x14B8's call also sets e1 <- #h[20:5] (1659)" {
+    const gpa = testing.allocator;
+    var state = emu.State{ .call_base = 0x100 };
+    defer state.deinit(gpa);
+    state.pc = 0x14B8;
+    try emu.executeBundle(gpa, &state, &.{ 0x80029E76, 0x01200000, 0x80332600 });
+    try testing.expectEqual(@as(u32, 0x14F3), state.e[1]);
+    try testing.expect(state.call_pending);
+}
+
 test "x16 calls the arm base + S2[21:9] under S1[23:21] = 001 (923, 924, 928)" {
     const gpa = testing.allocator;
     var state = emu.State{ .call_base = 0x100 };

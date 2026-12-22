@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x80029E76_01200000,
         0x06A00016_00B40034,
         0x00000062_00000040,
         0x001FF820_00000020,
@@ -1424,6 +1425,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 0x1494 (silicon's A1 after it; e1 <- #h[20:5] = 0x14EE before).  Delay bundles as 923's
     // call, unmeasured.  Whether other stop-row words call is OPEN.  Only that word.  1599 (ck59,
     // kit 457): it also stores Y:[e1] <- s7 before the e1 write, like the st.wr run around it.
+    // 1659 (k526, pkt_k1): AAC 0x14B8's x16 call 80029e76 01200000 80332600 also does e1 <- #h[20:5] =
+    // 0x14F3, as 0x142E's (without its Y:[e1] <- s7: Y:0 stays 0): 0x14BB's st.wr then puts s6 at
+    // Y:0x14F3 (silicon 1), not Y:[0].  Only that word.
+    if (full and (bundle.len == 3 and bundle[0] == 0x80029E76 and bundle[1] == 0x01200000 and bundle[2] == 0x80332600)) {
+        state.e[1] = (bundle[0] >> 5) & 0xFFFF;
+        return x16Call(state, bundle);
+    }
     if (full and (bundle.len == 3 and bundle[0] == 0x00029DD7 and bundle[1] == 0x37208000 and bundle[2] == 0xA0355202)) {
         state.putY(gpa, state.e[1], state.s[7] & 0xFFFF) catch return RunError.OutOfMemory;
         state.e[1] = (bundle[0] >> 5) & 0xFFFF;
