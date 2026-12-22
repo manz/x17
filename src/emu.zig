@@ -1073,6 +1073,9 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xB0040004_0002A500,
+        0x00001000_02C80000,
+        0x08E10010_62460000,
         0x20E5D8AF_20E98024,
         0x01E5D379_E8010008,
         0x9DE5D535_21E3AC00,
@@ -9981,6 +9984,15 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 })) {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x08E10010, 0x62460000 })) {
+        // 1652 (kit 512): 1339's A4 is Y:[e1] (0xA01 / 0xD01), not the generic's 0x800; s7 0x800 is.
+        return .{ .a = 4, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x00001000, 0x02C80000, 0x00300000, 0x00C00003, 0x60A20080, 0x00000012, 0x00006502 })) {
+        // 1652 (kit 512): 133C also A12 <- Y:[e4] (0xA04 / 0xD04) and s5 <- X:[old A12] (0xE000C).
+        return .{ .a = 12, .av = ey.y(state, 4), .s = 5, .sv = x.ld(state, 12) };
+    } else if (wordsEq(bundle, &.{ 0xB0040004, 0x0002A500, 0x004800CA, 0x00300004, 0x00000000, 0x41000000 })) {
+        // 1652 (kit 512): 1347 also e1 <- old R6 + 0x80 (0x3086 / 0x11E6) and A4 -= 1.
+        return .{ .e = 1, .ev = (state.r[6] +% 0x80) & 0xFFFF, .a = 4, .av = (state.readA(4) -% 1) & 0xFFFF };
     } else if (wordsEq(bundle, &.{ 0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001 })) {
         // 1645 (kits 504..506, 510, ck104), 1651 (ck105, ck111): 1325's p7 <- i16(R6) >= i16(A11):
         // the A frame's A11 = 0x2B0 fits every constant bound the kits found (0x100 -> 0, 0x500 ->
