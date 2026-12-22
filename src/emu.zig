@@ -1012,6 +1012,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
         const bit = streamBits(state, 1) orelse return;
         state.p[1] = @intFromBool(bit == 0);
     }
+    // 1716 (kit 577): the same word with another p, AAC 0x17EF's p2 and 0x181B's p5 <- !bit.
+    if (wordsEq(bundle, &.{0x4800040D}) or wordsEq(bundle, &.{0x5400040D})) {
+        const bit = streamBits(state, 1) orelse return;
+        state.p[(bundle[0] >> 26) & 0xF] = @intFromBool(bit == 0);
+    }
     // 1478 (mk310, mk311): AAC 0x42B's 1c029538 00000002 8500c0c0 60000009 writes p3 <- p8 & p10,
     // not 921's p8 alone: after 0x423 / 0x425 / 0x429's tsts (p6 / p7 / p10 <- A15 != 0 / 1 / 4)
     // and 0x427's p8 <- p6 & p7, p3 was clear for A15 0, 1 and 4 only.  921's kit left p10 at
@@ -1065,6 +1070,31 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x1C000016_00D50005,
+        0x1C000016_00F50005,
+        0x1C000016_00650004,
+        0x1C000016_00B00016,
+        0x9C000016_00B00013,
+        0x3C0F8123_00000000,
+        0x00040CD0_40172000,
+        0x09390235_A40EE810,
+        0x09821BF1_20C01B00,
+        0x09821BF1_34074100,
+        0x000001C2_00000068,
+        0x00000018_49400050,
+        0x20003804_00000500,
+        0x282151D3_A4018000,
+        0x285241D3_A8018000,
+        0x2200000E_22750200,
+        0x02C07774_C2034000,
+        0x0C9001D7_000C0400,
+        0x00000017_B7300040,
+        0x80000457_E98B8006,
+        0xD0000457_F9938303,
+        0xD00000D7_68128303,
+        0x00180410_81004000,
+        0x4140002E_0204E000,
+        0x4100002E_0504E000,
         0xD0869416_02304507,
         0x000A2451_34C41B00,
         0xC4000018_00000242,
@@ -1586,6 +1616,22 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const pre1708 = if (full) Pre1708.read(state, bundle) else null;
     if (pre1708) |pre| if (pre.alone()) return pre.apply(state);
     defer if (pre1708) |pre| pre.apply(state);
+    // 1716 (kits 575, 577): three more stream reads in the Huffman handlers.  AAC 0x17FF's 4140002e
+    // 0204e000 and 0x182B's 4100002e 0504e000 drop one bit and write s10 / s8 <- 1; 0x1896's 00180410
+    // 81004000 is R8 <- 4 bits.
+    if (full) if (wordsEq(bundle, &.{ 0x00180410, 0x81004000 })) {
+        state.r[8] = streamBits(state, 4) orelse return;
+        return;
+    };
+    if (full) if (wordsEq(bundle, &.{ 0x4140002E, 0x0204E000 }) or wordsEq(bundle, &.{ 0x4100002E, 0x0504E000 })) {
+        _ = streamBits(state, 1) orelse return;
+        state.s[if (bundle[0] == 0x4140002E) 10 else 8] = 1;
+        return;
+    };
+    // 1715: the rest of those handlers.
+    const pre1715 = if (full) Pre1715.read(state, bundle) else null;
+    if (pre1715) |pre| if (pre.alone()) return pre.apply(state);
+    defer if (pre1715) |pre| pre.apply(state);
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured
     // frame: OPEN.  Only that word.
@@ -4273,6 +4319,12 @@ fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // 1527 (census t1): AAC 0xBF3's 00001802 00000000 06c2e000 18100000 0000f028 00841000 drops
         // it too (s5 <- 3).  971's words have w4[15:14] = 00 and no fresh read; 1328's and 0xBF3's
         // have 11 and w5[12] = 1: taken as w4[15], which of the two is OPEN.
+        // 1714 (ck142 - ck144): 930's p write runs here too, p<w2[16:13]> <- (R<w5[25:22]> != 0) with fn
+        // w2[26:22] = 26 and its inverse with 27 (by 1564): AAC 0x5CE's p1 is R6 != 0, so a frame with
+        // no scale factor bands skips the group loop.
+        const p6: u32 = (bundle[2] >> 13) & 0xF;
+        const fn6: u32 = (bundle[2] >> 22) & 0x1F;
+        if (p6 != 0 and (fn6 == 26 or fn6 == 27)) state.p[p6] = @intFromBool((state.r[(bundle[5] >> 22) & 0xF] & 0xFFFF != 0) == (fn6 == 26));
         const top: u32 = if ((bundle[4] >> 15) & 1 == 1) 0 else 0xE00000;
         if (dest_s != 0) state.s[dest_s] = (top | (bundle[0] >> 11)) & M24;
         return true;
@@ -12162,11 +12214,20 @@ fn deadlineLimit(bundle: []const u32) ?usize {
     return if (isDeadlineArmer(bundle)) 7 else null;
 }
 
+const not_armers = [_][]const u32{
+    &.{ 0x80000457, 0xE98B8006, 0x01E2406E },
+    &.{ 0xD0000457, 0xF9938303, 0x01E2406E },
+    &.{ 0xD00000D7, 0x68128303, 0x05E48077 },
+};
+
 fn isDeadlineArmer(bundle: []const u32) bool {
     const low5 = bundle[0] & 0x1F;
     // S2 classes 000, 101 and 111 are the measured ones; a class-011 store's S1[15] is its e
     // field's low bit and does not arm (479).
     if (low5 == 0x17 and bundle.len >= 3) {
+        // 1718 (kits 575, 577): AAC 0x1852, 0x187A and 0x1885 fit the class but do not arm: their kits
+        // ran a whole dump on to the halt.  Which bit spares them is OPEN.
+        for (not_armers) |w| if (std.mem.eql(u32, bundle, w)) return false;
         const cls = bundle[2] >> 29;
         return (cls == 0 or cls == 5 or cls == 7) and (bundle[1] >> 15) & 1 == 1;
     }
@@ -12287,6 +12348,133 @@ const Pre1708 = struct {
             },
             15 => if (!pre.p2) {
                 state.s[4] = (0 -% pre.s[4]) & M24;
+            },
+            else => unreachable,
+        }
+    }
+};
+
+/// 1715 (kits 575, 577): AAC's Huffman handlers, 0x180F .. 0x18BA: what they write beside the generic.
+/// From 0x1819 on the generic does not run.
+const words1715 = [_][]const u32{
+    &.{ 0x1C000016, 0x00D50005, 0xFE100000 }, // 1: 0x180F
+    &.{ 0x1C000016, 0x00F50005, 0xFE100000 }, // 2: 0x183B
+    &.{ 0x1C000016, 0x00650004, 0xE6100000 }, // 3: 0x18A8
+    &.{ 0x1C000016, 0x00B00016, 0x89FFF404 }, // 4: 0x188B
+    &.{ 0x9C000016, 0x00B00013, 0x85FFF204 }, // 5: 0x1867
+    &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, // 6: 0x1813
+    &.{ 0x3C0F8123, 0, 0x01000000, 0x7800280A, 0x25880840, 0x20100100 }, // 7: 0x183F
+    &.{ 0x00040CD0, 0x40172000 }, // 8: 0x185E
+    &.{ 0x09390235, 0xA40EE810 }, // 9: 0x1865
+    &.{ 0x09821BF1, 0x20C01B00 }, // 10: 0x187D
+    &.{ 0x09821BF1, 0x34074100 }, // 11: 0x1888
+    &.{ 0x000001C2, 0x00000068, 0x000E0000, 0x48000000, 0x08000810, 0xA0060880 }, // 12: 0x189F
+    &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, // 13: 0x18B2
+    &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, // 14: 0x18BA
+    &.{ 0x282151D3, 0xA4018000 }, // 15: 0x1819
+    &.{ 0x285241D3, 0xA8018000 }, // 16: 0x1845
+    &.{ 0x2200000E, 0x22750200 }, // 17: 0x1859
+    &.{ 0x02C07774, 0xC2034000 }, // 18: 0x1876
+    &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, // 19: 0x1880
+    &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, // 20: 0x18B7
+    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 21: 0x1852
+    &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, // 22: 0x187A
+    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 23: 0x1885
+};
+
+/// 1715: the registers those words read, taken before the generic runs.
+const Pre1715 = struct {
+    k: usize,
+    s: [16]u32,
+    e: [16]u32,
+    r: [16]u32,
+    a10: u32,
+    yd: u32,
+    p2: bool,
+
+    fn read(state: *const State, bundle: []const u32) ?Pre1715 {
+        const k = inline for (words1715, 1..) |w, i| {
+            if (wordsEq(bundle, w)) break i;
+        } else return null;
+        return .{ .k = k, .s = state.s, .e = state.e, .r = state.r, .a10 = state.readA(10) & 0xFFFF, .yd = state.yd, .p2 = state.p[2] != 0 };
+    }
+
+    fn alone(pre: Pre1715) bool {
+        return pre.k >= 15;
+    }
+
+    /// A countdown: e<i> - 1, p<j> <- new e > 0, signed 16.
+    fn count(pre: Pre1715, state: *State, i: usize, j: usize) void {
+        const v = (pre.e[i] -% 1) & 0xFFFF;
+        state.e[i] = v;
+        state.p[j] = @intFromBool(v != 0 and v < 0x8000);
+    }
+
+    /// 0x1852 and 0x187A load the Y latch (no register moved it; which read fills it is INFERRED).
+    fn apply(pre: Pre1715, state: *State) void {
+        switch (pre.k) {
+            1 => {
+                state.e[13] = pre.s[15] & 0xFFFF;
+                state.setA(10, pre.s[15] & 0xFFFF);
+            },
+            2 => {
+                state.e[15] = pre.s[15] & 0xFFFF;
+                state.setA(10, pre.s[15] & 0xFFFF);
+            },
+            3 => {
+                state.e[6] = pre.s[3] & 0xFFFF;
+                state.setA(8, pre.s[3] & 0xFFFF);
+            },
+            4 => state.e[12] = pre.s[4] & 0xFFFF,
+            5 => state.e[7] = pre.s[2] & 0xFFFF,
+            6, 7 => { // 0x12C4 - A10: what it counts is OPEN
+                state.s[15] = (pre.s[15] +% 1) & M24;
+                state.setA(10, (0x12C4 -% pre.a10) & 0xFFFF);
+            },
+            8 => state.e[6] = (pre.e[6] +% 1) & 0xFFFF,
+            9 => {
+                state.s[2] = if (pre.p2) pre.s[2] else (0 -% pre.s[2]) & M24;
+                pre.count(state, 13, 2);
+            },
+            10, 11 => state.s[4] = pre.s[2],
+            12 => {
+                state.e[13] = pre.s[2] & 0xFFFF;
+                state.setA(7, pre.s[2] & 0xFFFF);
+            },
+            13 => pre.count(state, 9, 5),
+            14 => {
+                state.s[3] = (pre.r[4] +% 7) & 0xFFFF;
+                state.r[4] = (pre.r[4] +% 7) & 0xFFFF;
+                state.e[7] = pre.e[7];
+            },
+            15 => state.s[2] = (pre.s[10] +% pre.s[4]) & M24,
+            16 => state.s[4] = (pre.s[10] +% pre.s[8]) & M24,
+            17 => if (!pre.p2) {
+                state.s[2] = (0 -% pre.s[2]) & M24;
+            },
+            18 => state.r[10] = pre.r[3] & 0xFFFF,
+            19 => {
+                state.e[12] = pre.s[4] & 0xFFFF;
+                state.r[10] = (pre.r[10] +% 1) & 0xFFFF;
+            },
+            20 => { // back to 0x18B2 while p5 is set
+                state.s[3] = (pre.e[2] -% pre.r[5]) & M24;
+                if (state.p[5] != 0) state.pending_jmp_offset = -5;
+            },
+            21 => {
+                state.s[1] = pre.yd;
+                state.e[13] = pre.e[15];
+                pre.count(state, 11, 1);
+            },
+            22 => {
+                state.s[2] = pre.yd;
+                state.e[7] = (pre.r[10] +% pre.e[15]) & 0xFFFF;
+                pre.count(state, 11, 1);
+            },
+            23 => {
+                state.s[2] = 0;
+                state.e[7] = (pre.r[10] +% pre.e[15]) & 0xFFFF;
+                pre.count(state, 13, 2);
             },
             else => unreachable,
         }
@@ -12416,6 +12604,13 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // Only that word.
     if (head == 0x549A096D) {
         state.p[5] = @intFromBool(state.s[1] & M24 != state.s[3] & M24);
+        return;
+    }
+    // 1717 (kit 577): AAC 0x180D is p2 <- (s4 > s2) and 0x1839 p5 <- (s10 > s4), signed 24: rel 2 with
+    // 1709's index for the second operand, read as b < a.  Only those words.
+    if (head == 0x4891216D or head == 0x54A1516D) {
+        const b_i: u32 = ((head >> 21) & 3) * 4 + ((head >> 19) & 3);
+        state.p[(head >> 26) & 0xF] = @intFromBool(sx24(state.s[(head >> 11) & 0xF]) > sx24(state.s[b_i]));
         return;
     }
     // 1709 (kits 568, 570): AAC 0x982 is p1 <- (s1 == s4), 0x98A p5 <- (s1 == s2): rel 5 against

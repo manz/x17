@@ -10237,6 +10237,110 @@ test "AAC 0x985 / 0x987 / 0x181D read a bit while p is clear, p <- its negation 
     }
 }
 
+test "AAC 0x5CE p1 <- R6 != 0 (1714)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 0, 0x31 }) |r6| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.p[1] = 1;
+        state.r[6] = r6;
+        try emu.executeBundle(gpa, &state, &.{ 0x00000802, 0x00000000, 0x06802000, 0x20580000, 0x0000F018, 0x01801000 });
+        try testing.expectEqual(@as(u8, @intFromBool(r6 != 0)), state.p[1]);
+    }
+}
+
+test "AAC 0x180D / 0x1839: p2 <- s4 > s2, p5 <- s10 > s4, signed (1717)" {
+    const gpa = testing.allocator;
+    for ([_]struct { a: u32, b: u32, p: u8 }{
+        .{ .a = 5, .b = 9, .p = 0 },
+        .{ .a = 9, .b = 9, .p = 0 },
+        .{ .a = 16, .b = 15, .p = 1 },
+        .{ .a = 0xFFFFFD, .b = 2, .p = 0 },
+        .{ .a = 2, .b = 0xFFFFFD, .p = 1 },
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.s[4] = c.a;
+        state.s[2] = c.b;
+        try emu.executeBundle(gpa, &state, &.{0x4891216D});
+        try testing.expectEqual(c.p, state.p[2]);
+        state.s[10] = c.a;
+        state.s[4] = c.b;
+        try emu.executeBundle(gpa, &state, &.{0x54A1516D});
+        try testing.expectEqual(c.p, state.p[5]);
+    }
+}
+
+test "AAC 0x17EF / 0x17FF / 0x181B / 0x182B / 0x1896 read stream bits (1716)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &.{ 0x45, 0xA0 }); // 0 1 0 0 0101 1010
+    try emu.executeBundle(gpa, &state, &.{0x4800040D});
+    try testing.expectEqual(@as(u8, 1), state.p[2]);
+    try emu.executeBundle(gpa, &state, &.{0x5400040D});
+    try testing.expectEqual(@as(u8, 0), state.p[5]);
+    try emu.executeBundle(gpa, &state, &.{ 0x4140002E, 0x0204E000 });
+    try emu.executeBundle(gpa, &state, &.{ 0x4100002E, 0x0504E000 });
+    try testing.expectEqual([2]u32{ 1, 1 }, .{ state.s[10], state.s[8] });
+    try emu.executeBundle(gpa, &state, &.{ 0x00180410, 0x81004000 });
+    try testing.expectEqual(@as(u32, 5), state.r[8]);
+    try testing.expectEqual(@as(usize, 8), state.stream_bit);
+}
+
+/// Kit 575's frame A or B: the seeds AAC's Huffman handler words were measured over.
+fn huffFrame(state: *emu.State, b: bool, p: u8) void {
+    for (1..16) |k| {
+        const i: u32 = @intCast(k);
+        state.s[k] = if (b) 0x80 * i + 0x11 else 0x100 * i + 0x23;
+        state.e[k] = if (b) 0x800 + 0x20 * i else 0x1000 + 0x10 * i;
+        state.r[k] = if (b) 0x1100 + 0x11 * i else 0x3000 + i;
+        state.setA(k, if (b) 0x100 + 8 * i else 0x200 + 0x10 * i);
+        state.p[k] = p;
+    }
+}
+
+test "AAC's Huffman handlers 0x180F .. 0x18BA over kit 575's frames (1715)" {
+    const gpa = testing.allocator;
+    const Reg = enum { s, e, r, a, p };
+    const Want = struct { f: Reg, k: usize, a: u32, b: u32 };
+    for ([_]struct { w: []const u32, p: u8 = 0, want: []const Want }{
+        .{ .w = &.{ 0x1C000016, 0x00D50005, 0xFE100000 }, .want = &.{ .{ .f = .e, .k = 13, .a = 0xF23, .b = 0x791 }, .{ .f = .a, .k = 10, .a = 0xF23, .b = 0x791 } } },
+        .{ .w = &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, .want = &.{ .{ .f = .s, .k = 15, .a = 0xF24, .b = 0x792 }, .{ .f = .a, .k = 10, .a = 0x1024, .b = 0x1174 }, .{ .f = .s, .k = 10, .a = 0x10D0, .b = 0x9A0 } } },
+        .{ .w = &.{ 0x282151D3, 0xA4018000 }, .want = &.{.{ .f = .s, .k = 2, .a = 0xE46, .b = 0x722 }} },
+        .{ .w = &.{ 0x285241D3, 0xA8018000 }, .want = &.{.{ .f = .s, .k = 4, .a = 0x1246, .b = 0x922 }} },
+        .{ .w = &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, .want = &.{ .{ .f = .e, .k = 11, .a = 0x10AF, .b = 0x95F }, .{ .f = .e, .k = 13, .a = 0x10F0, .b = 0x9E0 }, .{ .f = .p, .k = 1, .a = 1, .b = 1 } } },
+        .{ .w = &.{ 0x2200000E, 0x22750200 }, .want = &.{.{ .f = .s, .k = 2, .a = 0xFFFDDD, .b = 0xFFFEEF }} },
+        .{ .w = &.{ 0x2200000E, 0x22750200 }, .p = 1, .want = &.{.{ .f = .s, .k = 2, .a = 0x223, .b = 0x111 }} },
+        .{ .w = &.{ 0x09390235, 0xA40EE810 }, .want = &.{ .{ .f = .s, .k = 2, .a = 0xFFFDDD, .b = 0xFFFEEF }, .{ .f = .e, .k = 13, .a = 0x10CF, .b = 0x99F }, .{ .f = .p, .k = 2, .a = 1, .b = 1 } } },
+        .{ .w = &.{ 0x02C07774, 0xC2034000 }, .want = &.{.{ .f = .r, .k = 10, .a = 0x3003, .b = 0x1133 }} },
+        .{ .w = &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, .want = &.{ .{ .f = .e, .k = 7, .a = 0x40FA, .b = 0x1B8A }, .{ .f = .e, .k = 11, .a = 0x10AF, .b = 0x95F } } },
+        .{ .w = &.{ 0x09821BF1, 0x20C01B00 }, .want = &.{.{ .f = .s, .k = 4, .a = 0x223, .b = 0x111 }} },
+        .{ .w = &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, .want = &.{ .{ .f = .e, .k = 12, .a = 0x423, .b = 0x211 }, .{ .f = .r, .k = 10, .a = 0x300B, .b = 0x11AB } } },
+        .{ .w = &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, .want = &.{ .{ .f = .e, .k = 9, .a = 0x108F, .b = 0x91F }, .{ .f = .p, .k = 5, .a = 1, .b = 1 } } },
+        .{ .w = &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, .want = &.{.{ .f = .s, .k = 3, .a = 0xFFE01B, .b = 0xFFF6EB }} },
+        .{ .w = &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, .want = &.{ .{ .f = .s, .k = 3, .a = 0x300B, .b = 0x114B }, .{ .f = .r, .k = 4, .a = 0x300B, .b = 0x114B } } },
+    }) |c| {
+        for ([_]bool{ false, true }) |b| {
+            var state = emu.State{};
+            defer state.deinit(gpa);
+            huffFrame(&state, b, c.p);
+            try emu.executeBundle(gpa, &state, c.w);
+            for (c.want) |x| {
+                const got: u32 = switch (x.f) {
+                    .s => state.s[x.k],
+                    .e => state.e[x.k],
+                    .r => state.r[x.k],
+                    .a => state.readA(x.k) & 0xFFFF,
+                    .p => state.p[x.k],
+                };
+                try testing.expectEqual(if (b) x.b else x.a, got);
+            }
+        }
+    }
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
