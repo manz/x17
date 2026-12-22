@@ -11826,6 +11826,22 @@ test "the output copy loop interleaves two X channels, e4 - 1 passes (1676, kit 
     }
 }
 
+test "AAC 0x45F: p2 <- A15 != 1, whatever s2 holds (1677, kits 550 to 552)" {
+    const gpa = testing.allocator;
+    for ([_][2]u32{ .{ 0, 1 }, .{ 1, 0 }, .{ 2, 1 }, .{ 0x101, 1 }, .{ 0xFFFF, 1 } }) |c| {
+        for ([_]u32{ 0, 0xFFFFFF }) |s2| {
+            var st = emu.State{};
+            defer st.deinit(gpa);
+            st.s[2] = s2;
+            st.p[2] = @intCast(1 - c[1]);
+            st.setA(15, c[0]);
+            st.setA(9, 1);
+            try emu.executeBundle(gpa, &st, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 });
+            try testing.expectEqual(@as(u8, @intCast(c[1])), st.p[2]);
+        }
+    }
+}
+
 test "an x03 jump on p2 runs two delay bundles (1675, kit 549)" {
     const gpa = testing.allocator;
     for ([_]u8{ 0, 1 }) |p2| {

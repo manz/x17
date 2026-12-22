@@ -1074,6 +1074,7 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00000419_53304000,
         0x9C85D7D5_20839400,
         0x9C85D7B5_20838C00,
         0x00000019_06A00700,
@@ -1441,6 +1442,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const s11_1672: ?u32 = if (full and wordsEq(bundle, &.{ 0x01766800, 0x61CC0088, 0x00000000, 0x00000003, 0xC8100000, 0x07000008, 0x0000B004 })) state.r[8] else null;
     defer if (s11_1672) |v| {
         state.s[11] = @intCast(v);
+    };
+    // 1677 (kits 550 - 552): AAC 0x45F (00000419 53304000 81008701 81e78000) also writes p2 <-
+    // (A15 != 1), read before the word: A15 is 0x420's three stream bits.  Only that word.
+    const p2_1677: ?bool = if (full and wordsEq(bundle, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 })) state.readA(15) & 0xFFFF != 1 else null;
+    defer if (p2_1677) |v| {
+        state.p[2] = @intFromBool(v);
     };
     // 1673 (kits 542, 544): AAC 0x19F0 (00000019 06a00700 81020000 41e78002) sets p8, in both
     // frames and with s, e, R and A all zero.  A constant or a compare true in every measured

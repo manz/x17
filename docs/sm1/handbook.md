@@ -447,6 +447,8 @@ unknown.
   product test. Other fns are open.
 - **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
   index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
+  The 1 is not a constant: in one x19 word with a bit read, the same field writes
+  p2 <- (A15 != 1) (§1677). What selects the operand is open, so do not rely on the 1 elsewhere.
   x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
   (§1221, and / or); with b = 0 it is unmeasured.
 - **Unconditional relative jump:** jr2 runs a head ALU word and jumps to q + 2·sx14(w1[18:5])
