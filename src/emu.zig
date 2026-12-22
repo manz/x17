@@ -1939,32 +1939,28 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (set) state.pending_jmp_offset = 0x32;
         return;
     }
-    // 1402 (mk181, mk182): AAC 0xA16's x03 (00000003 00300120 78012000 9a000000 00004831
-    // 30324000) writes s6 <- 0, e3 <- e4 - 1, e4 <- e3 + 1 (both read first) and p9 <- 1, no jump,
-    // with p all clear, the program's p and the program's p plus any one of p5 / p7 / p11 / p15.
-    // With p all set it also cleared p1..p8 / p10..p15 and moved e1: that part, needing two or
-    // more of those four p (or another), is OPEN and refused.  Only that word.
+    // 1402, 1679 (mk181, mk182, kits 553, 554): AAC 0xA16's x03 (00000003 00300120 78012000
+    // 9a000000 00004831 30324000) writes s6 <- Y:[e3] sign-extended, e3 <- e4 - 1, e4 <- e3 + 1
+    // (all read first) and p9 <- 1, no jump, whatever p5, p7, p11, p15 hold.  Entered with p9 set it
+    // only completes through 0xA28 (1411).  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 }))) {
-        var n: u32 = 0;
-        for ([_]u4{ 5, 7, 11, 15 }) |k| n += @intFromBool(state.p[k] != 0);
-        if (n >= 2) return RunError.UnknownForm;
         const e3: u32 = state.e[3];
         const e4: u32 = state.e[4];
         state.a22_bump = if (state.p[9] != 0) 2 else 1;
-        state.s[6] = 0;
+        state.s[6] = sx16To24(state.getY(e3) orelse 0);
         state.e[3] = (e4 -% 1) & 0xFFFF;
         state.e[4] = (e3 +% 1) & 0xFFFF;
         state.p[9] = 1;
         return;
     }
     // 1403 (mk183): AAC 0xA1C's x03 (190281e3 00180118 18012000 21800000 00004832 30324000), 1402's
-    // sibling: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1 (all read first), p9 <- 1, no jump,
-    // with p all clear, all set and the program's.  Only that word.
+    // sibling: s5 <- s6, s6 <- Y:[e4] sign-extended (1679, kit 554), e3 <- e4 + 1, e4 <- e3 - 1 (all
+    // read first), p9 <- 1, no jump, with p all clear, all set and the program's.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 }))) {
         const e3: u32 = state.e[3];
         const e4: u32 = state.e[4];
         state.s[5] = state.s[6];
-        state.s[6] = 0;
+        state.s[6] = sx16To24(state.getY(e4) orelse 0);
         state.e[3] = (e4 +% 1) & 0xFFFF;
         state.e[4] = (e3 -% 1) & 0xFFFF;
         state.p[9] = 1;
@@ -2037,8 +2033,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1404 (mk184, mk185): AAC 0xA22's x03 (990281e3 a0000119 180d2000 1a000006 00004832
     // 303e4000) runs steps of s5 <- s6, s6 <- Y:[e3], e3 += 1, e4 -= 1, A6 += 1 (old values read):
     // one step then p9 <- 1 when p9 is clear; max(e4, 1) + 1 steps then p9 <- 0 when p9 is set
-    // (e4 0 gave 2, 2 gave 3, 0x1040 / 0x1234 gave e4 + 1).  Measured with positive Y words and e4
-    // >= 0: a final s5 / s6 word with bit 15 set (its extension) and a negative e4 are refused.
+    // (e4 0 gave 2, 2 gave 3, 0x1040 / 0x1234 gave e4 + 1).  The Y words are sign-extended (1679, kit
+    // 554).  Measured with e4 >= 0: a negative e4 is refused.
     if (full and (wordsEq(bundle, &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 }))) {
         // 1411 (mk188, mk192, mk193): after 0xA16 / 0xA1C the loop runs e4 + 1 + bump steps (e4
         // signed: kit 193's E 1 reaches it at -1 and runs 2), bump 1 if 0xA16 saw p9 clear, 2 if set.
@@ -2059,11 +2055,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         var e3: u32 = state.e[3];
         for (0..n) |_| {
             s5 = s6;
-            s6 = (state.getY(e3) orelse 0) & 0xFFFF;
+            s6 = sx16To24(state.getY(e3) orelse 0);
             e3 = (e3 +% 1) & 0xFFFF;
         }
-        const fresh: u32 = @min(n, 2);
-        if (s6 & 0x8000 != 0 or (fresh == 2 and s5 & 0x8000 != 0)) return RunError.UnknownForm;
         state.s[5] = s5;
         state.s[6] = s6;
         state.e[3] = e3;
@@ -14714,10 +14708,18 @@ test "AAC 0xA16's x03 crosses e3 / e4, clears s6, sets p9 (1402)" {
     want[9] = 1;
     try testing.expectEqual(want, state.p);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    var all = State{};
-    defer all.deinit(testing.allocator);
-    all.p = @splat(1);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &all, &w));
+    for ([_][2]u32{ .{ 0x0A03, 0x0A03 }, .{ 0x8123, 0xFF8123 } }) |c| {
+        var all = State{};
+        defer all.deinit(testing.allocator);
+        all.p = @splat(1);
+        all.e[3] = 0x1030;
+        all.e[4] = 0x1040;
+        try all.putY(testing.allocator, 0x1030, c[0]);
+        try all.putY(testing.allocator, 0x1040, 0x0A04);
+        try executeBundle(testing.allocator, &all, &w);
+        try testing.expectEqual(c[1], all.s[6]);
+        try testing.expectEqual(@as([16]u8, @splat(1)), all.p);
+    }
 }
 
 test "AAC 0xA1C's x03: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1, p9 (1403)" {
@@ -14729,11 +14731,12 @@ test "AAC 0xA1C's x03: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1, p9 (1403)"
     state.s[5] = 0x523;
     state.s[6] = 0x623;
     state.p = @splat(1);
+    try state.putY(testing.allocator, 0x1234, 0x8456);
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(u32, 0x1235), state.e[3]);
     try testing.expectEqual(@as(u32, 0x4FFF), state.e[4]);
     try testing.expectEqual(@as(u32, 0x623), state.s[5]);
-    try testing.expectEqual(@as(u32, 0), state.s[6]);
+    try testing.expectEqual(@as(u32, 0xFF8456), state.s[6]);
     try testing.expectEqual(@as([16]u8, @splat(1)), state.p);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }

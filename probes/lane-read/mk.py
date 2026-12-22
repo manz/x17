@@ -1,0 +1,186 @@
+"""X data on P's lane tops: does it read back every time at full clock?
+
+Descriptor words to plant after the configure reset (`x17 map`'s): entry 3 (+0x944) 8158A84F,
+4 (+0x948) 8628B455, 5 (+0x94C) 86F8C05B, 6 (+0x950) 87C8CC61, beside mode 0's own:
+X:0x2780 -> lane 3, 0x2A80 -> lane 0, 0x2D80 -> lane 1, 0x3080 -> lane 2, 0x300 words each (rows
+0xD00..0xFFF).  The control, x, is X:0x800 (mode 0's X).
+
+Each file tests one region: OUTER times, write 0x300 words, then read them all 8 times.  Word 2i is
+i * 0x5535 and word 2i + 1 its complement, so eight loads always sum to -4; any other sum is a bad
+group.  A bad group is read again at once.
+  <region>_d      eight x02.vc loads back to back, one a bundle (each fetches 6 syllables)
+  <region>_f<L>   the load's 6 syllables lie in the three lanes other than L; two 1-syllable
+                  bundles in lane L follow it
+regions x, l0..l3.  inject: x_d with one word spoiled after each write (every pass must count it).
+
+Results at Y:0x700, slot k = two halfwords (bits 15:0, 23:8), read 164 bytes:
+  0 done (0x5A5)   1 bad groups   2 groups bad again on the second read
+  3.. first bad group:  outer, pass, address after the group, the 8 words, the 8 words read again
+  22.. second bad group, the same
+Counts are 16 bits.  `mk.py --decode FILE` names the wrong words of lines "name hw hw ..".
+
+    python3 -I mk.py OUTDIR | python3 -I mk.py --decode FILE
+"""
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import kitlib as K  # noqa: E402
+
+BASE = {"x": 0x800, "l3": 0x2780, "l0": 0x2A80, "l1": 0x2D80, "l2": 0x3080}
+SIZE, PASSES, STEP = 0x300, 8, 0x5535
+OUTER = {"d": 3000, "f": 1700}
+NOP = "alu s0, s0, s0, #0"
+SLOTS = 41
+
+
+def load(d, a, x=0, xa="s0", xb="s0"):
+    """s<d> <- X:[a], a + 1; s<x> <- xa + xb (x 0: none)."""
+    return "x02.vc s%d, %s, %s, A0, %s, s0, s0, s0, s0, #1, #%d, #%d, %s, %s, #0, #0, #0, #0, R0" % (
+        d, a, a, a, x >> 2, x & 3, xa, xb)
+
+
+def step(dst, src, fn, r):
+    return "x02.vc s0, A0, %s, A0, %s, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #%d, %s" % (dst, src, fn, r)
+
+
+def put(n, a):
+    return "x02.vs s0, %s, %s, A0, %s, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #%d, #0, #0, R0" % (a, a, a, n)
+
+
+def raw(words):
+    return ["@%08x" % w for w in words]
+
+
+def group(a, dense):
+    """s1..s8 <- the next eight words at a; s9 <- their sum."""
+    if dense:
+        w = [load(1, a, 9), load(2, a)] + [load(k, a, 9, "s9", "s%d" % (k - 2)) for k in range(3, 9)]
+        return w + ["alu s9, s9, s7, #14", "alu s9, s9, s8, #14"]
+    w = ["alu s9, s0, s0, #0"] * 2
+    for k in range(1, 9):
+        w += [load(k, a), "alu s9, s9, s%d, #14" % (k - 1) if k > 1 else NOP, NOP]
+    return w + ["alu s9, s9, s8, #14", NOP]
+
+
+CHECK = ["alu s12, s9, s15, #14", "ptst p2, s0, #31, #0x0B"]
+
+
+def handler(n):
+    """A bad group; n 0 / 1 logs it, 2 only counts."""
+    at = 3 + 19 * n
+    w = ["bad%d: " % n + NOP]
+    if n < 2:
+        for i, a in enumerate((6, 4, 2)):
+            w += raw(K.out_a(a, at + i))
+        w += [x for k in range(1, 9) for x in raw(K.out_s(k, at + 2 + k))]
+    w += [step("A3", "A2", 3, "R7"), NOP] + group("A3", True) + CHECK
+    if n < 2:
+        w += [x for k in range(1, 9) for x in raw(K.out_s(k, at + 10 + k))]
+    w += [step("A8", "A8", 0, "R0"), "jmp #3, #2, cont", NOP, NOP]
+    return w + [step("A9", "A9", 0, "R0"), "jmp #1, #0, cont", NOP, NOP]
+
+
+def source(region, kind, outer, pad, inject=False):
+    base = BASE[region]
+    w = [x for k in range(SLOTS) for x in raw(K.store(0, K.YOUT + 2 * k) + [K.NOP] + K.store(0, K.YOUT + 2 * k + 1) + [K.NOP])]
+    w += ["ldi s15, #4", "rimm R5, #%#x" % (base + SIZE), "rimm R7, #8", "rimm R8, #%d" % PASSES, "rimm R9, #0",
+          "rimm R10, #1", "rimm R11, #%d" % outer, "lda A6, #0", "lda A8, #0", "lda A9, #0"] + [NOP] * 2
+    w += ["outer: lda A3, #%#x" % base, "ldi s1, #0", "ldi s5, #%d" % STEP, "ldi s6, #-1", NOP]
+    w += ["fill: alu s2, s6, s1, #16", put(1, "A3"), put(2, "A3"), "alu s1, s1, s5, #14", "pcond p1, R5, A3, #30",
+          "jmp #3, #1, fill", NOP, NOP]
+    if inject:
+        w += ["lda A3, #%#x" % (base + 0x123), "ldi s1, #0x777", NOP, put(1, "A3")]
+    w += ["lda A4, #0"] + [NOP] * (2 + pad)
+    w += ["pass: lda A2, #%#x" % base] + [NOP] * 3
+    g = group("A2", kind == "d")
+    w += ["grp: " + g[0]] + g[1:] + CHECK
+    w += ["jmp #2, #2, bad", NOP, NOP]
+    w += ["cont: pcond p1, R5, A2, #30", NOP, "jmp #3, #1, grp", NOP, NOP]
+    w += [step("A4", "A4", 0, "R0"), NOP, "pcond p1, R8, A4, #30", NOP, "jmp #3, #1, pass", NOP, NOP]
+    w += [step("A6", "A6", 0, "R0"), NOP, "pcond p1, R11, A6, #30", NOP, "jmp #3, #1, outer", NOP, NOP]
+    w += raw(K.out_a(8, 1)) + raw(K.out_a(9, 2)) + ["ldi s12, #0x5a5", NOP] + raw(K.out_s(12, 0))
+    w += ["x17.halt"] + [NOP] * 24
+    w += ["bad: pcond p4, R9, A8, #30", NOP, "jmp #2, #4, bad0", NOP, NOP]
+    w += ["pcond p4, R10, A8, #30", NOP, "jmp #2, #4, bad1", NOP, NOP, "jmp #1, #0, bad2", NOP, NOP]
+    return w + handler(0) + handler(1) + handler(2)
+
+
+def words(lines):
+    """Assemble, with each raw syllable standing in as a nop of its own until the labels are placed."""
+    out = K.asm(*[NOP if x[0] == "@" else x for x in lines])
+    q = 0
+    for i, x in enumerate(lines):
+        if x[0] == "@":
+            assert out[q] == K.NOP
+            out[q] = int(x[1:], 16)
+            q += 1
+        else:
+            body = x.split(": ", 1)[-1]
+            q += SYL.setdefault(body.split()[0], None) or size(body)
+    assert q == len(out), (q, len(out))
+    return out
+
+
+SYL = {}
+
+
+def size(body):
+    op = body.split()[0]
+    if op == "jmp":
+        SYL[op] = 1
+    else:
+        SYL[op] = len(K.asm(body))
+    return SYL[op]
+
+
+def kit(region, kind, outer=None, inject=False):
+    outer = outer or OUTER[kind[0]]
+    if kind == "d":
+        return words(source(region, kind, outer, 0, inject))
+    want = (2 * int(kind[1]) + 2) % 8
+    for pad in range(8):
+        text = source(region, kind, outer, pad, inject)
+        i = next(k for k, t in enumerate(text) if t.startswith("grp:"))
+        if (len(K.asm(*[NOP if t[0] == "@" else t.split(": ", 1)[-1] for t in text[:i] if "jmp" not in t]))
+                + sum("jmp" in t for t in text[:i]) + 2) % 8 == want:
+            return words(text)
+    raise SystemExit("no pad aligns " + kind)
+
+
+def decode(path):
+    for line in open(path):
+        f = line.split()
+        if len(f) < 1 + 2 * SLOTS:
+            continue
+        v = [int(x, 16) for x in f[1:1 + 2 * SLOTS]]
+        s = [(v[2 * k + 1] & 0xFFFF) << 8 | v[2 * k] & 0xFF for k in range(SLOTS)]
+        print("%-8s done %d  bad groups %d  bad again %d" % (f[0], s[0] == 0x5A5, s[1] & 0xFFFF, s[2] & 0xFFFF))
+        base = BASE[f[0].split("_")[0]] if f[0].split("_")[0] in BASE else BASE["x"]
+        for n in range(min(2, s[1])):
+            e = s[3 + 19 * n:22 + 19 * n]
+            for k in range(8):
+                a = (e[2] & 0xFFFF) - 8 + k
+                i = a - base
+                want = (i // 2) * STEP ^ (0xFFFFFF if i & 1 else 0)
+                if e[3 + k] != want or e[11 + k] != want:
+                    print("   outer %d pass %d X:0x%04X want %06x read %06x again %06x" % (e[0], e[1], a, want, e[3 + k], e[11 + k]))
+
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3") for r in BASE]
+    with open(os.path.join(out, "INDEX"), "w") as f:
+        for i, (r, k) in enumerate(names, 1):
+            K.write(out, "%s_%s" % (r, k), kit(r, k))
+            f.write("%d %s_%s one 164\n" % (i, r, k))
+        K.write(out, "inject", kit("x", "d", 20, True))
+        f.write("%d inject one 164\n" % (len(names) + 1))
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--decode":
+        decode(sys.argv[2])
+    else:
+        main(sys.argv[1])
