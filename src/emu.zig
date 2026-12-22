@@ -10039,11 +10039,14 @@ fn aac1616(state: *State, bundle: []const u32) bool {
         // so !p<k> for another k is not excluded).  INFERRED source.
         state.p[6] = @intFromBool(state.p[6] == 0);
     } else if (wordsEq(bundle, &.{ 0x00000036, 0x16664000, 0x6A00202C })) {
-        // 1641 (kit 498): 1363 s5 <- e8; also s6 <- 0x2D180 / 0x16880 in frames A / B, from no
-        // single plant (OPEN, kit 499), left unwritten here.
+        // 1641 (kits 498, 499): 1363 s6 <- (s6 + s5) << 6, saturating (0x7FFFFF seen; the
+        // negative clamp is INFERRED), and s5 <- e8; operands read first.
+        const sum: i64 = @as(i64, sx24(state.s[6])) + sx24(state.s[5]);
+        const v = std.math.clamp(sum * 64, -0x800000, 0x7FFFFF);
+        state.s[6] = @intCast(@as(u64, @bitCast(v)) & M24);
         state.s[5] = state.e[8];
     } else if (wordsEq(bundle, &.{ 0x06C00056, 0x00856000, 0xEC350085 })) {
-        // 1641 (kit 498): 1366 s6 <- 2 and e8 <- 6 / 3, read here as old s6[23:8] (INFERRED).
+        // 1641 (kits 498, 499): 1366 e8 <- old s6[23:8], s6 <- 2.
         state.e[8] = @intCast((state.s[6] >> 8) & 0xFFFF);
         state.s[6] = 2;
     } else if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
