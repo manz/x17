@@ -10101,12 +10101,14 @@ test "AAC 0x5F7 / 0x605 / 0x608: the group loop's p1 and p2 (1699, 1701, 1702)" 
         try emu.executeBundle(gpa, &state, &.{ 0x1C000016, 0x14050400, 0x42020742 });
         try testing.expectEqual(c.p1, state.p[1]);
         state.s[2] = 0x223;
+        state.s[4] = 4;
         try emu.executeBundle(gpa, &state, &.{ 0x2FA011D7, 0x00060400, 0x4400000A });
         try testing.expectEqual(@as(u32, 0x223), state.e[6]);
         try testing.expectEqual(@as(u8, 1), state.p[2]);
         try emu.executeBundle(gpa, &state, &.{ 0x002001D6, 0x0000A440, 0xA0C20300 });
         try testing.expectEqual(@as(u8, 1), state.p[1]);
-        state.s[2] = 0;
+        state.s[4] = 0x1F;
+        state.r[5] = 0x1F;
         try emu.executeBundle(gpa, &state, &.{ 0x2FA011D7, 0x00060400, 0x4400000A });
         try testing.expectEqual(@as(u8, 0), state.p[2]);
     }
@@ -10194,6 +10196,26 @@ test "AAC 0x97F s4 <- s2 & s3, p2 <- result 0 (1708); 0x982 / 0x98A p <- s1 == s
         state.s[2] = s2 - 4;
         try emu.executeBundle(gpa, &state, &.{0x5492896D});
         try testing.expectEqual(@as(u32, s2 & 1), @as(u32, state.p[5]));
+    }
+}
+
+test "AAC 0x5FA .. 0x60B: a section's codebook and length, and the escape test (1701, 1710)" {
+    const gpa = testing.allocator;
+    for ([_]struct { bytes: [2]u8, book: u32, len: u32, more: u8 }{
+        .{ .bytes = .{ 0x12, 0x34 }, .book = 1, .len = 4, .more = 1 },
+        .{ .bytes = .{ 0x0F, 0xCB }, .book = 0, .len = 0x1F, .more = 0 },
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.stream_on = true;
+        try state.queueStream(gpa, &c.bytes);
+        state.s[4] = 5;
+        state.r[5] = 0x1F;
+        try emu.executeBundle(gpa, &state, &.{ 0xD0869416, 0x02304507, 0x60002000 });
+        try emu.executeBundle(gpa, &state, &.{ 0x000A2451, 0x34C41B00 });
+        try testing.expectEqual([3]u32{ c.book, c.len, 9 }, .{ state.s[2], state.s[4], @as(u32, @intCast(state.stream_bit)) });
+        try emu.executeBundle(gpa, &state, &.{ 0x2FA011D7, 0x00060400, 0x4400000A });
+        try testing.expectEqual(c.more, state.p[2]);
     }
 }
 
@@ -10295,14 +10317,15 @@ test "x16agu's e slot sets p<S2[10:7]> under head[6], !head[9], S1[23] (942)" {
     }
 }
 
-test "x10's class-100 second with S1[15:14] = 00 jumps q + 4 * S1[12:0] under p<S1[20:17]> (948, 1698)" {
+test "x10's class-100 second with S1[15:14] = 00 jumps q + 4 * S1[12:0] + head[31:30] under p<S1[20:17]> (948, 1698, 1711)" {
     const gpa = testing.allocator;
     for ([_]struct { h: u32 = 0x0A0001D0, s1: u32, p: u16 = 0x0002, want: ?i32 }{
         .{ .s1 = 0x80A20017, .want = 0x5C },
         .{ .s1 = 0x80A20017, .p = 0xFFFC, .want = null }, // every p but p1
         .{ .s1 = 0x80A20037, .want = 0xDC }, // S1[5]
         .{ .s1 = 0x80A24017, .want = null }, // S1[14]: no jump
-        .{ .h = 0xF1178050, .s1 = 0x801A0658, .want = null }, // head[31:30] = 11 runs on
+        .{ .h = 0xF1178050, .s1 = 0x801A0658, .want = null }, // p13 clear
+        .{ .h = 0xCD41A8D0, .s1 = 0x800203B4, .want = 0xED3 }, // head[31:30] = 11 adds 3 (1711)
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);

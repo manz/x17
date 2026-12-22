@@ -1065,6 +1065,9 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0xD0869416_02304507,
+        0x000A2451_34C41B00,
+        0xC4000018_00000242,
         0x004801D6_01402000,
         0xC0000001_00000587,
         0x0E000010_A4F7E5EE,
@@ -1513,6 +1516,16 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (p1_1699) |v| {
         state.p[1] = v;
     };
+    // 1710 (kit 572): the group loop's section data.  AAC 0x5FA reads s2 <- 4 stream bits (the
+    // codebook), 0x5FD s4 <- s4 bits (the length; 5 measured) and 0x611 s2 <- s4 bits (the length
+    // after an escape; by analogy).  A width over 16, as the kits' frames have, read 0 (565).
+    if (full) if (sectionRead(bundle)) |r| {
+        const n: usize = if (r.fixed != 0) r.fixed else state.s[4];
+        const v = if (n > 16) 0 else streamBits(state, n) orelse return;
+        try executeSlotsImpl(false, gpa, state, bundle);
+        state.s[r.dest] = v;
+        return;
+    };
     // 1700 (kit 565): AAC 0x5FF's word writes e11 <- R10 + 0x10D2, R13 and A2 <- s4.
     if (full and wordsEq(bundle, &.{ 0xD08691C4, 0x00000505, 0x00040000, 0x00680000, 0x10000000, 0x81040080 })) {
         const v = state.s[4] & 0xFFFF;
@@ -1521,18 +1534,17 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.setA(2, v);
         return;
     }
-    // 1701 (kits 565, 566): AAC 0x605's 2fa011d7 00060400 4400000a writes e6 <- s2 and p2 <-
-    // (R5 != s2).  p2 clears only with both sides 0; s2 as the other side is INFERRED.
+    // 1701 (kits 565, 566, 572): AAC 0x605's 2fa011d7 00060400 4400000a writes e6 <- s2 and p2 <-
+    // (R5 != s4): a section length that is not the escape value.
     if (full and wordsEq(bundle, &.{ 0x2FA011D7, 0x00060400, 0x4400000A })) {
-        const v = state.s[2] & 0xFFFF;
-        state.e[6] = v;
-        state.p[2] = @intFromBool(state.r[5] & 0xFFFF != v);
+        state.e[6] = state.s[2] & 0xFFFF;
+        state.p[2] = @intFromBool((state.r[5] ^ state.s[4]) & 0xFFFF != 0);
         return;
     }
     // 1702 (kit 565): AAC 0x608's 002001d6 0000a440 a0c20300 also writes p1 <- p1 or p2 (0 with p
     // all clear, 1 with all set, 1 on the route with p2 alone).
     if (full and wordsEq(bundle, &.{ 0x002001D6, 0x0000A440, 0xA0C20300 })) state.p[1] |= state.p[2];
-    // 1703 (kits 565, 566): AAC 0x60B's 00000017 320601a0 4004df40 writes e6 and R10 <- e13 + 1 and
+    // 1703 (kits 565, 566, 572): AAC 0x60B's 00000017 320601a0 4004df40 writes e6 and R10 <- e13 + 1 and
     // jumps q + sx11(S2[24:14]) = q + 0x13 on p1 alone.
     if (full and wordsEq(bundle, &.{ 0x00000017, 0x320601A0, 0x4004DF40 })) {
         const v = (state.e[13] +% 1) & 0xFFFF;
@@ -5906,11 +5918,21 @@ fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     // measured word skips a loop; own-x10alu0's halt sits in a delay slot).
     // 1698 (kit 564): taken only with p<S1[20:17]> set (AAC 0x5F2's 0a0001d0 80a20017: p1, no
     // other p matters); a field of 0 is unmeasured and taken as always.  A zero offset is
-    // unmeasured and does not jump.  head[31:30] and S1[30:28] change the form: only 00 / 000
-    // jump (a head[31:30] = 11 word runs on).
+    // unmeasured and does not jump, nor does S1[30:28] != 0.
+    // 1711: head[31:30] are the offset's low bits: with them all 8 such words of the AAC image
+    // land on an instruction, 7 without.  INFERRED until kit 573.
     const s1 = bundle[1];
     const ps = (s1 >> 17) & 0xF;
-    if (h >> 30 == 0 and (s1 >> 28) & 7 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and (ps == 0 or state.p[ps] != 0)) state.pending_jmp_offset = @intCast(4 * (s1 & 0x1FFF));
+    const taken = ps == 0 or state.p[ps] != 0;
+    if ((s1 >> 29) & 3 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and taken) state.pending_jmp_offset = @intCast(4 * (s1 & 0x1FFF) + (h >> 30));
+    // 1712 (kits 568, 570): AAC 0x97F's 09da1bb0 is s<h[18:15]> <- s<h[14:11]> & s<h[29:26]>, with
+    // p<S1[28:25]> <- (result == 0).
+    if (h & 0xC3F807FF == 0x01D803B0) {
+        const v = state.s[(h >> 11) & 0xF] & state.s[(h >> 26) & 0xF] & M24;
+        if ((h >> 15) & 0xF != 0) state.s[(h >> 15) & 0xF] = v;
+        if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(v == 0);
+        return;
+    }
     const dest: u32 = (bundle[1] >> 21) & 0xF;
     if ((h >> 5) & 0x3F == 0x3F and (h >> 23) & 7 == 2) {
         if (dest != 0) state.r[dest] = shiftM2((h >> 19) & 0xF, state.s[(h >> 11) & 0xF] & 0xFFFF, state.s[(h >> 26) & 0xF] & 0xFFFF);
@@ -12161,6 +12183,14 @@ fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
     var b: [3]u32 = undefined;
     for (&b, 0..) |*w, k| w.* = (state.syllableAt(syllables, q + k) catch return false) orelse return false;
     return isHaltBundle(&b);
+}
+
+/// 1710's words: the s register read into, and the bit count (0: s4).
+fn sectionRead(bundle: []const u32) ?struct { dest: usize, fixed: usize } {
+    if (wordsEq(bundle, &.{ 0xD0869416, 0x02304507, 0x60002000 })) return .{ .dest = 2, .fixed = 4 };
+    if (wordsEq(bundle, &.{ 0x000A2451, 0x34C41B00 })) return .{ .dest = 4, .fixed = 0 };
+    if (wordsEq(bundle, &.{ 0xC4000018, 0x00000242, 0x20000010, 0xA022AB80 })) return .{ .dest = 2, .fixed = 0 };
+    return null;
 }
 
 /// 1708's words; 13 on have no generic.
