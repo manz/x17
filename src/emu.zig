@@ -198,7 +198,7 @@ pub const State = struct {
     /// the words measured to feed it.
     a0_now: u32 = 0,
     a0_prev: u32 = 0,
-    /// 1325: the pending jump runs one delay bundle, not two.
+    /// 1379: the pending jump runs one delay bundle, not two.
     jump_one_slot: bool = false,
     /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
     jump_no_slot: bool = false,
@@ -3897,11 +3897,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     }
     if (low5 == 0x03 and bundle.len >= 6) {
         try x03CondJump(state, bundle);
-        // 1325: 0d5001c3 00240040 18190000 00000000 00000000 80008030 (jump +9 on p2 set) runs one
-        // delay bundle when taken: of the two bundles after it, only the first ran in a kit with
-        // p all 1, both with p all 0.  Only that word.
-        if (state.pending_jmp_offset != null and bundle[0] == 0x0D5001C3 and bundle[1] == 0x00240040 and
-            bundle[2] == 0x18190000 and bundle[3] == 0 and bundle[4] == 0 and bundle[5] == 0x80008030) state.jump_one_slot = true;
+        // 1675 (kit 549, retracting 1325's single slot): 0d5001c3 00240040 18190000 00000000 00000000
+        // 80008030 (jump +9 on p2 set) runs two delay bundles like the others.  In the slot of a
+        // taken jump (AAC 0x463) its second is the first bundle at that jump's target.
         try x03RYRead(state, bundle);
         const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
         if (w4_mode == 5) {

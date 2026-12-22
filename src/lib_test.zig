@@ -11784,23 +11784,45 @@ test "an x18 sets p4 (1323)" {
     try testing.expectEqual(@as(u8, 1), st.p[4]);
 }
 
-test "an x03 jump that runs one delay bundle (1325)" {
+test "an x03 jump on p2 runs two delay bundles (1675, kit 549)" {
     const gpa = testing.allocator;
     for ([_]u8{ 0, 1 }) |p2| {
         var st = emu.State{};
         defer st.deinit(gpa);
         st.p[2] = p2;
-        st.r[1] = 0x11;
+        st.r[1] = 3;
         const prog = [_]u32{
             0x0D5001C3, 0x00240040, 0x18190000, 0x00000000, 0x00000000, 0x80008030, // jump +9 on p2
             0x10629574, 0x0B000600, // first delay bundle (yagu)
-            0x0A00004C, // rli R1, #2
+            0x0A00004C, // second: rli R1, #2
             0x00000017,
             0x31308000,
             0xA0000000,
         };
         _ = try emu.runFrom(gpa, &st, &prog, 0, 16);
-        try testing.expectEqual(if (p2 == 1) @as(u32, 0x11) else 2, st.r[1]);
+        try testing.expectEqual(@as(u32, 2), st.r[1]);
+    }
+}
+
+test "a jump in a taken jump's slot runs one bundle at the first target (1675, kit 549)" {
+    const gpa = testing.allocator;
+    const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    const prog = [_]u32{
+        0x4860020B, // jmp +0x10 on p2
+        0x0D5001C3, 0x00240040, 0x18190000, 0x00000000, 0x00000000, 0x80008030, // jump +9 on p2
+        0x10629574, 0x0B000600,
+        0x0A00004C, // rli R1, #2
+    } ++ halt ++ halt ++ [_]u32{
+        0x0A00002C, // the first jump's target: rli R1, #1
+        0x0A00008C, // not reached: rli R1, #4
+    } ++ halt;
+    for ([_]u32{ 2, 1 }, 0..) |r1, p2| {
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        st.p[2] = @intCast(p2);
+        st.r[1] = 3;
+        _ = try emu.runFrom(gpa, &st, &prog, 0, 16);
+        try testing.expectEqual(r1, st.r[1]);
     }
 }
 
