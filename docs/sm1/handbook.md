@@ -971,6 +971,22 @@ Entries 0 and 1 take the same descriptor word, read for fetch (§1195):
   85808240 (blocks 0x40..0x41) stopped the program because q0 lay in no window.
 - **a = 1 with c = 1** delivers nothing usable: the pc creeps some 18 syllables past the arm
   (0x40 to 0x49, 0x4B, 0x52), the block's stores never land, and the run never completes.
+- **X data on P's lanes can go wrong at some alignments.** At divider 0, a loop that loads and
+  stores X words placed in a lane's spare rows now and then left wrong words there. It depends on the
+  lane and on where the loop starts, modulo 8 syllables. One in-place loop, 20,000 passes a run:
+
+  | Data on | Loop starts at q mod 8 | Passes with a wrong word |
+  |---|---|---|
+  | lane 3 | 0 | 909 to 1024 (3 runs) |
+  | lane 3 | 4 | 493 |
+  | lane 1 | 0 | 76 |
+  | lane 1 | 4 | 0 to 3 (3 runs) |
+  | lanes 1 and 3 | the other six | 0 (1 run each) |
+  | plain X | 0 | 0 (3 runs) |
+
+  Another loop failed on lane 1 at 6 and, rarely, on lane 3 at 2, and not on lanes 0 and 2. So no
+  alignment is safe for every loop. Most of the logged errors are one wrong bit. The values computed from the loads were right, so the store is
+  the likely fault, not proven. Keep read-write X data off P's lanes.
 - **Code in X and Y's SRAM.** q0x4000..0x7FFF lie at 0x22030000 + lane n at +0x4000n, row
   2(q/8) + q%2, as q0..0x3FFF do at 0x22020000. Under the stock table an arm at q0x4040 runs code
   the host wrote at 0x22030040.., mode 0's X:0x10 on. Data stores there rewrite code (§1191).
