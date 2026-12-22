@@ -10028,10 +10028,11 @@ test "x00 control 5 empties the link; with it empty the return lands at 0x2FB (1
     try testing.expectEqual(@as(?i32, 0x2FB - 0x2004), st.pending_jmp_offset);
 }
 
-test "x00 control 5's return clears p<w2[17:14]> under w4[5], w5[4], w5[31] (938)" {
+test "x00 control 5's return clears p<w2[17:14]> when Y:[e1] is nonzero (938, 1697)" {
     const gpa = testing.allocator;
-    for ([_]struct { w2: u32, w5: u32, cleared: ?usize }{
-        .{ .w2 = 0x00004000, .w5 = 0x80000010, .cleared = null }, // AAC 0x1FBB keeps p1 (1697)
+    for ([_]struct { w2: u32, w5: u32, y: u32 = 1, cleared: ?usize }{
+        .{ .w2 = 0x00004000, .w5 = 0x80000010, .cleared = 1 }, // AAC 0x1FBB
+        .{ .w2 = 0x00004000, .w5 = 0x80000010, .y = 0, .cleared = null },
         .{ .w2 = 0x00008000, .w5 = 0x80000010, .cleared = 2 },
         .{ .w2 = 0x00020000, .w5 = 0x80000010, .cleared = 8 },
         .{ .w2 = 0x00004000, .w5 = 0x00000010, .cleared = null }, // w5[31] clear
@@ -10039,6 +10040,8 @@ test "x00 control 5's return clears p<w2[17:14]> under w4[5], w5[4], w5[31] (938
         var state = emu.State{};
         defer state.deinit(gpa);
         @memset(state.p[1..], 1);
+        state.e[1] = 0x2EB7;
+        try state.y_mem.put(gpa, 0x2EB7, c.y);
         state.link = 0x4D2;
         state.pc = 0x1FBB;
         try emu.executeBundle(gpa, &state, &.{ 0, 0, c.w2, 5, 0x20, c.w5, 0 });

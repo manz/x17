@@ -5501,14 +5501,11 @@ fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
             state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
             state.link = null;
             state.call_pending_moves = true;
-            // 938: with w4[5], w5[4] and w5[31] set the return clears p<w2[17:14]>;
-            // moving any of them clears nothing visible (their roles OPEN).  Measured under a
-            // call only.
-            // 1697 (kit 562, ck138): AAC 0x1FBB's 00000000 00000000 00004000 00000005 00000020
-            // 80000010 00000000 keeps p1 on the route and after a nonzero constant; it cleared p1
-            // after 15 zero s, R or A loads.  What it tests is OPEN: kept here, only that word.
-            const w1fbb = wordsEq(bundle, &.{ 0, 0, 0x00004000, 5, 0x20, 0x80000010, 0 });
-            if (called and !w1fbb and (bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1) {
+            // 938, 1697 (kit 576, ck142): with w4[5], w5[4] and w5[31] set the return clears
+            // p<w2[17:14]> when Y:[e1] is nonzero and leaves it when the cell is 0 (AAC 0x1FBB).
+            // Measured under a call only.
+            const tests_y = (bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1;
+            if (called and tests_y and (state.getY(state.e[1] & 0xFFFF) orelse 0) != 0) {
                 const pd: u32 = (w2 >> 14) & 0xF;
                 if (pd != 0) state.p[pd] = 0;
             }
