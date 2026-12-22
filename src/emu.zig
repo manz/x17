@@ -10019,8 +10019,10 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
         // e3; the route's p1 1 came out 0 at ck91).  INFERRED; e1 <- R1 + #0x1096 is the generic's.
         return .{ .p = 1, .pv = @intFromBool(state.p[1] == 0) };
     } else if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
-        // 1D40: s9 <- s5 - s2, A11 += 1 (its s10 <- 0xFFBF8F under every seed frame is OPEN).
-        return .{ .s = 9, .sv = sub1613(s[5], s[2]), .a = 11, .av = x.inc(state, 11) };
+        // 1D40: s9 <- s5 - s2, A11 += 1; 1654 (kits 515, 516, ck114, ck115): s10 <- X:[A16] (A16
+        // aimed at a plant reads it back; unset, the loader's A16 gave kits 469 / 514 / 515 their
+        // fixed 0xFFBF8F / 0xFFDC0F; the route's reads 0).
+        return .{ .s = 9, .sv = sub1613(s[5], s[2]), .s2 = 10, .s2v = x.ld(state, 16), .a = 11, .av = x.inc(state, 11) };
     } else if (wordsEq(bundle, &.{ 0x5C02D1F5, 0xA1600082 })) {
         // 1D43: s1 <- X:[A9], s5 <- s7 + s10.
         return .{ .s = 1, .sv = x.ld(state, 9), .s2 = 5, .s2v = add1613(s[7], s[10]) };
