@@ -9599,7 +9599,11 @@ fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     // on pass n at 0x1682).
     const dest_e: u32 = ((s1 & 7) << 1) | (h >> 31);
     if (off != 0) {
-        if ((s1 >> 25) & 0xF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
+        // 1680 (kit 556): fact 92's s<head[24:21]> slot runs beside the jump, fn 0 measured (AAC 0x808's
+        // 00600016 00b78008 81ffef00: s3 <- e15, q - 9 on p1); the other fns are refused.  Taken, the
+        // write is unmeasured.
+        const sd_j: u32 = (h >> 21) & 0xF;
+        if ((s1 >> 25) & 0xF != 0 or (sd_j != 0 and (s1 >> 7) & 0xF != 0)) return RunError.UnknownForm;
         // 1551 (kits 399, 400): the predicate is p<S1[6:3]>, not S1[21:18]: AAC 0xE06's 0118000d
         // (S1[21:18] = 6, S1[6:3] = 1) jumps iff p1, whatever p6; 1007-1009's 01180032 has both
         // fields 6 (its bisect gave p6).  With 1550 it ends AAC's 0xD5F loop at e13 = 0.
@@ -9607,6 +9611,7 @@ fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         if (ps == 0) return RunError.UnknownForm;
         const rd_j: u32 = (s1 >> 11) & 0xF;
         if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+        if (sd_j != 0) state.s[sd_j] = state.e[(s1 >> 15) & 0xF];
         if (dest_e != 0) state.e[dest_e] = (h >> 5) & 0xFFFF;
         // 1583 (kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside the jump too (AAC
         // 0x1442's 00000036 01780838 80001000: R1 <- 1 not taken, q + 8 on p7).  Taken, the
