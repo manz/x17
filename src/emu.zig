@@ -5813,10 +5813,13 @@ fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     // 948: S1[15:14] = 00 also jumps q + 4 * S1[12:0] after two delay bundles (a
     // measured word skips a loop; own-x10alu0's halt sits in a delay slot).
-    // No p dependence seen; a zero field is unmeasured and does not jump.  head[31:30] and
-    // S1[30:28] change the form: only 00 / 000 jump (a head[31:30] = 11 word runs on).
+    // 1698 (kit 564): taken only with p<S1[20:17]> set (AAC 0x5F2's 0a0001d0 80a20017: p1, no
+    // other p matters); a field of 0 is unmeasured and taken as always.  A zero offset is
+    // unmeasured and does not jump.  head[31:30] and S1[30:28] change the form: only 00 / 000
+    // jump (a head[31:30] = 11 word runs on).
     const s1 = bundle[1];
-    if (h >> 30 == 0 and (s1 >> 28) & 7 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0) state.pending_jmp_offset = @intCast(4 * (s1 & 0x1FFF));
+    const ps = (s1 >> 17) & 0xF;
+    if (h >> 30 == 0 and (s1 >> 28) & 7 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and (ps == 0 or state.p[ps] != 0)) state.pending_jmp_offset = @intCast(4 * (s1 & 0x1FFF));
     const dest: u32 = (bundle[1] >> 21) & 0xF;
     if ((h >> 5) & 0x3F == 0x3F and (h >> 23) & 7 == 2) {
         if (dest != 0) state.r[dest] = shiftM2((h >> 19) & 0xF, state.s[(h >> 11) & 0xF] & 0xFFFF, state.s[(h >> 26) & 0xF] & 0xFFFF);

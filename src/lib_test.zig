@@ -10189,16 +10189,18 @@ test "x16agu's e slot sets p<S2[10:7]> under head[6], !head[9], S1[23] (942)" {
     }
 }
 
-test "x10's class-100 second with S1[15:14] = 00 jumps q + 4 * S1[12:0] (948)" {
+test "x10's class-100 second with S1[15:14] = 00 jumps q + 4 * S1[12:0] under p<S1[20:17]> (948, 1698)" {
     const gpa = testing.allocator;
-    for ([_]struct { h: u32 = 0x0A0001D0, s1: u32, want: ?i32 }{
+    for ([_]struct { h: u32 = 0x0A0001D0, s1: u32, p: u16 = 0x0002, want: ?i32 }{
         .{ .s1 = 0x80A20017, .want = 0x5C },
+        .{ .s1 = 0x80A20017, .p = 0xFFFC, .want = null }, // every p but p1
         .{ .s1 = 0x80A20037, .want = 0xDC }, // S1[5]
         .{ .s1 = 0x80A24017, .want = null }, // S1[14]: no jump
         .{ .h = 0xF1178050, .s1 = 0x801A0658, .want = null }, // head[31:30] = 11 runs on
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        for (1..16) |k| state.p[k] = @intCast((c.p >> @intCast(k)) & 1);
         emu.executeBundle(gpa, &state, &.{ c.h, c.s1 }) catch {};
         try testing.expectEqual(c.want, state.pending_jmp_offset);
     }
