@@ -15,8 +15,12 @@ group.  A bad group is read again at once.
   <region>_y      as _m, with a Y load or a Y store after every load
   <region>_j      as _m, the loads in the two delay slots of taken jumps
   <region>_a      _y's Y traffic between _j's jumps
-regions x, l0..l3.  inject / inject_a: x_d / x_a with one
-word spoiled after each write (every pass must count it: 160 bad groups).
+  <region>_h      _a for some 5 s at divider 0, with the outer count at Y:0x7F0 (0x22038FE0) after
+                  every outer, for a host that reads and writes SRAM meanwhile.  Never touched by it:
+                  Y:0x1400..0x17FF (0x2203A800..0x2203AFFF) and lane n's rows 0x800..0xBFF
+                  (0x22022000 + 0x4000 n, 0x1000 bytes)
+regions x, l0..l3.  inject / inject_a / inject_h: x_d / x_a / x_h with
+one word spoiled after each write (every pass must count it: 160 bad groups).
 
 Results at Y:0x700, slot k = two halfwords (bits 15:0, 23:8), read 164 bytes:
   0 done (0x5A5)   1 bad groups   2 groups bad again on the second read
@@ -35,9 +39,10 @@ import kitlib as K  # noqa: E402
 
 BASE = {"x": 0x800, "l3": 0x2780, "l0": 0x2A80, "l1": 0x2D80, "l2": 0x3080}
 SIZE, PASSES, STEP = 0x300, 8, 0x5535
-OUTER = {"d": 3000, "f": 1700, "m": 3000, "y": 1900, "j": 2300, "a": 1700}
+OUTER = {"d": 3000, "f": 1700, "m": 3000, "y": 1900, "j": 2300, "a": 1700, "h": 13000}
 NOP = "alu s0, s0, s0, #0"
 SLOTS = 41
+COUNT = 0x78  # the slot at Y:0x7F0
 
 
 def load(d, a, x=0, xa="s0", xb="s0", mpy=None):
@@ -109,7 +114,7 @@ def handler(n):
 
 def source(region, kind, outer, pad, inject=False):
     base = BASE[region]
-    w = [x for k in range(SLOTS) for x in raw(K.store(0, K.YOUT + 2 * k) + [K.NOP] + K.store(0, K.YOUT + 2 * k + 1) + [K.NOP])]
+    w = [x for k in [*range(SLOTS), COUNT] for x in raw(K.store(0, K.YOUT + 2 * k) + [K.NOP] + K.store(0, K.YOUT + 2 * k + 1) + [K.NOP])]
     w += ["ldi s15, #4", "rimm R5, #%#x" % (base + SIZE), "rimm R7, #8", "rimm R8, #%d" % PASSES, "rimm R9, #0",
           "rimm R10, #1", "rimm R11, #%d" % outer, "lda A6, #0", "lda A8, #0", "lda A9, #0"] + [NOP] * 2
     w += ["outer: lda A3, #%#x" % base, "ldi s1, #0", "ldi s5, #%d" % STEP, "ldi s6, #-1", NOP]
@@ -119,12 +124,13 @@ def source(region, kind, outer, pad, inject=False):
         w += ["lda A3, #%#x" % (base + 0x123), "ldi s1, #0x777", NOP, put(1, "A3")]
     w += ["lda A4, #0"] + [NOP] * (2 + pad)
     w += ["pass: lda A2, #%#x" % base] + [NOP] * 3
-    g = busy("A2", kind) if kind in "myja" else group("A2", kind == "d")
+    g = busy("A2", "a" if kind == "h" else kind) if kind in "myjah" else group("A2", kind == "d")
     w += ["grp: " + g[0]] + g[1:] + CHECK
     w += ["jmp #2, #2, bad", NOP, NOP]
     w += ["cont: pcond p1, R5, A2, #30", NOP, "jmp #3, #1, grp", NOP, NOP]
     w += [step("A4", "A4", 0, "R0"), NOP, "pcond p1, R8, A4, #30", NOP, "jmp #3, #1, pass", NOP, NOP]
-    w += [step("A6", "A6", 0, "R0"), NOP, "pcond p1, R11, A6, #30", NOP, "jmp #3, #1, outer", NOP, NOP]
+    w += [step("A6", "A6", 0, "R0"), NOP] + (raw(K.out_a(6, COUNT)) if kind == "h" else [])
+    w += ["pcond p1, R11, A6, #30", NOP, "jmp #3, #1, outer", NOP, NOP]
     w += raw(K.out_a(8, 1)) + raw(K.out_a(9, 2)) + ["ldi s12, #0x5a5", NOP] + raw(K.out_s(12, 0))
     w += ["x17.halt"] + [NOP] * 24
     w += ["bad: pcond p4, R9, A8, #30", NOP, "jmp #2, #4, bad0", NOP, NOP]
@@ -162,7 +168,7 @@ def size(body):
 
 def kit(region, kind, outer=None, inject=False):
     outer = outer or OUTER[kind[0]]
-    if kind in "dmyja":
+    if kind in "dmyjah":
         return words(source(region, kind, outer, 0, inject))
     want = (2 * int(kind[1]) + 2) % 8
     for pad in range(8):
@@ -195,7 +201,7 @@ def decode(path):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3", "m", "y", "j", "a") for r in BASE]
+    names = [(r, k) for k in ("d", "f0", "f1", "f2", "f3", "m", "y", "j", "a", "h") for r in BASE]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (r, k) in enumerate(names, 1):
             K.write(out, "%s_%s" % (r, k), kit(r, k))
@@ -204,6 +210,8 @@ def main(out):
         f.write("%d inject one 164\n" % (len(names) + 1))
         K.write(out, "inject_a", kit("x", "a", 20, True))
         f.write("%d inject_a one 164\n" % (len(names) + 2))
+        K.write(out, "inject_h", kit("x", "h", 20, True))
+        f.write("%d inject_h one 164\n" % (len(names) + 3))
 
 
 if __name__ == "__main__":
