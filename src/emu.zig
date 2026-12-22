@@ -1073,6 +1073,9 @@ fn ruleBundle(bundle: []const u32) bool {
     }
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
+        0x00000062_00000040,
+        0x001FF820_00000020,
+        0x30003004_00000502,
         0xB0040004_0002A500,
         0x00001000_02C80000,
         0x08E10010_62460000,
@@ -9984,6 +9987,15 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 })) {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x30003004, 0x00000502, 0x00180000, 0x0000000C, 0x00082828, 0x01404000 })) {
+        // 1653 (kit 513): 1350's R6 + 6 goes to e4, not e1 (e1 kept); s5 <- X:[A4], A12 += 1.
+        return .{ .e = 4, .ev = (state.r[6] +% 6) & 0xFFFF, .e2 = 1, .e2v = state.e[1], .s = 5, .sv = x.ld(state, 4), .a = 12, .av = x.inc(state, 12) };
+    } else if (wordsEq(bundle, &.{ 0x001FF820, 0x00000020, 0x00300194, 0x00400080, 0x0012E080, 0x06000032, 0x0060507A })) {
+        // 1653 (kit 513): 1356's s5 <- X:[A12], e4 <- 0x3FF (both frames), A4 += 1.
+        return .{ .s = 5, .sv = x.ld(state, 12), .e = 4, .ev = 0x3FF, .a = 4, .av = x.inc(state, 4) };
+    } else if (wordsEq(bundle, &.{ 0x00000062, 0x00000040, 0x00180000, 0x0200000C, 0x1C08283A, 0x80024AA0 })) {
+        // 1653 (kit 513): 135D also e4 -= 1 and e8 <- old s7[23:8] (7 / 3 from 0x723 / 0x391).
+        return .{ .e = 4, .ev = (state.e[4] -% 1) & 0xFFFF, .e2 = 8, .e2v = (s[7] >> 8) & 0xFFFF };
     } else if (wordsEq(bundle, &.{ 0x08E10010, 0x62460000 })) {
         // 1652 (kit 512): 1339's A4 is Y:[e1] (0xA01 / 0xD01), not the generic's 0x800; s7 0x800 is.
         return .{ .a = 4, .av = ey.y(state, 1) };
