@@ -402,18 +402,21 @@ unknown.
   with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
-  counted in words or cycles is undefined.
+  counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
+  parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
+  arm bit, as in x02, is INFERRED.
 - **Yield.** A halt inside an armed deadline is a yield, not an end (§1196): measured after a
   continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
   or x18 with the arm cleared or cancelled ends plainly. lde.arm (A0000026), rop with h[31] = 1
   (882000E7) and an x03 with w2[30] yield too, and the x03 with w2[30] cleared ends plainly: every
-  armer yields. After a rop with h[31] = 0 the later stores land nowhere in Y:0x600..0x7FF: dropped or
-  elsewhere (OPEN). The next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after
-  that halt; a halt with no armer before it sends the next arm to the entry, and an engine
-  reset clears a yield. A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores
-  nothing and never completes (fact 98's "next run wedges"). So a program that must restart at its
-  entry each packet ends with a plain halt; one that yields continues where it stopped. x17
-  models the resume, and refuses a +0x984 arm after a yield (ArmAfterYield).
+  armer yields. After a rop with h[31:30] = 00 (00280A87) the later stores land nowhere in
+  Y:0x600..0x7FF: dropped or elsewhere (OPEN); with h[30] = 1 (40280A87) they land (kit 617). The
+  next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after that halt; a
+  halt with no armer before it sends the next arm to the entry, and an engine reset clears a yield.
+  A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores nothing and never
+  completes (fact 98's "next run wedges"). So a program that must restart at its entry each packet
+  ends with a plain halt; one that yields continues where it stopped. x17 models the resume, and
+  refuses a +0x984 arm after a yield (ArmAfterYield).
 - **Jumps:** relative on a predicate (§83, §94), or a call (mode 4, §310). Two delay slots.
   A jump in another's slot queues behind it (chapter 5, §1591).
   `call LABEL` is jmp mode 4: one syllable, landing at the arm's base (the +0x988 entry, 0 under
@@ -436,7 +439,14 @@ unknown.
   p<S1[6:3]> when that field is 0; p0 always. S1[8:5] is not it (§917 retracted).
 - **x16 class-100 jump predicate (§1551).** It reads p<S1[6:3]>, not S1[21:18]: a word with
   different values in the two fields jumps on the first only. The same bundle writes an e
-  (the side-write table in chapter 5, §1549).
+  (the side-write table in chapter 5, §1549). Its s slot runs beside the jump: s<h[24:21]> takes
+  e<S1[18:15]>, or that + 1 with S1[10:7] = 2 (§1680, §1819, measured not taken).
+- **x19 jumps (§1823).** 20000019 49e803a9 00000000 e4000001 steps e2 back by R4 and also jumps, on p5
+  alone of p1 to p15, q + 0x127A after two delay slots. The offset's and the predicate's fields
+  are open, so an x19 that looks like plain arithmetic may still branch.
+- **An x10 jump to itself (§1818).** 00018410 00020000 has offset 0 and jumps to its own q while p4 is set,
+  its two delay slots being the loop's body; each pass also reads one stream bit into s3. Offset 0
+  in 990301f0 00028000 falls through instead (§1744); the field that separates them is open.
 - **Counted back-jumps (§1283, §1007).** An x17 with S2[31:24] = 0x61 jumps to
   q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, beside its other slots, and runs on
   under p1 (no stop, §968). Loops are built by putting a counter that writes the jump's p in
@@ -815,6 +825,8 @@ Offsets are from the sm1 block's MMIO base.
     Each read continues where the last stopped within a packet (§783). Arming a packet makes the
     reader serve it from its byte 0 and drops the last packet's unread bits (§1173), except
     for a read already waiting past the end, which takes the new bytes (§784).
+  - The x16 pair 10a6a416 02504501 60002000 and 18952416 03304501 60002000 reads S1[23:20] + 1 bits,
+    6 into s2 and 4 into s3, beside its e load (§1355, §1813).
   - A read with too few bits left stops the program at that read: +0xA98 = 0x04C00206, +0xC10 =
     0x10000 | the read's q. Arming the next packet resumes it, with no feed answer (§784).
 - **Output:** a two-slot ring in Y, filled alternately per packet (§785):
