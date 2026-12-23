@@ -11507,19 +11507,12 @@ fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         state.setA(4, (a10 +% 1) & 0xFFFF);
         jump1619(state, bundle);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
-        // 1632 (kit 490), 1633 (ck94), 1637 (kit 494), 1639 (ck101, ck102, mk90): 14D1 leaves
-        // whatever p holds, not by a return, landing 0x1C3 back at 0x130E, mid-yagu: silicon
-        // decodes 92026100 0005da4f ae700021 40400688 there as one bundle (0x1311 never starts
-        // one, 0x1312 does) and goes on at 0x1312.  That bundle's effects are OPEN; x17 skips
-        // it and lands at 0x1312.
-        state.pending_jmp_offset = 0x1312 - 0x14D1;
-        // 1644 (ck104): the skipped 0x130E bundle's route writes, s7 <- 0, R11 <- 1 (values seen
-        // at 0x1314; 0x14D1's delay bundles are nops; R6 is 0x1AB2's, 1660).  1661 (pkt_k1,
-        // INFERRED): e1 <- 0x2ED2, its 0005da4f's #h[20:5], so 0x1312's st.sel leaves Y:0x2E8A's
-        // 0x1A00 (silicon) alone.
+        // 1632 (kit 490), 1633 (ck94), 1798: 14D1 leaves whatever p holds, not by a return, for
+        // 0x1308, whose jump on p6 skips 0x130C .. 0x1311 (packets 0 to 3: ck101, ck102 and mk90 miss
+        // them) or runs them (packet 4, p6 = 0: A4, e4 and R3 at 0x1314 are theirs, ck167).
+        state.pending_jmp_offset = 0x1308 - 0x14D1;
+        // 1644 (ck104): s7 is 0 at 0x1314 (0x14D1's delay bundles are nops).
         state.s[7] = 0;
-        state.r[11] = 1;
-        state.e[1] = 0x2ED2;
     } else if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
         // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
         const a3 = state.readA(3);
@@ -18827,5 +18820,20 @@ test "AAC 0x1C52 keeps p2 only while p4 is set (facts 1593, 1797, kit 612)" {
         state.p[4] = c[1];
         try executeBundle(gpa, &state, &.{ 0x9C600018, 0x00001007, 0x40004000, 0xC6008001 });
         try testing.expectEqual(c[2], state.p[2]);
+    }
+}
+
+test "AAC 0x14D1 goes to 0x1308 (fact 1798)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(gpa);
+        @memset(&state.p, p);
+        state.r[11] = 0x400;
+        state.e[1] = 0x2E8A;
+        try executeBundle(gpa, &state, &.{ 0xC0000010, 0x28B87F8D });
+        try testing.expectEqual(@as(i32, 0x1308 - 0x14D1), @as(i32, @intCast(state.pending_jmp_offset.?)));
+        try testing.expectEqual(@as(u32, 0x400), state.r[11]);
+        try testing.expectEqual(@as(u32, 0x2E8A), state.e[1]);
     }
 }
