@@ -53,8 +53,8 @@ def kit(w, shift=False, p=0):
 
 
 def rows():
-    out = [("s1787_A", kit(far([], NOP2, []))), ("s1787_B", kit(far([], NOP2, []), True))]
-    out += [("s1787_%d" % i, kit(far(s(3, v), NOP2, []))) for i, v in enumerate(S3)]
+    out = [("s00000380ccc80000_A", kit(far([], NOP2, []))), ("s00000380ccc80000_B", kit(far([], NOP2, []), True))]
+    out += [("s00000380ccc80000_%d" % i, kit(far(s(3, v), NOP2, []))) for i, v in enumerate(S3)]
     out += [("c_%d" % i, kit(far(s(3, v), W["0d1180630000000001400000000014052e4a0000"] + W["4f0281d5a1600301"], W["22e18137224aa500"]))) for i, v in enumerate(S3)]
     out += [("h%x_%d" % (v, n), kit(s(7, x) + s(6, v) + W1D0330E300000018)) for n, x in enumerate(S7) for v in (0, 1, 3, 5, 0xA, 0xB)]
     at = K.asm("lda A12, #0x240", "lda A8, #0x240") + NOP2

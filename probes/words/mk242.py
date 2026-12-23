@@ -39,9 +39,9 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     files = []
     mk240.SEQ_ALL = TO_177C
-    files += [("c177c_71", mk240.frame(0x2A71)), ("c177c_73", mk240.frame(0x2A73))]
+    files += [("c40c00748_71", mk240.frame(0x2A71)), ("c40c00748_73", mk240.frame(0x2A73))]
     mk240.SEQ_ALL = TO_177C + M000001C0CCF00318 + [K.NOP] * 3
-    files.append(("c177d_71", mk240.frame(0x2A71)))
+    files.append(("c000001c0ccf00318_71", mk240.frame(0x2A71)))
     st = ("lde e10, #0x2a73", "lde e12, #3", "lde e7, #4", "rimm R1, #0x2a70", "ldi s3, #0x55")
     files.append(("s_71", single(st, 0x2A71)))
     st = ("lde e10, #0x2a75", "lde e12, #1", "lde e7, #2", "rimm R1, #0x2a74", "ldi s3, #0x55")

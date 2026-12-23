@@ -42,7 +42,7 @@ def main(out):
         for load in (0, 1):
             for y in (1, 2):
                 i += 1
-                name = "c13_%d_%d" % (load, y)
+                name = "e0f4267042160030_%d_%d" % (load, y)
                 K.write(out, name, kit(load, y))
                 f.write("%d %s one 292\n" % (i, name))
 

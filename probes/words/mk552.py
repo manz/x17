@@ -27,11 +27,11 @@ KS = [k for k in range(1, 16) if k != 13]
 
 def rows():
     f45, f19, lda, a = mk551.W45F, mk551.W0000001906A00700, mk550.lda, mk550.ROUTE_A
-    out = [("45f_A15one", lda(15, 1), f45), ("45f_A9one", lda(9, 1), f45)]
-    out += [("45f_v%04x" % v, lda(15, v), f45) for v in (0, 1, 2, 3, 4, 5, 6, 7, 0xFFFF, 0x101)]
-    out += [("45f_r_" + n, mk551.areg({**a, k: v}), f45) for n, k, v in (("A9z", 9, 0), ("A15z", 15, 0), ("A15t", 15, 2))]
-    out += [("45f_A%done" % k, lda(k, 1), f45) for k in KS if k not in (9, 15)]
-    return out + [("19f0_A%done" % k, lda(k, 1), f19) for k in KS]
+    out = [("0000041953304000_A15one", lda(15, 1), f45), ("0000041953304000_A9one", lda(9, 1), f45)]
+    out += [("0000041953304000_v%04x" % v, lda(15, v), f45) for v in (0, 1, 2, 3, 4, 5, 6, 7, 0xFFFF, 0x101)]
+    out += [("0000041953304000_r_" + n, mk551.areg({**a, k: v}), f45) for n, k, v in (("A9z", 9, 0), ("A15z", 15, 0), ("A15t", 15, 2))]
+    out += [("0000041953304000_A%done" % k, lda(k, 1), f45) for k in KS if k not in (9, 15)]
+    return out + [("0000001906a00700_A%done" % k, lda(k, 1), f19) for k in KS]
 
 
 def main(out):

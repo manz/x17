@@ -47,10 +47,10 @@ def rows():
     out = [("l%s_%s" % (q, n), ladder(W[q], p, ps), 20) for q in LADDER for n, p, ps in PS]
     out += [("t%s_%s" % (q, n), ENABLE + DELAY + mk463.kit(p_set(p, ps) + W[q] + [K.NOP] * 0x70, False, p), 292)
             for q in FORWARD for n, p, ps in PS]
-    out += [("a58_%d" % k, only(["lda A%d, #0x2000" % k], W["3000001680002003"]), 292) for k in (3, 4, 5, 6)]
-    out += [("x977_" + r, only(["ldi s4, #2", line], W["8c00001600000005"]), 292) for r, line in
+    out += [("3000001680002003_%d" % k, only(["lda A%d, #0x2000" % k], W["3000001680002003"]), 292) for k in (3, 4, 5, 6)]
+    out += [("x8c00001600000005_" + r, only(["ldi s4, #2", line], W["8c00001600000005"]), 292) for r, line in
             (("s2", "ldi s2, #0x100"), ("e2", "lde e2, #0x100"), ("R7", "rimm R7, #0x100"))]
-    return out + [("c8e4_" + r, only([line], W["2800045728d10380"]), 292) for r, line in
+    return out + [("c2800045728d10380_" + r, only([line], W["2800045728d10380"]), 292) for r, line in
                   (("R5", "rimm R5, #5"), ("s9", "ldi s9, #5"), ("s4", "ldi s4, #5"), ("none", "ldi s15, #0"))]
 
 

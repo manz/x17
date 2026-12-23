@@ -22,9 +22,9 @@ import kitlib as K  # noqa: E402
 from mk187 import PROG_P, p_lines  # noqa: E402
 
 WORD = [0x549A096D]
-CASES = (("a64_b0", 0x64, 0, False), ("a0_b0", 0, 0, False), ("a64_b64", 0x64, 0x64, False),
-         ("a0_b64", 0, 0x64, False), ("an5_b0", -5, 0, False), ("a64_bn64", 0x64, -0x64, False),
-         ("a64_b0_p5", 0x64, 0, True), ("a0_b0_p5", 0, 0, True))
+CASES = (("00bf580200000080_b0", 0x64, 0, False), ("a0_b0", 0, 0, False), ("00bf580200000080_b64", 0x64, 0x64, False),
+         ("a0_b64", 0, 0x64, False), ("an5_b0", -5, 0, False), ("00bf580200000080_bn64", 0x64, -0x64, False),
+         ("00bf580200000080_b0_p5", 0x64, 0, True), ("a0_b0_p5", 0, 0, True))
 
 
 def kit(a, b, p5):

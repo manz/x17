@@ -35,7 +35,7 @@ def main(out):
         for r2, r6 in PAIRS:
             for p in (0, 1):
                 i += 1
-                name = "bf9_%x_%x_%d" % (r2, r6, p)
+                name = "a4054d8f30006c00_%x_%x_%d" % (r2, r6, p)
                 K.write(out, name, kit(r2, r6, p))
                 f.write("%d %s one 292\n" % (i, name))
 

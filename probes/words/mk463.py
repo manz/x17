@@ -32,7 +32,7 @@ def kit(words, shift, p):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("1c8f_%s_%d" % (s, p), kit(C8F, s == "B", p)) for s in "AB" for p in (0, 1)]
+    rows = [("094118d74002a001_%s_%d" % (s, p), kit(C8F, s == "B", p)) for s in "AB" for p in (0, 1)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

@@ -25,9 +25,9 @@ W00E5DB1901442000 = [0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001]
 
 def rows():
     for k in range(1, 16):
-        yield "132b_p%d" % k, K.asm("x18.pset p%d" % k) + W1C0000152CE383B8
+        yield "1c0000152ce383b8_p%d" % k, K.asm("x18.pset p%d" % k) + W1C0000152CE383B8
     for v in (0x3, 0x4, 0x10, 0x100, 0x1000, 0x1165):
-        yield "1325_r6_%x" % v, K.asm("rimm R6, #%#x" % v) + W00E5DB1901442000
+        yield "00e5db1901442000_r6_%x" % v, K.asm("rimm R6, #%#x" % v) + W00E5DB1901442000
 
 
 def main(out):

@@ -24,15 +24,15 @@ W06C0005600856000 = [0x06C00056, 0x00856000, 0xEC350085]
 
 def rows():
     for v in (0x0, 0x1, 0x100, 0x400):
-        yield "1363_a6_%x" % v, K.asm("lda A6, #%#x" % v), W0000003616664000
+        yield "0000003616664000_a6_%x" % v, K.asm("lda A6, #%#x" % v), W0000003616664000
     for v in (0x0, 0x1, 0x100, 0x7FFF):
-        yield "1363_e8_%x" % v, K.asm("lde e8, #%#x" % v), W0000003616664000
+        yield "0000003616664000_e8_%x" % v, K.asm("lde e8, #%#x" % v), W0000003616664000
     for v in (0x0, 0x1, 0x10000, 0x7FFFFF):
-        yield "1363_s6_%x" % v, K.asm(*K.load24(6, v)), W0000003616664000
+        yield "0000003616664000_s6_%x" % v, K.asm(*K.load24(6, v)), W0000003616664000
     for v in (0x0, 0x10000):
-        yield "1363_s5_%x" % v, K.asm(*K.load24(5, v)), W0000003616664000
+        yield "0000003616664000_s5_%x" % v, K.asm(*K.load24(5, v)), W0000003616664000
     for v in (0x0, 0x1234, 0x7F0000, 0xFFFF00):
-        yield "1366_s6_%x" % v, K.asm(*K.load24(6, v)), W06C0005600856000
+        yield "06c0005600856000_s6_%x" % v, K.asm(*K.load24(6, v)), W06C0005600856000
 
 
 def main(out):

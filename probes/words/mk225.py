@@ -43,8 +43,8 @@ def main(out):
     w1777 = dict(WORDS)["w1142a817b20ce19c"] + [E11_E12]
     no_p1 = tuple(k for k in PROG_P if k != 1)
     files = (
-        ("r1777_lo", frame(w1777, over=("lde e12, #0x123",) + lo)),
-        ("r1777_hi", frame(w1777, over=("lde e12, #0x123",) + hi)),
+        ("r1142a817b20ce19c_lo", frame(w1777, over=("lde e12, #0x123",) + lo)),
+        ("r1142a817b20ce19c_hi", frame(w1777, over=("lde e12, #0x123",) + hi)),
         ("s_ab9", frame([0x484009EB, E11_E12], ps=PROG_P, over=BAND)),
         ("s_aba", frame([0x40240AA7, E11_E12], ps=PROG_P, over=BAND)),
         ("s_b08", frame([0x043CD808, E11_E12], ps=no_p1, over=BAND)),

@@ -20,7 +20,7 @@ W00E5DB1901442000 = [0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001]
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("1325_%s_%d" % (f, p), f == "B", p) for f in "AB" for p in (0, 1)]
+    rows = [("00e5db1901442000_%s_%d" % (f, p), f == "B", p) for f in "AB" for p in (0, 1)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, b, p) in enumerate(rows, 1):
             K.write(out, name, mk463.kit(W00E5DB1901442000 + [K.NOP] + mk476.E1S9, b, p))

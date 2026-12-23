@@ -100,8 +100,8 @@ def rows():
             out += [("%04x_%02x" % (q, b), single(w, False, 0), bytes([b]) * 256) for b in (0, 0x55, 0xAA, 0xFF)]
         if q not in JUMPS:
             out += [("%04x_%s_%d" % (q, s, p), single(w, s == "B", p), PAT) for s in "AB" for p in (0, 1)]
-    out += [("1f76_r%d" % i, single(FLAG, False, 0, ("rimm R2, #%#x" % v,)), PAT) for i, v in enumerate((0, 1, 2, 0x7FFF, 0x8000, 0xFFFF))]
-    out += [("1f7f_p%d" % k, one_p(k), PAT) for k in range(1, 16)]
+    out += [("0400001900044400_r%d" % i, single(FLAG, False, 0, ("rimm R2, #%#x" % v,)), PAT) for i, v in enumerate((0, 1, 2, 0x7FFF, 0x8000, 0xFFFF))]
+    out += [("0000001601000040_p%d" % k, one_p(k), PAT) for k in range(1, 16)]
     for n in (1, 2, 3, 4, 7, 9, len(CHAIN)):
         out += [("c%d_%d" % (n, i), chain(n, False), s) for i, s in enumerate(STREAMS)]
     out += [("c%dm_%d" % (len(CHAIN), i), chain(len(CHAIN), True), s) for i, s in enumerate(STREAMS)]

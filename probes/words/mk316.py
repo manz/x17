@@ -36,7 +36,7 @@ def main(out):
     files = []
     for sname, sbyte in (("00", b"\x00"), ("ff", b"\xff")):
         for p in (0, 1):
-            files.append(("r817_%s_%d" % (sname, p), reader_kit(WCEA294D40A400759, p), sbyte * 256, 76))
+            files.append(("rcea294d40a400759_%s_%d" % (sname, p), reader_kit(WCEA294D40A400759, p), sbyte * 256, 76))
     files.append(("qcea294d40a400759", probe_kit(WCEA294D40A400759), PAT, 4))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words, stream, n) in enumerate(files, 1):
