@@ -8948,7 +8948,7 @@ fn execX19A3St(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 /// x19a3, classes (0,0,3) (fact 149, 529): with x = A<w3[19:15]>, y = R<w1[21:18]>, i =
 /// 2*w3[14:0], A<head[29:25]> <- AGU3[w3[24:20]] and s<head[24:21]> <- mux w1[17:15]: 1/2 the
 /// AGU3 value, 0 and 7 zero, 5 D = X:[A<{w1[2:0], head[31:30]}>] read before the A write (1765:
-/// all 24 bits, INFERRED from AAC 0x1EE5's twiddles; the kits read 16),
+/// all 24 bits, kit 588),
 /// 4 (D << 7)[15:0] (611; 4 and 7 from the x99 sweep), 3 and 6 OPEN.  R<w1[14:11]> <-
 /// AGU10[w1[10:7]](e<w3[28:25]>, y).  All read before any writes.
 fn execX19A3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
