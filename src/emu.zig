@@ -1421,11 +1421,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (wordsEq(bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
-    // 1772: AAC 0x166C / 0x166E, 0x16D2 / 0x16D4 and 0x1738 / 0x173A's x14 04406014 / 04418014 c20005xx:
-    // A<S[6:3]> <- A<h[29:26]> + R<h[16:13]> + R7 (A1 the band, R3 / R12 the channel, R7 the window).
-    // INFERRED: without R7 the second channel comes out wrong (correlation 0.72, with it 0.996).
+    // 1772 (kit 604): AAC 0x166C / 0x166E, 0x16D2 / 0x16D4 and 0x1738 / 0x173A's x14 04406014 /
+    // 04418014 c20005xx: A<w1[6:3]> <- A<h[29:26]> + R<h[16:13]> + A<w1[11:8]> (A1 the band, R3 / R12
+    // the channel, A5 the window).
     if (bundle.len == 2 and (bundle[0] == 0x04406014 or bundle[0] == 0x04418014) and bundle[1] & ~@as(u32, 0x78) == 0xC2000500)
-        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF] +% state.r[7]) & 0xFFFF);
+        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF] +% state.readA(5)) & 0xFFFF);
     // 1774 (kit 563, ck154, ck155): AAC 0x5D9 sets p9 (0 at 0x5D6 and 1 at 0x196E for the second
     // channel, 0 -> 1 with p all clear in the kit).  The loaded Y:[e4] was nonzero every time: a test
     // on it is OPEN (kit 605).
@@ -16907,7 +16907,7 @@ test "AAC's mid / side pass turns (M, S) into (M + S, M - S) (1770 - 1772)" {
     state.setA(1, 0x10);
     state.r[3] = 0x400;
     state.r[12] = 0x800;
-    state.r[7] = 0x70;
+    state.setA(5, 0x70);
     try executeBundle(testing.allocator, &state, &.{ 0x04406014, 0xC2000518 });
     try executeBundle(testing.allocator, &state, &.{ 0x04418014, 0xC2000510 });
     try testing.expectEqual(@as(u32, 0x480), state.readA(3));
