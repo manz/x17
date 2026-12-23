@@ -1,4 +1,4 @@
-"""Three-hundred-and-fifty-fourth round: AAC 0x18D6's (80a00010 a80a0000) loop body.
+"""Three-hundred-and-fifty-fourth round: 80a00010 a80a0000 loop body.
 
 Kit 353: it left every frame after letting some following code run; kit 351's m frame stored
 only its first out, and 353's k frames read e1 = 0x702 (out_s's own e1: the out sequence ran

@@ -1,9 +1,9 @@
-"""Five-hundred-and-ninety-sixth round: where twelve AAC words jump, on which p, and what they write then.
+"""Five-hundred-and-ninety-sixth round: where twelve words jump, on which p, and what they write then.
 
   l<qqqq>_<p>: kit 594's ladder around the word (p all 0, all 1, p<k> = bit b of k).  Read 20 bytes.
   t<qqqq>_<p>: the word, then 0x70 nops, so a forward jump lands before the dump.  Read 292 bytes.
   a58_<k>: only A<k> set, 0x2000.  x977_<r>: s4 = 2 and only <r> set, 0x100.
-  c8e4_<r>: only <r> set, 5: which register counts 0x8E4's bits.
+  c8e4_<r>: only <r> set, 5: which register counts 28000457 28d10380 ..'s bits.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk596.py [OUTDIR]
@@ -27,12 +27,12 @@ from mk594 import PS, ladder  # noqa: E402
 NOP2 = [K.NOP] * 2
 W = {**W587, **dict(WORDS593)}
 W["c51"] = [0x80025416, 0x01180019, 0x80004000]
-W["95d"] = [0x00000017, 0x520B0160, 0x41FF6C00]
+W["00000017520b0160"] = [0x00000017, 0x520B0160, 0x41FF6C00]
 W["184c"] = [0x19538016, 0x0000050B, 0x6001A000]
-W["87a"] = [0x00000017, 0x76000120, 0x40018467]
-W["8e4"] = [0x28000457, 0x28D10380, 0x01561073]
-LADDER = ("87a", "95d", "184c", "9fb", "a32", "a8b", "17cf", "17d7", "17d9", "17de", "17e3", "c51")
-FORWARD = ("87a", "184c", "9fb", "a32", "a8b", "c51")
+W["0000001776000120"] = [0x00000017, 0x76000120, 0x40018467]
+W["2800045728d10380"] = [0x28000457, 0x28D10380, 0x01561073]
+LADDER = ("0000001776000120", "00000017520b0160", "184c", "a153801937c4050d", "0000f80001800018", "d80319d9bee00380", "990301f000028000", "990301f0000281fe", "0000001601800040", "00000017360000e0", "0000001736040080", "c51")
+FORWARD = ("0000001776000120", "184c", "a153801937c4050d", "0000f80001800018", "d80319d9bee00380", "c51")
 
 
 def p_set(p, ps):
@@ -47,10 +47,10 @@ def rows():
     out = [("l%s_%s" % (q, n), ladder(W[q], p, ps), 20) for q in LADDER for n, p, ps in PS]
     out += [("t%s_%s" % (q, n), ENABLE + DELAY + mk463.kit(p_set(p, ps) + W[q] + [K.NOP] * 0x70, False, p), 292)
             for q in FORWARD for n, p, ps in PS]
-    out += [("a58_%d" % k, only(["lda A%d, #0x2000" % k], W["a58"]), 292) for k in (3, 4, 5, 6)]
-    out += [("x977_" + r, only(["ldi s4, #2", line], W["977"]), 292) for r, line in
+    out += [("a58_%d" % k, only(["lda A%d, #0x2000" % k], W["3000001680002003"]), 292) for k in (3, 4, 5, 6)]
+    out += [("x977_" + r, only(["ldi s4, #2", line], W["8c00001600000005"]), 292) for r, line in
             (("s2", "ldi s2, #0x100"), ("e2", "lde e2, #0x100"), ("R7", "rimm R7, #0x100"))]
-    return out + [("c8e4_" + r, only([line], W["8e4"]), 292) for r, line in
+    return out + [("c8e4_" + r, only([line], W["2800045728d10380"]), 292) for r, line in
                   (("R5", "rimm R5, #5"), ("s9", "ldi s9, #5"), ("s4", "ldi s4, #5"), ("none", "ldi s15, #0"))]
 
 

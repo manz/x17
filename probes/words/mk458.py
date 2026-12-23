@@ -1,4 +1,4 @@
-"""Four-hundred-and-fifty-eighth round: AAC 0x1C84's x19 (06600019 08088d00 00028218 62118000).
+"""Four-hundred-and-fifty-eighth round: 06600019 08088d00 00028218 62118000.
 
 The route stops here: x17 has no form for it.  Kit 445's shape: the word alone, census.py's _a
 frame, gen.py (A) and shifted (B) seeds, p all 0 (0) and all 1 (1).  QQQQ_S_P.  Read 292 bytes.

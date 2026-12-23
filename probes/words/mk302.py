@@ -1,6 +1,6 @@
-"""Three-hundred-and-second round: 0x9D4's jump p, as packet 1 reaches it.
+"""Three-hundred-and-second round: 00e02ff8 48010004 ..'s jump p, as packet 1 reaches it.
 
-Packet 1 reaches 0x9D4 (00e02ff8 48010004 41900001 00000200; 1401: jump to q + 0x32 on a p of
+Packet 1 reaches 00e02ff8 48010004 .. (00e02ff8 48010004 41900001 00000200; 1401: jump to q + 0x32 on a p of
 p1..p4, p6, p8, p10, p12..p14, taken with all of them set) with p6 clear and p7 set.  Kit 180's
 ladder (s12: 2 fall-through, 3 high landing).  Read 20 bytes.
   pkt1      packet 1's p: p1..p4, p7, p8, p10, p12..p14

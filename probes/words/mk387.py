@@ -1,13 +1,13 @@
-"""Three-hundred-and-eighty-seventh round: AAC 0xC4C in its route context.
+"""Three-hundred-and-eighty-seventh round: 8014206b in its route context.
 
-ck20 / ck16: R7 = A9 <- 1 (Y:[0x12A4] on the route) inside the 0xC4C bundle (8014206b), where the
-census ran it alone and saw only A8 <- Y:[e3].  0xC4C is the landing of 0xC15's br #3, #0x37
-(0c01b808), whose delay slots are 0xC16 (a4000010 aa46000c) and 0xC18 (410002aa, ldy.r s0, e5,
+ck20 / ck16: R7 = A9 <- 1 (Y:[0x12A4] on the route) inside the 8014206b bundle 8014206b, where the
+census ran it alone and saw only A8 <- Y:[e3].  8014206b is the landing of 0c01b808's br #3, #0x37
+(0c01b808), whose delay slots are a4000010 aa46000c a4000010 aa46000c and 410002aa (410002aa, ldy.r s0, e5,
 R4).  Rows, each with Y at every e1 .. e15 and one cell either side stored before the seeds in
 two patterns (1: 0x6000 | a[11:0], 2: 0x0A00 | a[7:0]), census.py's _a frame, p all 0:
-  alone_S_Y   0xC4C alone.
-  slots_S_Y   0xC16, 0xC18, then 0xC4C.
-  jump_S_Y    0xC15's br, 0xC16, 0xC18, nops to the br's target, 0xC4C there."""
+  alone_S_Y   8014206b alone.
+  slots_S_Y   a4000010 aa46000c, 410002aa, then 8014206b.
+  jump_S_Y    0c01b808's br, a4000010 aa46000c, 410002aa, nops to the br's target, 8014206b there."""
 import os
 import sys
 
@@ -17,13 +17,13 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 BR = [0x0C01B808]
-C16 = [0xA4000010, 0xAA46000C]
-C18 = [0x410002AA]
-C4C = [0x8014206B]
+WA4000010AA46000C = [0xA4000010, 0xAA46000C]
+W410002AA = [0x410002AA]
+W8014206B = [0x8014206B]
 FORMS = {
-    "alone": C4C,
-    "slots": C16 + C18 + C4C,
-    "jump": BR + C16 + C18 + [K.NOP] * (0x37 - 4) + C4C,
+    "alone": W8014206B,
+    "slots": WA4000010AA46000C + W410002AA + W8014206B,
+    "jump": BR + WA4000010AA46000C + W410002AA + [K.NOP] * (0x37 - 4) + W8014206B,
 }
 E_IDX = tuple(range(1, 16))
 

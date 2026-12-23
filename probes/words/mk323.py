@@ -1,8 +1,8 @@
-"""Three-hundred-and-twenty-third round: what AAC 0x230 writes to p12.
+"""Three-hundred-and-twenty-third round: what 00c5d7f9 92142000 .. writes to p12.
 
-On silicon each packet runs 0x21F, 0x22F, then reaches 0x13BD (after 0x22F) and leaves to 0x1AD;
-0x3FB (7041f78b, jmp to 0x13B7 on !p12) is the branch into 0x13B7 .. 0x13BD on that stretch.
-x17 has p12 = 1 at 0x3FB, set by 0x230 (00c5d7f9 92142000 61d60030 01b02801), run generically
+On silicon each packet runs 41629506, 41629606, then reaches 4405d9c6 (after 41629606) and leaves to 44029ee6;
+7041f78b (7041f78b, jmp to c405d7e6 on !p12) is the branch into c405d7e6 .. 4405d9c6 on that stretch.
+x17 has p12 = 1 at 7041f78b, set by 0x230 00c5d7f9 92142000 61d60030 01b02801, run generically
 as s6 <- 0, e1 <- 0x2EBF, p12 <- 1.
   p_P_S   p all P (0 or 1) and s6 = S (0x10 or 0) first, then 0x230.
 Out: p12, s6, e1, p13 (slots 0 .. 3).  Read 16 bytes.

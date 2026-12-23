@@ -1,6 +1,6 @@
-"""Three-hundred-and-eightieth round: 0xBF9's p8 against R2 and R6.
+"""Three-hundred-and-eightieth round: a4054d8f 30006c00's p8 against R2 and R6.
 
-ck13: p8 turns 1 between 0xBEF and 0xBFB on silicon (x17 0).  0xBF9's a4054d8f 30006c00 is x0F's
+ck13: p8 turns 1 between 9c0278b5 26e5ba41 and 00a729c0 00000018 .. on silicon (x17 0).  a4054d8f 30006c00's a4054d8f 30006c00 is x0F's
 ste with a class-001 second, whose p<w1[28:25]> = p8 fact 827 has as 1 iff R<h[28:25]> = R2 and
 R<w1[12:9]> = R6 are both 0; on the route R2 is 0 and x17's R6 0x13CB.  Here R2 and R6 are set
 before the word, gen.py's seeds otherwise, census.py's _a frame, p all P.

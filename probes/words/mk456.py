@@ -1,7 +1,7 @@
-"""Four-hundred-and-fifty-sixth round: AAC 0x1C63's cond 30 on A1.
+"""Four-hundred-and-fifty-sixth round: 07c00012 22084000's cond 30 on A1.
 
-Kit 455: from the route (A1 = 0x800) 0x1C63 writes p1 <- 0 whatever the p and e1; kit 454's
-seeds (A1 = 0x210, 0x108) gave 1.  0x1C63 is 1521's x12 tst: p1 <- cond 30 of A1 - 0, which x17
+Kit 455: from the route (A1 = 0x800) 07c00012 22084000 writes p1 <- 0 whatever the p and e1; kit 454's
+seeds (A1 = 0x210, 0x108) gave 1.  07c00012 22084000 is 1521's x12 tst: p1 <- cond 30 of A1 - 0, which x17
 reads as A1 != 0.  Each file is kit 455's "one" with A1 = the row's value (a_VVVV).  Read 292
 bytes.  Wipe first.
 

@@ -1,9 +1,9 @@
-"""Three-hundred-and-seventy-eighth round: 0xB9A and its neighbours with X seeded.
+"""Three-hundred-and-seventy-eighth round: 00000000 204c0008 .. and its neighbours with X seeded.
 
-ck8: s7 becomes 4 (X:[0x14AA], A4 = 0x14AA) between 0xB9A's second arrival and 0xBB5 on silicon; x17
+ck8: s7 becomes 4 (X:[0x14AA], A4 = 0x14AA) between 00000000 204c0008 ..'s second arrival and 00a29558 48010002 .. on silicon; x17
 writes no s7 there.  Kit 377's frame: X at A4 +-3 and Y at e1 +-1 in two patterns.
 census.py's _a frame (73 slots, mark last), p all 0.
-  QQQQ_S_Y  word at AAC q 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
+  QQQQ_S_Y  word at 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
             w nothing stored, 1 X[a] <- 0x316000 | a[11:0], 2 X[a] <- 0xC50A00 | a[7:0]
             (Y at e1 +-1 as kit 376's patterns).
 Read 292 bytes.  Wipe first.
@@ -19,9 +19,9 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0xB9A, [0x00000000, 0x204C0008, 0x00100000, 0x00000003, 0x80920020, 0x00000012, 0x00000700]),
-    (0xBA1, [0x5005DA46]),
-    (0xBB3, [0x0CA5DA4F, 0x20000203]),
+    (0x00000000204C0008, [0x00000000, 0x204C0008, 0x00100000, 0x00000003, 0x80920020, 0x00000012, 0x00000700]),
+    (0x5005DA46, [0x5005DA46]),
+    (0x0CA5DA4F20000203, [0x0CA5DA4F, 0x20000203]),
 ]
 E_IDX = (1,)
 

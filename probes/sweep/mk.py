@@ -7,7 +7,7 @@ paired with the known one it differs from, so the two dumps give what the change
 Dump (kitlib result slots, Y:0x700 + 2 slot = bits 15:0, 0x701 + 2 slot = bits 23:8):
   0..11 s1..s12, 12 s15 (holds e1, copied first), 13 s13 and 14 s14 (bits 15:0 only, both
   halfwords alike), 15..28 e2..e15, 29..43 R1..R15, 44..58 A1..A15, 59..73 p1..p15.
-  74 marker: 0xBAD before the bundle, 0x600D once the dump ends; 75 the file's index, so a
+  74 marker: 2fa00012 2c080000 before the bundle, 0x600D once the dump ends; 75 the file's index, so a
   readback left over from an earlier file shows.
 A file that wedges or reads back the seeds says as much as one that changes them.
 

@@ -1,4 +1,4 @@
-"""Three-hundred-and-sixty-eighth round: is AAC 0xC9C's p9 a counter test on e6.
+"""Three-hundred-and-sixty-eighth round: is 82cd2ff2 b2d03002's p9 a counter test on e6.
 
 Kit 362: 82cd2ff2 b2d03002 set p9 and stepped e6 down on positive e6 seeds (0x1060, 0x8C0).
 Silicon's packet 0 enters it with e6 = 1 and leaves p9 = 0, as p9 <- (e6 - 1 > 0) would.  census

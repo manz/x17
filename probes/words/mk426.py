@@ -1,7 +1,7 @@
-"""Four-hundred-and-twenty-sixth round: AAC 0xED8's p7 against A4's value.
+"""Four-hundred-and-twenty-sixth round: 08856819 00004502 ..'s p7 against A4's value.
 
-Kit 425: from kit 421's route frame (A4 = 0) 0xED8 sets p7; with only A4 = 0x240 it clears it.
-0xED8 alone, census.py's _a frame:
+Kit 425: from kit 421's route frame (A4 = 0) 08856819 00004502 .. sets p7; with only A4 = 0x240 it clears it.
+08856819 00004502 .. alone, census.py's _a frame:
   r_V        the route frame with A4 = V
   sd_V       gen.py seeds A, p all 0, A4 = V (V = 0 / 0x240)
 Read 292 bytes.  Wipe first.

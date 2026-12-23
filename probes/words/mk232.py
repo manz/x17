@@ -1,15 +1,15 @@
-"""Two-hundred-and-thirty-second round: the real 0x177D's e3 step, and 0x1777 against s11.
+"""Two-hundred-and-thirty-second round: the real 000001c0 ccf00318 ..'s e3 step, and 1142a817 b20ce19c .. against s11.
 
-Kit 231: one whole pass with the real 0x177D (f15 -0xCC4) reached 0xAB9 with e3 0x484 and R1
+Kit 231: one whole pass with the real 000001c0 ccf00318 .. (f15 -0xCC4) reached 484009eb with e3 0x484 and R1
 0x484; kit 228 / 229 with f15 re-aimed (10) kept e3 0x480 and gave R1 e3 + 1.  The re-aim
-rewrites w1[31:18] and w2[0], so those bits also carry the e3 step.  Here 0x177D keeps w1 whole
+rewrites w1[31:18] and w2[0], so those bits also carry the e3 step.  Here 000001c0 ccf00318 .. keeps w1 whole
 (0xCCF00318) and clears w2[0] only: f15 0x333C, a forward jump of 0x333C, landing on e11 <- e12, a
 nop and kit 177's readout (q < 0x4000, the gap left empty).  R seeded Rk = 0x10 k unless noted,
 e3 0x480, e12 0x123, e10 0, p prog.  Read 276 bytes.
   far_e7_4     e7 4
   far_e7_9     e7 9
   far_r0       e7 4, R1 .. R15 0
-And 0x1777's + 3 in sequence (kit 231 spread kept it, kit 230's handed-in state did not): the
+And 1142a817 b20ce19c ..'s + 3 in sequence (kit 231 spread kept it, kit 230's handed-in state did not): the
 sequence kits all had s11 3 (the Y store's source).  Kit 230's s_full frame with s11 set:
   s11_3  s11_10  s11_0
 
@@ -50,7 +50,7 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     blobs = [("far_e7_4", far(4)), ("far_e7_9", far(9)), ("far_r0", far(4, seeded=False))]
     full = tuple(SEQ_STATE.values())
-    w1777 = dict(WORDS)["w1777"]
+    w1777 = dict(WORDS)["w1142a817b20ce19c"]
     for name, v in (("s11_3", 3), ("s11_10", 0x10), ("s11_0", 0)):
         blobs.append((name, K.program(single(w1777, full + ("ldi s11, #%d" % v,)))))
     with open(os.path.join(out, "INDEX"), "w") as f:

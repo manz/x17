@@ -1,12 +1,12 @@
-"""Four-hundred-and-forty-first round: AAC 0x10E3 .. 0x10EE from the route's registers.
+"""Four-hundred-and-forty-first round: a run of words from the route's registers.
 
-ck49: at 0x10EF's arrival silicon has p7 = 0 and s1 = R1 = 0x20, x17 p7 1, s1 8, R1 0; ck45
-matched at 0x10E3.  Between them: 0x10E3 (ptst p7), 0x10E4 (br on p7 to 0x10EF), its slots
-0x10E5 / 0x10E6, and 0x10E9 on the fall-through.  Here every register is x17's route value at
-0x10E3 and the words sit at their own offsets, so taken or not both paths reach the dump at
-0x10EF's place.  census.py's _a frame:
-  run        0x10E3 .. 0x10EE
-  ptst       0x10E3 alone (then nops to the dump)
+ck49: at 609e4004 0044053a ..'s arrival silicon has p7 = 0 and s1 = R1 = 0x20, x17 p7 1, s1 8, R1 0; ck45
+matched at 5d1d016d.  Between them: 5d1d016d (ptst p7), 1c005808 (br on p7 to 609e4004 0044053a ..), its slots
+4300028a / 60a739d7 0d000500 .., and 000101c2 00000000 .. on the fall-through.  Here every register is x17's route value at
+5d1d016d and the words sit at their own offsets, so taken or not both paths reach the dump at
+609e4004 0044053a ..'s place.  census.py's _a frame:
+  run        a run of words
+  ptst       5d1d016d alone (then nops to the dump)
   run_p7     run from p7 = 1
 Read 292 bytes.  Wipe first.
 

@@ -1,10 +1,10 @@
-"""Six-hundred-and-second round: the counts of AAC's block shifts, and 0x1CD8's s4 store.
+"""Six-hundred-and-second round: the counts of the block shifts, and 4035700a's s4 store.
 
-s3 is the count of 0x1C8C's right shifts and (kit 601: its values saturate) of 0x1E1E's left ones.
-  l7_<n> / l8_<n>: kit 601's small values, 0x1E1E's first 7 / 8 words, s3 = COUNTS[n]: 0x1E3C's s8
-    and the next 0x1E1E's s2.
-  a_<n>: 0x1C8C's first 4 words, s3 = COUNTS[n]: s2, s8, s4 shifted.
-  m<k>: 0x1CD8's first k words, then kit 600's readout: which one stores s4.
+s3 is the count of b4000017 b802a016 ..'s right shifts and (kit 601: its values saturate) of 000000e2 00000110 ..'s left ones.
+  l7_<n> / l8_<n>: kit 601's small values, 000000e2 00000110 ..'s first 7 / 8 words, s3 = COUNTS[n]: 0e000018 6804e800 ..'s s8
+    and the next 000000e2 00000110 ..'s s2.
+  a_<n>: b4000017 b802a016 ..'s first 4 words, s3 = COUNTS[n]: s2, s8, s4 shifted.
+  m<k>: 4035700a's first k words, then kit 600's readout: which one stores s4.
   t<k>: the k words from 0x1D06 in the same frame, the same readout.
 Read 292 bytes, .stream files beside.  Wipe first.
 

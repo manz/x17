@@ -1,14 +1,14 @@
-"""Two-hundred-and-ninety-sixth round: 0xB75's p4 test, 0xB72's constants, 0xB79's p3.
+"""Two-hundred-and-ninety-sixth round: 00c5d899 02142000 ..'s p4 test, 18c5daf7 c00e0000 ..'s constants, 1c000015 26c383a0's p3.
 
-Kit 295: 0xB75 sets p4 at kit 294's state (e4 0x2ED6, A12 seed) but not after 0xB72 (e4 0x2ED7,
-s6 1, A12 1); s6 alone does not stop it.  0xB72's s6 / A12 <- 1 come from none of R6, e1,
-Y[0x2ED6].  0xB79 cleared p3 with p4 set.  Kit 294's state and planting unless noted.  Read 276
+Kit 295: 00c5d899 02142000 .. sets p4 at kit 294's state (e4 0x2ED6, A12 seed) but not after 18c5daf7 c00e0000 .. (e4 0x2ED7,
+s6 1, A12 1); s6 alone does not stop it.  18c5daf7 c00e0000 ..'s s6 / A12 <- 1 come from none of R6, e1,
+Y[0x2ED6].  1c000015 26c383a0 cleared p3 with p4 set.  Kit 294's state and planting unless noted.  Read 276
 bytes.
-  w75_e4    0xB75, e4 0x2ED7 (A12 seed)
-  w75_a12   0xB75, A12 1 (e4 0x2ED6)
-  w75_y1    0xB75, e4 0x2ED7, Y:0x2ED7 1
-  w72_r     0xB72, R7 5, R10 6, R12 7
-  w79_00    0xB79, p3 and p4 clear (p3 <- !p4 gives 1, p3 & !p4 gives 0)
+  w75_e4    00c5d899 02142000 .., e4 0x2ED7 (A12 seed)
+  w75_a12   00c5d899 02142000 .., A12 1 (e4 0x2ED6)
+  w75_y1    00c5d899 02142000 .., e4 0x2ED7, Y:0x2ED7 1
+  w72_r     18c5daf7 c00e0000 .., R7 5, R10 6, R12 7
+  w79_00    1c000015 26c383a0, p3 and p4 clear (p3 <- !p4 gives 1, p3 & !p4 gives 0)
 
     python3 -I mk296.py [OUTDIR]
 """

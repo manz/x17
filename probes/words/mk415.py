@@ -1,6 +1,6 @@
-"""Four-hundred-and-fifteenth round: what sets AAC 0xC02's p7.
+"""Four-hundred-and-fifteenth round: what sets 00000003 00000000 ..'s p7.
 
-1485 measured 0xC02 (00000003 00000000 0798e000 1860000c 0002c000 00200120) setting p7 from p
+1485 measured 00000003 00000000 0798e000 1860000c 0002c000 00200120 setting p7 from p
 clear on two seed sets.  On the route silicon has p7 = 1 after its first pass and 0 after its
 second: the same Y load (0x880) both times, A12 = R12 = 0 before the first and 1 before the second.
 Its X read goes through A12 (w3[4:0]).  census.py's _a frame, gen.py seeds, p all 0, then:
@@ -17,14 +17,14 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-C02 = [0x00000003, 0x00000000, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120]
+W00000003000000000798E000 = [0x00000003, 0x00000000, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120]
 
 
 def kit(a, v, r):
     pre = K.asm("lda A1, #%#x" % a, "ldi s2, #%#x" % v) + [K.NOP] + K.asm("stx A1, s2") + [K.NOP]
     setup = K.asm("lda A12, #%#x" % a, "rimm R12, #%#x" % r, *K.p_all(0))
     body, _ = C.dump_a()
-    return pre + C.seeds(False) + setup + [K.NOP] + C02 + [K.NOP] * 3 + body + K.asm("x17.halt") * 0x200
+    return pre + C.seeds(False) + setup + [K.NOP] + W00000003000000000798E000 + [K.NOP] * 3 + body + K.asm("x17.halt") * 0x200
 
 
 def main(out):

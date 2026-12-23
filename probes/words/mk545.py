@@ -1,4 +1,4 @@
-"""Five-hundred-and-forty-fifth round: which predicate AAC 0x1FEA / 0x1FEE's s4 inverts.
+"""Five-hundred-and-forty-fifth round: which predicate 9c85d7b5 20838c00 / 9c85d7d5 20839400's s4 inverts.
 
 Kit 542: 9c85d7b5 20838c00 and 9c85d7d5 20839400 write s4 <- 1 with p all 0 and 0 with p all 1.
 1334 / 1352 took their siblings' s5 (9ca5d6f5 20a38c00, 9ca5d6d5 20a39400) for a constant 1.
@@ -19,7 +19,7 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk463  # noqa: E402
 
-S4 = [("1fea", [0x9C85D7B5, 0x20838C00]), ("1fee", [0x9C85D7D5, 0x20839400])]
+S4 = [("9c85d7b520838c00", [0x9C85D7B5, 0x20838C00]), ("9c85d7d520839400", [0x9C85D7D5, 0x20839400])]
 S5 = [("1f66", [0x9CA5D6F5, 0x20A38C00]), ("1f57", [0x9CA5D6D5, 0x20A39400])]
 
 

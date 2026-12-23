@@ -1,13 +1,13 @@
-"""Hundred-and-ninety-fifth round: three words between AAC 0xA98 and 0xAA6 where silicon's state at
-0xAA6 differs from x17's (e13 0x13CE, e11 0x30, e6 0x31, p6 0 / p7 1).
+"""Hundred-and-ninety-fifth round: three words between 5805d986 and 404003aa where silicon's state at
+404003aa differs from x17's (e13 0x13CE, e11 0x30, e6 0x31, p6 0 / p7 1).
 
-  lde_full   0xAA2 7c0279c6 (lde e15, #0x13CE by x17's field [29:26]) alone; does it land in e13?
+  lde_full   7c0279c6 (lde e15, #0x13CE by x17's field [29:26]) alone; does it land in e13?
   rop_e31    0xAA1 402016c7 (rop s0, R0, e6, R0, #0) alone, e6 0x31; x17 writes e11 from it.
   rop_e0     the same with e6 0.
-  tst_e31    0xA9B 2ba00012 32080000 (tst) alone, e6 0x31.
+  tst_e31    2ba00012 32080000 2ba00012 32080000 (tst) alone, e6 0x31.
   tst_e0     the same with e6 0.
 Kit 184's frame: seeds, p prog, the over lines, 2 nops, the word, 12 nops, the 69-slot readout.  276 B.
-prog: x17's p at 0xA9B (p0..p4, p6, p8, p10, p12..p14).
+prog: x17's p at 2ba00012 32080000 (p0..p4, p6, p8, p10, p12..p14).
 
     python3 -I mk195.py [OUTDIR]
 """

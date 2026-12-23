@@ -1,4 +1,4 @@
-"""Five-hundred-and-fifty-sixth round: AAC 0x808 (00600016 00b78008 81ffef00), packet 3's first unknown word.
+"""Five-hundred-and-fifty-sixth round: 00600016 00b78008 81ffef00, packet 3's first unknown word.
 
 Kit 463's frames and dump, the word alone, then with kit 476's s9 <- e1 copy (_e):
   A_0, A_1, B_0, B_1: seeds A / B, p all 0 / 1.

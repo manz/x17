@@ -1,4 +1,4 @@
-"""Four-hundred-and-fifty-first round: AAC 0x1C43's p3 clear, A registers and p.
+"""Four-hundred-and-fifty-first round: 017519c0 00000088 ..'s p3 clear, A registers and p.
 
 Kit 450: no single s, e or R the route holds at 0 keeps p3 = 1 when set to its seed.  Kit 444's
 seed frames (p all 1) kept p3 = 1; the route has p4, p5, p7, p9, p14 = 0.  Each file is kit 449's

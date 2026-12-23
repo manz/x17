@@ -1,4 +1,4 @@
-"""Four-hundred-and-sixty-third round: AAC 0x1C8F (x17 094118d7 4002a001 d0106000).
+"""Four-hundred-and-sixty-third round: 094118d7 4002a001 .. (x17 094118d7 4002a001 d0106000).
 
 With 1601 the route stops here.  Kit 461's shape (word alone, A / B seeds, p all 0 / 1, Y planted
 at every e seed: 0x0A00 + k / 0x0D00 + k), plus X planted at every A seed: X:[A_k] = 0x0E0000 + k

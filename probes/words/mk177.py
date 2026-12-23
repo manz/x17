@@ -1,6 +1,6 @@
-"""Hundred-and-seventy-seventh round: the x16 word 00000016 01181848 80012800 x17 traps on (AAC 0x92A).
+"""Hundred-and-seventy-seventh round: the x16 word 00000016 01181848 80012800 x17 traps on (00000016 01181848 ..).
 
-x17 has no decode for it; it is the first word past 1396 / 1397's leg (0x8F9 .. 0x914 -> 0x92A).  Each file: seeds (s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k,
+x17 has no decode for it; it is the first word past 1396 / 1397's leg (a run of words -> 0x92A).  Each file: seeds (s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k,
 A_k = 0x200 + 0x10k, R_k = 0x3000 + k), p all P; the word; twelve nops (it may jump or stop); then
   slot 0        e1 (through s9: s9 is not read; s13 / s14 are out_s's scratch)
   1..12         s1..s8, s10, s11, s12, s15
@@ -10,7 +10,7 @@ A_k = 0x200 + 0x10k, R_k = 0x3000 + k), p all P; the word; twelve nops (it may j
   53..68        p0..p15
 Read 276 bytes (69 slots).
   p0, p1    p all 0 / all 1
-  prog      p as x17 has it at 0x92A (p0..p4, p6, p8, p10, p12..p14)
+  prog      p as x17 has it at 00000016 01181848 .. (p0..p4, p6, p8, p10, p12..p14)
 
     python3 -I mk177.py [OUTDIR]
 """

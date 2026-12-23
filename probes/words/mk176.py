@@ -1,4 +1,4 @@
-"""Hundred-and-seventy-sixth round: which A pair 0x914's group sums into A8 (1397), and 0x8FA's landing.
+"""Hundred-and-seventy-sixth round: which A pair 01768800 00580098 ..'s group sums into A8 (1397), and 45e001eb's landing.
 
 Kit 175 on silicon: A8 <- 0x540 from A_k = 0x200 + 0x10 k, 0x880 from 0x300 + 0x20 k, 0 with A all
 0; s / e / R inert.  Twice A10, or A9 + A11, A5 + A15, A6 + A14, A7 + A13 (k + k' = 20).
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
-from mk174 import PROG_P, W914  # noqa: E402
+from mk174 import PROG_P, W0176880000580098  # noqa: E402
 from mk175 import E0, R0, S0, jmp17, seeds  # noqa: E402
 
 J = 0x400
@@ -31,7 +31,7 @@ def w914_bits():
     pre = ["lda A12, #0x480", "lda A8, #1", *K.p_all(0), *["x18.pset p%d" % k for k in PROG_P]]
     w = seeds(S0, E0, lambda k: 1 << k, R0) + K.asm(*pre) + [K.NOP, K.NOP]
     j = len(w)
-    w += W914 + [K.NOP] * (j + 0x20 - len(w) - len(W914))
+    w += W0176880000580098 + [K.NOP] * (j + 0x20 - len(w) - len(W0176880000580098))
     return w + K.out_a(8, 0) + K.out_a(12, 1)
 
 
@@ -61,9 +61,9 @@ def w8f9_abs():
 def main(out):
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "INDEX"), "w") as f:
-        K.write(out, "w914_bits", w914_bits())
+        K.write(out, "w0176880000580098_bits", w914_bits())
         f.write("1 w914_bits one 8\n")
-        K.write(out, "w8f9_abs", w8f9_abs())
+        K.write(out, "w4400040d_abs", w8f9_abs())
         f.write("2 w8f9_abs one 16\n")
 
 

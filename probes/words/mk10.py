@@ -53,7 +53,7 @@ def main(out):
             i += 1
             K.write(out, "w20c_%d%d" % (ss >> 1, ss & 1), w20c(ss, i))
             f.write("%d w20c_%d%d one 312\n" % (i, ss >> 1, ss & 1))
-        for name, word, p in (("w735_p0", M9.W735, 0), ("w735_p1", M9.W735, 1), ("w735m12_p0", M9.W735_M12, 0)):
+        for name, word, p in (("w45e000cb_p0", M9.W45E000CB, 0), ("w45e000cb_p1", M9.W45E000CB, 1), ("w735m12_p0", M9.W735_M12, 0)):
             i += 1
             K.write(out, name, jmp(word, p, i))
             f.write("%d %s one 312\n" % (i, name))

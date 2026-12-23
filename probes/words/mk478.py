@@ -1,8 +1,8 @@
-"""Four-hundred-and-seventy-eighth round: which p AAC 0x1487 and 0x14A1 jump on.
+"""Four-hundred-and-seventy-eighth round: which p 40000003 1fc80001 .. and 00000003 3fe8a119 .. jump on.
 
-Kit 475: both jump with p all 1 and fall through with p all 0 (0x1487 s2 <- X:[A5], A5 -= 2;
-0x14A1 s1 <- 0, s2 <- y8(e3), e3 += 1, A4 += 1).  0x1487's w1 is 0x1C9A's 1fc8 (-14, p1 in 466);
-0x14A1's w1[28:18] reads -6.  On the route 0x1487 runs in 0x146E's END shadow with p mostly 1.
+Kit 475: both jump with p all 1 and fall through with p all 0 (40000003 1fc80001 .. s2 <- X:[A5], A5 -= 2;
+00000003 3fe8a119 .. s1 <- 0, s2 <- y8(e3), e3 += 1, A4 += 1).  40000003 1fc80001 ..'s w1 is 154118d9 1fc80003 ..'s 1fc8 (-14, p1 in 466);
+00000003 3fe8a119 ..'s w1[28:18] reads -6.  On the route 40000003 1fc80001 .. runs in b0a80001 0000a500 ..'s END shadow with p mostly 1.
 Kit 466's frame per word: only p_K set (QQQQ_pK), K = 1..15, and p all 0 (QQQQ_none).  A jump
 shows as unwritten cells.  Read 292 bytes.  Wipe first.
 
@@ -20,8 +20,8 @@ import mk461  # noqa: E402
 import mk463  # noqa: E402
 
 WORDS = [
-    (0x1487, [0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102]),
-    (0x14A1, [0x00000003, 0x3FE8A119, 0xB0080284, 0x18000004, 0x00001810, 0x003DC000]),
+    (0x400000031FC80001, [0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102]),
+    (0x000000033FE8A119, [0x00000003, 0x3FE8A119, 0xB0080284, 0x18000004, 0x00001810, 0x003DC000]),
 ]
 
 

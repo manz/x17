@@ -1,12 +1,12 @@
-"""Five-hundred-and-fifty-ninth round: AAC's short-window flag p3 over 0x4F0 .. 0x506, closed.
+"""Five-hundred-and-fifty-ninth round: the short-window flag p3 over a run of words, closed.
 
-Kit 558: 0x4F0 writes p3 (1 for A8 = 2, 0 for 0), 0x4F7 jumps on p3 as it stood and leaves it 1, 0x506
-jumps on p3 clear.  0x502 cleared p1 .. p3 elsewhere (925, data dependent) but not over a nonzero Y word.
+Kit 558: 889e1001 00000500 .. writes p3 (1 for A8 = 2, 0 for 0), 00000018 002c0000 .. jumps on p3 as it stood and leaves it 1, 88001804 01800518 ..
+jumps on p3 clear.  f0142030 44660010 cleared p1 .. p3 elsewhere (925, data dependent) but not over a nonzero Y word.
 Kit 463's frame A and dump:
-  w0_<V>_<p>: 0x4F0, A8 = V.          w7_only3 / w7_not3: 0x4F7, p3 only / all but p3.
-  z2_<p>: 0x502, Y:[e1] = 0.          n2_1: the same, p all 1, Y:[e1] = 0x8001.
-  w4_1: 0x504, p all 1.               ff_<f>_<p>: 0x4FF (000001d6 90904000 600021ac), frame f.
-  seq_<V>_<p>: 0x4F0 .. 0x504 in a row, A8 = V, R1 = 0, Y:0x13C2 and Y:0x2A6A .. 0x2A6C 0, then the dump.
+  w0_<V>_<p>: 889e1001 00000500 .., A8 = V.          w7_only3 / w7_not3: 00000018 002c0000 .., p3 only / all but p3.
+  z2_<p>: f0142030 44660010, Y:[e1] = 0.          n2_1: the same, p all 1, Y:[e1] = 0x8001.
+  w4_1: d0144210 4014010a, p all 1.               ff_<f>_<p>: 000001d6 90904000 600021ac, frame f.
+  seq_<V>_<p>: 889e1001 00000500 .. to d0144210 4014010a in a row, A8 = V, R1 = 0, Y:0x13C2 and Y:0x2A6A .. 0x2A6C 0, then the dump.
 Read 292 bytes.  Wipe first.
 
     python3 -I mk559.py [OUTDIR]

@@ -1,10 +1,10 @@
 """Three-hundred-and-seventy-sixth round: the route's one-syllable Y loads with Y seeded.
 
-Kit 375's rows at 0x43F, 0xB87, 0xBA2, 0xBE7, 0xBB2 and 0x431 load s6 / s7's value or 0x43F7 where
+Kit 375's rows at 40c0026a, 4180022a, 4180028a, 40002aa9, 40002889 and 08029550 60248281 load s6 / s7's value or 0x43F7 where
 x17, reading cells the kit never wrote, gives 0.  Here Y at e1, e3, e4 and e5 and one cell either
 side is stored before the seeds, in two patterns: if the loaded value follows the pattern the word
 reads Y, if it stays put it reads a latch.  census.py's _a frame (73 slots, mark last), p all 0.
-  QQQQ_S_Y  word at AAC q 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
+  QQQQ_S_Y  word at 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
             w nothing stored (the runner's wipe), 1 Y[a] <- 0x6000 | a[11:0], 2 Y[a] <- 0x0A00 | a[7:0].
 Read 292 bytes.  Wipe first.
 
@@ -19,12 +19,12 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0x431, [0x08029550, 0x60248281]),
-    (0x43F, [0x40C0026A]),
-    (0xB87, [0x4180022A]),
-    (0xBA2, [0x4180028A]),
-    (0xBB2, [0x40002889]),
-    (0xBE7, [0x40002AA9]),
+    (0x0802955060248281, [0x08029550, 0x60248281]),
+    (0x40C0026A, [0x40C0026A]),
+    (0x4180022A02, [0x4180022A]),
+    (0x4180028A01, [0x4180028A]),
+    (0x4000288902, [0x40002889]),
+    (0x40002AA903, [0x40002AA9]),
 ]
 E_IDX = (1, 3, 4, 5)
 

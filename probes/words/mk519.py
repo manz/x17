@@ -1,12 +1,12 @@
-"""Five-hundred-and-nineteenth round: AAC 0x1D0 .. 0x210's X -> Y table copy.
+"""Five-hundred-and-nineteenth round: a run of words's X -> Y table copy.
 
-1656 sends the route from 0x1377 to 0x1AA; 0x1B4 .. 0x210 then copy X:0x149E .. 0x14B0 (ck122:
+1656 sends the route from a run of words; a run of words then copy X:0x149E .. 0x14B0 (ck122:
 silicon's table equals x17's) into Y:0x1080 .. 0x1091, odd bundles loading s12 / s13 <- X:[A13]
 and pointing e1 at a cell, even ones storing, some skipped.  x17's skips leave Y:0x108B and
 0x1090 off silicon's (pkt_k1: 1, 1).  Kit 463's A frame, p all 0 / 1; X:0x149E + i <- 0x11 + i,
-the words 0x1D0 .. 0x212, then s1 .. s12, s15 <- Y:0x1083, 0x1084, 0x1086 .. 0x108D, 0x108F,
+the words a run of words, then s1 .. s12, s15 <- Y:0x1083, 0x1084, 0x1086 .. 0x108D, 0x108F,
 0x1090, 0x1091 (dld; 0x1080 / 0x1090 hold kit 461's plants 0xA08 / 0xA09 before).
-  tab_<p>: 0x1D0 .. 0x209 (through 0x208's store); all_<p>: through 0x212 (0x20C's A17 write
+  tab_<p>: a run of words (through 1a023830 23980000's store); all_<p>: through 0x212 (22029490 23b98000's A17 write
   sends x17's own dump stores astray: its rows read unwritten there).
 Read 292 bytes.  Wipe first.
 

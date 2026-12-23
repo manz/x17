@@ -1,4 +1,4 @@
-"""Hundred-and-seventy-third round: the exact landing q of 0x18E3's word 80000010 30f87c05 (1396).
+"""Hundred-and-seventy-third round: the exact landing q of 80000010 30f87c05's word 80000010 30f87c05 (1396).
 
 Kit 172 on silicon: both slots ran, s9 stayed 0 (no pad, no catch-all, no fall-through tag), and the
 readout completed: the word jumps somewhere kit 172 left untagged.  Here every q around it counts:
@@ -8,7 +8,7 @@ an increment ladder (alu s9, s9, s14, #0x1 with s14 = 1, the probe counter's add
 The word sits at J = 0x1400 with slots ldi s3, #1; ldi s4, #1; the fall-through sets s12 <- 2 and
 jumps to the readout.  A landing in the frame's own prefix (q < P) reruns it and loops.
 Readout: slots 0..3 = s3, s4, s9, s12.  16 bytes.  x17 (q + 0x14): s9 0x7EC, s12 3.
-  p_prog   x17's p at 0x18E3 (p0, p2..p4, p6, p8..p10, p12..p14)
+  p_prog   x17's p at 80000010 30f87c05 (p0, p2..p4, p6, p8..p10, p12..p14)
 
     python3 -I mk173.py [OUTDIR]
 """

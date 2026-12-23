@@ -1,8 +1,8 @@
-"""Four-hundred-and-twenty-fourth round: what in the route frame makes AAC 0xED8 set p7.
+"""Four-hundred-and-twenty-fourth round: what in the route frame makes 08856819 00004502 .. set p7.
 
-Kits 421-423: from kit 421's route frame 0xED8 sets p7 whatever its Y:[old e4] load (s7); from
+Kits 421-423: from kit 421's route frame 08856819 00004502 .. sets p7 whatever its Y:[old e4] load (s7); from
 gen.py seeds (p all 0) it leaves p7 = 0, also whatever s7.  Here the route frame with one group
-put back to seed A's values (s, e, R, A) or to p all 0 / all 1, 0xED8 alone, census.py's _a frame:
+put back to seed A's values (s, e, R, A) or to p all 0 / all 1, 08856819 00004502 .. alone, census.py's _a frame:
   route      kit 421's frame (control: p7 = 1)
   sA eA RA AA   that group from seeds A
   p0 p1      p1..p15 all 0 / all 1 (p7 included)

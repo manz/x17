@@ -1,6 +1,6 @@
-"""Four-hundred-and-ninety-eighth round: AAC 0x1363, 0x1366, 0x1369.
+"""Four-hundred-and-ninety-eighth round: 00000036 16664000 .., 06c00056 00856000 .., 02e00016 02185560 ...
 
-After 1640 (0x134D) x17 runs 0x1350 .. 0x135D and stops at 0x1363; 0x1366 and 0x1369 are
+After 1640 (00c00056 08046002 ..) x17 runs 30003004 00000502 .. to 00000062 00000040 .. and stops at 00000036 16664000 ..; 06c00056 00856000 .. and 02e00016 02185560 .. are
 unknown too.  Kit 463's A / B frames, p all 0 / 1, then kit 476's
 s9 <- e1 copy:
   1363_<f>_<p> / 1366_<f>_<p> / 1369_<f>_<p>: the word alone.
@@ -19,9 +19,9 @@ import mk463  # noqa: E402
 import mk476  # noqa: E402
 
 WORDS = [
-    (0x1363, [0x00000036, 0x16664000, 0x6A00202C]),
-    (0x1366, [0x06C00056, 0x00856000, 0xEC350085]),
-    (0x1369, [0x02E00016, 0x02185560, 0xEE28AC60]),
+    (0x0000003616664000, [0x00000036, 0x16664000, 0x6A00202C]),
+    (0x06C0005600856000, [0x06C00056, 0x00856000, 0xEC350085]),
+    (0x02E0001602185560, [0x02E00016, 0x02185560, 0xEE28AC60]),
 ]
 
 

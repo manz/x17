@@ -1,7 +1,7 @@
-"""Four-hundred-and-seventy-second round: AAC 0x1D6B and 0x1D6F, the last words before 0x1D75's
+"""Four-hundred-and-seventy-second round: 1e000019 40048472 .. and 000009c2 80000028 .., the last words before 449a416d's
 measured run.
 
-With 1613 / 1614 the route stops at 0x1D6B.  Each word alone in kit 471's one-bit-seed frame
+With 1613 / 1614 the route stops at 1e000019 40048472 ...  Each word alone in kit 471's one-bit-seed frame
 (QQQQ_u, QQQQ_v) and kit 463's A / B frames with p all 0 / 1 (QQQQ_S_P).  Read 292 bytes.  Wipe
 first.
 
@@ -18,8 +18,8 @@ import mk463  # noqa: E402
 import mk471  # noqa: E402
 
 WORDS = [
-    (0x1D6B, [0x1E000019, 0x40048472, 0x00C80000, 0x00020008]),
-    (0x1D6F, [0x000009C2, 0x80000028, 0x00040000, 0x00200000, 0x20103040, 0x80060680]),
+    (0x1E00001940048472, [0x1E000019, 0x40048472, 0x00C80000, 0x00020008]),
+    (0x000009C280000028, [0x000009C2, 0x80000028, 0x00040000, 0x00200000, 0x20103040, 0x80060680]),
 ]
 
 

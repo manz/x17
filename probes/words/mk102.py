@@ -3,7 +3,7 @@
 1336: 9c034359 00080595 52000110 0000002c loops q + 4 .. q + 0x1C; in kits 101 / 101b it never
 finished.  Where it ran in a longer program the body ran once and execution went on past it, with
 R8 = 0 there.  w1[19:16] = 8: candidate count R8, e8 or s8 (the seeds hold 0x3008 / 0x1080 /
-0x823, which would run past a kit's time).  Body: s3 += s4 (s4 = 1, s3 = 0), then nops to
+01764c02 00000118 .., which would run past a kit's time).  Body: s3 += s4 (s4 = 1, s3 = 0), then nops to
 q + 0x1B; after it the result store.  Slot 0 = s3 = the number of passes (8 bytes: slot 0, then
 slot 1 = 0x456 when the run got past the loop).
   r8_0, r8_3, e8_3, s8_3, all_3 (R8 = e8 = s8 = 3)

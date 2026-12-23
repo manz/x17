@@ -1,7 +1,7 @@
-"""Five-hundred-and-twelfth round: AAC 0x1339 .. 0x1347.
+"""Five-hundred-and-twelfth round: a run of words.
 
-After 1651 x17 matches silicon at 0x1335 (ck105, ck113: one arrival) but not at 0x134D
-(ck104): 0x1339's bcc, 0x133C and 0x1347 (undecodable) and 0x1343's x19.mac all run (mk91).  Kit 463's A / B frames, p all 0 / 1, then kit 476's
+After 1651 x17 matches silicon at 2fc00012 2c080010 (ck105, ck113: one arrival) but not at 00c00056 08046002 ..
+(ck104): 08e10010 62460000's bcc, 00001000 02c80000 .. and b0040004 0002a500 .. (undecodable) and 00000019 0002a000 ...mac all run (mk91).  Kit 463's A / B frames, p all 0 / 1, then kit 476's
 s9 <- e1 copy:
   1339 / 133c / 1343 / 1347 _<f>_<p>: the word alone.
 Read 292 bytes.  Wipe first.
@@ -19,10 +19,10 @@ import mk463  # noqa: E402
 import mk476  # noqa: E402
 
 WORDS = [
-    (0x1339, [0x08E10010, 0x62460000]),
-    (0x133C, [0x00001000, 0x02C80000, 0x00300000, 0x00C00003, 0x60A20080, 0x00000012, 0x00006502]),
-    (0x1343, [0x00000019, 0x0002A000, 0x201800EA, 0xC0160300]),
-    (0x1347, [0xB0040004, 0x0002A500, 0x004800CA, 0x00300004, 0x00000000, 0x41000000]),
+    (0x08E1001062460000, [0x08E10010, 0x62460000]),
+    (0x0000100002C80000, [0x00001000, 0x02C80000, 0x00300000, 0x00C00003, 0x60A20080, 0x00000012, 0x00006502]),
+    (0x000000190002A000201800EA, [0x00000019, 0x0002A000, 0x201800EA, 0xC0160300]),
+    (0xB00400040002A500, [0xB0040004, 0x0002A500, 0x004800CA, 0x00300004, 0x00000000, 0x41000000]),
 ]
 
 

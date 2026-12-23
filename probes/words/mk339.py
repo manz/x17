@@ -1,7 +1,7 @@
-"""Three-hundred-and-thirty-ninth round: check mk338's backward frame, and that 0xEA0 / 0xEA6's
+"""Three-hundred-and-thirty-ninth round: check mk338's backward frame, and that 10808017 20000000 .. / 00000017 96330060 ..'s
 jumps are relative.
 
-Kit 338's b frame read 0x107 for 0xEA0 (p9) and 0x11B for 0xEA6 (p all clear): - 0x207 and
+Kit 338's b frame read 0x107 for 10808017 20000000 .. (p9) and 0x11B for 00000017 96330060 .. (p all clear): - 0x207 and
 - 0x21B if the frame counts right, but its control (1124's word) fell through there.
   c_jmp     control: the kits' own jmp (4020000b, q - 0x207) at q 0x3E00 in mk338's b frame:
             s9 = 0x3D00 - (0x3E00 - 0x207) = 0x107.
@@ -25,7 +25,7 @@ from mk338 import WORDS, backward  # noqa: E402
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = [("c_jmp", backward([0x4020000B | ((-0x207) & 0xFFFF) << 5], ()))]
-    for q in (0xEA0, 0xEA6):
+    for q in (0x1080801720000000, 0x0000001796330060):
         word, ps = WORDS[q]
         files.append(("m_%x" % q, backward(word, ps, at=0x3C00, hi=0x3B00)))
     with open(os.path.join(out, "INDEX"), "w") as f:

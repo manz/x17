@@ -1,13 +1,13 @@
 """Two-hundred-and-ninety-fifth round: kit 294's sources.
 
-Kit 294 at x17's 0xB72 state: 0xB71 e1 1 -> 2, R11 1 -> 2; 0xB72 e4 <- 0x2ED7, s6 <- 1, A12 <- 1;
-0xB75 e1 <- 0x2EC4, s6 <- 1, p4 <- 1 alone but p4 0 after 0xB72; 0xB79 nothing visible.  Kit
+Kit 294 at x17's 18c5daf7 c00e0000 .. state: 42e40227 e1 1 -> 2, R11 1 -> 2; 18c5daf7 c00e0000 .. e4 <- 0x2ED7, s6 <- 1, A12 <- 1;
+00c5d899 02142000 .. e1 <- 0x2EC4, s6 <- 1, p4 <- 1 alone but p4 0 after 18c5daf7 c00e0000 ..; 1c000015 26c383a0 nothing visible.  Kit
 294's state and planting unless noted.  Read 276 bytes.
-  w71_e     0xB71, e1 5, R11 0x20
-  w72_r     0xB72, R6 7, Y:0x2ED6 0x33, e1 0x11
-  w75_post  0xB75 with 0xB72's writes in: e4 0x2ED7, s6 1, A12 1
-  w75_s6    0xB75 with s6 1 only
-  w79_p4    0xB79, p4 set
+  w71_e     42e40227, e1 5, R11 0x20
+  w72_r     18c5daf7 c00e0000 .., R6 7, Y:0x2ED6 0x33, e1 0x11
+  w75_post  00c5d899 02142000 .. with 18c5daf7 c00e0000 ..'s writes in: e4 0x2ED7, s6 1, A12 1
+  w75_s6    00c5d899 02142000 .. with s6 1 only
+  w79_p4    1c000015 26c383a0, p4 set
 
     python3 -I mk295.py [OUTDIR]
 """

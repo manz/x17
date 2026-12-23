@@ -1,7 +1,7 @@
 """Hundred-and-sixty-fifth round: where the jmp 4462130b (mode 3 on p1, imm 0x1098) lands (1392).
 
-x17 takes it to q + 0x1098 when p1 is set.  In the AAC program at 0x82D (p1 set) silicon reached
-neither q + 0x1098 (0x18C5) nor the fall-through.  1042: a packet-0 call landed at its bare imm.
+x17 takes it to q + 0x1098 when p1 is set.  In the program at 4462130b (p1 set) silicon reached
+neither q + 0x1098 (23a00032 22780000) nor the fall-through.  1042: a packet-0 call landed at its bare imm.
 Frame (mk88's): the word at kit q J, its two slots ldi s3, #1; ldi s4, #1 (s3, s4 preset 0); then
 the fall-through exit (s9 <- 0xF).  Landing pads, each a nop sled into ldi s9, #tag and a br to the
 common readout:

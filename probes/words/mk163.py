@@ -1,6 +1,6 @@
 """Hundred-and-sixty-third round: where 1315's 003801d6 18a82040 a042a100 gets e2 (1390).
 
-x17 (1315, mk80 / mk81) writes p1 <- NOT p2 and nothing else.  In the AAC program at 0x7BD silicon
+x17 (1315, mk80 / mk81) writes p1 <- NOT p2 and nothing else.  In the program at 003801d6 18a82040 .. silicon
 also left e2 = 0x31 = R10 (e2 0 before, R10 0x31, p1 1, p2 1, p4 1).
 Each file: seeds (e_k = 0x1000 + 0x10k, R_k = 0x3000 + k), then R10 = 0x5A31, p1..p15 as below; the
 word; three nops; slots 0..10 = e1..e11, 11..25 = R1..R15, 26 / 27 = p1 / p2.  Read 112 bytes.

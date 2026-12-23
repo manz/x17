@@ -1,18 +1,18 @@
-"""Hundred-and-seventy-second round: where the AAC word at 0x18E3 (80000010 30f87c05) goes (1396).
+"""Hundred-and-seventy-second round: where the word at 80000010 30f87c05 80000010 30f87c05 goes (1396).
 
-x17 jumps it to q + 0x14 (0x18F7).  Silicon's post-detour leg instead reaches 0x9BE..0x9C0 with
-0x18DE's state; no field of the word encodes that target (q - 0xF25 .. q - 0xF23).  966's ldi2 rule
+x17 jumps it to q + 0x14 (00400010 a0076560).  Silicon's post-detour leg instead reaches 60156610 4014012a..0x9C0 with
+00000018 00040180 ..'s state; no field of the word encodes that target (q - 0xF25 .. q - 0xF23).  966's ldi2 rule
 (S[14] = 1: q + 4 sext14(S[13:0])) would give q - 0xFEC, but S[28:15] != 0 here.
 Frame (mk165's): the word at kit q J = 0x1400, its two slots ldi s3, #1; ldi s4, #1 (both preset 0);
 then the fall-through exit (s9 <- 0xF).  Landing pads, each a nop sled into ldi s9, #tag and a jump
 to the common readout:
   tag 0xD  q J - 0xFEC (966's rule; sled from J - 0xFF8)
-  tag 0xA  q J - 0xF25 .. J - 0xF23 (silicon's 0x9BE..0x9C0, relative; sled from J - 0xF30)
-  tag 0xC  q 0x9BE .. 0x9C0 (the same, absolute; sled from 0x9B0)
+  tag 0xA  q J - 0xF25 .. J - 0xF23 (silicon's 60156610 4014012a..0x9C0, relative; sled from J - 0xF30)
+  tag 0xC  q a run of words (the same, absolute; sled from 0x9B0)
   tag 0xB  q J + 0x14 (x17's; sled from J + 0x10)
 Each sled has a catch-all before it, tag 0x10 + its pad's; 0x1F catches landings past 0xB.
 Readout: slots 0..2 = s3, s4, s9.  12 bytes.
-  p_prog   x17's p at 0x18E3 (p0, p2..p4, p6, p8..p10, p12..p14)
+  p_prog   x17's p at 80000010 30f87c05 (p0, p2..p4, p6, p8..p10, p12..p14)
   p_all    p all 1
   p_none   p all 0
 

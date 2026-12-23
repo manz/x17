@@ -1,7 +1,7 @@
-"""Three-hundred-and-forty-ninth round: AAC 0xEEE's pcond (80e4ceac) on R2 and A12.
+"""Three-hundred-and-forty-ninth round: 80e4ceac's pcond (80e4ceac) on R2 and A12.
 
-Kit 348: 0xEEE writes p7 only and sets it on seed registers.  Silicon's program reached it with
-A12 1 and left p7 clear (0xEEF fell through to 0xEF2); x17's A12 0 there set p7.  The listing
+Kit 348: 80e4ceac writes p7 only and sets it on seed registers.  Silicon's program reached it with
+A12 1 and left p7 clear (1c0eb808 fell through to 00027853 26026900); x17's A12 0 there set p7.  The listing
 reads it as pcond p7, R2, A12, #0x1d.
   c_R_A     zero seeds, R2 = R, A12 = A, p all 0, then the word.  Out p7 (slot 0).  Read 4 bytes.
 Wipe first.

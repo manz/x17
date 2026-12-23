@@ -5,7 +5,7 @@ S1[31:29]}> = e2 <- #h[20:5] = 0; with S1[28], s<h[24:21]> = s1 <- mux S2[3:1] =
 e2.  In a longer program R2 / e2 <- 0 matched and s1 came out 5 where x17 has Y:[0x129E] = 0.
 Here e2 = 0x300; Y:[0x300] = 0x111, Y:[0] = 0x222 (through e1); s7 = 0x10, e4 = 0x10, A8 = 0x10;
 the word; slots 0 / 1 = s1, e2.  Read 8 bytes.
-s1 0x111: the Y word through the old e2; 0x222: through the new e2 (0); 5: a constant; else an ALU.
+s1 0x111: the Y word through the old e2; c1000034 3200016a: through the new e2 (0); 5: a constant; else an ALU.
   one
 
     python3 -I mk134.py [OUTDIR]

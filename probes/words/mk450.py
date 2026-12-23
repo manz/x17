@@ -1,6 +1,6 @@
-"""Four-hundred-and-fiftieth round: what AAC 0x1C43's p3 clear reads.
+"""Four-hundred-and-fiftieth round: what 017519c0 00000088 ..'s p3 clear reads.
 
-Kit 449 / ck54: from the route's registers 0x1C43 leaves p3 = 0 (R5, s15, e1 inert); kit 444's
+Kit 449 / ck54: from the route's registers 017519c0 00000088 .. leaves p3 = 0 (R5, s15, e1 inert); kit 444's
 seed frames left p3 = 1.  So it tests something zero on the route and not in gen.py's seeds.
 Each file is kit 449's "one" with a single register the route has at 0 set to its gen.py (A)
 seed:  s_K, e_K, R_K, A_K.  Read 292 bytes.  Wipe first.

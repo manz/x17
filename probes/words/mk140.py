@@ -1,4 +1,4 @@
-"""Hundred-and-fortieth round: 0x5EA's and 0x5ED's words back to back, for p1.
+"""Hundred-and-fortieth round: 00200017 50010003 ..'s and aba00017 0310a812 ..s back to back, for p1.
 
 In a longer program p1 went 0 -> 1 across aba00017 0310a812 26000104 (1020 / 1365), which alone
 (kit 139, registers and p as there) leaves p1 = 0.  Here the word before it, 00200017 50010003
@@ -19,8 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-W5EA = [0x00200017, 0x50010003, 0xA0000044]
-W5ED = [0xABA00017, 0x0310A812, 0x26000104]
+W0020001750010003 = [0x00200017, 0x50010003, 0xA0000044]
+WABA000170310A812 = [0xABA00017, 0x0310A812, 0x26000104]
 S = {3: 1, 4: 4, 5: 0x68, 7: 1, 8: 1, 10: 0x388A}
 E = {2: 0x129E, 3: 0x31, 4: 1, 5: 0x480}
 R = {2: 0x12A6, 3: 0x31, 5: 0xC00, 8: 0x1451, 12: 1}
@@ -38,7 +38,7 @@ def kit(v, second):
     lines += ["lda A%d, #%#x" % (k, A.get(k, 0)) for k in range(1, 16)]
     lines += K.p_all(0) + ["x18.pset p%d" % k for k in P]
     lines += ["ldi s%d, #%#x" % (k, S.get(k, 0)) for k in range(1, 16) if k != 13] + ["ldi s13, #8"]
-    w += K.asm(*lines) + [K.NOP, K.NOP] + W5EA + (W5ED if second else [K.NOP] * 3) + [K.NOP, K.NOP, K.NOP]
+    w += K.asm(*lines) + [K.NOP, K.NOP] + W0020001750010003 + (WABA000170310A812 if second else [K.NOP] * 3) + [K.NOP, K.NOP, K.NOP]
     return w + copy_p(1) + K.out_s(12, 0) + K.out_s(1, 1) + K.out_s(2, 2)
 
 

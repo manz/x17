@@ -1,7 +1,7 @@
-"""Four-hundred-and-ninety-sixth round: what AAC runs from 0x130E, mid-bundle, where 0x14D1 lands.
+"""Four-hundred-and-ninety-sixth round: what runs from mid-bundle, where c0000010 28b87f8d lands.
 
-Kit 494: 0x14D1's branch lands 0x1C2 .. 0x1C4 syllables back; ck101 / ck102 found no arrival at
-the bundle starts 0x130F / 0x130D, which leaves 0x130E (yagu 082294f4 92026100's second
+Kit 494: c0000010 28b87f8d's branch lands a run of words syllables back; ck101 / ck102 found no arrival at
+the bundle starts 0005da4f ae700021 / 082294f4 92026100, which leaves 0x130E (yagu 082294f4 92026100's second
 syllable; x17 reads a 7-syllable bundle from 92026100 and refuses it).  Kit 463's A / B frames,
 p all 0, then the image's syllables 0x130E .. 0x1340 run from 0x130E, three nops, kit 476's
 s9 <- e1 copy, the dump.  Relative jumps inside the span keep their targets.

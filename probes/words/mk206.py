@@ -1,14 +1,14 @@
-"""Two-hundred-and-sixth round: 0x1760 .. 0x1762 (ldi s1 #0x64; ptst p5; br p5 +0x25) landed on by a jump.
+"""Two-hundred-and-sixth round: f2200c8b .. 14012808 (ldi s1 #0x64; ptst p5; br p5 +0x25) landed on by a jump.
 
-fp21: in the program 0x1762's br falls through (one arrival a pass, the fall-through's s1 <- 0),
+fp21: in the program 14012808's br falls through (one arrival a pass, the fall-through's s1 <- 0),
 while kit 205 ran the same three words straight-line and the br was taken.  In the program
-0x1760 is the landing of 0xAA9's jmp mode 3 on p2 (486196eb), whose slots are 0xAAA
-(9c05d935 24000506: p2 <- 1, e13) and 0xAAC (40003ba9, dld e13).  Each file: seeds, p prog
+f2200c8b is the landing of 486196eb's jmp mode 3 on p2 (486196eb), whose slots are 9c05d935 24000506
+(9c05d935 24000506: p2 <- 1, e13) and 40003ba9 (40003ba9, dld e13).  Each file: seeds, p prog
 (p0..p4, p6, p8, p10, p12..p14), a jump 0x20 ahead, its two slots, the three words at the
 landing; the fall-through sets s12 2 and the br target s12 3; then kit 177's 69-slot readout
 (s12 slot 11, s1 slot 1, p5 slot 58).  Read 276 bytes.
   m3_nops     jmp mode 3 on p2, two nop slots
-  m3_slots    jmp mode 3 on p2, slots 0xAAA and 0xAAC
+  m3_slots    jmp mode 3 on p2, slots 9c05d935 24000506 and 40003ba9
   m1_nops     jmp mode 1 (always), two nop slots
 
     python3 -I mk206.py [OUTDIR]

@@ -4,7 +4,7 @@ R1 <- Y:[e2] as x17 has it; in a longer program e3 also went 0x31 -> 0x30.  x03'
 349) is e<2 * w4[2:0] + w3[31]> <- e<w3[26:23]> - 1: here e<2 * 1 + 1> = e3 <- e<3> - 1.
 Each file: seeds, p all 0, e3 = 0x300, e5 = 0x555, A7 = 0x500, e2 = 0x100, Y:[0x100] = 0x123
 (through e1); the word; slots 0 / 1 / 2 = e3, R1, A7.  Read 12 bytes.
-  as_found                   (e3 0x2FF: the counter; 0x4FF: A7 - 1; 0x30: a constant)
+  as_found                   (e3 0x2FF: the counter; 000001d6 90904000 ..: A7 - 1; 0x30: a constant)
   src5      w3 = 92880000    (w3[26:23] = 5: e3 0x554)
 
     python3 -I mk150.py [OUTDIR]

@@ -1,6 +1,6 @@
 """Three-hundred-and-eleventh round: kit 310 with A15 2, 3, 5, 6.
 
-Kit 310: after the program's 0x420 .. 0x442, p3 was set (and 0x443 jumped) for A15 7 only of
+Kit 310: after the program's c0000016 00040007 .. to 4c05da66, p3 was set (and 0x443 jumped) for A15 7 only of
 0, 1, 4, 7; p7 was clear for A15 1 only.  Alive for p3: A15 == 7, A15 bit 1, A15 & 3 == 3,
 A15 > 4 (5, 6); for p7: A15 != 1, A15 & 3 != 1.  x17 has p3 <- A15 >= 2.  Same body and
 readout (p3, p6, p7, p10, A15).  Read 20 bytes.

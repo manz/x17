@@ -1,4 +1,4 @@
-"""Four-hundred-and-twelfth round: AAC 0xF18 .. 0xF7D's loads and jump predicates.
+"""Four-hundred-and-twelfth round: a run of words's loads and jump predicates.
 
 Kit 411 left these words writing stale-memory values (dest known, source not) or jumping from
 p all 1.  Two parts, census.py's _a frame:
@@ -21,8 +21,8 @@ import kitlib as K  # noqa: E402
 import mk411  # noqa: E402
 
 W = dict(mk411.WORDS)
-LOADS = (0xF18, 0xF1C, 0xF20, 0xF22, 0xF28, 0xF39, 0xF54, 0xF59, 0xF70, 0xF72, 0xF74, 0xF7D)
-JUMPS = (0xF18, 0xF32, 0xF5B, 0xF7D)
+LOADS = (0x0000001846A40004, 0x10000019082C0010, 0x408002CA, 0x0000100200000000, 0x000000011BBAA01B, 0x80152CCB, 0x414002EA, 0x8150AEEB, 0x0017B5504E160003, 0x0060071074464800, 0x380018010002A585, 0x3897D0010072A525)
+JUMPS = (0x0000001846A40004, 0x100000191B880318, 0x51E000CB, 0x3897D0010072A525)
 
 
 def frame(pre, words):

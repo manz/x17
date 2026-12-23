@@ -3,9 +3,9 @@
 mk61's p10-set sequences ran past the readout.  If the repeat's body ends at a fixed q, the words
 must sit at that q.  Here q 0 jumps to the sequence placed at fixed q, with the readout (mk61's
 slots 0..7 = s1, s3, s5, R4, R5, R8, R10, e1) and a halt right after it.  Read 32 bytes.
-  ata     mk61's wa, wb, wc at q 0x381, 0x384, 0x386, state as seqa; readout at q 0x389
+  ata     mk61's wa, wb, wc at q 28200017 60012d50 .., 04040230 50177000, 20004017 28002500 .., state as seqa; readout at q b8029cf6 f3000000 ..
   ata_p0  p10 clear
-  atb     mk61's wd, we at q 0x329, 0x32C, state as seqb; readout at q 0x32E
+  atb     mk61's wd, we at q 20003017 600105d1 .., 04040230 48173000, state as seqb; readout at q 40c00648
   atb_p0  p10 clear
 
     python3 -I mk62.py [OUTDIR]

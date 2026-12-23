@@ -1,8 +1,8 @@
-"""Six-hundred-and-tenth round: 0x1A2E's test against s6, the operand its fields name.
+"""Six-hundred-and-tenth round: 60b5396d's test against s6, the operand its fields name.
 
 Kit 609 swept s7 against s5: p8 read 1 in every row, and s7 never equalled s6, so "s7 != s6" and
 "always 1" both fit.
-  t<i>_<P>  0x1A2E with s7, s6 = PAIRS[i], p all P.
+  t<i>_<P>  60b5396d with s7, s6 = PAIRS[i], p all P.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk610.py [OUTDIR]

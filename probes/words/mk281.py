@@ -1,4 +1,4 @@
-"""Two-hundred-and-eighty-first round: AAC 0xA06's R3 source and its hang.
+"""Two-hundred-and-eighty-first round: 0007f800 36400000 ..'s R3 source and its hang.
 
 Kit 280: 0xA06 writes R3 <- 0x1010 (e1's seed) and A1 <- 0xFF; with all p set it never comes
 back.  Kit 216's frame.  Read 276 bytes.
@@ -18,15 +18,15 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 from mk212 import PROG_P  # noqa: E402
 from mk216 import frame  # noqa: E402
-from mk280 import A06  # noqa: E402
+from mk280 import W0007F80036400000  # noqa: E402
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    files = [("a06_e1", frame(A06, over=("lde e1, #0x77",))),
-             ("a06_e1b", frame(A06, over=("lde e1, #0x77", "lde e2, #0x66")))]
+    files = [("0007f80036400000_e1", frame(W0007F80036400000, over=("lde e1, #0x77",))),
+             ("0007f80036400000_e1b", frame(W0007F80036400000, over=("lde e1, #0x77", "lde e2, #0x66")))]
     for k in (5, 7, 9, 11, 15):
-        files.append(("a06_p%d" % k, frame(A06, ps=tuple(sorted(set(PROG_P) | {k})))))
+        files.append(("a06_p%d" % k, frame(W0007F80036400000, ps=tuple(sorted(set(PROG_P) | {k})))))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):
             K.write(out, name, words)

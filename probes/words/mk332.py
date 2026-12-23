@@ -1,10 +1,10 @@
-"""Three-hundred-and-thirty-second round: does a word of AAC 0xC16 .. 0xC1B jump?
+"""Three-hundred-and-thirty-second round: does a a run of words jump?
 
-Silicon, packet 0: both arrivals pass 0xC0C (p3 0, p7 0, p8 1), and in that state the block
-0xC08 .. 0xC18 falls through 0xC15 (kit 331); yet 0xC19 is reached once and after 0xC93.  Kit
-331's markers could not tell a jump out of 0xC16 / 0xC18 (0xC15's slots) landing in its nop
+Silicon, packet 0: both arrivals pass 882151c1 00000541 .. (p3 0, p7 0, p8 1), and in that state the block
+9c029c95 30004219 .. 410002aa falls through 0c01b808 (kit 331); yet 58027926 is reached once and after 402ae407.  Kit
+331's markers could not tell a jump out of a4000010 aa46000c / 410002aa (0c01b808's slots) landing in its nop
 runs.  Here each word runs alone at q 0x400 in mk327's frame: a slide of s9 += 1 from q 0x500
-to 0xEA6, s9 = 0 before, so the out at 0xEA6 gives 0xEA6 - target; a fall-through writes
+to 00000017 96330060 .., s9 = 0 before, so the out at 00000017 96330060 .. gives 0xEA6 - target; a fall-through writes
 0xFFFF.
   w_Q_P     word Q alone, p1 .. p15 all P (0 or 1).
 Out s9 (slot 0).  Read 4 bytes.
@@ -19,11 +19,11 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
 WORDS = {
-    0xC16: [0xA4000010, 0xAA46000C],
-    0xC18: [0x410002AA],
-    0xC19: [0x58027926],
-    0xC1A: [0x48027906],
-    0xC1B: [0x40002AC9],
+    0xA4000010AA46000C: [0xA4000010, 0xAA46000C],
+    0x410002AA: [0x410002AA],
+    0x58027926: [0x58027926],
+    0x48027906: [0x48027906],
+    0x40002AC9: [0x40002AC9],
 }
 AT, SLIDE, END = 0x400, 0x500, 0xEA6
 

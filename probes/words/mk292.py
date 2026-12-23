@@ -1,12 +1,12 @@
-"""Two-hundred-and-ninety-second round: 0xB67's p3 with the program's p, alone and before a jump.
+"""Two-hundred-and-ninety-second round: 9c05d895 660003c0's p3 with the program's p, alone and before a jump.
 
-Kit 291: 0xB67 then 0xB45's jump read p3 clear (program p: p3 1, p4 0), the jump alone p3 set;
+Kit 291: 9c05d895 660003c0 then 5040018b's jump read p3 clear (program p: p3 1, p4 0), the jump alone p3 set;
 1464 (kit 274's p3_only, other p clear) has p3 <- !(p3 & p4) = 1.  Program p, Y planted, e1
 0x2EC4, kit 216's frame, OUT 0x140.  Read 276 bytes.
-  b67_pp      0xB67 alone
-  b67_nop_j   0xB67, a nop, 0xB45's jump
-  b67_lay     0xB67, then kit 275's lay (0xB69, 0xB6F, 0xB70; markers at 0xB71's offset)
-  b67_p3      0xB67 alone, p3 only (kit 274's p3_only again, as control)
+  b67_pp      9c05d895 660003c0 alone
+  b67_nop_j   9c05d895 660003c0, a nop, 5040018b's jump
+  b67_lay     9c05d895 660003c0, then kit 275's lay (005001c3 00480008 .., 5005dac6, 4180028a; markers at 42e40227's offset)
+  b67_p3      9c05d895 660003c0 alone, p3 only (kit 274's p3_only again, as control)
 
     python3 -I mk292.py [OUTDIR]
 """
@@ -20,16 +20,16 @@ import kitlib as K  # noqa: E402
 from mk284 import LAY, planted  # noqa: E402
 from mk285 import E1, PP  # noqa: E402
 from mk286 import NOP  # noqa: E402
-from mk290 import B67, JMP  # noqa: E402
+from mk290 import W9C05D895660003C0, JMP  # noqa: E402
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = (
-        ("b67_pp", planted(0, B67, PP, E1)),
-        ("b67_nop_j", planted(0, B67 + [NOP, JMP], PP, E1)),
-        ("b67_lay", planted(0, B67 + LAY, PP, E1)),
-        ("b67_p3", planted(0, B67, (3,), E1)),
+        ("9c05d895660003c0_pp", planted(0, W9C05D895660003C0, PP, E1)),
+        ("9c05d895660003c0_nop_j", planted(0, W9C05D895660003C0 + [NOP, JMP], PP, E1)),
+        ("9c05d895660003c0_lay", planted(0, W9C05D895660003C0 + LAY, PP, E1)),
+        ("9c05d895660003c0_p3", planted(0, W9C05D895660003C0, (3,), E1)),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

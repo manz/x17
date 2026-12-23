@@ -1,9 +1,9 @@
-"""Five-hundred-and-seventy-third round: AAC's Huffman block: the stream words, the AND, the far jumps.
+"""Five-hundred-and-seventy-third round: the Huffman block: the stream words, the AND, the far jumps.
 
-0x94F, 0x985 and 0x987 are cut with the stream on (569) and fall through with it off (572): stream
+6a000019 000a0215 .., 00800410 84044000 and 00800410 82024000 are cut with the stream on (569) and fall through with it off (572): stream
 reads, the last two only with their p clear.  Each row has its own stream; pat, ff, esc and one are
 mk572's, zero is 00, alt 55.
-  s<qqq>_<p><s>: the word (181d is 0x181D's), p all p, stream s, then mk312's getb8 probe into A15 and
+  s<qqq>_<p><s>: the word (181d is 00800410 8a0a4000's), p all p, stream s, then mk312's getb8 probe into A15 and
   kit 463's dump.
   t<qqq>_<n>_<s>: the same with p clear, n times in a row (n 2 .. 3).
   a<qqq>_<x><y>: s2 = s1 = x, s3 = y, the word: is it s <- s & s3, p <- result 0?
@@ -26,9 +26,9 @@ from mk312 import PROBE  # noqa: E402
 from mk568 import WORDS  # noqa: E402
 from mk572 import STREAMS  # noqa: E402
 
-W = dict(WORDS, **{"181d": [0x00800410, 0x8A0A4000], "1855": [0x05D91BB0, 0x84004000]})
+W = dict(WORDS, **{"008004108a0a4000": [0x00800410, 0x8A0A4000], "05d91bb084004000": [0x05D91BB0, 0x84004000]})
 ST = dict(STREAMS, zero=b"\x00" * 256, alt=b"\x55" * 256)
-READS, PAIRS = ("94f", "985", "987", "181d"), ((5, 1), (4, 1), (2, 4), (6, 3))
+READS, PAIRS = ("6a000019000a0215", "0080041084044000", "0080041082024000", "008004108a0a4000"), ((5, 1), (4, 1), (2, 4), (6, 3))
 
 
 def read(w, p):
@@ -48,11 +48,11 @@ def landing(w, f):
 def rows():
     out = [("s%s_%d%s" % (q, p, s), read(W[q], p), s) for q in READS for p in (0, 1) for s in ST]
     out += [("t%s_%d_%s" % (q, n, s), read(W[q] * n, 0), s) for q in READS for n in (2, 3) for s in ("pat", "one", "alt")]
-    for q in ("97f", "983", "1855"):
+    for q in ("09da1bb084004000", "09d91bb0820203a6", "05d91bb084004000"):
         for x, y in PAIRS:
             seed = K.asm("ldi s1, #%d" % x, "ldi s2, #%d" % x, "ldi s3, #%d" % y) + [K.NOP] * 2
             out.append(("a%s_%d%d" % (q, x, y), ENABLE + mk463.kit(seed + W[q], False, 0), "pat"))
-    return out + [("l%s_%d" % (q, f), landing(W[q], f), "pat") for q in ("974", "983") for f in range(6)]
+    return out + [("l%s_%d" % (q, f), landing(W[q], f), "pat") for q in ("cd41a8d0800203b4", "09d91bb0820203a6") for f in range(6)]
 
 
 def main(out):

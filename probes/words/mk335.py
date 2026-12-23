@@ -1,6 +1,6 @@
-"""Three-hundred-and-thirty-fifth round: AAC 0xCB3's p1, from 0xCAC .. 0xCB2.
+"""Three-hundred-and-thirty-fifth round: 80000019 28cc020e ..'s p1, a run of words.
 
-Silicon, packet 0: p1 0 at 0xCAC (jp readouts), 1 at 0xCB3 (it jumps + 0xA33, 1484).  The
+Silicon, packet 0: p1 0 at 0bcd20b2 23b80068 (jp readouts), 1 at 80000019 28cc020e .. (it jumps + 0xA33, 1484).  The
 words between, alone:
   w_Q_P     word Q, gen.py seeds, p1 .. p15 all P (0 or 1).
   z_Q_P     the same on zero seeds.
@@ -19,10 +19,10 @@ import kitlib as K  # noqa: E402
 from mk330 import zero_seeds  # noqa: E402
 
 WORDS = {
-    0xCAC: [0x0BCD20B2, 0x23B80068],
-    0xCAE: [0x0BC000D2, 0x2AF80388],
-    0xCB0: [0x9C04E955, 0x2200298B],
-    0xCB2: [0x402DAEE7],
+    0x0BCD20B223B80068: [0x0BCD20B2, 0x23B80068],
+    0x0BC000D22AF80388: [0x0BC000D2, 0x2AF80388],
+    0x9C04E9552200298B: [0x9C04E955, 0x2200298B],
+    0x402DAEE7: [0x402DAEE7],
 }
 
 

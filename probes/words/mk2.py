@@ -1,8 +1,8 @@
 """Second round for mk.py's words.
 
-q 0x3b3's x19 (w3b3) left the program with p1..p15 all set and hung at q 0x4003..0x400A in
+q 0x3b3's x19 (wjp14) left the program with p1..p15 all set and hung at q 0x4003..0x400A in
 every file, wherever the bundle sat: an absolute target, or one far away.
-  w3b3_pK   p1..p15 clear except pK: seeds, s12 = 0x111, s13 = 1, s14 = 0, the bundle, two nops,
+  wjp14_pK   p1..p15 clear except pK: seeds, s12 = 0x111, s13 = 1, s14 = 0, the bundle, two nops,
             s12 = 0x777, dump, halt.  A landing sled of `alu s14, s14, s13, #14` fills q 0x3800 to
             0x40FF and ends in the same dump: s12 = 0x777 means no jump; s12 = 0x111 means it
             landed in the sled at q 0x4100 - s14.  A hang means the target is outside it.
@@ -36,10 +36,10 @@ def tail():
     return list(FL.dump()) + MK.readback() + K.asm("x17.halt")
 
 
-def w3b3(k, index):
+def wjp14(k, index):
     w = SW.mark(SW.INDEX, index) + SW.mark(SW.MARK, 0xBAD) + list(FL.seed_set(0))
     w += K.asm(*K.p_all(0)) + K.asm("x18.pset p%d" % k, "ldi s12, #0x111", "ldi s13, #1", "ldi s14, #0")
-    w += [K.NOP, K.NOP] + MK.WORDS["w3b3"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777") + tail()
+    w += [K.NOP, K.NOP] + MK.WORDS["wjp14"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777") + tail()
     q = dict(enumerate(w))
     assert len(w) < SLED_LO
     for i in range(SLED_LO, SLED_HI):
@@ -66,11 +66,11 @@ def main(out):
     with open(os.path.join(out, "INDEX"), "w") as f:
         for k in range(1, 16):
             i += 1
-            with open(os.path.join(out, "w3b3_p%d.bin" % k), "wb") as g:
-                g.write(w3b3(k, i))
-            f.write("%d w3b3_p%d one 312\n" % (i, k))
-        for name, v in (("w1cf", 0x8123), ("w1cf_s5", 0x8123), ("w1cf_k3", 0x8123), ("w13e", 0x8123),
-                        ("w13e_lo", 0x0123)):
+            with open(os.path.join(out, "wjp14_p%d.bin" % k), "wb") as g:
+                g.write(wjp14(k, i))
+            f.write("%d wjp14_p%d one 312\n" % (i, k))
+        for name, v in (("w40000228", 0x8123), ("w40000228_s5", 0x8123), ("w40000228_k3", 0x8123), ("wb416a02b", 0x8123),
+                        ("wb416a02b_lo", 0x0123)):
             word = MK.WORDS[name.replace("_lo", "")]
             for j in (0, 1):
                 i += 1

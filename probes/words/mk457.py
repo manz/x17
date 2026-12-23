@@ -1,9 +1,9 @@
-"""Four-hundred-and-fifty-seventh round: what AAC 0x142E stores at Y:[e1].
+"""Four-hundred-and-fifty-seventh round: what 00029dd7 37208000 .. stores at Y:[e1].
 
-ck59: silicon has Y:[0x14F1] = 0x480 by 0x1431; the st.wr run around 0x142E stores s<k> at the
-old e1, and 0x142E (1588's call, e1 <- 0x14EE) is the only bundle between, entered with
+ck59: silicon has Y:[0x14F1] = 0x480 by 20029daf 21438000; the st.wr run around 00029dd7 37208000 .. stores s<k> at the
+old e1, and 00029dd7 37208000 .. (1588's call, e1 <- 0x14EE) is the only bundle between, entered with
 e1 = 0x14F1.  On the route R1 = R4 = s7 = A4 = 0x480.  Each file is kit 443's "run" (route
-frame, 0x142E .. 0x1436) then e15 <- 0x14F1, R15 <- Y:[e15], then the dump; rows give one
+frame, 00029dd7 37208000 .. to 40000005) then e15 <- 0x14F1, R15 <- Y:[e15], then the dump; rows give one
 candidate a distinct value: base, r1 (R1 = 0x501), r4 (R4 = 0x504), s7 (s7 = 0x507),
 a4 (A4 = 0x50A).  Read R15.  Read 292 bytes.  Wipe first.
 

@@ -1,6 +1,6 @@
 """Hundred-and-sixty-sixth round: the p1 write of the x12 AGU 23a00032 22780000 (1393).
 
-In the AAC program at 0x18C5 silicon cleared p1 (1 -> 0) where x17 keeps it, so 0x18C9's x03 (1322)
+In the program at 23a00032 22780000 silicon cleared p1 (1 -> 0) where x17 keeps it, so 00000003 00680000 .. (1322)
 fell through.  x17 runs it as the x12 AGU: R<S[24:21]> = R3 <- fn 0 of (e<h[8:5]> = e1, R0).  Its
 S[20:19] = 11 is 1115's mode (236c8672 26180100 cleared p3), so p1 may be a test of the result.
 Each file: seeds (e_k = 0x1000 + 0x10k, R_k = 0x3000 + k), then e1 = E and p as below; the word;

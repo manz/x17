@@ -1,7 +1,7 @@
-"""Five-hundred-and-fifty-first round: is AAC 0x45F's p2 the sign of s2, and what 0x19F0's p8 tests.
+"""Five-hundred-and-fifty-first round: is 00000419 53304000 ..'s p2 the sign of s2, and what 00000019 06a00700 ..'s p8 tests.
 
-Kit 550: 0x45F writes p2 0 in the route's state (s2 0xFFFFFF, s4 4, s8 1, s11 2, its A values) and
-1 in every other row, whatever the stream; s2 is the route's only negative s.  0x19F0 (00000019
+Kit 550: 00000419 53304000 .. writes p2 0 in the route's state (s2 0xFFFFFF, s4 4, s8 1, s11 2, its A values) and
+1 in every other row, whatever the stream; s2 is the route's only negative s.  00000019 06a00700 .. (00000019
 06a00700 81020000 41e78002) names p8 the same way and always read 1.  Kit 463's frame A and dump,
 no stream (kit 547 ran the word so), p all 0:
   s<k>n: frame A, only s<k> 0xFFFFFF (k 1 .. 15).   (Both words: 45f_, 19f0_.)
@@ -23,7 +23,7 @@ import mk463  # noqa: E402
 import mk550  # noqa: E402
 
 W45F = mk550.WORD
-W19F0 = [0x00000019, 0x06A00700, 0x81020000, 0x41E78002]
+W0000001906A00700 = [0x00000019, 0x06A00700, 0x81020000, 0x41E78002]
 NEG = 0xFFFFFF
 VALUES = (0x800000, 0x7FFFFF, 0x800001, 0xFF8000, 0x008000, 1, 0)
 
@@ -42,11 +42,11 @@ def state(s, a):
 
 def rows():
     out = []
-    for n, w in (("45f", W45F), ("19f0", W19F0)):
+    for n, w in (("45f", W45F), ("0000001906a00700", W0000001906A00700)):
         out += [("%s_s%dn" % (n, k), load([(k, NEG)]), w) for k in range(1, 16)]
     s, a = mk550.ROUTE_S, mk550.ROUTE_A
     out += [("45f_v%06x" % v, load([(2, v)]), W45F) for v in VALUES]
-    for n, w in (("45f", W45F), ("19f0", W19F0)):
+    for n, w in (("45f", W45F), ("0000001906a00700", W0000001906A00700)):
         out += [(n + "_r", state(s, a), w), (n + "_r_az", state(s, {}), w), (n + "_ra", areg(a), w)]
         out += [("%s_r_s%dz" % (n, k), state({j: v for j, v in s.items() if j != k}, a), w) for k in s]
     return out

@@ -1,4 +1,4 @@
-"""Four-hundred-and-ninety-fourth round: where AAC 0x14D1's bcc (c0000010 28b87f8d) lands.
+"""Four-hundred-and-ninety-fourth round: where c0000010 28b87f8d's bcc (c0000010 28b87f8d) lands.
 
 Its second word is class 001 (x17 refuses it); kit 490 had it leave whatever p held; checkpoints
 cannot sit on it (firstprobe never displaces a branch).  Each row: s14 <- 0x5A5A, a br p0
@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk477  # noqa: E402
 
-W14D1 = [0xC0000010, 0x28B87F8D]
+WC000001028B87F8D = [0xC0000010, 0x28B87F8D]
 HALT = K.asm("x17.halt")
 
 
@@ -46,7 +46,7 @@ def kit(word, gap):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("near", kit(W14D1, 0)), ("far", kit(W14D1, 0x180)), ("ctl", kit([K.NOP, K.NOP], 0))]
+    rows = [("near", kit(WC000001028B87F8D, 0)), ("far", kit(WC000001028B87F8D, 0x180)), ("ctl", kit([K.NOP, K.NOP], 0))]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

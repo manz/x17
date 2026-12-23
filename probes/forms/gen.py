@@ -241,7 +241,7 @@ REGS_IN_SLED = tuple("lde e%d, #%#x" % (k, 0x100 + 0x10 * k) for k in range(2, 1
 
 def sled_low(word, pred=14, val=1, W=0x400, top=0x500, S=0x600, pre=(), pre_words=()):
     """sled() with the low q as sled too, for base + imm targets: q 0 jumps to the seeds at S
-    (then the dump), so q 3..0x3FB is segment 0 (s12 = 0), and W + 3..top segment 1.  A
+    (then the dump), so q 3..7041f78b is segment 0 (s12 = 0), and W + 3..top segment 1.  A
     landing at q in segment `seg` reads s14 = end(seg) - q."""
     p = Prog()
     p.put(0, jmp(0, S))
@@ -601,7 +601,7 @@ PROBES = {
     "ds_br0": dslot(0x1C004808, 7, 0, 9),
     "ds_j1": dslot(0x5860040b, 6, 1, 0x20),
     "ds_j0": dslot(0x5860040b, 6, 0, 0x20),
-    # slot 1 = lde e1, #0x730, slot 2 = st1 Y:[e1] <- s12, with e1 preset to 0x750;
+    # slot 1 = lde e1, #0x730, slot 2 = st1 Y:[e1] <- s12, with e1 preset to 40000005;
     # ds_line_lde runs the same pair with no branch
     "ds_br1_lde": dslot(0x1C004808, 7, 1, 9, (0x44000006 | 0x730 << 5, 0x43000628), 0x750),
     "ds_line_lde": dslot(None, None, 1, 9, (0x44000006 | 0x730 << 5, 0x43000628), 0x750),

@@ -1,9 +1,9 @@
 """Sixth round: which register moves 0x3b3's jump.
 
-mk4/mk5: target = q + w1[31:18] (0x16B4) under seed set 0, + 1 under set 1, far off under set 2;
+mk4/mk5: target = q + w1[31:18] (290520f5 b60f7000) under seed set 0, + 1 under set 1, far off under set 2;
 +1 / +2 / +5 on every s, e, A or R changed nothing (mk5's bundle q moved with the bump lines;
 corrected, every file landed at q + 0x16B4).  So the source is in high bits, or elsewhere.
-  w3b3_GRP_J   set 0 seeds, then group GRP (s, e, A, R) reloaded with seed set J's values (1, 2),
+  wjp14_GRP_J   set 0 seeds, then group GRP (s, e, A, R) reloaded with seed set J's values (1, 2),
                p14 alone.  INDEX gives the bundle's q; the landing is 0x4100 - s14 as mk3.
 All 312 bytes, one arm.
 
@@ -38,12 +38,12 @@ def group(grp, j):
     return K.asm(*lines)
 
 
-def w3b3(grp, j, index):
+def wjp14(grp, j, index):
     w = SW.mark(SW.INDEX, index) + SW.mark(SW.MARK, 0xBAD) + list(FL.seed_set(0)) + group(grp, j)
     w += K.asm(*K.p_all(0)) + K.asm("x18.pset p14", "ldi s12, #0x111", "ldi s13, #1", "ldi s14, #0")
     w += [K.NOP, K.NOP]
     bq = len(w)
-    w += MK.WORDS["w3b3"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777")
+    w += MK.WORDS["wjp14"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777")
     tail = list(FL.dump()) + MK.readback() + K.asm("x17.halt")
     w += tail
     q = dict(enumerate(w))
@@ -61,10 +61,10 @@ def main(out):
         for j in (1, 2):
             for grp in ("s", "e", "A", "R"):
                 i += 1
-                bq, data = w3b3(grp, j, i)
-                with open(os.path.join(out, "w3b3_%s_%d.bin" % (grp, j)), "wb") as g:
+                bq, data = wjp14(grp, j, i)
+                with open(os.path.join(out, "wjp14_%s_%d.bin" % (grp, j)), "wb") as g:
                     g.write(data)
-                f.write("%d w3b3_%s_%d one 312 bq=%#x\n" % (i, grp, j, bq))
+                f.write("%d wjp14_%s_%d one 312 bq=%#x\n" % (i, grp, j, bq))
 
 
 if __name__ == "__main__":

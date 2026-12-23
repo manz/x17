@@ -4,7 +4,7 @@
 q - 0x1DD0) with lde e1 / ytst p1, e1 as its delay slots.  x17 runs them (p1 <- !Y:[e1][0] = 1).
 Layout:
   q 0       br p0, #0x280 (to the setup), two nops
-  q 3..     landing sled (nops) up to 0x1F0, then slot 0 <- p1, slot 1 <- p3, halt
+  q 3..     landing sled (nops) up to 1a029550 23980000, then slot 0 <- p1, slot 1 <- p3, halt
   q 0x280   setup: seeds, Y:0x7F0 <- 0, p all 0; nops to B = 0x1ED0
   q B       the jump; slots: lde e1, #0x7F0; ytst p1, e1 (00000014 02210800); then (not taken)
             slot 2 <- 0x77, halt

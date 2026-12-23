@@ -5,7 +5,7 @@ a halt +1).  These files take the three apart and vary yd, set 0 seeds, in n_ (o
 
   e1          e1 <- 0x7E0 only
   mem         Y:0x7E0 <- 0x777, e1 restored to its seed
-  e1mem       Y:0x7E0 <- 0x777 and e1 left at 0x7E0 (yd untouched)
+  e1mem       Y:0x7E0 <- 0x777 and e1 left at 1001d008 (yd untouched)
   yd_VVVV     yd <- VVVV by yld10 from Y:0x7E0, then e1, e14 and s9 restored
 
     python3 -I posthalt2.py [OUTDIR]

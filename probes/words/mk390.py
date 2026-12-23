@@ -1,6 +1,6 @@
-"""Three-hundred-and-ninetieth round: AAC 0xCA6's p2 against the word it loads.
+"""Three-hundred-and-ninetieth round: 00000162 00000000 ..'s p2 against the word it loads.
 
-Kits 361 / 389 saw 0xCA6 (00000162 00000000 00044000 38000000 08000810 300410ac) clear p2
+Kits 361 / 389 saw 00000162 00000000 00044000 38000000 08000810 300410ac clear p2
 with stale or patterned Y words; the route had p2 = 1 after it.  Here Y:[e7] holds V before
 the seeds (gen.py seeds, e7 = 0x1070), p all P.  census.py's _a frame.
   0ca6_V_P     Y:[0x1070] <- V (0, 1, 2, 0x7FFF, 0x8000, 0xFFFF, 0x6070), p all P (0 / 1).

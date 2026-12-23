@@ -1,14 +1,14 @@
-"""Five-hundred-and-fifty-fifth round: where packet 1 leaves 0x18C5 .. 0x18D6, and s11 at 0x692 .. 0x69E.
+"""Five-hundred-and-fifty-fifth round: where packet 1 leaves 23a00032 22780000 .. 80a00010 a80a0000, and s11 at 0005da93 284cc500 .. a0142010 40440274.
 
-Silicon takes 0x82D's jump to 0x18C5 with p1 set but never reaches 0x18D8 in packet 1, though it does
-in packet 0 with x17's same A8 = 1.  0x18C9 jumps + 0x1A (to 0x18E3) on p1 set, so 0x18C5 may leave
+Silicon takes 4462130b's jump to 23a00032 22780000 with p1 set but never reaches 00027557 0006a200 .. in packet 1, though it does
+in packet 0 with x17's same A8 = 1.  00000003 00680000 .. jumps + 0x1A (to 80000010 30f87c05) on p1 set, so 23a00032 22780000 may leave
 p1 set (tst cond 29 on A8, 1521, measured only at A8 = 0x280).  A row whose dump is cut short jumped.
 Kit 463's frame A and dump:
-  c5_A<V>: 0x18C5 alone, p1 set, A8 = V: 0, 1, 2, 0x7FFF, 0x8000, 0xFFFF.
+  c5_A<V>: 23a00032 22780000 alone, p1 set, A8 = V: 0, 1, 2, 0x7FFF, 0x8000, 0xFFFF.
   c5_n_A<V>: the same from p all 0, V 0, 1.
-  c9_p1 / c9_p0: 0x18C9 alone, p1 set / clear.
-  cf / d0 / d6: 0x18CF, 0x18D0, 0x18D6 alone; _p1: with p1 set.
-And x17 keeps s11 (2) over 0x692 .. 0x69E where silicon has 0 by 0x6A0:
+  c9_p1 / c9_p0: 00000003 00680000 .. alone, p1 set / clear.
+  cf / d0 / d6: caa0010b, 189dd004 0002a504 .., 80a00010 a80a0000 alone; _p1: with p1 set.
+And x17 keeps s11 (2) over 0005da93 284cc500 .. a0142010 40440274 where silicon has 0 by 00023a97 0086ca00 ..:
   s_<q>: each word alone, frame A; s_<q>_p: p all 1.
 Read 292 bytes.  Wipe first.
 
@@ -29,8 +29,8 @@ C5 = [0x23A00032, 0x22780000]
 C9 = [0x00000003, 0x00680000, 0x18000000, 0x40180000, 0x00000818, 0x30204000]
 REST = (("cf", [0xCAA0010B]), ("d0", [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000]),
         ("d6", [0x80A00010, 0xA80A0000]))
-S11 = ((0x692, [0x0005DA93, 0x284CC500]), (0x694, [0x4140024A]), (0x695, [0xC0156410, 0x40140129]), (0x697, [0x40200667]),
-       (0x698, [0x00000002, 0x00000000, 0x0000A000, 0x91880000, 0x00004001, 0x00001800]), (0x69E, [0xA0142010, 0x40440274]))
+S11 = ((0x0005DA93284CC500, [0x0005DA93, 0x284CC500]), (0x4140024A, [0x4140024A]), (0xC015641040140129, [0xC0156410, 0x40140129]), (0x40200667, [0x40200667]),
+       (0x00000002000000000000A000, [0x00000002, 0x00000000, 0x0000A000, 0x91880000, 0x00004001, 0x00001800]), (0xA014201040440274, [0xA0142010, 0x40440274]))
 
 
 def rows():

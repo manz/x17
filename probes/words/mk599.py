@@ -1,9 +1,9 @@
 """Five-hundred-and-ninety-ninth round: how AAC finds a block's peak and its headroom.
 
-  r<k>: 0x10E9 alone, s<k> = 0x5A828; g<k>_<n>: s<k> = V[n], kit 463's frame A: which register it reads, and its result
+  r<k>: 000101c2 00000000 .. alone, s<k> = 0x5A828; g<k>_<n>: s<k> = V[n], kit 463's frame A: which register it reads, and its result
     along a ladder of values.
-  l<n>: 0x10DC with 0x10DF's head beside it, n times over X = XS, e4 0 so that nothing jumps: the peak.
-  t<n>: l12 and then the first n words of 0x10E3, 0x10E5, 0x10E6, 0x10E9.
+  l<n>: 3282ad57 9802a076 .. with 4f8181d0 000381ff's head beside it, n times over X = XS, e4 0 so that nothing jumps: the peak.
+  t<n>: l12 and then the first n words of 5d1d016d, 4300028a, 60a739d7 0d000500 .., 000101c2 00000000 ...
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk599.py [OUTDIR]

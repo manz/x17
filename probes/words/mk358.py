@@ -1,11 +1,11 @@
-"""Three-hundred-and-fifty-eighth round: AAC 0x18CF .. 0x18E6 run whole with its real exit.
+"""Three-hundred-and-fifty-eighth round: a run of words run whole with its real exit.
 
-Kit 356 ran the loop copy with 0x18E3's jump replaced and saw no store through e8; silicon's
-route stores Y:0x13BA <- 1 (e8 = 0x13BA) somewhere between 0x18C9 and 0x90A.  Here the words
-0x18CF .. 0x18E6 are copied unchanged to q 0x14CF (the same address mod 0x400), so 0x18E3's
+Kit 356 ran the loop copy with 80000010 30f87c05's jump replaced and saw no store through e8; silicon's
+route stores Y:0x13BA <- 1 (e8 = 0x13BA) somewhere between 00000003 00680000 .. and 00000003 09380020 ...  Here the words
+caa0010b .. 40000005 are copied unchanged to q 10000012 a0020575 (the same address mod 0x400), so 80000010 30f87c05's
 jump (1396: W - 0xFEA) lands at 0x4F9, where the out starts (tag 1); a fall-through past
-0x18E6 runs the out with tag 2.  Before it: Y:0x13A8 .. 0x13C3 <- 0xA0 + i; seeds, p all P.
-  r_P       the route's state at 0x18C9: zero seeds but e4 = 1, e3 = 0x2EC9; R3 = 0.
+40000005 runs the out with tag 2.  Before it: Y:0x13A8 .. 0x13C3 <- 0xA0 + i; seeds, p all P.
+  r_P       the route's state at 00000003 00680000 ..: zero seeds but e4 = 1, e3 = 0x2EC9; R3 = 0.
   g_P       gen.py seeds (R3 = 0x3003, so e8 = 0x13BA + 0x3003 & 0xFFFF = 0x43BD: no marker
             under it; a store elsewhere still shows).
 Out: Y:0x13A8 .. 0x13C3 (slots 0 .. 27), e8, e3, e4, e5, R3 (28 .. 32), tag (33).  Read 136

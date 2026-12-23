@@ -1,7 +1,7 @@
-"""Two-hundred-and-fifth round: AAC 0x1760 .. 0x1762, ldi s1 #0x64; ptst p5 (549a096d); br p5 +0x25.
+"""Two-hundred-and-fifth round: a run of words, ldi s1 #0x64; ptst p5 (549a096d); br p5 +0x25.
 
-fp19: packet 0's 0xAA3 loop never reaches 0x1787 (0x1762's target), and pass 2 has s1 0 / p5 0.
-x17 with 0x1762 not taken runs 0x1765.., where 0x176B writes s1 <- 0.  Kit 194 had 0x1761 set p5
+fp19: packet 0's 406cc0a7 loop never reaches 00000380 ccc80000 .. (14012808's target), and pass 2 has s1 0 / p5 0.
+x17 with 14012808 not taken runs 84a00013 23ac6102.., where 00200014 b2e40f02 writes s1 <- 0.  Kit 194 had 549a096d set p5
 alone; does the br right after it see that p5?  Each file: seeds, p, the sequence, then the
 fall-through sets s12 2 and the br target (br q + 0x25) sets s12 3, both then the 69-slot readout
 (kit 177's: s12 is slot 11, s1 slot 1, p5 slot 58).  Read 276 bytes.  prog: p0..p4, p6, p8, p10,

@@ -1,7 +1,7 @@
-"""Five-hundredth round: how long AAC 0x1369's and 0x130E's stops let the program run.
+"""Five-hundredth round: how long 02e00016 02185560 ..'s and 082294f4 92026100's stops let the program run.
 
-Kits 497, 498: alone, 0x130E's bundle (92026100 0005da4f ae700021 40400688) and 0x1369
-(02e00016 02185560 ee28ac60, w1 as 0x1492's END) stop the dump 1.5 cells in.  Kit 477's sled
+Kits 497, 498: alone, 082294f4 92026100's bundle (92026100 0005da4f ae700021 40400688) and 02e00016 02185560 ..
+(02e00016 02185560 ee28ac60, w1 as 8021a016 02185000 ..'s END) stop the dump 1.5 cells in.  Kit 477's sled
 after each: s14 <- 0x5A5A, the word, a nop (_o1), then markers Y:[0x700 + i] <- s14; the written
 cells count the bundles that ran.  1492 repeats kit 477's rows as the reference (9 / 8 cells).
 Read 292 bytes.  Wipe first.
@@ -19,8 +19,8 @@ import mk477  # noqa: E402
 
 WORDS = [
     ("130e", [0x92026100, 0x0005DA4F, 0xAE700021, 0x40400688]),
-    ("1369", [0x02E00016, 0x02185560, 0xEE28AC60]),
-    ("1492", [0x8021A016, 0x02185000, 0xE02AA700]),
+    ("02e0001602185560", [0x02E00016, 0x02185560, 0xEE28AC60]),
+    ("8021a01602185000", [0x8021A016, 0x02185000, 0xE02AA700]),
 ]
 
 

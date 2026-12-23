@@ -1,8 +1,8 @@
-"""Three-hundred-and-eighty-fifth round: AAC 0xC50 .. 0xC73's unmeasured words alone, Y seeded.
+"""Three-hundred-and-eighty-fifth round: a run of words's unmeasured words alone, Y seeded.
 
-ck19: R7 = A9 = 1 by 0xC58 (0x480 at 0xC4C) and Y:[0x13C8] <- 8 (s3's value from 0xC5E) between
-0xC5E and 0xC77, neither in x17.  The tier-2 words 0xC50 (ldy.r), 0xC54 (yagu), 0xC56 (bcc) and
-the loop words 0xC65 (its entry, w5 bits 21 / 13 / 10 / 9 beside 0xC6B's), 0xC71, 0xC73 run alone
+ck19: R7 = A9 = 1 by 9ca07fd3 20000a03 (0x480 at 8014206b) and Y:[0x13C8] <- 8 (s3's value from 0xC5E) between
+00004000 00340000 .. and a0000019 00040600 .., neither in x17.  The tier-2 words 4100026a (ldy.r), 10000014 826c8705 (yagu), 4154a670 48160000 (bcc) and
+the loop words c0000003 20180001 .. (its entry, w5 bits 21 / 13 / 10 / 9 beside c0000003 20000001 ..'s), 20f4a070 406e0000, 6a000019 00070816 .. run alone
 here with Y at every e1 .. e15 and one cell either side stored before the seeds, in two
 patterns.  census.py's _a frame (73 slots, mark last), p all 0 (no jump taken).  A store shows
 only in Y: peek e<k> +- 1 after the run for s<k>'s seed."""
@@ -15,12 +15,12 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0xC50, [0x4100026A]),
-    (0xC54, [0x10000014, 0x826C8705]),
-    (0xC56, [0x4154A670, 0x48160000]),
-    (0xC65, [0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600]),
-    (0xC71, [0x20F4A070, 0x406E0000]),
-    (0xC73, [0x6A000019, 0x00070816, 0x00022008, 0x27D38000]),
+    (0x4100026A, [0x4100026A]),
+    (0x10000014826C8705, [0x10000014, 0x826C8705]),
+    (0x4154A67048160000, [0x4154A670, 0x48160000]),
+    (0xC000000320180001, [0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600]),
+    (0x20F4A070406E0000, [0x20F4A070, 0x406E0000]),
+    (0x6A00001900070816, [0x6A000019, 0x00070816, 0x00022008, 0x27D38000]),
 ]
 E_IDX = tuple(range(1, 16))
 

@@ -1,9 +1,9 @@
 """Two-hundred-and-forty-sixth round: the repeat in the band fill.
 
-Kit 245: 0x177C stores s3 at Y[e10], one line.  With a marker after every word of the chain
-0x1770 .. 0x177C the fill past 0x2A70 was lost and only the marker after 0x1777 ran 3 times; that
-marker sat at 0x1770 + 0xC, where 0x177C sits in the program.  So a repeat with a fixed end, armed
-by 0x1770 (which hung kits 212 / 213 when the readout followed it), fits.  Here 0x1770 is followed
+Kit 245: 40c00748 stores s3 at Y[e10], one line.  With a marker after every word of the chain
+026003f7 4283ca00 .. to 40c00748 the fill past 0x2A70 was lost and only the marker after 1142a817 b20ce19c .. ran 3 times; that
+marker sat at 026003f7 4283ca00 .. + 0xC, where 40c00748 sits in the program.  So a repeat with a fixed end, armed
+by 026003f7 4283ca00 .. (which hung kits 212 / 213 when the readout followed it), fits.  Here 026003f7 4283ca00 .. is followed
 by twelve one-syllable markers at q + 3 .. q + 14 (R2, R4 .. R10, R12 .. R15 += 1; R1 0x2A70, R3,
 R11 untouched): the counts show the repeat's start, end and count.  Kit 243's frame; read 0x2A70.
 Read 276 bytes.
@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
-from mk212 import W1770  # noqa: E402
+from mk212 import W026003F74283CA00  # noqa: E402
 from mk214 import inc  # noqa: E402
 from mk243 import PRESET, run  # noqa: E402
 
@@ -30,7 +30,7 @@ MARKS = (2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    words = W1770 + [inc(k) for k in MARKS]
+    words = W026003F74283CA00 + [inc(k) for k in MARKS]
     files = (
         ("lay_pre", run(words, PRESET, 0x2A70)),
         ("lay_e12_5", run(words, PRESET + ("lde e12, #5",), 0x2A70)),

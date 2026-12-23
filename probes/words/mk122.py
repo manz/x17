@@ -4,7 +4,7 @@ x17 (940 jump to q + 0x28; 276-293 slots): s7 <- Y:[e1] and e1 <- that word (131
 In a longer program silicon instead left e1 alone, and by the landing had e4 = 0x14E4 (=
 head[26:11]), e5 = 0x480 = Y:[0x14E4], A12 = 0x480, s6 = 0x68 (= Y:[0x1A19] there).
 Y cells (through e1 stores): 0x10B1 = 0x1111, 0x14E4 = 0x4801, 0x15E4 = 0x1515, 0x1A19 = 0x6868,
-0x1B19 = 0x1B1B.  Registers: e1 = 0x10B1, e4 = 0x2EC1, e5 = 0, A12 = 0x14AE, s6 = s7 = 0, R6 = V.
+80000003 1ff80280 .. = 0x1B1B.  Registers: e1 = 0x10B1, e4 = 0x2EC1, e5 = 0, A12 = 0x14AE, s6 = s7 = 0, R6 = V.
 The word, nops to the landing q + 0x28, then slots 0..7 = s6, s7, e1, e4, e5, A12, R6, e3.
 Read 32 bytes.
   r0     R6 = 0

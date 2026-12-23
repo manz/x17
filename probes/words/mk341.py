@@ -1,6 +1,6 @@
-"""Three-hundred-and-forty-first round: AAC 0xECC's e4 / R1 input.
+"""Three-hundred-and-forty-first round: 609e1017 00000d32 ..'s e4 / R1 input.
 
-Kit 340: 0xECC (609e1017 00000d32 6001e004) writes e4 and R1 <- 0x43CE on gen.py seeds and
+Kit 340: 609e1017 00000d32 6001e004 writes e4 and R1 <- 0x43CE on gen.py seeds and
 0x258E on the shifted ones, whatever p.  Both fit R12 + 0x13C2 (0x13C2 = w0[26:11]) and also
 4 * e7 + 0x20E; nothing else of one or two registers does.  Every seed 0 but one register:
   r_V       R12 = V.

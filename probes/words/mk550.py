@@ -1,13 +1,13 @@
-"""Five-hundred-and-fiftieth round: what AAC 0x45F's p2 tests.
+"""Five-hundred-and-fiftieth round: what 00000419 53304000 ..'s p2 tests.
 
-0x45F (00000419 53304000 81008701 81e78000) is an x16-getb x19 whose w3[23:20] = 0xE names
-p<w2[17:14]> = p2 (647).  On the route p2 is 1 before it and 0 at 0x463 (ck133: 0x46D has 0x46C's
+00000419 53304000 81008701 81e78000 is an x16-getb x19 whose w3[23:20] = 0xE names
+p<w2[17:14]> = p2 (647).  On the route p2 is 1 before it and 0 at 4862ac2b (ck133: a0200017 60300002 .. has 0a00004c's
 R1), kit 547's frames leave p2 1 with p all 1.  mk126's stream-on, then kit 463's frame, the word
 and its dump (.stream files: the byte repeated):
   s<XX>_<p>: stream byte XX (its top four bits are read first), frame A, p all 0 / 1.
   b<XX>_0: frame B.
   A<k>: stream 00, frame A, p all 0, A<k> 0 (k 1 .. 15); az: all of them 0.
-  r<XX>: the route's s, A and p at 0x45F (ck133), stream XX.
+  r<XX>: the route's s, A and p at 00000419 53304000 .. (ck133), stream XX.
 Read 292 bytes.  Wipe first.
 
     python3 -I mk550.py [OUTDIR]

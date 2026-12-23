@@ -26,13 +26,13 @@ _spec.loader.exec_module(M140)
 
 
 def kit(first, r2):
-    saved_w, saved_r = M140.W5EA, dict(M140.R)
+    saved_w, saved_r = M140.W0020001750010003, dict(M140.R)
     try:
-        M140.W5EA = first
+        M140.W0020001750010003 = first
         M140.R[2] = r2
         w = M140.kit(5, True)
     finally:
-        M140.W5EA, M140.R = saved_w, saved_r
+        M140.W0020001750010003, M140.R = saved_w, saved_r
     return w[:len(w) - len(K.out_s(1, 1)) - len(K.out_s(2, 2))]
 
 

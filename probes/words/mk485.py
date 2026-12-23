@@ -1,13 +1,13 @@
-"""Four-hundred-and-eighty-fifth round: what ends AAC's 0x149B..0x14AB loop.
+"""Four-hundred-and-eighty-fifth round: what ends a run of words loop.
 
 ck89: silicon leaves the loop after about 0x100 passes (A1 0xCFE -> 0xEFE, A7 0xD03 -> 0xF01,
 A4 0x680 -> 0x87E, 2 a pass) where 1626's p7 <- (new e1 > 0) from e1 = 0x1600 gives 0x1600;
 e3 ends at 0x1A00 (x17 0x4201) and s2 at 0x7FFF00.  Kit 463's A frame, p all 0:
-  b_<v>:  e1 <- v, then 0x149B alone (e1 -= 1, p7 from the count), then
+  b_<v>:  e1 <- v, then 40000003 00000000 .. alone (e1 -= 1, p7 from the count), then
           kit 476's s9 <- e1 copy (the s9 cell is e1 after the word).  v = 1, 0, 0x8001, 0x8000,
           0x100, 0x101, 0x1600, 0x1601, 0x1501, 0x1500, 0x200.
-  a1_<v>: e3 <- v, then 0x14A1 alone with p7 clear (its e3 step and any counter): v = 0x1601, 0xFFFF.
-  ab_<v>: likewise 0x14AB.
+  a1_<v>: e3 <- v, then 00000003 3fe8a119 .. alone with p7 clear (its e3 step and any counter): v = 0x1601, 0xFFFF.
+  ab_<v>: likewise 00000002 2000a118 ...
 Read 292 bytes.  Wipe first.
 
     python3 -I mk485.py [OUTDIR]
@@ -38,9 +38,9 @@ def kit(q, reg, v):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("b_%04x" % v, kit(0x149B, "e1", v)) for v in (1, 0, 0x8001, 0x8000, 0x100, 0x101, 0x1600, 0x1601, 0x1501, 0x1500, 0x200)]
-    rows += [("a1_%04x" % v, kit(0x14A1, "e3", v)) for v in (0x1601, 0xFFFF)]
-    rows += [("ab_%04x" % v, kit(0x14AB, "e3", v)) for v in (0x1601, 0xFFFF)]
+    rows = [("b_%04x" % v, kit(0x40000003000000000140E0008080040100046820, "e1", v)) for v in (1, 0, 0x8001, 0x8000, 0x100, 0x101, 0x1600, 0x1601, 0x1501, 0x1500, 0x200)]
+    rows += [("a1_%04x" % v, kit(0x000000033FE8A119, "e3", v)) for v in (0x1601, 0xFFFF)]
+    rows += [("ab_%04x" % v, kit(0x000000022000A118, "e3", v)) for v in (0x1601, 0xFFFF)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

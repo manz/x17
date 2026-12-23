@@ -1,7 +1,7 @@
-"""Four-hundred-and-twenty-second round: AAC 0xED8's s7 and p7.
+"""Four-hundred-and-twenty-second round: 08856819 00004502 ..'s s7 and p7.
 
-Kit 421: from the route's registers 0xED8 leaves s7 = 0 and sets p7; from seeds (kits 404, 419,
-420) s7 = 0x421C (A) / 0x487 (B) and p7 = 0.  Guess: p7 <- (s7 == 0), s7 a product with an X
+Kit 421: from the route's registers 08856819 00004502 .. leaves s7 = 0 and sets p7; from seeds (kits 404, 419,
+420) s7 = 0x421C (A) / 40000005 (B) and p7 = 0.  Guess: p7 <- (s7 == 0), s7 a product with an X
 cell (x17 reads X:[0] on the route; the seed kits' cells were stale).  census.py's _a frame:
   r_V        kit 421's route frame, X:[0] = V (0x123 / 0x2000)
   r_V_s      the same with s2 .. s5 = 5, 7, 9, 0xB
@@ -31,7 +31,7 @@ def xset(cells):
 
 def tail():
     body, _ = C.dump_a()
-    return mk421.ED8 + [K.NOP] * 3 + body + K.asm("x17.halt") * 0x200
+    return mk421.W0885681900004502 + [K.NOP] * 3 + body + K.asm("x17.halt") * 0x200
 
 
 def route(v, s=False):

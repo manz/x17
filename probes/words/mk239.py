@@ -1,4 +1,4 @@
-"""Two-hundred-and-thirty-ninth round: what the 0xB1B loop does with what it reads.
+"""Two-hundred-and-thirty-ninth round: what the 1c833543 00000140 .. loop does with what it reads.
 
 Kit 238: no stores; s7 ends holding Y[0x2E6F] (the walk's last line), s6 0 with Y zero but one
 line.  Kits 218 / 222 / 224 saw s6 / s7 values (0x15DF, 0x10AA, 0xFFA60C, 0x4766) over frames whose
@@ -23,7 +23,7 @@ import mk180  # noqa: E402
 from mk175 import jmp17  # noqa: E402
 from mk177 import readout  # noqa: E402
 from mk214 import inc  # noqa: E402
-from mk218 import P_B0E  # noqa: E402
+from mk218 import P_0000000300340108  # noqa: E402
 from mk237 import LAYOUT, STATE  # noqa: E402
 
 OUT = 0x1C0
@@ -35,7 +35,7 @@ def frame(values):
     for i, v in enumerate(values):
         w += K.asm(*K.load24(11, v)) + [K.NOP] + K.store(11, BASE + i) + [K.NOP]
     pre = ["rimm R%d, #0" % k for k in range(1, 16)] + list(STATE) + ["lde e9, #5"]
-    w += K.asm(*pre, *mk180.p_lines(0, P_B0E)) + [K.NOP, K.NOP] + LAYOUT + [K.NOP, K.NOP]
+    w += K.asm(*pre, *mk180.p_lines(0, P_0000000300340108)) + [K.NOP, K.NOP] + LAYOUT + [K.NOP, K.NOP]
     w += [inc(k) for k in range(1, 16)]
     w += jmp17(OUT - len(w))
     assert len(w) <= OUT, hex(len(w))

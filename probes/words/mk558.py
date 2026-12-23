@@ -1,15 +1,15 @@
-"""Five-hundred-and-fifty-eighth round: how AAC tells short windows at 0x4F0 .. 0x506.
+"""Five-hundred-and-fifty-eighth round: how the program tells short windows at a run of words.
 
-0x4ED reads 2 bits into A8 (and e9).  Where they are 2 (packet 3), silicon runs 0x50C .. 0x565, which
-0x506's x04 (88001804 01800518 10000000 08200000 00000000 03000000) jumps over; 940 found no condition
-for that jump.  0x502 (f0142030 44660010) writes p3 just before and has 2 in S[5:3].  Kit 463's
+0x4ED reads 2 bits into A8 (and e9).  Where they are 2 (packet 3), silicon runs a run of words, which
+88001804 01800518 10000000 08200000 00000000 03000000 jumps over; 940 found no condition
+for that jump.  f0142030 44660010 f0142030 44660010 writes p3 just before and has 2 in S[5:3].  Kit 463's
 frame A and dump:
-  w2_A8_<V>: 0x502, p all 0, only A8 = V (0 .. 4, 0xFFFF); w2_p_<V>: p all 1, V 0, 2.
-  w2_A<k>: 0x502, p all 0, only A<k> = 2 (k 1 .. 15 but 8, 13).
+  w2_A8_<V>: f0142030 44660010, p all 0, only A8 = V (0 .. 4, 0xFFFF); w2_p_<V>: p all 1, V 0, 2.
+  w2_A<k>: f0142030 44660010, p all 0, only A<k> = 2 (k 1 .. 15 but 8, 13).
   w2_e9: e9 = 2.
-  w6_0 / w6_1: 0x506, p all 0 / 1; w6_only<k> / w6_not<k>: only p<k> set / all but p<k>.
-  w7_0 / w7_1: 0x4F7 (00000018 002c0000 30006000 c0000100), p all 0 / 1.
-  w0_<V>: 0x4F0 (889e1001 ..), A8 = V (0, 2).
+  w6_0 / w6_1: 88001804 01800518 .., p all 0 / 1; w6_only<k> / w6_not<k>: only p<k> set / all but p<k>.
+  w7_0 / w7_1: 00000018 002c0000 30006000 c0000100, p all 0 / 1.
+  w0_<V>: 889e1001 00000500 .. 889e1001 .., A8 = V (0, 2).
 A taken jump leaves the dump cut or empty.  Read 292 bytes.  Wipe first.
 
     python3 -I mk558.py [OUTDIR]

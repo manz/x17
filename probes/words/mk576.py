@@ -1,11 +1,11 @@
-"""Five-hundred-and-seventy-sixth round: when does AAC 0x1FBB clear p1?
+"""Five-hundred-and-seventy-sixth round: when does 00000000 00000000 .. clear p1?
 
-ck142: in packet 0 (6 bytes) silicon has p1 0 after 0x1FBB, in packet 3 (75 bytes) it keeps it.  Kits
+ck142: in packet 0 (6 bytes) silicon has p1 0 after 00000000 00000000 .., in packet 3 (75 bytes) it keeps it.  Kits
 562 and 563 called it before their stream was there (574), and disagree.  Here a mode 4 call to it
 after mk574's wait, p all 1, frame A:
   n<bytes>: a stream of that many bytes, nothing read (0: the stream on, no file).
   r<bits>_<bytes>: that many bits read first, one 0x00800410 82024000 (p1 clear) a bit, then p1 set.
-  y<V>: 64 bytes, lde e1, #0x1010 the last word before 0x1FBB, Y:0x1010 = V.
+  y<V>: 64 bytes, lde e1, #0x1010 the last word before 00000000 00000000 .., Y:0x1010 = V.
   z<g>: 64 bytes, group g zero; off: the stream not enabled.
 Read 292 bytes, .stream files beside.  Wipe first.
 

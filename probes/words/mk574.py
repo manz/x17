@@ -21,7 +21,7 @@ from mk312 import PROBE  # noqa: E402
 from mk565 import WORDS as LOOP  # noqa: E402
 from mk573 import READS, ST, W  # noqa: E402
 
-W = dict(W, **{q: w for q, w in LOOP if q in ("5fa", "5fd")})
+W = dict(W, **{q: w for q, w in LOOP if q in ("d086941602304507", "000a245134c41b00")})
 STEP = K.asm("alu s12, s12, s14, #16") + [K.NOP] + K.asm("ptst p3, s0, #11, #11") + [K.NOP]
 DELAY = K.asm("ldi s14, #1", *K.load24(12, 100000)) + [K.NOP] * 2 + STEP + K.asm("jmp #2, #3, #0x%x" % (0x10000 - len(STEP))) + [K.NOP] * 2
 
@@ -32,7 +32,7 @@ def row(w, p=0, delay=DELAY):
 
 def rows():
     out = [("z_%d" % d, row([], 0, DELAY * d), "pat") for d in (1, 0)]
-    out += [("s%s_%d%s" % (q, p, s), row(W[q], p), s) for q in ("5fa", "5fd") for p in (0,) for s in ("pat", "alt")]
+    out += [("s%s_%d%s" % (q, p, s), row(W[q], p), s) for q in ("d086941602304507", "000a245134c41b00") for p in (0,) for s in ("pat", "alt")]
     out += [("s%s_%d%s" % (q, p, s), row(W[q], p), s) for q in READS for p in (0, 1) for s in ST]
     out += [("t%s_%d_%s" % (q, n, s), row(W[q] * n), s) for q in READS for n in (2, 3) for s in ("pat", "one", "alt")]
     return out

@@ -1,9 +1,9 @@
 """Two-hundred-and-eighty-ninth round: 0xB6C .. 0xB7A entered at 0xB6C.
 
-Moving 0xB69's jump to +0x13 changed nothing on silicon (kit 288 confirmed the field), so its
-+0x12 jump is not silicon's route to 0xB7B, yet 0xB6F / 0xB70 / 0xB72 run and 0xB71 / 0xB74 do
-not.  If silicon enters 0xB69's second half as a bundle of its own (08000000 00000000 0020c010)
-with a jump to 0xB72 after 0xB6F / 0xB70, a frame starting there shows it: e4 0x2ED7 (0xB72) and
+Moving 005001c3 00480008 ..'s jump to +0x13 changed nothing on silicon (kit 288 confirmed the field), so its
++0x12 jump is not silicon's route to 0d0999cb, yet 5005dac6 / 4180028a / 18c5daf7 c00e0000 .. run and 0xB71 / 0xB74 do
+not.  If silicon enters 005001c3 00480008 ..'s second half as a bundle of its own (08000000 00000000 0020c010)
+with a jump to 18c5daf7 c00e0000 .. after 5005dac6 / 4180028a, a frame starting there shows it: e4 0x2ED7 (18c5daf7 c00e0000 ..) and
 the markers after 0xB7A.  Y:0x2EC4 0, 0x2ED6 0x1234, 0x2ED7 0x2345, e1 0x2EC4, program p, kit 216's
 frame, OUT 0x140.  Read 276 bytes.
   from_b6c    0xB6C .. 0xB7A verbatim

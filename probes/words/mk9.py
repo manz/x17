@@ -30,7 +30,7 @@ _spec.loader.exec_module(MK)
 SW, FL = MK.SW, MK.FL
 
 W20C = [0x22029490, 0x23B98000]
-W735 = [0x45E000CB]
+W45E000CB = [0x45E000CB]
 W735_M12 = [0x458000CB]
 W158 = [0x00025199, 0x10B40000, 0x2BE40000, 0x11A06C01]
 SLED = 64
@@ -74,7 +74,7 @@ def main(out):
         for j in (0, 1):
             put("w20c_s%d" % j, regs(W20C, j, 1, i + 1, True))
         for p in (0, 1):
-            put("w735_p%d" % p, jmp(W735, p, i + 1))
+            put("w735_p%d" % p, jmp(W45E000CB, p, i + 1))
         put("w735m12_p0", jmp(W735_M12, 0, i + 1))
         for j, p in ((0, 0), (0, 1), (1, 1)):
             put("w158_r%d_p%d" % (j, p), regs(W158, j, p, i + 1, True))

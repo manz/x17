@@ -1,7 +1,7 @@
-"""Two-hundred-and-eightieth round: AAC 0xA06's R3 write.
+"""Two-hundred-and-eightieth round: 0007f800 36400000 ..'s R3 write.
 
-0xA2D writes e4 <- R3 + 0x13C8 (1406); silicon's pass 2 has e4 0x13C9 there, x17 0x13C8 every pass.
-x17's last R3 writer before 0xA2D is 0xA06's 7-syllable (generic: R3 <- 0, A1 <- 0xFF).  Kit 216's
+86000019 00061214 .. writes e4 <- R3 + 0x13C8 (1406); silicon's pass 2 has e4 0x13C9 there, x17 0x13C8 every pass.
+x17's last R3 writer before 86000019 00061214 .. is 0007f800 36400000 .. (generic: R3 <- 0, A1 <- 0xFF).  Kit 216's
 frame.  Read 276 bytes.
   a06_prog a06_p0 a06_p1    p prog / all clear / all set
   a06_r1                    p prog, R3 1 (the pass-2 value 0x9C0 would load?)
@@ -18,13 +18,13 @@ import kitlib as K  # noqa: E402
 from mk216 import frame  # noqa: E402
 from mk251 import ALL_P  # noqa: E402
 
-A06 = [0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000]
+W0007F80036400000 = [0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000]
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    files = (("a06_prog", frame(A06)), ("a06_p0", frame(A06, ps=())), ("a06_p1", frame(A06, ps=ALL_P)),
-             ("a06_r1", frame(A06, over=("rimm R3, #1",))))
+    files = (("0007f80036400000_prog", frame(W0007F80036400000)), ("0007f80036400000_p0", frame(W0007F80036400000, ps=())), ("0007f80036400000_p1", frame(W0007F80036400000, ps=ALL_P)),
+             ("0007f80036400000_r1", frame(W0007F80036400000, over=("rimm R3, #1",))))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):
             K.write(out, name, words)

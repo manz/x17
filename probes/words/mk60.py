@@ -1,6 +1,6 @@
 """Sixtieth round: which of five words writes e1?
 
-Silicon's e1 came out 0x1450 (= R8 + 2, R8 = 0x144E from wa), where x17 has 0x7F.
+Silicon's e1 came out 00021fd6 07000006 .. (= R8 + 2, R8 = 0x144E from wa), where x17 has 0x7F.
 mk11's regs files (e1 = 0x7F8, seeds 0 / 1), p all 0 (312 bytes):
   wa     c40289d6 13004000 8000000c
   wb     00000062 00000000 00000000 00200000 64000828 c00000a2

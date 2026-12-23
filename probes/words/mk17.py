@@ -2,7 +2,7 @@
 
 The x17sty stop with k = 1 under p1 (00000017 20010109 60003800) spins with its two shadow bundles
 replaced (1254).  Words after the stop: bcc p12, #0x20 (00000010 a0062220), a nop,
-lde e2, #0x108e (480211c6), bcc p12, #0
+lde e2, #0x108e 480211c6, bcc p12, #0
 (00200030 64460800).  Here those words run at S = 0x100 with p1 = 1, e2 = 0x7E0, s1 = 0x1234 and
 Y:0x7E0..0x7E3 = 0x5A5A.  Markers (Y:0x700 = slot 0), each setting s10 and jumping to the same readback
 (OUT, q 0x400) and halt:
@@ -15,7 +15,7 @@ Readback: slot 1..4 = Y:0x7E0..0x7E3, slot 5 = e2, slot 6 = s1.
   stop_p12c   p12 = 0
   stop_nops   the four words replaced by nops: the spin control (expect a timeout)
   stwr        e1 = 0x7E9, s4 = 0x4444, Y:0x7E8 = Y:0x7E9 = 0x5A5A; `lde e1, #0x7e8` then at once the
-              st.wr 2000008f 20838000; slot 1 = Y:0x7E8, slot 2 = Y:0x7E9 (x17: 0x4444 at 0x7E8)
+              st.wr 2000008f 20838000; slot 1 = Y:0x7E8, slot 2 = Y:0x7E9 (x17: 0x4444 at 550281c5)
 Read 16 bytes (slots 0..7, low halves; stwr: 0..2).
 
     python3 -I mk17.py [OUTDIR]

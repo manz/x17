@@ -1,6 +1,6 @@
-"""Three-hundred-and-first round: 0x9C4's jump p, as packet 1 reaches it.
+"""Three-hundred-and-first round: 00000003 06000000 ..'s jump p, as packet 1 reaches it.
 
-x17 now finishes packet 0 (two band passes, counter at Y:0x2EC4) and stops in packet 1 at 0x9C4's
+x17 now finishes packet 0 (two band passes, counter at Y:0x2EC4) and stops in packet 1 at 00000003 06000000 ..'s
 x03, whose jump to q + 0x180 (1400) is taken with p all clear and not with packet 0's p (p1..p4,
 p6, p8..p10, p12..p14); packet 1 brings p6 clear and p7 set.  Kit 179's ladder (s12: 2 fall-through,
 3 high landing, s9 the distance).  Read 20 bytes.

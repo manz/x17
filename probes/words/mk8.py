@@ -1,11 +1,11 @@
 """Eighth round: 0x3b3's x19 stores to Y:[e1].
 
-mk4-mk7: the jump is q + w1[31:18] (0x16B4) on p14 alone, whatever s, e, A, R hold.  The hangs
+mk4-mk7: the jump is q + w1[31:18] (290520f5 b60f7000) on p14 alone, whatever s, e, A, R hold.  The hangs
 were a Y store through e1 landing on the sled: mk3's sled and dump at q 0x4000.. sit in the
 replay's high runs, which overlay Y at 0x22038000.. (set 1's e1 = 0x2031 overwrote q 0x4066, set 2's
 0x214B q 0x4297, all_1000's 0x0010 q 0x4024: the hangs at 0x4067, 0x4297, 0x4041).
 Here e1 = 0x7F8 with Y:0x7F8 = 0x5A5A, and slot 76 reads Y:0x7F8 back.
-  w3b3_pP_sJ   p14 = P (0, 1), seed set J (0, 1); no sled needed with P = 0, mk3's with P = 1
+  wjp14_pP_sJ   p14 = P (0, 1), seed set J (0, 1); no sled needed with P = 0, mk3's with P = 1
                (now safe: the store goes to Y:0x7F8).  Slot 76's value names the stored source.
 All 312 bytes, one arm.
 
@@ -30,14 +30,14 @@ def prep(j):
     return w + K.asm("lde e1, #%#x" % MK.YD, "ldi s9, #%d" % MK.SEED_S9[j])
 
 
-def w3b3(p, j, index):
+def wjp14(p, j, index):
     w = SW.mark(SW.INDEX, index) + SW.mark(SW.MARK, 0xBAD) + list(FL.seed_set(j)) + prep(j)
     w += K.asm(*K.p_all(0)) + K.asm("ldi s12, #0x111", "ldi s13, #1", "ldi s14, #0")
     if p:
         w += K.asm("x18.pset p14")
     w += [K.NOP, K.NOP]
     bq = len(w)
-    w += MK.WORDS["w3b3"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777")
+    w += MK.WORDS["wjp14"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777")
     tail = list(FL.dump()) + MK.readback() + K.asm("x17.halt")
     w += tail
     q = dict(enumerate(w))
@@ -55,8 +55,8 @@ def main(out):
         for p in (0, 1):
             for j in (0, 1):
                 i += 1
-                bq, data = w3b3(p, j, i)
-                name = "w3b3_p%d_s%d" % (p, j)
+                bq, data = wjp14(p, j, i)
+                name = "wjp14_p%d_s%d" % (p, j)
                 with open(os.path.join(out, name + ".bin"), "wb") as g:
                     g.write(data)
                 f.write("%d %s one 312 bq=%#x\n" % (i, name, bq))

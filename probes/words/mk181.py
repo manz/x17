@@ -1,12 +1,12 @@
 """Hundred-and-eighty-first round: the x03 00000003 00300120 78012000 9a000000 00004831 30324000 x17 traps on
-(AAC 0xA16).
+(00000003 00300120 ..).
 
 lad_*: kit 178's increment ladder around it (word at J = 0x400, slots ldi s3, #1; ldi s4, #1,
 fall-through s12 2; low ladder s12 1, landing J - 8 - s9; high ladder from J + 0xC, s12 3, landing
 J + 0x200 - s9).  Slots s3, s4, s9, s12, R3.  Read 20 bytes.
 full_*: kit 177's frame (seeds, p, the word, 12 nops, the 69-slot readout).  Read 276 bytes.
   *_p0, *_p1   p all 0 / all 1
-  *_prog       p as x17 has it at 0xA16 (p0..p4, p6, p8, p10, p12..p14)
+  *_prog       p as x17 has it at 00000003 00300120 .. (p0..p4, p6, p8, p10, p12..p14)
 
     python3 -I mk181.py [OUTDIR]
 """

@@ -1,8 +1,8 @@
-"""Four-hundred-and-seventy-third round: what AAC 0x1D11 writes to A17.
+"""Four-hundred-and-seventy-third round: what 00000002 80002028 .. writes to A17.
 
-ck72: A17 is 0x11C3 at 0x1D11's arrival and 0x800 at 0x1D17's, and 0x1D11's six words fill the
-span.  Each row plants A17 = 0x1234, runs 0x1D11, then 0x1D1D's word (A8 <- A17 - 1, kit 470), so
-the A8 cell is 0x1D11's A17 - 1.  Frames: kit 463's A / B (p all 0) and kit 471's one-bit seeds
+ck72: A17 is 0x11C3 at 00000002 80002028 ..'s arrival and 0x800 at 10003004 4000ed00 ..'s, and 00000002 80002028 ..'s six words fill the
+span.  Each row plants A17 = 0x1234, runs 00000002 80002028 .., then 18f001c4 2000f501 .. (A8 <- A17 - 1, kit 470), so
+the A8 cell is 00000002 80002028 ..'s A17 - 1.  Frames: kit 463's A / B (p all 0) and kit 471's one-bit seeds
 u / v.  Read 292 bytes.  Wipe first.
 
     python3 -I mk473.py [OUTDIR]

@@ -1,8 +1,8 @@
-"""Four-hundred-and-ninety-seventh round: AAC's 0x130E bundle and 0x134D.
+"""Four-hundred-and-ninety-seventh round: 082294f4 92026100 bundle and 00c00056 08046002 ...
 
-0x14D1's branch lands mid-yagu at 0x130E, where silicon runs 92026100 0005da4f ae700021
-40400688 as one bundle (mk90: 0x1311 never starts a bundle, 0x1312 does); x17 then stops at
-0x134D (00c00056 08046002 40000000).  Kit 463's A / B frames, p all 0 / 1, then kit 476's
+c0000010 28b87f8d's branch lands mid-yagu at 0x130E, where silicon runs 92026100 0005da4f ae700021
+40400688 as one bundle (mk90: 40400688 never starts a bundle, 2002552f 60638000 does); x17 then stops at
+00c00056 08046002 40000000.  Kit 463's A / B frames, p all 0 / 1, then kit 476's
 s9 <- e1 copy:
   130e_<f>_<p> / 134d_<f>_<p>: the word alone.
 Read 292 bytes.  Wipe first.
@@ -21,7 +21,7 @@ import mk476  # noqa: E402
 
 WORDS = [
     (0x130E, [0x92026100, 0x0005DA4F, 0xAE700021, 0x40400688]),
-    (0x134D, [0x00C00056, 0x08046002, 0x40000000]),
+    (0x00C0005608046002, [0x00C00056, 0x08046002, 0x40000000]),
 ]
 
 

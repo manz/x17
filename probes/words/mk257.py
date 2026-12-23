@@ -1,6 +1,6 @@
-"""Two-hundred-and-fifty-seventh round: where 0xB2D's e5 (0x107F) comes from.
+"""Two-hundred-and-fifty-seventh round: where 10c00137 9006a800 ..'s e5 (0x107F) comes from.
 
-Kit 256: 0xB2D (10c00137 9006a800 8c080839) writes e8 <- 9, A8 + 1, s6 <- e3 + R6, p4 <- 1 and
+Kit 256: 10c00137 9006a800 8c080839 writes e8 <- 9, A8 + 1, s6 <- e3 + R6, p4 <- 1 and
 e5 <- 0x107F with the seeds (e5 0x1050, e7 0x1070: e7 + 0xF or e5 + 0x2F, or another source).
 Kit 216's frame, p prog.  Read 276 bytes.
   e_all   e2 .. e15 <- 0x2000 + 0x100k (e5 = e_k + c names k with c < 0x100)
@@ -19,17 +19,17 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 from mk216 import frame  # noqa: E402
-from mk256 import B2D  # noqa: E402
+from mk256 import W10C001379006A800  # noqa: E402
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = (
-        ("e_all", frame(B2D, over=tuple("lde e%d, #0x%x" % (k, 0x2000 + 0x100 * k) for k in range(2, 16)))),
-        ("e5_mv", frame(B2D, over=("lde e5, #0x3000",))),
-        ("e7_mv", frame(B2D, over=("lde e7, #0x3000",))),
-        ("a_all", frame(B2D, over=tuple("lda A%d, #0x%x" % (k, 0x500 + 0x10 * k) for k in range(1, 16)))),
-        ("r_all", frame(B2D, over=tuple("rimm R%d, #0x%x" % (k, 0x40 + k) for k in range(1, 9)))),
+        ("e_all", frame(W10C001379006A800, over=tuple("lde e%d, #0x%x" % (k, 0x2000 + 0x100 * k) for k in range(2, 16)))),
+        ("e5_mv", frame(W10C001379006A800, over=("lde e5, #0x3000",))),
+        ("e7_mv", frame(W10C001379006A800, over=("lde e7, #0x3000",))),
+        ("a_all", frame(W10C001379006A800, over=tuple("lda A%d, #0x%x" % (k, 0x500 + 0x10 * k) for k in range(1, 16)))),
+        ("r_all", frame(W10C001379006A800, over=tuple("rimm R%d, #0x%x" % (k, 0x40 + k) for k in range(1, 9)))),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

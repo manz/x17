@@ -1,19 +1,19 @@
-"""Hundred-and-fifty-ninth round: where the st.sel pairs at 0x6F2 / 0x6F4 store (1384).
+"""Hundred-and-fifty-ninth round: where the st.sel pairs at 20029e8f 20658001 / 20029eaf 20b38001 store (1384).
 
-0x6F2 20029e8f 20658001 (st.sel Y:0x14F4, second: s3 at e2) and 0x6F4 20029eaf 20b38001 (Y:0x14F5,
+20029e8f 20658001 20029e8f 20658001 (st.sel Y:0x14F4, second: s3 at e2) and 20029eaf 20b38001 20029eaf 20b38001 (Y:0x14F5,
 s5 at e9).  x17 stores Y:[e<w[20:17]>] <- s<w[24:21]> and writes e0 = e1 <- the head address; in the
-AAC program silicon left e1 0 and put 0x6F4's value at Y:0x14F4, the previous head's address.
+program silicon left e1 0 and put 20029eaf 20b38001's value at Y:0x14F4, the previous head's address.
 W3 is a third pair: head Y:0x14F6, second s7 at e9 (20029ecf 20f38001).
 Each file: seeds (s3 0x323, s5 0x523, s7 0x723; e2 0x1020, e9 0x1090); Y zeroed at every peek
 cell below, the sentinel Y:0x1500 last (each zeroing store is lde e1 + the st.wr pair, so the last one
 leaves e1 = 0x1500); lde e1, #0x1234, two nops; the words; three nops; slots
 0..5 = e1, e2, e9, s3, s5, s7.  Read 24 bytes, then peek Y at
 0, 0x1020, 0x1090, 0x1234, 0x14F4, 0x14F5, 0x14F6, 0x1500.
-  w1        0x6F2 alone
-  w2        0x6F4 alone
-  w12       0x6F2, 0x6F4
-  w12_gap   0x6F2, three nops, 0x6F4 (a pipeline step or a latch)
-  w123      0x6F2, 0x6F4, W3
+  w1        20029e8f 20658001 alone
+  w2        20029eaf 20b38001 alone
+  w12       20029e8f 20658001, 20029eaf 20b38001
+  w12_gap   20029e8f 20658001, three nops, 20029eaf 20b38001 (a pipeline step or a latch)
+  w123      20029e8f 20658001, 20029eaf 20b38001, W3
 
     python3 -I mk159.py [OUTDIR]
 """

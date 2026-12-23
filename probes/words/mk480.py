@@ -1,12 +1,12 @@
 """Four-hundred-and-eightieth round: does an END inside an END's shadow restart the count.
 
-Packet 0 halted at 0x146E (no END, no shadow) matches x17; the real END leaves cells x17 never
-writes (Y:0x14F1..0x14F3, 0x2E80 block, 0x1083..0x1091).  On the route the shadow's 11th bundle
-is 0x1492, itself an END (kit 477: 18 bundles).  Rows (kit 477's sled: s14 <- 0x5A5A, then
+Packet 0 halted at b0a80001 0000a500 .. (no END, no shadow) matches x17; the real END leaves cells x17 never
+writes (Y:0x14F1..0x14F3, 0x2E80 block, 40000005..0x1091).  On the route the shadow's 11th bundle
+is 8021a016 02185000 .., itself an END (kit 477: 18 bundles).  Rows (kit 477's sled: s14 <- 0x5A5A, then
 lde e1, #0x700 + i / st.wr #0x3e00, e1, #0xe; written cells count the bundles that ran):
-  nest_K: 0x146E's END, K marker pairs, 0x1492's END, then the sled.  Total cells K + 9 if
+  nest_K: b0a80001 0000a500 ..'s END, K marker pairs, 8021a016 02185000 ..'s END, then the sled.  Total cells K + 9 if
           the nested END restarts the 18-bundle count, (18 - 1 - 2K) / 2 + K if it doesn't.
-  flat_K: the same with 0x1492 replaced by a nop.
+  flat_K: the same with 8021a016 02185000 .. replaced by a nop.
 Read 292 bytes.  Wipe first.
 
     python3 -I mk480.py [OUTDIR]

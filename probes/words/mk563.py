@@ -1,12 +1,12 @@
-"""Five-hundred-and-sixty-third round: AAC 0x5D4 .. 0x5E8 in packet 3, 0x506's e1, 0x1FBB's p1.
+"""Five-hundred-and-sixty-third round: a run of words in packet 3, 88001804 01800518 ..'s e1, 00000000 00000000 ..'s p1.
 
-ck138 agrees at 0x5D4 and parts at 0x5EA: silicon has e6 1, R2 1, R4 0x31, A10 0x31 where x17 has
-0x12A6, 0x12A6, 0 and 0.  p1 is set there on silicon (0x1FBB kept it).  mk126's stream-on, then kit
+ck138 agrees at d0156810 4014010a and parts at 00200017 50010003 ..: silicon has e6 1, R2 1, R4 0x31, A10 0x31 where x17 has
+0x12A6, 0x12A6, 0 and 0.  p1 is set there on silicon (00000000 00000000 .. kept it).  mk126's stream-on, then kit
 463's frame and dump:
-  c<n>_<p1>: the route's registers at 0x5D4 and its Y words, the first n words of 0x5D4 .. 0x5E8.
+  c<n>_<p1>: the route's registers at d0156810 4014010a and its Y words, the first n words of d0156810 4014010a .. 1400000f a0002000.
   w<qqq>_<p>: one of those words alone, frame A.
-  e1_<p>: 0x506 with p3 set, then s9 <- e1.
-  1fbb_<op>: a mode 4 call to 0x1FBB, p all 1, with op the last thing before the call's nops: i0 / i1
+  e1_<p>: 88001804 01800518 .. with p3 set, then s9 <- e1.
+  1fbb_<op>: a mode 4 call to 00000000 00000000 .., p all 1, with op the last thing before the call's nops: i0 / i1
   ldi s5, #0 / 1; r0 rimm R5, #0; l0 lda A5, #0; e0 lde e5, #0; a0 alu s5, s0, s0; i0i1 both.
 Read 292 bytes, .stream files beside.  Wipe first.
 
@@ -33,10 +33,10 @@ S, E, R, A = ({3: 0x1, 4: 0x4, 5: 0x7e, 6: 0x7e, 8: 0x1, 11: 0x2},
               {1: 0x7e, 3: 0x31, 4: 0x1, 5: 0xcff, 6: 0xa7f, 7: 0xf01, 8: 0x1447, 9: 0x1, 10: 0x440, 12: 0x480, 15: 0x1})
 P = (3, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15)
 Y = {0x10AD: 0, 0x12A6: 1, 0x12A0: 0x31, 0x12A2: 0x32, 0x12A4: 1, 0x129E: 5}
-WORDS = [("5d4", [0xD0156810, 0x4014010A]), ("5d6", [0x5AC0028A]), ("5d7", [0x64156810, 0x4414012A]),
-         ("5d9", [0x100031C1, 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000]),
-         ("5e0", [0x28F64690, 0x46860000]), ("5e2", [0x10004004, 0x00000582, 0x00100000, 0x20000000, 0x00000839, 0x32060000]),
-         ("5e8", [0x1400000F, 0xA0002000])]
+WORDS = [("d01568104014010a", [0xD0156810, 0x4014010A]), ("5ac0028a", [0x5AC0028A]), ("641568104414012a", [0x64156810, 0x4414012A]),
+         ("100031c14e54058a", [0x100031C1, 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000]),
+         ("28f6469046860000", [0x28F64690, 0x46860000]), ("1000400400000582", [0x10004004, 0x00000582, 0x00100000, 0x20000000, 0x00000839, 0x32060000]),
+         ("1400000fa0002000", [0x1400000F, 0xA0002000])]
 
 
 def route(p1):
