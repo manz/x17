@@ -1739,6 +1739,7 @@ fn ruleBundle(bundle: []const u32) bool {
         0xD8002819_00004502,
         0x4000000E_03748700,
         0x4000000E_08748700,
+        0x00000FF9_00240000,
         0x6A000019_000A0215,
         0x00040230_40177000,
         0xDC333031_20240305,
@@ -2104,6 +2105,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // (INFERRED: the escape loop's other store is 0x99B).  Only that word.
     if (full and wordsEq(bundle, &.{ 0x1C000016, 0x00F50000, 0xE9750002 }))
         state.putY(gpa, state.e[11], state.s[2] & 0xFFFF) catch return RunError.OutOfMemory;
+    // 1789 (packet 4's dump): AAC 0x6E8 also clears Y:[e2], e2 read before the word: its loop empties the
+    // scale factors from 0x13CE before a channel's are read, so a band without data keeps 0 (silicon
+    // has 0 in all 19).  That the 0 is a constant is INFERRED.  Only that word.
+    if (full and wordsEq(bundle, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 }))
+        state.putY(gpa, state.e[2], 0) catch return RunError.OutOfMemory;
     // 1669 (kit 541): AAC 0x145 (d8002819 00004502 0003b000 90000000) leaves e5 = R11 + 5 (0x3010 /
     // 0x11C0 in kit 463's frames), not #5: with R11 twice the slot, the output ring's next ready
     // flag (Y:[5 + 2 slot]).  R11 is read before the word.  Only that word.
@@ -16504,6 +16510,17 @@ test "3801e017 steps R7 down 0x3C and jumps back 4 on p2 (facts 1134, 1135)" {
     state.p[2] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x3801E017, 0x00003D90, 0x61FF2004 });
     try testing.expectEqual(@as(?i32, -4), state.pending_jmp_offset);
+}
+
+test "00000ff9 clears the scale factor Y:[e2] points at before e2 is loaded (fact 1789)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x13CE;
+    try state.putY(testing.allocator, 0x13CE, 0x7D);
+    try state.putY(testing.allocator, 0x7F, 0x55);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 });
+    try testing.expectEqual(@as(u32, 0), state.getY(0x13CE) orelse 0xBAD);
+    try testing.expectEqual(@as(u32, 0x55), state.getY(0x7F) orelse 0xBAD);
 }
 
 test "00000ff9 counts e9 down into p2 and 402c44c7's rop writes e2 (facts 1136, 1137)" {
