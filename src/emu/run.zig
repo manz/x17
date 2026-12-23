@@ -33,14 +33,14 @@ pub fn runLinear(gpa: std.mem.Allocator, state: *State, syllables: []const u32) 
     return runFrom(gpa, state, syllables, 0, 256);
 }
 
-/// The host's two arms (770): pass-1 (+0x984) enters q0; decode (+0x98C) enters at the engine-
-/// order syllable the host wrote to +0x988.
 /// Called with the pc and syllables of a refused bundle that is then skipped.
 pub const UnknownHook = struct {
     ctx: *anyopaque,
     f: *const fn (ctx: *anyopaque, pc: usize, bundle: []const u32) void,
 };
 
+/// The host's two arms (770): pass-1 (+0x984) enters q0; decode (+0x98C) enters at the engine-
+/// order syllable the host wrote to +0x988.
 pub const Arm = union(enum) { pass1, decode: usize };
 
 /// Run a host arm.  After a 0x08 / 0x0D the next arm is abnormal (block 1 never stores; what runs
@@ -63,8 +63,6 @@ pub fn arm(gpa: std.mem.Allocator, state: *State, syllables: []const u32, kind: 
     return runFrom(gpa, state, syllables, entry, max_bundles);
 }
 
-/// runLinear from syllable `start`, with a bundle budget of `max_bundles`
-/// (a codec program runs far past runLinear's 256).
 /// True when runFrom must stop before the bundle at pc `i`; uses up one skipped arrival.
 fn atBreak(state: *State, i: usize) bool {
     if (state.break_after) |n| if (state.bundles_total >= n) return true;
@@ -74,19 +72,9 @@ fn atBreak(state: *State, i: usize) bool {
     return false;
 }
 
+/// runLinear from syllable `start`, with a bundle budget of `max_bundles`
+/// (a codec program runs far past runLinear's 256).
 pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, start: usize, max_bundles: usize) RunError!usize {
-    var i: usize = start;
-    var bundles_run: usize = 0;
-    var shadow: ?u8 = null;
-    // Inside x17.ms 010's shadow a Y store is lost or misaddressed (fact 465): refused.
-    var wedge_shadow = false;
-    // 1618, 1620, 1623, 1625 (kits 477, 480, 482..484, mk89): after a long END the bundles ending within 27
-    // syllables of its last one run, and a taken jump's two delay bundles run even past that (the route's
-    // 00000002 2000a118 .., 00000003 3fe8a119 ..'s second).  Null outside such a shadow.
-    var long_limit: ?usize = null;
-    // The gap since the latest halt-deadline armer (fact 98, 477, 484), null when none ran.
-    var since_armer: ?DeadlineGap = null;
-    const lane0: usize = state.cur_lane;
     // 842: the doubling ends with the run's halt; the next run starts without it.
     defer if (state.halted or state.silent_stop) {
         state.x00_double = false;
@@ -98,44 +86,111 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
     state.stream_starved = false;
     state.cur_prog = syllables;
     state.p_flow +%= 1;
-    var next_seq: usize = start;
-    var pbuf: [8]u32 = undefined;
-    // 1195: under a table, P is q0..0x7FFF through entries 0 and 1; `direct` keeps the plain
-    // slice of the program where they leave fetch alone and nothing rewrote P.
-    const p_len = pLen(state, syllables);
-    const stock = if (state.map) |*t| memmap.pStock(t) else true;
     if (state.map) |*t| if (memmap.pFetch(t, 0) == .stopped) {
         // a = 1 with c = 1 in entry 0 or 1: fetch delivers nothing usable; the pc creeps some
         // 18 syllables on, nothing stores and the run never completes.
         state.silent_stop = true;
         return 0;
     };
-    while (i < p_len) : (bundles_run += 1) {
-        if (bundles_run >= max_bundles) return RunError.RunawayProgram;
+    var run = Run{
+        .gpa = gpa,
+        .state = state,
+        .syllables = syllables,
+        .p_len = pLen(state, syllables),
+        .stock = if (state.map) |*t| memmap.pStock(t) else true,
+        .lane0 = state.cur_lane,
+        .i = start,
+        .next_seq = start,
+    };
+    while (run.i < run.p_len) : (run.bundles += 1) {
+        if (run.bundles >= max_bundles) return RunError.RunawayProgram;
+        const at = run.i;
+        const bundle = try run.fetch() orelse return run.bundles;
+        try run.enter(bundle);
+        try run.execute(bundle);
+        if (try run.stopsWithin()) |n| return n;
+        const yields = try run.track(bundle);
+        run.i = at + bundle.len + state.skip_after - state.skip_back;
+        state.skip_after = 0;
+        state.skip_back = 0;
+        if (run.long_limit != null) {
+            if (try run.inLongShadow(bundle, at)) continue;
+        } else state.shadow_jr = .none;
+        if (run.shadow != null) {
+            if (run.shadowEnds()) return run.bundles + 1;
+            continue;
+        }
+        if (isHaltBundle(bundle)) {
+            if (try run.halt(yields)) return run.bundles + 1;
+            continue;
+        }
+        if (try run.stops()) continue;
+        try run.jumps(at);
+    }
+    return run.bundles;
+}
+
+/// What runFrom carries from one bundle to the next.
+const Run = struct {
+    gpa: std.mem.Allocator,
+    state: *State,
+    syllables: []const u32,
+    p_len: usize,
+    /// 1195: under a table, P is q0..0x7FFF through entries 0 and 1; fetch keeps the plain slice
+    /// of the program where they leave it alone and nothing rewrote P.
+    stock: bool,
+    lane0: usize,
+    /// The next bundle's first syllable, and where straight-line order would have it.
+    i: usize,
+    next_seq: usize,
+    bundles: usize = 0,
+    /// Bundles a stop still lets run, null when none is under way.
+    shadow: ?u8 = null,
+    /// Inside x17.ms 010's shadow a Y store is lost or misaddressed (fact 465): refused.
+    wedge_shadow: bool = false,
+    /// 1618, 1620, 1623, 1625 (kits 477, 480, 482..484, mk89): after a long END the bundles ending within 27
+    /// syllables of its last one run, and a taken jump's two delay bundles run even past that (the route's
+    /// 00000002 2000a118 .., 00000003 3fe8a119 ..'s second).  Null outside such a shadow.
+    long_limit: ?usize = null,
+    /// The gap since the latest halt-deadline armer (fact 98, 477, 484), null when none ran.
+    since_armer: ?DeadlineGap = null,
+    pbuf: [8]u32 = undefined,
+
+    /// The bundle at i, null where fetch has stopped.
+    fn fetch(r: *Run) RunError!?[]const u32 {
+        const state = r.state;
+        const syllables = r.syllables;
+        const i = r.i;
         // 1191c, 1192a, 1193: a taken jump (any break from straight-line order) refills the fetch-ahead
         // window; a jump not taken keeps it.
-        if (i != next_seq) state.p_flow +%= 1;
-        const head = if (stock and i < syllables.len) state.fetch(syllables, i) else try state.syllableAt(syllables, i) orelse break;
+        if (i != r.next_seq) state.p_flow +%= 1;
+        const head = if (r.stock and i < syllables.len) state.fetch(syllables, i) else try state.syllableAt(syllables, i) orelse return null;
         // Each syllable sits in lane (position mod 4) (fact 21).
-        state.cur_lane = @intCast((lane0 + i) & 3);
+        state.cur_lane = @intCast((r.lane0 + i) & 3);
         var len = bundleLen(head) orelse return RunError.UnknownBundleLength;
         // st pairs with a class-001 or (899) class-011 second; other words stay x17's own
         // one-word st, which silicon never runs (899: every st there has a second).
         if (head & 0x1F == 0x0F and head >> 29 == 1 and len == 2) {
-            const second = if (i + 1 < p_len) try state.syllableAt(syllables, i + 1) else null;
+            const second = if (i + 1 < r.p_len) try state.syllableAt(syllables, i + 1) else null;
             if (second == null or !stSecond(second.?)) len = 1;
         }
-        if (i + len > p_len) return RunError.UnknownBundleLength;
-        if (long_limit) |lim| if (i + len > lim and state.jump_delay == 0) return bundles_run;
-        const direct = stock and i + len <= syllables.len and state.p_patches.count() == 0;
+        if (i + len > r.p_len) return RunError.UnknownBundleLength;
+        if (r.long_limit) |lim| if (i + len > lim and state.jump_delay == 0) return null;
+        const direct = r.stock and i + len <= syllables.len and state.p_patches.count() == 0;
         const slice = if (direct) syllables[i .. i + len] else blk: {
-            for (0..len) |k| pbuf[k] = try state.syllableAt(syllables, i + k) orelse return RunError.UnknownBundleLength;
-            break :blk pbuf[0..len];
+            for (0..len) |k| r.pbuf[k] = try state.syllableAt(syllables, i + k) orelse return RunError.UnknownBundleLength;
+            break :blk r.pbuf[0..len];
         };
-        next_seq = i + len;
+        r.next_seq = i + len;
         state.bundle_end = i + len - 1;
-        const pc_at_bundle = i;
         state.pc = i;
+        return slice;
+    }
+
+    /// The runner's own hooks, before the bundle runs.
+    fn enter(r: *Run, slice: []const u32) RunError!void {
+        const state = r.state;
+        const i = r.i;
         if (state.override) |*o| if (o.at == i) {
             if (o.skip == 0) {
                 const ov = o.*;
@@ -152,133 +207,159 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             p[i] += 1;
         };
         if (state.on_bundle) |hk| hk.f(hk.ctx, .before, i, slice);
-        if (wedge_shadow) {
-            var before = state.y_mem.clone(gpa) catch return RunError.OutOfMemory;
-            defer before.deinit(gpa);
-            try executeBundle(gpa, state, slice);
+    }
+
+    fn execute(r: *Run, slice: []const u32) RunError!void {
+        const state = r.state;
+        if (r.wedge_shadow) {
+            var before = state.y_mem.clone(r.gpa) catch return RunError.OutOfMemory;
+            defer before.deinit(r.gpa);
+            try executeBundle(r.gpa, state, slice);
             if (!sameY(&before, &state.y_mem)) {
                 if (!state.resume_after_wait) return RunError.UnknownForm;
-                if (shadow == 1) std.mem.swap(Mem, &before, &state.y_mem);
+                if (r.shadow == 1) std.mem.swap(Mem, &before, &state.y_mem);
             }
         } else {
             // 842: under the x00 selector the x18 class-000 step + store and ystm run twice; a
             // store-out tail (rop, x17.styi) ran once.  Other forms: unmeasured, run once.
             const reps: u8 = if (state.x00_double and doublesUnder842(slice)) 2 else 1;
-            for (0..reps) |_| executeBundle(gpa, state, slice) catch |e| {
+            for (0..reps) |_| executeBundle(r.gpa, state, slice) catch |e| {
                 const hook = state.on_unknown orelse return e;
                 if (e != RunError.UnknownForm) return e;
-                hook.f(hook.ctx, i, slice);
+                hook.f(hook.ctx, r.i, slice);
                 break;
             };
         }
-        if (state.on_bundle) |hk| hk.f(hk.ctx, .after, i, slice);
+        if (state.on_bundle) |hk| hk.f(hk.ctx, .after, r.i, slice);
         if (state.sat_now) {
             state.sat_now = false;
-            if (state.on_sat) |hk| hk.f(hk.ctx, i, slice);
+            if (state.on_sat) |hk| hk.f(hk.ctx, r.i, slice);
         }
+    }
+
+    /// The bundle count when the run ends inside this bundle: a read without bytes, a store that stops.
+    fn stopsWithin(r: *const Run) RunError!?usize {
+        const state = r.state;
         if (state.stream_starved) {
             // 784: the read waits for the next packet and nothing in its bundle ran; the
             // caller queues bytes and resumes with runFrom at state.pc.  Inside a jump's delay
             // or a stop's shadow unmeasured.
-            if (state.jump_delay > 0 or state.pending_jmp_offset != null or shadow != null) return RunError.UnknownForm;
-            return bundles_run;
+            if (state.jump_delay > 0 or state.pending_jmp_offset != null or r.shadow != null) return RunError.UnknownForm;
+            return r.bundles;
         }
         if (state.stop_now) {
             // 667: the store lands and the engine never reaches the next bundle; inside a
             // jump's delay or a stop's shadow unmeasured.
             state.stop_now = false;
-            if (state.jump_delay > 0 or state.pending_jmp_offset != null or shadow != null) return RunError.UnknownForm;
+            if (state.jump_delay > 0 or state.pending_jmp_offset != null or r.shadow != null) return RunError.UnknownForm;
             state.silent_stop = true;
-            return bundles_run + 1;
+            return r.bundles + 1;
         }
+        return null;
+    }
+
+    /// What later bundles and the halt deadline need of this one; true for a halt that yields.
+    fn track(r: *Run, slice: []const u32) RunError!bool {
+        const state = r.state;
         updateE0(state, slice);
         state.e11_dec_run = if (isE11Counter(slice)) state.e11_dec_run +| 1 else 0;
         state.since_st_wr = if (isStWr(slice)) 0 else state.since_st_wr +| 1;
         var yields = false;
-        if (shadow == null) {
+        if (r.shadow == null) {
             if (isHaltBundle(slice)) {
-                if (since_armer) |g| {
+                if (r.since_armer) |g| {
                     if (!g.completes()) return RunError.HaltDeadline;
                     // 1196: any halt inside an armed deadline is a yield.
                     yields = true;
                 }
             } else if (state.arm_now) {
                 state.arm_now = false;
-                since_armer = .{ .limit = 7 };
+                r.since_armer = .{ .limit = 7 };
             } else if (deadlineLimit(slice)) |limit| {
-                since_armer = .{ .limit = limit };
-            } else if (since_armer) |*g| g.words += slice.len;
+                r.since_armer = .{ .limit = limit };
+            } else if (r.since_armer) |*g| g.words += slice.len;
         }
-        i = i + len + state.skip_after - state.skip_back;
-        state.skip_after = 0;
-        state.skip_back = 0;
-        if (long_limit != null) {
-            // 1623 (kit 483): inside the shadow a not-taken x03 jr cancels the stop and the
-            // program runs on; a taken one runs its two delay bundles and resumes 24 syllables
-            // past its target (q + off + 24; -14 and -6 measured), fetch still bounded.
-            const jr = state.shadow_jr;
-            state.shadow_jr = .none;
-            if (jr == .not_taken) {
-                long_limit = null;
-                state.halted = false;
-            } else if (jr == .taken) {
-                // 1624 (kits 482, 483 against pkt_k1 / mk89): fetch has stopped at the limit and
-                // a 24-syllable ring holds [limit - 24, limit); a target still in it is jumped to,
-                // an older one lands on its slot's newer occupant, target + 24.
-                if (state.pending_jmp_offset) |*off| {
-                    const t: i64 = @as(i64, @intCast(pc_at_bundle)) + off.*;
-                    if (t < @as(i64, @intCast(long_limit.?)) - 24) off.* += 24;
-                }
+        return yields;
+    }
+
+    /// After a long END; true when the bundle was itself one.
+    fn inLongShadow(r: *Run, slice: []const u32, at: usize) RunError!bool {
+        const state = r.state;
+        // 1623 (kit 483): inside the shadow a not-taken x03 jr cancels the stop and the
+        // program runs on; a taken one runs its two delay bundles and resumes 24 syllables
+        // past its target (q + off + 24; -14 and -6 measured), fetch still bounded.
+        const jr = state.shadow_jr;
+        state.shadow_jr = .none;
+        if (jr == .not_taken) {
+            r.long_limit = null;
+            state.halted = false;
+        } else if (jr == .taken) {
+            // 1624 (kits 482, 483 against pkt_k1 / mk89): fetch has stopped at the limit and
+            // a 24-syllable ring holds [limit - 24, limit); a target still in it is jumped to,
+            // an older one lands on its slot's newer occupant, target + 24.
+            if (state.pending_jmp_offset) |*off| {
+                const t: i64 = @as(i64, @intCast(at)) + off.*;
+                if (t < @as(i64, @intCast(r.long_limit.?)) - 24) off.* += 24;
             }
-            if (state.end_pending and state.end_long) {
-                // 1620 (kit 480): a nested long END bounds fetch at 24 past its own end.
-                state.end_pending = false;
-                state.end_long = false;
-                if (long_limit != null) long_limit = i + 24 else {
-                    state.halted = true;
-                    long_limit = i + 27;
-                }
-                continue;
-            }
-            if (isHaltBundle(slice) or state.end_pending or state.stop_pending or state.wedge_pending) {
-                if (long_limit != null) return RunError.UnknownForm;
-            }
-        } else state.shadow_jr = .none;
-        // The stop has a shadow (fact 72): an ldi and a st + wr after it
-        // still run and the next pair does not; two bundles, exact count OPEN.
-        if (shadow) |*n| {
-            if (n.* == 0 and wedge_shadow and state.resume_after_wait) {
-                wedge_shadow = false;
-                shadow = null;
-                continue;
-            }
-            if (n.* == 0) return bundles_run + 1;
-            n.* -= 1;
-            continue;
         }
-        if (isHaltBundle(slice)) {
-            // 1196: a second halt 0 or 1 syllables after this one (an older program's, left in
-            // P) keeps completion from rising: the engine goes back to q0 / q1 and runs on.
-            if (state.jump_delay == 0 and (haltAt(state, syllables, i) or haltAt(state, syllables, i + 1))) {
-                state.silent_stop = true;
-                return bundles_run + 1;
+        if (state.end_pending and state.end_long) {
+            // 1620 (kit 480): a nested long END bounds fetch at 24 past its own end.
+            state.end_pending = false;
+            state.end_long = false;
+            if (r.long_limit != null) r.long_limit = r.i + 24 else {
+                state.halted = true;
+                r.long_limit = r.i + 27;
             }
-            state.halted = true;
-            // 1196: after a yield the next +0x98C arm resumes here; after a plain halt, at the entry.
-            state.yield_at = if (yields and state.jump_delay == 0) i else null;
-            if (state.jump_delay > 0) {
-                // A halt in a taken jump's delay slot (681): the target bundle runs once, then
-                // the engine stops.  Measured with the halt in slot 1 (nothing after it) and
-                // with nop + halt; a working bundle in slot 2 after a slot-1 halt is unmeasured.
-                if (state.jump_delay == 2 and i < p_len and (try state.syllableAt(syllables, i) orelse 0x40000005) != 0x40000005) return RunError.UnknownForm;
-                i = state.jump_target;
-                state.jump_delay = 0;
-                shadow = 0;
-                continue;
-            }
-            shadow = 1;
-            continue;
+            return true;
         }
+        if (isHaltBundle(slice) or state.end_pending or state.stop_pending or state.wedge_pending) {
+            if (r.long_limit != null) return RunError.UnknownForm;
+        }
+        return false;
+    }
+
+    /// The stop has a shadow (fact 72): an ldi and a st + wr after it still run and the next pair does
+    /// not; two bundles, exact count OPEN.  True when it is over and the run with it.
+    fn shadowEnds(r: *Run) bool {
+        if (r.shadow.? > 0) {
+            r.shadow.? -= 1;
+            return false;
+        }
+        if (!r.wedge_shadow or !r.state.resume_after_wait) return true;
+        r.wedge_shadow = false;
+        r.shadow = null;
+        return false;
+    }
+
+    /// A halt; true when completion never rises and the run ends here.
+    fn halt(r: *Run, yields: bool) RunError!bool {
+        const state = r.state;
+        // 1196: a second halt 0 or 1 syllables after this one (an older program's, left in
+        // P) keeps completion from rising: the engine goes back to q0 / q1 and runs on.
+        if (state.jump_delay == 0 and (haltAt(state, r.syllables, r.i) or haltAt(state, r.syllables, r.i + 1))) {
+            state.silent_stop = true;
+            return true;
+        }
+        state.halted = true;
+        // 1196: after a yield the next +0x98C arm resumes here; after a plain halt, at the entry.
+        state.yield_at = if (yields and state.jump_delay == 0) r.i else null;
+        if (state.jump_delay > 0) {
+            // A halt in a taken jump's delay slot (681): the target bundle runs once, then
+            // the engine stops.  Measured with the halt in slot 1 (nothing after it) and
+            // with nop + halt; a working bundle in slot 2 after a slot-1 halt is unmeasured.
+            if (state.jump_delay == 2 and r.i < r.p_len and (try state.syllableAt(r.syllables, r.i) orelse 0x40000005) != 0x40000005) return RunError.UnknownForm;
+            r.i = state.jump_target;
+            state.jump_delay = 0;
+            r.shadow = 0;
+            return false;
+        }
+        r.shadow = 1;
+        return false;
+    }
+
+    /// The other stops an x17 issues; true when one did.
+    fn stops(r: *Run) RunError!bool {
+        const state = r.state;
         if (state.end_pending) {
             // 759: like a halt, two delay slots then the stop; inside a jump's delay unmeasured.
             state.end_pending = false;
@@ -286,98 +367,114 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
             state.halted = true;
             if (state.end_long) {
                 state.end_long = false;
-                long_limit = i + 27;
-                continue;
+                r.long_limit = r.i + 27;
+                return true;
             }
-            shadow = 1;
-            continue;
+            r.shadow = 1;
+            return true;
         }
         if (state.wedge_pending) {
             // S1[22:20] = 010: two more bundles, then a stop no poll sees (fact 457, 465).
             state.wedge_pending = false;
-            wedge_shadow = true;
-            shadow = 1;
-            continue;
+            r.wedge_shadow = true;
+            r.shadow = 1;
+            return true;
         }
         if (state.stop_pending) {
             // x17e's stop: one more bundle runs, the next does not (fact 448).
             state.stop_pending = false;
             state.halted = true;
-            shadow = 0;
-            continue;
+            r.shadow = 0;
+            return true;
         }
-        // Resolve a pending jmp/br/bcc issued by this bundle.  Target is syllable offset relative to the jump
-        // bundle's own start.  TWO delay-slot bundles run before the jump fires (fact 94).  1533 (mk383,
-        // ck17): a jump issued in another's delay slot leaves that one live.  00004000 00340000 .. / c0000003
-        // 20180001 .. / c0000003 20000001 .. each jump to c0000003 20000001 .. from the slot of the one
-        // before, so c0000003 20000001 .. repeats alone and its slot words 20f4a070 406e0000 / 6a000019
-        // 00070816 .. run once, at the exit; entered at c0000003 20000001 .. (no jump in flight) both slots
-        // run every pass (675, 680).
-        if (state.pending_jmp_offset) |off| {
-            const target_i64: i64 = @as(i64, @intCast(pc_at_bundle)) + off;
-            // A target past the program only matters if the jump fires (948: a halt in the
-            // delay slots stops first); it is checked there.
-            if (target_i64 < 0) return RunError.UnknownBundleLength;
-            const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
-            state.jump_one_slot = false;
-            state.pending_jmp_offset = null;
-            // 1591 (kits 446, 447, retracting 1537's cancel): a jump issued in another's first or second slot
-            // queues, br and x16 alike: the first fires after its own two slots, the second after its own
-            // (ck21's 4c021626 / 00400030 26380000 repeat 4c021626 / 00400010 26380000 but for one immediate,
-            // which 1537 read as a cancel).
-            if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.call_pending_moves) {
-                // The live jumps age by this bundle; the new one queues behind them.
-                if (state.jump2_delay > 0) state.jump2_delay -= 1;
-                state.jump_delay -= 1;
-                if (state.jump_delay == 0) {
-                    if (state.jump_target > p_len) return RunError.UnknownBundleLength;
-                    i = state.jump_target;
-                    state.jump_target = state.jump2_target;
-                    state.jump_delay = state.jump2_delay;
-                    state.jump2_delay = 0;
-                }
-                if (state.jump_delay == 0) {
-                    state.jump_target = @intCast(target_i64);
-                    state.jump_delay = new_delay;
-                } else if (state.jump2_delay == 0) {
-                    state.jump2_target = @intCast(target_i64);
-                    state.jump2_delay = new_delay;
-                } else return RunError.UnknownForm;
-            } else {
-                state.jump_target = @intCast(target_i64);
-                state.jump_delay = new_delay;
-                if (state.jump_no_slot) {
-                    state.jump_no_slot = false;
-                    state.jump_delay = 0;
-                    if (state.jump_target > p_len) return RunError.UnknownBundleLength;
-                    i = state.jump_target;
-                }
-            }
-        } else if (state.jump_delay > 0) {
-            if (state.jump2_delay > 0) state.jump2_delay -= 1;
-            state.jump_delay -= 1;
-            if (state.jump_delay == 0) {
-                if (state.call_pending) {
-                    state.link = i;
-                    state.call_pending = false;
-                }
-                // 1202: a call or a return moves A26..A30.
-                if (state.call_pending_moves) {
-                    state.a_undef |= State.a_call_moved;
-                    state.call_pending_moves = false;
-                }
-                if (state.jump_target > p_len) return RunError.UnknownBundleLength;
-                i = state.jump_target;
-                if (state.jump2_delay > 0) {
-                    state.jump_target = state.jump2_target;
-                    state.jump_delay = state.jump2_delay;
-                    state.jump2_delay = 0;
-                }
-            }
+        return false;
+    }
+
+    /// Resolve a pending jmp/br/bcc issued by this bundle.  Target is syllable offset relative to the jump
+    /// bundle's own start.  TWO delay-slot bundles run before the jump fires (fact 94).  1533 (mk383,
+    /// ck17): a jump issued in another's delay slot leaves that one live.  00004000 00340000 .. / c0000003
+    /// 20180001 .. / c0000003 20000001 .. each jump to c0000003 20000001 .. from the slot of the one
+    /// before, so c0000003 20000001 .. repeats alone and its slot words 20f4a070 406e0000 / 6a000019
+    /// 00070816 .. run once, at the exit; entered at c0000003 20000001 .. (no jump in flight) both slots
+    /// run every pass (675, 680).
+    fn jumps(r: *Run, at: usize) RunError!void {
+        const state = r.state;
+        const off = state.pending_jmp_offset orelse {
+            if (state.jump_delay > 0) try r.age();
+            return;
+        };
+        const target_i64: i64 = @as(i64, @intCast(at)) + off;
+        // A target past the program only matters if the jump fires (948: a halt in the
+        // delay slots stops first); it is checked there.
+        if (target_i64 < 0) return RunError.UnknownBundleLength;
+        const target: usize = @intCast(target_i64);
+        const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
+        state.jump_one_slot = false;
+        state.pending_jmp_offset = null;
+        if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.call_pending_moves)
+            return r.queue(target, new_delay);
+        state.jump_target = target;
+        state.jump_delay = new_delay;
+        if (state.jump_no_slot) {
+            state.jump_no_slot = false;
+            state.jump_delay = 0;
+            try r.land();
         }
     }
-    return bundles_run;
-}
+
+    /// 1591 (kits 446, 447, retracting 1537's cancel): a jump issued in another's first or second slot
+    /// queues, br and x16 alike: the first fires after its own two slots, the second after its own
+    /// (ck21's 4c021626 / 00400030 26380000 repeat 4c021626 / 00400010 26380000 but for one immediate,
+    /// which 1537 read as a cancel).
+    fn queue(r: *Run, target: usize, delay: u8) RunError!void {
+        const state = r.state;
+        // The live jumps age by this bundle; the new one queues behind them.
+        if (state.jump2_delay > 0) state.jump2_delay -= 1;
+        state.jump_delay -= 1;
+        if (state.jump_delay == 0) {
+            try r.land();
+            state.jump_target = state.jump2_target;
+            state.jump_delay = state.jump2_delay;
+            state.jump2_delay = 0;
+        }
+        if (state.jump_delay == 0) {
+            state.jump_target = target;
+            state.jump_delay = delay;
+        } else if (state.jump2_delay == 0) {
+            state.jump2_target = target;
+            state.jump2_delay = delay;
+        } else return RunError.UnknownForm;
+    }
+
+    /// One delay bundle of the live jumps has run; the first may fire.
+    fn age(r: *Run) RunError!void {
+        const state = r.state;
+        if (state.jump2_delay > 0) state.jump2_delay -= 1;
+        state.jump_delay -= 1;
+        if (state.jump_delay > 0) return;
+        if (state.call_pending) {
+            state.link = r.i;
+            state.call_pending = false;
+        }
+        // 1202: a call or a return moves A26..A30.
+        if (state.call_pending_moves) {
+            state.a_undef |= State.a_call_moved;
+            state.call_pending_moves = false;
+        }
+        try r.land();
+        if (state.jump2_delay > 0) {
+            state.jump_target = state.jump2_target;
+            state.jump_delay = state.jump2_delay;
+            state.jump2_delay = 0;
+        }
+    }
+
+    /// The run goes on at the live jump's target.
+    fn land(r: *Run) RunError!void {
+        if (r.state.jump_target > r.p_len) return RunError.UnknownBundleLength;
+        r.i = r.state.jump_target;
+    }
+};
 
 /// Syllables a run can reach: the program's, or under a table all of P (fact 1195).
 fn pLen(state: *const State, syllables: []const u32) usize {
@@ -388,10 +485,6 @@ pub fn bundleLen(head: u32) ?u8 {
     return isa.bundleLen(head);
 }
 
-/// e0 is no register (fact 65, 466, 468, 470): after ldi, lde e0, a 0x05 alu/movb (the
-/// nop included), a pc14 pair loading an immediate and the st pair it is that word's [20:5];
-/// an x19alu and an lde e<k != 0> leave it. No general rule is known: after anything else e0
-/// is unknown, and a Y address read through it is refused.
 /// 1320: the bundles that count e11 down ahead of the repeating x18.
 fn isE11Counter(b: []const u32) bool {
     if (b.len == 2) return b[0] == 0x00400010 and b[1] == 0xA0076560;
@@ -399,6 +492,10 @@ fn isE11Counter(b: []const u32) bool {
         (b[2] == 0x004180EE or b[2] == 0x002180EE or b[2] == 0x000180EE);
 }
 
+/// e0 is no register (fact 65, 466, 468, 470): after ldi, lde e0, a 0x05 alu/movb (the
+/// nop included), a pc14 pair loading an immediate and the st pair it is that word's [20:5];
+/// an x19alu and an lde e<k != 0> leave it. No general rule is known: after anything else e0
+/// is unknown, and a Y address read through it is refused.
 fn updateE0(state: *State, b: []const u32) void {
     const h = b[0];
     const low5 = h & 0x1F;
