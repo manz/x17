@@ -8,6 +8,8 @@ DSP core: its PrimeCell ID reads designer ARM, part 0x902, which OpenOCD's part
 table names OptimoDE DESS, ARM's configurable VLIW data engine.  I couldn't find its ISA
 documented anywhere.  The encodings were worked out from the programs in the iPod's firmware and
 from probe programs run on the real chip (docs/sm1/handbook.md).
+Rockbox calls the block sm1; Apple's iPhone drivers call it AMC.
+
 `src/isa.toml` is the one source of truth:
 
 - **Assembler** (`x17 asm`, `x17 image`): reads x17 source (`.sm`) and emits
@@ -126,8 +128,8 @@ fair game to rename.
 
 ## Used by
 
-- [sosumi](https://github.com/manz/sosumi): AAC, MP3, ALAC and mono Opus decoders written in
-  x17 assembly from the public specs and permissively licensed decoders, built and checked with `x17 image` and `x17 play`.
+- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3, ALAC and mono Opus decoders
+  written in x17 assembly, from the public specs and permissively licensed decoders, built and checked with `x17 image` and `x17 play`.
 
 ## Origin
 
