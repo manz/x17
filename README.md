@@ -5,15 +5,22 @@ Part of [chikuma](https://chikuma.ringum.net/).
 Assembler, emulator and test rig for **sm1**, the audio decode engine in the
 iPod Classic 6G's Samsung S5L8702 SoC.  sm1 is an ARM-licensed block, not a Samsung
 DSP core: its PrimeCell ID reads designer ARM, part 0x902, which OpenOCD's part
-table names OptimoDE DESS, ARM's configurable VLIW data engine.  Its ISA is not public; every
-encoding here comes from probe programs run on silicon (docs/sm1/handbook.md).
+table names OptimoDE DESS, ARM's configurable VLIW data engine.
+
+The closest public document I found is ARM's patent on AudioDE, an audio engine derived from
+OptimoDE ([US 7,920,584](https://patents.google.com/patent/US7920584B2/en)).  It's more a map of
+the blocks and what they can do: I found no instruction encodings in it or anywhere else.  The
+encodings here were worked out from the programs in the iPod's firmware and from probe programs
+run on the real chip (docs/sm1/handbook.md).
+Rockbox calls the block sm1; the iPhone's drivers call it AMC.
+
 `src/isa.toml` is the one source of truth:
 
 - **Assembler** (`x17 asm`, `x17 image`): reads x17 source (`.sm`) and emits
   an image of init passes, the decoder and its host data.  isa.toml is
   embedded at compile time; a malformed table fails the build.
-- **Emulator** (`x17 run`, `x17 play`): checked byte-exact against
-  silicon probe runs, and run over a packet stream through a model of the host.
+- **Emulator** (`x17 run`, `x17 play`): checked against the values
+  read back from silicon probe runs, and run over a packet stream through a model of the host.
 - **Test rig**: codec repos run their images through `x17 play` in CI and diff
   the PCM against a reference decode.
 
@@ -59,8 +66,8 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
 - `x17 image`: init passes, the decoder at row 0x40, per-pass X/Y data and
   the parameter block, written as one image file plus a JSON debug sidecar
   (ASSEMBLY.md, Placement and layout).
-- `x17 run`: the emulator over every silicon-measured form; 298 own probe
-  programs are gated byte-exact in `src/silicon_gates.zig`.
+- `x17 run`: the emulator; `src/silicon_gates.zig` checks it against 383 probe
+  programs of our own, by the values read back from the chip.
 - `x17 play IMAGE.x17i -p PACKETS -o OUT.pcm`: runs an image as the host does,
   init passes at q0 then each packet through `src/host.zig` from q256, and
   writes the drained s16 PCM. Packets are a u32 LE length plus bytes, repeated.
@@ -106,8 +113,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
 ## Mnemonics
 
 Every opcode and sub-form name in this repo is **reverse-engineered**,
-not vendored.  Samsung ships no datasheet for sm1; we coined the names
-while bit-sweeping silicon with probe programs of our own.
+not vendored.  I couldn't find a datasheet for sm1, so the names are ours.
 
 Two patterns:
 
@@ -120,17 +126,17 @@ Two patterns:
 - **Opcode-derived**: `x17` and `x19` from their low5 values (0x17,
   0x19), because each one is a family of VLIWs rather than one op.
 
-Every form row in `src/isa.toml` cites the fact number (`fact N`) of the
-silicon measurement it was recovered from.  If a Samsung datasheet ever surfaces, mnemonics are
+Every form row in `src/isa.toml` cites the number (`fact N`) of the lab-notebook
+fact behind it.  If a Samsung datasheet ever surfaces, mnemonics are
 fair game to rename.
 
 ## Used by
 
-- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3 and ALAC decoders written in
-  x17 assembly, built and checked with `x17 image` and `x17 play`.
+- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3, ALAC and mono Opus decoders
+  written in x17 assembly, from the public specs and permissively licensed decoders, built and checked with `x17 image` and `x17 play`.
 
 ## Origin
 
-The ISA is measured on silicon with probe programs of our own; the numbered
-facts behind each rule are kept in a private lab notebook.  The emulator
+The ISA was worked out from the programs in the firmware, then checked with probe programs
+of our own on the real chip; the numbered facts are kept in a private lab notebook.  The emulator
 started as a port of a Python model of the same facts.
