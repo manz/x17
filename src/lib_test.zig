@@ -10838,7 +10838,7 @@ test "AAC 0xAA8's ptst compares s3, not s0 (1745)" {
     }
 }
 
-test "AAC's count words set p5 on the stepped count > 0; bcc #0 falls through (1744)" {
+test "AAC's count words set p5 on the stepped count > 0; a bcc with h[31:30] = 2 and offset 0 jumps 2 on (1744, 1833)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2 }, [_]u8{ 0, 0, 1 }) |n, p5| {
         var state = emu.State{};
@@ -10848,7 +10848,7 @@ test "AAC's count words set p5 on the stepped count > 0; bcc #0 falls through (1
         try testing.expectEqual(p5, state.p[5]);
         state.p[5] = 1;
         try emu.executeBundle(gpa, &state, &.{ 0x990301F0, 0x00028000 });
-        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+        try testing.expectEqual(@as(?i32, 2), state.pending_jmp_offset);
     }
 }
 
@@ -11982,7 +11982,7 @@ test "16604014 72182cb0 writes s3 <- 0x200 and p11 <- (-s3 even) (1275)" {
     }
 }
 
-test "a bcc whose first delay slot is 4 syllables lands 2 further (1278)" {
+test "a bcc's h[31:30] is the low part of its offset (1833, mk29)" {
     const gpa = testing.allocator;
     for ([_]struct { head: u32, want: u32 }{ .{ .head = 0xCA0101D0, .want = 25 }, .{ .head = 0x8A0101D0, .want = 26 } }) |c| {
         // 16 one-syllable s10 += s13, the bcc (p10, -3), x18.pclr p10 and a nop, then a halt.

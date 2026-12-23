@@ -432,9 +432,10 @@ unknown.
   The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
   field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
   earlier runs change, not p1..p15 (§578).
-- **bcc's target and wide slots (§1278).** bcc lands at q + 4·off (+1 with head bit 30), plus
-  the first delay slot's excess over two syllables: a 4-syllable first slot moves it on by 2.
-  1- and 2-syllable slots move nothing.
+- **bcc's target (§1833).** bcc lands at q + 4·S[8:0] + head[31:30], S[8:0] signed: the head's top
+  two bits are the low part of a syllable offset. The size of the delay slots does not matter
+  (§1278's wide-slot rule was head bit 31). The assembler writes 0 there, so its targets are a
+  multiple of 4 away.
 - **x16 jump predicate (§1279, §1294).** The x16 class-000 jump reads p<S1[27:24]>, or
   p<S1[6:3]> when that field is 0; p0 always. S1[8:5] is not it (§917 retracted).
 - **x16 class-100 jump predicate (§1551).** It reads p<S1[6:3]>, not S1[21:18]: a word with
@@ -444,9 +445,12 @@ unknown.
 - **x19 jumps (§1823).** 20000019 49e803a9 00000000 e4000001 steps e2 back by R4 and also jumps, on p5
   alone of p1 to p15, q + 0x127A after two delay slots. The offset's and the predicate's fields
   are open, so an x19 that looks like plain arithmetic may still branch.
-- **An x10 jump to itself (§1818).** 00018410 00020000 has offset 0 and jumps to its own q while p4 is set,
-  its two delay slots being the loop's body; each pass also reads one stream bit into s3. Offset 0
-  in 990301f0 00028000 falls through instead (§1744); the field that separates them is open.
+- **A bcc to itself (§1818, §1833).** With the whole offset 0, as in 00018410 00020000, a bcc jumps to its
+  own q while its p is set, its two delay slots being the loop's body. That word also reads one
+  stream bit into s3 each pass: its head is an ALU word (§846), here the stream read (§1729).
+- **Two chained bccs (§1533, §1833).** A bcc to the next bundle, then the loop's body, then a bcc back to
+  that body: the first jump is still in flight at the second, so the body repeats alone and the
+  bundles after the second bcc run once, at the exit.
 - **Counted back-jumps (§1283, §1007).** An x17 with S2[31:24] = 0x61 jumps to
   q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, beside its other slots, and runs on
   under p1 (no stop, §968). Loops are built by putting a counter that writes the jump's p in

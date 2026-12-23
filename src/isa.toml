@@ -154,7 +154,7 @@ name = "bcc"
 mask = "0x0000001F"
 value = "0x00000010"
 evidence = "MEASURED"
-ref = "fact 111 pass 137: with a class-000 second S: branch if p<S[18:15]> (p0 always) to q + 4 * sext(S[8:0]) after two delay slots counted in instructions (a two-word slot still leaves the next instruction in the second slot); S[8:0] = 1 falls through, 0 loops on itself; S[14] = 1 wedges; head bit 30 adds 1 to the target (1078); s<head[18:15]> and s<1 << b> for S[9 + b] are written with a value OPEN (head[22:19] reads as an immediate in one context).  own-bcc-back, own-bcc-fwd"
+ref = "fact 111 pass 137: with a class-000 second S: branch if p<S[18:15]> (p0 always) to q + 4 * sext(S[8:0]) + head[31:30] (1833) after two delay slots counted in instructions (a two-word slot still leaves the next instruction in the second slot); S[8:0] = 1 falls through, 0 loops on itself; S[14] = 1 wedges; s<head[18:15]> and s<1 << b> for S[9 + b] are written with a value OPEN (head[22:19] reads as an immediate in one context).  own-bcc-back, own-bcc-fwd"
 
 [[form]]
 name = "ystm"
