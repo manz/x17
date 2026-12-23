@@ -1,11 +1,11 @@
-"""Three-hundred-and-thirty-eighth round: where AAC 0xEA0 and 0xEA6 jump.
+"""Three-hundred-and-thirty-eighth round: where 10808017 20000000 .. and 00000017 96330060 .. jump.
 
-Kit 337: 0xEA0 (10808017 20000000 417e4611) jumps on p9, 0xEA6 (00000017 96330060 41794408) on
-!p4; both targets missed mk332's 0x500 .. 0xEA6 window.  Wider windows, s9 += 1 per slide
+Kit 337: 10808017 20000000 417e4611 jumps on p9, 00000017 96330060 41794408 on
+!p4; both targets missed mk332's a run of words .. window.  Wider windows, s9 += 1 per slide
 bundle up to END, then out s9 = END - target (0xFFFF on fall-through):
   f_Q       forward: the word at q 0x100, slide 0x200 .. 0x3F00.
   b_Q       backward: the word at q 0x3E00, slide 0x180 .. 0x3D00 (then a jmp to END's out).
-  c_cb3     control: 1484's 0xCB3 (80000019 28cc020e 000d0000 fa000001, + 0xA33 on p1) in f's
+  c_cb3     control: 1484's 80000019 28cc020e .. (80000019 28cc020e 000d0000 fa000001, + 0xA33 on p1) in f's
             frame, so s9 should read 0x3F00 - 0xA33 - 0x100 = 0x33CD.
   c_back    control: 1124's 00000019 c5d80000 84040003 a2000038 (q - 0xE8A always) in b's
             frame: s9 = 0x3D00 - (0x3E00 - 0xE8A) = 0xD8A.
@@ -20,9 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-WORDS = {0xEA0: ([0x10808017, 0x20000000, 0x417E4611], (9,)),
-         0xEA6: ([0x00000017, 0x96330060, 0x41794408], ()),
-         0xCB3: ([0x80000019, 0x28CC020E, 0x000D0000, 0xFA000001], (1,)),
+WORDS = {0x1080801720000000: ([0x10808017, 0x20000000, 0x417E4611], (9,)),
+         0x0000001796330060: ([0x00000017, 0x96330060, 0x41794408], ()),
+         0x8000001928CC020E: ([0x80000019, 0x28CC020E, 0x000D0000, 0xFA000001], (1,)),
          0xE8A: ([0x00000019, 0xC5D80000, 0x84040003, 0xA2000038], ())}
 END = 0x3F00
 SLIDE = K.asm("alu s9, s9, s13, #14")
@@ -64,10 +64,10 @@ def backward(word, ps, at=0x3E00, lo=0x180, hi=0x3D00):
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = []
-    for q in (0xEA0, 0xEA6):
+    for q in (0x1080801720000000, 0x0000001796330060):
         word, ps = WORDS[q]
         files += [("f_%x" % q, forward(word, ps)), ("b_%x" % q, backward(word, ps))]
-    files.append(("c_cb3", forward(*WORDS[0xCB3])))
+    files.append(("c_cb3", forward(*WORDS[0x8000001928CC020E])))
     files.append(("c_back", backward(*WORDS[0xE8A])))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

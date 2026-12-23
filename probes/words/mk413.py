@@ -1,9 +1,9 @@
-"""Four-hundred-and-thirteenth round: AAC 0xF07 .. 0xF16, the stretch before 0xF18.
+"""Four-hundred-and-thirteenth round: a run of words, the stretch before 00000018 46a40004 ...
 
-ck38 put silicon's state at 0xF16 off x17's in R2, e13, A10 and p6 / p7 / p8; kit 365 showed 0xF07
+ck38 put silicon's state at 2bad8cd2 30580000 off x17's in R2, e13, A10 and p6 / p7 / p8; kit 365 showed 00000002 0002a010 ..
 stepping e8 (1565).  Three parts, census.py's _a frame:
   QQQQ_S_P   each word alone, gen.py (A) / shifted (B) seeds, p all P (kit 411's layout)
-  seq_S_P    0xF07 .. 0xF13 run in order (0xF14's branch left out), same seeds and p
+  seq_S_P    00000002 0002a010 .. .. 0xF13 run in order (80146470 40171012's branch left out), same seeds and p
   ld_QQQQ_R  kit 412's X / Y presets (e = A = 0x100k, R_k = R), p all 0
   pb_QQQQ_B  gen.py seeds, p_k = bit B of k (k = 1 .. 15)
 Read 292 bytes.  Wipe first.
@@ -21,16 +21,16 @@ import mk411  # noqa: E402
 import mk412  # noqa: E402
 
 WORDS = [
-    (0xF07, [0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800]),
-    (0xF0D, [0x000254D3, 0x23000D00]),
+    (0x000000020002A010, [0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800]),
+    (0x000254D323000D00, [0x000254D3, 0x23000D00]),
     (0xF0F, [0x4C6E2087]),
     (0xF10, [0x00027553, 0x244C2500]),
     (0xF12, [0x402C4447]),
     (0xF13, [0x80153A4B]),
-    (0xF16, [0x2BAD8CD2, 0x30580000]),
+    (0x2BAD8CD230580000, [0x2BAD8CD2, 0x30580000]),
 ]
 W = dict(WORDS)
-SEQ = [w for q, ws in WORDS if q != 0xF16 for w in ws]
+SEQ = [w for q, ws in WORDS if q != 0x2BAD8CD230580000 for w in ws]
 
 
 def main(out):
@@ -40,10 +40,10 @@ def main(out):
         for s in "AB":
             for p in (0, 1):
                 rows.append(("%s_%s_%d" % (name, s, p), mk411.kit(words, s == "B", p)))
-    for q in (0xF07, 0xF10, 0xF13, 0xF16):
+    for q in (0x000000020002A010, 0xF10, 0xF13, 0x2BAD8CD230580000):
         for r in (0, 0x100):
             rows.append(("ld_%04x_%x" % (q, r), mk412.ld(W[q], r)))
-    for q in (0xF07, 0xF10, 0xF16):
+    for q in (0x000000020002A010, 0xF10, 0x2BAD8CD230580000):
         for b in range(4):
             rows.append(("pb_%04x_%d" % (q, b), mk412.pb(W[q], b)))
     with open(os.path.join(out, "INDEX"), "w") as f:

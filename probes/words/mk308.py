@@ -1,7 +1,7 @@
-"""Three-hundred-and-eighth round: 0x4B7's 6040d9eb predicate, one p at a time.
+"""Three-hundred-and-eighth round: 6040d9eb predicate, one p at a time.
 
-Kit 307: 0xB7F's 618000eb jumps when p8 is clear.  6040d9eb (0x4B7) is the same form with other
-high bits ([31:21] 0x302 against 0x30C), so its p may differ.  p all clear except one, 6040d9eb
+Kit 307: 618000eb jumps when p8 is clear.  6040d9eb is the same form with other
+high bits ([31:21] 0x302 against 4a810325), so its p may differ.  p all clear except one, 6040d9eb
 in kit 216's frame; +0x6CF leaves the frame, so a timeout = taken.  Read 276 bytes.
   only_pK   K = 2, 3, 4, 8, 10, 12, 13, 14
 

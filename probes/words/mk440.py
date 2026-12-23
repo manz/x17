@@ -1,9 +1,9 @@
-"""Four-hundred-and-fortieth round: the predicate of AAC 0x10EF's jump.
+"""Four-hundred-and-fortieth round: the predicate of 609e4004 0044053a ..'s jump.
 
-ck48: silicon never reaches 0x10F5 .. 0x10FC on the route but does reach 0x110A; kit 437 had
-0x10EF (x04 609e4004 0044053a 60180000 20000000 00000000 03040000) jump from p all 0 and fall
+ck48: silicon never reaches 40003089 .. 9c000016 00000800 .. on the route but does reach 4405db46; kit 437 had
+609e4004 0044053a .. (x04 609e4004 0044053a 60180000 20000000 00000000 03040000) jump from p all 0 and fall
 through from p all 1.  940's jump field {w2[0], w1[31:18]} reads q + 0x11 (0x1100) here.
-0x10EF alone, census.py's _a frame, gen.py seeds A, p_k = bit B of k (mk412's pb), and the
+609e4004 0044053a .. alone, census.py's _a frame, gen.py seeds A, p_k = bit B of k (mk412's pb), and the
 complement (p_k = NOT bit B):
   pb_B / pn_B   B = 0..3
 Read 292 bytes.  Wipe first.

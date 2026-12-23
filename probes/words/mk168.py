@@ -1,7 +1,7 @@
-"""Hundred-and-sixty-eighth round: where the x04 at 0x18D0 gets e8 (1394).
+"""Hundred-and-sixty-eighth round: where the x04 at 189dd004 0002a504 .. gets e8 (1394).
 
 189dd004 0002a504 0000006a 00180000 00000000 41000000: mk167 left e8 = 0x43BD from seeds e8 0x1080
-and 0x13BC alike (R3 0x3003 -> 0x1CC9); the AAC program goes e8 0x13BC -> 0x13BA.  0x43BD = R3 before
+and 0x13BC alike (R3 0x3003 -> 0x1CC9); the program goes e8 0x13BC -> 0x13BA.  0x43BD = R3 before
 (0x3003) + 0x13BA, and the program's R3 there is 0: e8 <- R3 + 0x13BA?  Or a Y read (x17 reads Y:[8]).
 Each file: seeds, p all 0, Y:[8] = Y8 (an st.wr of s11), then R3 = R; the bundle; twelve nops;
 slots 0..2 = e8, R3, e1 (e1 first).  Read 12 bytes.
@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-W18D0 = [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000]
+W189DD0040002A504 = [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000]
 CASES = (("r3003_y0", 0x3003, 0), ("r0_y0", 0, 0), ("r100_y0", 0x100, 0), ("r3003_y55", 0x3003, 0x55))
 
 
@@ -30,7 +30,7 @@ def copy_e(k, d):
 
 def kit(r3, y8):
     w = K.seeds() + K.asm(*K.p_all(0), "ldi s11, #%#x" % y8) + [K.NOP] + K.store(11, 8) + [K.NOP]
-    w += K.asm("rimm R3, #%#x" % r3) + [K.NOP, K.NOP] + W18D0 + [K.NOP] * 12
+    w += K.asm("rimm R3, #%#x" % r3) + [K.NOP, K.NOP] + W189DD0040002A504 + [K.NOP] * 12
     w += copy_e(1, 9) + K.out_s(9, 2)  # e1 first: every out_s reloads it
     return w + K.out_e(8, 0) + K.out_r(3, 1)
 

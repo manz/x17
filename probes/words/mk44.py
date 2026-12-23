@@ -3,7 +3,7 @@
 wa_sJ     0085d039 42142000 01c20020 00000000 (x19, head imm 0x2E81): x17 writes e1 <- 0x2E81; on
           silicon a later store through e1 landed at 0x2E82.  mk11's regs files (312 bytes).
 wb_*      80025036 01300000 80000000 neither reached its call target nor fell through in mk42.
-          Here the main code sits high (q 0x300), and every 8 syllables from q 0 to 0x2F8 holds a
+          Here the main code sits high (q 0x300), and every 8 syllables from q 0 to b8631cf6 0075d905 .. holds a
           block storing Y:0x700 = 0x1000 + q / 8 and halting; after the word and two nops come 0x40
           one-syllable adds and Y:0x700 = s10 (0x40 = fell through).  Read 4 bytes.
   wb_p1 / wb_p0       p1 set / clear (p0 always)

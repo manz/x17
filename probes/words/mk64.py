@@ -9,8 +9,8 @@ where a marker block stores Y:0x700 = 0x0E17 and halts: slot 0 = 0x0E17 then mea
 State: s1 0x480, s4 4, s8 1, e1 0x144E, e2 0x13BC, e5 2, e9 2, R6 4, R8 0x144E, R10 2, A1 0x1483,
 A4 0xCFF, A11 0x149F, p7/p10/p12/p13 set for the ya files; mk63's atb state for the yb files.
 Read 32 bytes.
-  ya / ya_p0     mk63's wf, wg, wa, wb, wc at q 0x37D, 0x37F, 0x381, 0x384, 0x386; halt at q 0x389
-  yb / yb_p0     mk63's wh, wd, we at q 0x327, 0x329, 0x32C; halt at q 0x32E
+  ya / ya_p0     mk63's wf, wg, wa, wb, wc at q 30150450 40171008, 20170450 40175009, 28200017 60012d50 .., 04040230 50177000, 20004017 28002500 ..; halt at q b8029cf6 f3000000 ..
+  yb / yb_p0     mk63's wh, wd, we at q 90168450 40173000, 20003017 600105d1 .., 04040230 48173000; halt at q 40c00648
 
     python3 -I mk64.py [OUTDIR]
 """

@@ -1,4 +1,4 @@
-"""Five-hundred-and-sixty-ninth round: where AAC's unmodelled jumps land.
+"""Five-hundred-and-sixty-ninth round: where the unmodelled jumps land.
 
 Kits 565 - 568 have words that leave the kit; none says where to.  Here each word sits between two
 sleds of N one-syllable counters.  The kit jumps straight to the word; behind it (and before the
@@ -30,8 +30,8 @@ from mk126 import ENABLE  # noqa: E402
 N = 0x180
 W = dict(mk565.WORDS + mk568.WORDS)
 ALL = range(1, 16)
-CASES = [("626", (1,), 0), ("631", (1,), 0), ("64b", (), 1), ("60b", (1,), 0), ("60b", (), 0), ("94f", (), 0), ("94f", ALL, 0),
-         ("95d", ALL, 0), ("974", ALL, 0), ("983", ALL, 0), ("997", ALL, 0), ("985", (), 1), ("987", (), 1), ("98b", ALL, 0)]
+CASES = [("45e0014b", (1,), 0), ("0400b808", (1,), 0), ("445ff58b", (), 1), ("00000017320601a0", (1,), 0), ("00000017320601a0", (), 0), ("6a000019000a0215", (), 0), ("6a000019000a0215", ALL, 0),
+         ("00000017520b0160", ALL, 0), ("cd41a8d0800203b4", ALL, 0), ("09d91bb0820203a6", ALL, 0), ("0000001690000008", ALL, 0), ("0080041084044000", (), 1), ("0080041082024000", (), 1), ("5461cc8b", ALL, 0)]
 
 
 def sled(word, ps, after, pad):
@@ -49,8 +49,8 @@ def rows():
     def one(ps, w):
         return ENABLE + mk463.kit(K.asm(*["x18.pset p%d" % k for k in ps]) + [K.NOP] * 2 + w, False, 0)
 
-    out += [("o%s_%d" % (q, k), one([k], W[q])) for q in ("95d", "974", "983", "997") for k in ALL]
-    return out + [("n%s_%d" % (q, k), one([j for j in ALL if j != k], W[q])) for q in ("985", "987") for k in ALL]
+    out += [("o%s_%d" % (q, k), one([k], W[q])) for q in ("00000017520b0160", "cd41a8d0800203b4", "09d91bb0820203a6", "0000001690000008") for k in ALL]
+    return out + [("n%s_%d" % (q, k), one([j for j in ALL if j != k], W[q])) for q in ("0080041084044000", "0080041082024000") for k in ALL]
 
 
 def main(out):

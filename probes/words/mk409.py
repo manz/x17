@@ -1,4 +1,4 @@
-"""Four-hundred-and-ninth round: which R AAC 0xEC8's p6 tests, and how.
+"""Four-hundred-and-ninth round: which R 04000019 00058c00 ..'s p6 tests, and how.
 
 Kit 408: of kit 405's presets only R decides EC8's p6: R_k = 0 (and 0x100) -> p6 0, gen.py's
 R_k = 0x3000 + k -> 1.  Here 405's setup (Y / X patterns, e_k = A_k = 0x100k, p all 1) with:
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-EC8 = [0x04000019, 0x00058C00, 0x00000008, 0x29D20000]
+W0400001900058C00 = [0x04000019, 0x00058C00, 0x00000008, 0x29D20000]
 
 
 def kit(rv):
@@ -29,7 +29,7 @@ def kit(rv):
     setup = ["lde e%d, #%#x" % (k, 0x100 * k) for k in range(1, 16)]
     setup += ["lda A%d, #%#x" % (k, 0x100 * k) for k in range(1, 16)]
     setup += ["rimm R%d, #%#x" % (k, rv(k)) for k in range(1, 16)]
-    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(1)) + [K.NOP] + EC8 + [K.NOP] * 3
+    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(1)) + [K.NOP] + W0400001900058C00 + [K.NOP] * 3
     body, _ = C.dump_a()
     return w + body + K.asm("x17.halt") * 0x200
 

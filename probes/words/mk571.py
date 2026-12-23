@@ -1,6 +1,6 @@
 """Five-hundred-and-seventy-first round: kit 569's cut landings, ended so a late halt completes.
 
-0x626's jump lands at q + 0xA, yet its rows are cut: the word arms the halt deadline (484) and the
+45e0014b's jump lands at q + 0xA, yet its rows are cut: the word arms the halt deadline (484) and the
 dump is longer than the 7 words it allows.  Here an lde with h[30] = 0 (an armer, 479) comes right
 before the halt, so the halt falls inside a fresh deadline.  Sleds, s5 and s6 as in kit 569:
   <qqq>_p<k>_<a>: the cut words again; 626, 631 and 64b are controls.
@@ -21,8 +21,8 @@ from mk126 import ENABLE  # noqa: E402
 from mk569 import ALL, W, sled  # noqa: E402
 
 ARMER = 0xA0000026  # lde.arm: the word 479 measured
-CASES = [("626", (1,), 0), ("631", (1,), 0), ("64b", (), 1), ("60b", (1,), 0), ("94f", (), 0), ("94f", ALL, 0), ("95d", (2,), 0),
-         ("974", (1,), 0), ("983", (1,), 0), ("997", (1,), 0), ("98b", ALL, 0), ("985", (), 1), ("987", (), 1)]
+CASES = [("45e0014b", (1,), 0), ("0400b808", (1,), 0), ("445ff58b", (), 1), ("00000017320601a0", (1,), 0), ("6a000019000a0215", (), 0), ("6a000019000a0215", ALL, 0), ("00000017520b0160", (2,), 0),
+         ("cd41a8d0800203b4", (1,), 0), ("09d91bb0820203a6", (1,), 0), ("0000001690000008", (1,), 0), ("5461cc8b", ALL, 0), ("0080041084044000", (), 1), ("0080041082024000", (), 1)]
 
 
 def ended(w):

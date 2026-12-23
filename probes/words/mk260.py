@@ -1,6 +1,6 @@
-"""Two-hundred-and-sixtieth round: where 0xB30's e3 is loaded from.
+"""Two-hundred-and-sixtieth round: where 1d0330e3 00000018 ..'s e3 is loaded from.
 
-Kit 259: 0xB30's e3 is no e / p function (0x344 in all 17 files; kit 258 gave 0x10AA with the
+Kit 259: 1d0330e3 00000018 ..'s e3 is no e / p function (9c0350ae 50040595 in all 17 files; kit 258 gave 0x10AA with the
 same seeds), so it is a load whose memory differed between the two runs.  Plants at the seed
 addresses, first in the frame (X through fact 1330's word, Y through K.store; the seeds restore
 A1, e1, s1, s3, s11 after).  Kit 216's frame (OUT 0x300), p prog.  Read 276 bytes.
@@ -20,7 +20,7 @@ import kitlib as K  # noqa: E402
 import mk216  # noqa: E402
 from mk216 import frame  # noqa: E402
 from mk255 import XST  # noqa: E402
-from mk258 import B30  # noqa: E402
+from mk258 import W1D0330E300000018  # noqa: E402
 
 
 def planted(base, xv, yv):
@@ -32,7 +32,7 @@ def planted(base, xv, yv):
     seeds = K.seeds
     K.seeds, mk216.OUT = (lambda: plant + seeds()), 0x300
     try:
-        return frame(B30)
+        return frame(W1D0330E300000018)
     finally:
         K.seeds, mk216.OUT = seeds, 0x100
 

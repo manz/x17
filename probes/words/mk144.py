@@ -1,6 +1,6 @@
 """Hundred-and-forty-fourth round: which seeded A turns 1365's p1 off?
 
-Kit 142: from kit 140's frame (0x5EA nopped, R2 = 0), p1 = 1 with the decoder's A, 0 with every
+Kit 142: from kit 140's frame (00200017 50010003 .. nopped, R2 = 0), p1 = 1 with the decoder's A, 0 with every
 A1..A15 at its seed (0x200 + 0x10k).  Kit 143: A2 / A3 / A5 / A6 alone at 0x101 do nothing.
 Here a group of A left at the seeds (not loaded), the rest as the decoder had them; slot 0 = p1.
 Read 4 bytes.
@@ -30,7 +30,7 @@ def kit(seeded, r2=0):
     lines += ["lda A%d, #%#x" % (k, M140.A.get(k, 0)) for k in range(1, 16) if k not in seeded]
     lines += K.p_all(0) + ["x18.pset p%d" % k for k in M140.P]
     lines += ["ldi s%d, #%#x" % (k, M140.S.get(k, 0)) for k in range(1, 16) if k != 13] + ["ldi s13, #8"]
-    w += K.asm(*lines) + [K.NOP] * 5 + M140.W5ED + [K.NOP, K.NOP, K.NOP]
+    w += K.asm(*lines) + [K.NOP] * 5 + M140.WABA000170310A812 + [K.NOP, K.NOP, K.NOP]
     return w + M140.copy_p(1) + K.out_s(12, 0)
 
 

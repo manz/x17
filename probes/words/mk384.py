@@ -1,11 +1,11 @@
-"""Three-hundred-and-eighty-fourth round: AAC 0xC7E alone, with Y seeded.
+"""Three-hundred-and-eighty-fourth round: 00000000 08b402c8 .. alone, with Y seeded.
 
-ck18: between 0xC7B and 0xC85 silicon writes e2 <- 0x10BB (e9 0x10BA + 1?), R7 and A9 <- 1 (the
-Y word A7 holds) and stores 8 at Y:[0x13C8]; x17 runs 0xC7E's 00000000 08b402c8 00000000 a0100003
+ck18: between 00600057 00048000 .. and 4025d96f 20000044 silicon writes e2 <- 0x10BB (e9 0x10BA + 1?), R7 and A9 <- 1 (the
+Y word A7 holds) and stores 8 at Y:[0x13C8]; x17 runs 00000000 08b402c8 ..'s 00000000 08b402c8 00000000 a0100003
 40300412 06000000 00000000 (x00, ctl 3 on p4, out of the census: its row has a mnemonic) as
 e9 <- 0, R5 <- 0 only.  Here Y at every e1 .. e15 and one cell either side is stored before the
 seeds, in two patterns.  census.py's _a frame (73 slots, mark last), p all 0 (p4 set jumps).
-  QQQQ_S_Y  word at AAC q 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
+  QQQQ_S_Y  word at 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
             w nothing stored (the runner's wipe), 1 Y[a] <- 0x6000 | a[11:0], 2 Y[a] <- 0x0A00 | a[7:0].
 Read 292 bytes.  Wipe first.
 
@@ -20,7 +20,7 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0xC7E, [0x00000000, 0x08B402C8, 0x00000000, 0xA0100003, 0x40300412, 0x06000000, 0x00000000]),
+    (0x0000000008B402C8, [0x00000000, 0x08B402C8, 0x00000000, 0xA0100003, 0x40300412, 0x06000000, 0x00000000]),
 ]
 E_IDX = tuple(range(1, 16))
 

@@ -1,7 +1,7 @@
-"""Five-hundred-and-seventeenth round: what AAC 0x1C2C stores.
+"""Five-hundred-and-seventeenth round: what 9c05d455 2be39990 stores.
 
-ck119: silicon's Y:0x2E8C is 2 by 0x1434's first arrival; x17's only writer is 0x1C2C
-(9c05d455 2be39990, no form), which stores 0 there through e1 after 0x1C23 .. 0x1C29's tests set
+ck119: silicon's Y:0x2E8C is 2 by 40000005's first arrival; x17's only writer is 9c05d455 2be39990
+(9c05d455 2be39990, no form), which stores 0 there through e1 after 07c00012 24080000 .. 07c00012 26080008's tests set
 p2 .. p5.  Kit 463's frames; e1 <- 0x700, the word, then e2 <- 0x700 and s9 <- Y:[e2] (dld) in
 place of kit 476's copy:
   1c2c_<f>_<p>: p all 0 / 1;  1c2c_p<k>: A frame, p all 0 but p<k> (k = 2 .. 5).
@@ -18,13 +18,13 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk463  # noqa: E402
 
-W1C2C = [0x9C05D455, 0x2BE39990]
+W9C05D4552BE39990 = [0x9C05D455, 0x2BE39990]
 CELL = 0x700
 
 
 def body(pre):
     post = K.asm("lde e2, #%#x" % CELL, "dld s0, A0, s9, e2")
-    return pre + K.asm("lde e1, #%#x" % CELL) + [K.NOP] + W1C2C + [K.NOP] + post + [K.NOP]
+    return pre + K.asm("lde e1, #%#x" % CELL) + [K.NOP] + W9C05D4552BE39990 + [K.NOP] + post + [K.NOP]
 
 
 def rows():

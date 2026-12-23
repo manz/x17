@@ -1,17 +1,17 @@
-"""Two-hundred-and-twenty-sixth round: 0x1767 / 0x1769's e3 / e12, and 0xB1B with its own slots.
+"""Two-hundred-and-twenty-sixth round: a0142e10 40140274 / 18176ef0 41860000's e3 / e12, and 1c833543 00000140 .. with its own slots.
 
 Kit 220's w1769 (e7 0x2869, Y 3, e3 0x480, e12 0) left e12 0xFFFF; silicon's band values fit e12
 = e3 - 0x481 with e3 = 0x480 + the band's end.  Nothing else on the pass writes e3 or steps e12 by
 a width (kits 224 / 225).  Kit 220's frame (Y:0x2869 / 0x286A <- y, R1 .. R15 0, the state, p
-prog; the words; e11 <- e12; markers; readout).  And 0xB1B loops on itself (1437) over 0xB21 /
+prog; the words; e11 <- e12; markers; readout).  And 1c833543 00000140 .. loops on itself (1437) over d4054e10 e01c63b0 /
 0xB23, but kit 225 had that pair write e1 <- e2 (and e3 <- 0): b1b_loop runs the three as laid
 out in the program with e1 3.  A timeout there is a loop that never ends.  Read 276 bytes.
-  w1769_480   0x1769, e7 0x2869, y 3, e3 0x480, e12 0x123
+  w1769_480   18176ef0 41860000, e7 0x2869, y 3, e3 0x480, e12 0x123
   w1769_500   the same, e3 0x500
   w1769_y10   the same as w1769_480, y 0x10
-  w1767_480   0x1767, R1 0x11F, e3 0x480, e12 0x123
+  w1767_480   a0142e10 40140274, R1 0x11F, e3 0x480, e12 0x123
   w1767_500   the same, e3 0x500
-  b1b_loop    0xB1B, 0xB21, 0xB23; e1 3, e2 0x2A70, e8 0x2A72, e9 0x3FD, p as at 0xB1B
+  b1b_loop    1c833543 00000140 .., 0xB21, 0xB23; e1 3, e2 0x2A70, e8 0x2A72, e9 0x3FD, p as at 1c833543 00000140 ..
 
     python3 -I mk226.py [OUTDIR]
 """
@@ -28,10 +28,10 @@ from mk177 import readout  # noqa: E402
 from mk212 import PROG_P  # noqa: E402
 from mk214 import OUT, inc  # noqa: E402
 from mk216 import frame as frame216  # noqa: E402
-from mk218 import P_B0E  # noqa: E402
-from mk220 import E11_E12, W1767, W1769, Y_TABLE  # noqa: E402
-from mk224 import WB1B  # noqa: E402
-from mk225 import B21  # noqa: E402
+from mk218 import P_0000000300340108  # noqa: E402
+from mk220 import E11_E12, WA0142E1040140274, W18176EF041860000, Y_TABLE  # noqa: E402
+from mk224 import W1C83354300000140  # noqa: E402
+from mk225 import WD4054E10E01C63B0  # noqa: E402
 
 
 def frame(words, y, over):
@@ -50,12 +50,12 @@ def main(out):
     s1767 = ("rimm R1, #0x11f", "lde e12, #0x123")
     loop = ("lde e1, #3", "lde e2, #0x2a70", "lde e8, #0x2a72", "lde e9, #0x3fd")
     files = (
-        ("w1769_480", frame(W1769, 3, s1769 + ("lde e3, #0x480",))),
-        ("w1769_500", frame(W1769, 3, s1769 + ("lde e3, #0x500",))),
-        ("w1769_y10", frame(W1769, 0x10, s1769 + ("lde e3, #0x480",))),
-        ("w1767_480", frame(W1767, 3, s1767 + ("lde e3, #0x480",))),
-        ("w1767_500", frame(W1767, 3, s1767 + ("lde e3, #0x500",))),
-        ("b1b_loop", frame216(WB1B + B21, ps=P_B0E, over=loop)),
+        ("w18176ef041860000_480", frame(W18176EF041860000, 3, s1769 + ("lde e3, #0x480",))),
+        ("w18176ef041860000_500", frame(W18176EF041860000, 3, s1769 + ("lde e3, #0x500",))),
+        ("w18176ef041860000_y10", frame(W18176EF041860000, 0x10, s1769 + ("lde e3, #0x480",))),
+        ("wa0142e1040140274_480", frame(WA0142E1040140274, 3, s1767 + ("lde e3, #0x480",))),
+        ("wa0142e1040140274_500", frame(WA0142E1040140274, 3, s1767 + ("lde e3, #0x500",))),
+        ("1c83354300000140_loop", frame216(W1C83354300000140 + WD4054E10E01C63B0, ps=P_0000000300340108, over=loop)),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, w) in enumerate(files, 1):

@@ -1,7 +1,7 @@
-"""Two-hundred-and-seventy-seventh round: AAC 0xB41 (does its Y store step e4?).
+"""Two-hundred-and-seventy-seventh round: 00000016 70040000 .. (does its Y store step e4?).
 
-Silicon at 0xB55 has e4 0x13C9 where x17 has 0x13C8: the only e4 user on the path before it is
-0xB41's 00000016 70040000 e0856c06 (x17: x16.st2 s7, #0xc, e4, s6: Y[e4] <- s6).  Y:0x13C8 and
+Silicon at 2cc5db2f 20000202 has e4 0x13C9 where x17 has 0x13C8: the only e4 user on the path before it is
+00000016 70040000 ..'s 00000016 70040000 e0856c06 (x17: x16.st2 s7, #0xc, e4, s6: Y[e4] <- s6).  Y:0x13C8 and
 0x13C9 planted 0x77 first.  Kit 216's frame (OUT 0x140), p prog.  Read 276 bytes.
   b41       e4 0x13C8, s6 0x55, s7 0x66
   b41_neg   e4 0x13C8, s6 0x55, s7 0x66, e5 0xFFFF (the program's: a step from e5?)
@@ -19,7 +19,7 @@ import kitlib as K  # noqa: E402
 import mk216  # noqa: E402
 from mk216 import frame  # noqa: E402
 
-B41 = [0x00000016, 0x70040000, 0xE0856C06]
+W0000001670040000 = [0x00000016, 0x70040000, 0xE0856C06]
 ST = ("lde e4, #0x13c8", "ldi s6, #0x55", "ldi s7, #0x66")
 
 
@@ -38,9 +38,9 @@ def planted(words, ps, over):
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = (
-        ("b41", planted(B41, None, ST)),
-        ("b41_neg", planted(B41, None, ST + ("lde e5, #-1",))),
-        ("b41_p0", planted(B41, (), ST)),
+        ("0000001670040000", planted(W0000001670040000, None, ST)),
+        ("0000001670040000_neg", planted(W0000001670040000, None, ST + ("lde e5, #-1",))),
+        ("0000001670040000_p0", planted(W0000001670040000, (), ST)),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

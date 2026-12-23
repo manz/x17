@@ -1,8 +1,8 @@
-"""Four-hundred-and-sixteenth round: which old A12 values clear AAC 0xC02's p7.
+"""Four-hundred-and-sixteenth round: which old A12 values clear 00000003 00000000 ..'s p7.
 
-Kit 415: 0xC02 sets p7 with A12 = 0 or 0xC00 before it and clears it with A12 = 1, whatever
+Kit 415: 00000003 00000000 .. sets p7 with A12 = 0 or 0xC00 before it and clears it with A12 = 1, whatever
 X:[A12] or R12 hold.  This sweeps A12 (kit 415's frame, X:[A] = 0, R12 = 0, p all 0):
-  a_A   A12 <- A before 0xC02
+  a_A   A12 <- A before 00000003 00000000 ..
 Read 292 bytes.  Wipe first.
 
     python3 -I mk416.py [OUTDIR]

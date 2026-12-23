@@ -1,13 +1,13 @@
 """Two-hundred-and-forty-first round: which word fills the band with 0x1F.
 
-Kit 240: one band pass (0x1765 .. 0x1786, band 0, width 4) writes 0x1F to Y:0x2A70 .. 0x2A73 and
+Kit 240: one band pass (84a00013 23ac6102 .. 42ed60e7, band 0, width 4) writes 0x1F to Y:0x2A70 .. 0x2A73 and
 nothing past.  (Its s11 0x1234 was the frame's own planting value: 0xB23 doesn't write s11.)
 Kit 240's frame, cut after one word each, reading Y:0x2A71 and Y:0x2A73 back (two files a cut).
 Read 276 bytes.
-  c176e_71 c176e_73   0x1765 .. 0x176E
-  c1770_71 c1770_73   0x1765 .. 0x1770
-  c1777_71 c1777_73   0x1765 .. 0x1777
-  c177a_71 c177a_73   0x1765 .. 0x177A
+  c176e_71 c176e_73   84a00013 23ac6102 .. 40054e0f a25e0961
+  c1770_71 c1770_73   84a00013 23ac6102 .. 026003f7 4283ca00 ..
+  c1777_71 c1777_73   84a00013 23ac6102 .. 1142a817 b20ce19c ..
+  c177a_71 c177a_73   84a00013 23ac6102 .. 840c3592 a0128510
 
     python3 -I mk241.py [OUTDIR]
 """
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk240  # noqa: E402
-from mk212 import W1770  # noqa: E402
+from mk212 import W026003F74283CA00  # noqa: E402
 from mk215 import WORDS  # noqa: E402
 from mk220 import SEQ  # noqa: E402
 
@@ -30,9 +30,9 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     cuts = (
         ("c176e", SEQ),
-        ("c1770", SEQ + W1770),
-        ("c1777", SEQ + W1770 + W["w1773"] + W["w1777"]),
-        ("c177a", SEQ + W1770 + W["w1773"] + W["w1777"] + W["w177a"]),
+        ("c1770", SEQ + W026003F74283CA00),
+        ("c1777", SEQ + W026003F74283CA00 + W["w0000001900040000"] + W["w1142a817b20ce19c"]),
+        ("c177a", SEQ + W026003F74283CA00 + W["w0000001900040000"] + W["w1142a817b20ce19c"] + W["w840c3592a0128510"]),
     )
     files = []
     for name, words in cuts:

@@ -1,6 +1,6 @@
-"""Five-hundred-and-twenty-eighth round: AAC 0x1C23 .. 0x1C29, the words before 0x1C2C's s15 store.
+"""Five-hundred-and-twenty-eighth round: a run of words, the words before 9c05d455 2be39990's s15 store.
 
-ck127: silicon's s15 is 2 at 0x1C2B where x17 has 0; kit 527: 0x1C1F leaves s15 as it was in the
+ck127: silicon's s15 is 2 at 4405d186 where x17 has 0; kit 527: 43e00019 08010000 .. leaves s15 as it was in the
 kit (0), not its AGU value.  The four 07c00012 words between them, each alone in kit 463's
 frames (A / B, p 0 / 1), then kit 463's dump.
 Read 292 bytes.  Wipe first.
@@ -17,10 +17,10 @@ import kitlib as K  # noqa: E402
 import mk463  # noqa: E402
 
 WORDS = [
-    (0x1C23, [0x07C00012, 0x24080000]),
-    (0x1C25, [0x07C00012, 0x28080018]),
-    (0x1C27, [0x07C00012, 0x22080030]),
-    (0x1C29, [0x07C00012, 0x26080008]),
+    (0x07C0001224080000, [0x07C00012, 0x24080000]),
+    (0x07C0001228080018, [0x07C00012, 0x28080018]),
+    (0x07C0001222080030, [0x07C00012, 0x22080030]),
+    (0x07C000122608000801, [0x07C00012, 0x26080008]),
 ]
 
 

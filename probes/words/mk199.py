@@ -1,4 +1,4 @@
-"""Hundred-and-ninety-ninth round: the x17 word x17 traps on at AAC 0xAF0, 70848017 43000140 41fb4644.
+"""Hundred-and-ninety-ninth round: the x17 word x17 traps on at 70848017 43000140 .., 70848017 43000140 41fb4644.
 
 x17's p there: p0..p6, p8, p10, p12..p14.  Kit 184's frames:
   lad      the ladder.  20 bytes.

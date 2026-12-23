@@ -1,4 +1,4 @@
-"""Two-hundred-and-thirteenth round: why AAC 0x1770 (026003f7 4283ca00 8c0a0ac0) hangs.
+"""Two-hundred-and-thirteenth round: why 026003f7 4283ca00 8c0a0ac0 hangs.
 
 Kit 212: in the ladder frame it fell through, in the 69-slot frame it timed out (p prog and all
 0).  The ladder sets s3 / s4 / s9 / s12 0 and s14 1 before the word; the readout frame leaves
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 from mk184 import full  # noqa: E402
-from mk212 import PROG_P, W1770  # noqa: E402
+from mk212 import PROG_P, W026003F74283CA00  # noqa: E402
 
 LADPRE = ("ldi s3, #0", "ldi s4, #0", "ldi s9, #0", "ldi s12, #0", "ldi s14, #1")
 
@@ -39,7 +39,7 @@ def main(out):
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, over) in enumerate(files, 1):
-            K.write(out, name, full(W1770, 0, PROG_P, over))
+            K.write(out, name, full(W026003F74283CA00, 0, PROG_P, over))
             f.write("%d %s one 276\n" % (i, name))
 
 

@@ -4,7 +4,7 @@ wa     0014c210 40180008: bcc (low5 0x10) on p<S[18:15]> = p0 (always), S[8:0] =
        x17's rule), with a head ALU word into s<h[18:15]> = s9 whose code x17 lacks.
        wa_sJ: seeds J, the word at W, two nops, nops up to W + 0x20 with `ldi s12, #0xfa1` as
        the first of them (it runs only on a fall-through), then the sweep dump from W + 0x20.
-       s9 = the head ALU; s12 = 0xFA1 means no jump; MARK 0xBAD means it landed elsewhere.
+       s9 = the head ALU; s12 = 0xFA1 means no jump; MARK 2fa00012 2c080000 means it landed elsewhere.
 wb     0102f2d7 020c0000 80500604: 1252's word (01a2f2b7, s13 <- A1) with h[24:21] = 8 and h[8:5]
        = 6.  wb_sJ: mk11's regs files (A1 = seed).
 All 312 bytes, one arm.

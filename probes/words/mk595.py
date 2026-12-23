@@ -1,6 +1,6 @@
-"""Five-hundred-and-ninety-fifth round: the A registers four AAC dequantiser words add.
+"""Five-hundred-and-ninety-fifth round: the A registers four dequantiser words add.
 
-Kit 593: 0xA48's, 0xA88's and 0xA8F's A3 is R + two A registers, and 0xA58's e6 is an A register >> 5;
+Kit 593: 04404014 c2000218's, 0d4298d7 00c42700 ..'s and 20402014 c2000218's A3 is R + two A registers, and 30000016 80002003 ..'s e6 is an A register >> 5;
 its frames fit several.  f<qqqq>_<g>: kit 594's one-hot rows.  Read 292 bytes.  Wipe first.
 
     python3 -I mk595.py [OUTDIR]
@@ -16,7 +16,7 @@ import mk463  # noqa: E402
 from mk587 import one_hot  # noqa: E402
 from mk593 import WORDS  # noqa: E402
 
-QS = ("a48", "a58", "a88", "a8f")
+QS = ("04404014c2000218", "3000001680002003", "0d4298d700c42700", "20402014c2000218")
 
 
 def main(out):

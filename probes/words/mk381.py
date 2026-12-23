@@ -1,8 +1,8 @@
-"""Three-hundred-and-eighty-first round: does 0xC13's ystm read Y:[e3] or the yd latch?
+"""Three-hundred-and-eighty-first round: does e0f42670 42160030's ystm read Y:[e3] or the yd latch?
 
-ck15: on silicon 0xC13's e0f42670 42160030 (ystm, S[17:16] = 10, fn 10) leaves R1 = A7 = 0x480, the
-word 0xC0A read last, where x17 reads Y:[e3 = 0x13C2] = 0.  Here Y:[e3] and a second cell get two
-different patterns, and a plain load (0x43F's ldy.r, R3 <- Y:[e3'], e3' the second cell's e4) runs
+ck15: on silicon e0f42670 42160030's e0f42670 42160030 (ystm, S[17:16] = 10, fn 10) leaves R1 = A7 = 0x480, the
+word 31166670 46160000 read last, where x17 reads Y:[e3 = 0x13C2] = 0.  Here Y:[e3] and a second cell get two
+different patterns, and a plain load (40c0026a's ldy.r, R3 <- Y:[e3'], e3' the second cell's e4) runs
 before the word or not, so yd holds the second pattern or whatever the frame left.  gen.py seeds
 (e3 0x1030, e4 0x1040), census.py's _a frame, p all 0.
   c13_L_Y   L 1: the ldy.r of Y:[e4] first, 0 not; Y 1: Y:[0x1030] <- 0x1130, Y:[0x1040] <- 0x2240,

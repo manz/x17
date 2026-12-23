@@ -1,12 +1,12 @@
-"""Three-hundred-and-thirty-seventh round: which p AAC 0xEA0 and 0xEA6 test, and where they go.
+"""Three-hundred-and-thirty-seventh round: which p 10808017 20000000 .. and 00000017 96330060 .. test, and where they go.
 
-Kit 336: 0xEA0 (10808017 20000000 417e4611) does A1 <- A1 + R8 with p all clear and jumps with
-p all set; 0xEA6 (00000017 96330060 41794408) jumps with p all clear and does e3 (and s3) <-
+Kit 336: 10808017 20000000 417e4611 does A1 <- A1 + R8 with p all clear and jumps with
+p all set; 00000017 96330060 41794408 jumps with p all clear and does e3 (and s3) <-
 e3 + R4 with p all set.
   oK_Q      census.py's _a frame, gen.py seeds, p all 0 but pK (K 1 .. 15).
   xK_Q      the same, p all 1 but pK.
-  t_Q       mk332's slide frame (word at q 0x400, s9 += 1 from q 0x500 to 0xEA6, out s9 =
-            0xEA6 - target, 0xFFFF on fall-through), p all on its jumping side.
+  t_Q       mk332's slide frame (word at q 0x400, s9 += 1 from q a run of words .., out s9 =
+            00000017 96330060 .. - target, 0xFFFF on fall-through), p all on its jumping side.
 Runner: wipe the result block first (0xEE).  o / x: 73 slots, read 292 bytes; t: read 4 bytes.
 
     python3 -I mk337.py [OUTDIR]
@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-WORDS = {0xEA0: ([0x10808017, 0x20000000, 0x417E4611], 1), 0xEA6: ([0x00000017, 0x96330060, 0x41794408], 0)}
-AT, SLIDE, END = 0x400, 0x500, 0xEA6
+WORDS = {0x1080801720000000: ([0x10808017, 0x20000000, 0x417E4611], 1), 0x0000001796330060: ([0x00000017, 0x96330060, 0x41794408], 0)}
+AT, SLIDE, END = 0x400, 0x500, 0x500 + 2470
 
 
 def frame(word, preset):

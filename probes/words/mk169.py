@@ -1,4 +1,4 @@
-"""Hundred-and-sixty-ninth round: the x17 word 04d48017 120b00c0 400001b4 x17 traps on (AAC 0x79E).
+"""Hundred-and-sixty-ninth round: the x17 word 04d48017 120b00c0 400001b4 x17 traps on (04d48017 120b00c0 ..).
 
 x17 has no decode for it (S2 class 010).  Each file: seeds (s_k = 0x100k + 0x23, e_k = 0x1000 + 0x10k,
 A_k = 0x200 + 0x10k, R_k = 0x3000 + k), p all P; the word; twelve nops (it may jump or stop); then

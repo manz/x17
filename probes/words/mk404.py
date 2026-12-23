@@ -1,9 +1,9 @@
 """Four-hundred-and-fourth round: kit 365's run-2 stretch again, from p all 1.
 
-Kit 365 swept every AAC route word 0xE09 .. 0xEEF alone from p all 0, so p clears and p-gated
-writes never showed; ck34 has p6 / p7 cleared on silicon in this stretch (p7 before 0xEA3, p6 in
-0xEC3 .. 0xED3).  Same words, same census.py _a frame, p all 1, gen.py (A) and shifted (B) seeds.
-  QQQQ_S    word at AAC q 0xQQQQ, seeds S.
+Kit 365 swept a run of words alone from p all 0, so p clears and p-gated
+writes never showed; ck34 has p6 / p7 cleared on silicon in this stretch (p7 before 20408012 a0000004, p6 in
+a014c810 4014013b .. 98851016 00000530 ..).  Same words, same census.py _a frame, p all 1, gen.py (A) and shifted (B) seeds.
+  QQQQ_S    word at 0xQQQQ, seeds S.
 Read 292 bytes.  Wipe first.
 
     python3 -I mk404.py [OUTDIR]
@@ -18,7 +18,6 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 import mk365  # noqa: E402
 
-LO, HI = 0xE09, 0xEEF
 
 
 def kit(words, shift):
@@ -29,7 +28,7 @@ def kit(words, shift):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [(q, w) for q, w in mk365.WORDS if LO <= q <= HI or 0x1617 <= q <= 0x166B]
+    rows = mk365.WORDS[2:53]
     with open(os.path.join(out, "INDEX"), "w") as f:
         i = 0
         for q, words in rows:

@@ -1,7 +1,7 @@
-"""Three-hundred-and-fortieth round: AAC 0xECC, the form x17 refuses after 0xEAB.
+"""Three-hundred-and-fortieth round: 609e1017 00000d32 .., the form x17 refuses after 4c05d966.
 
-With 1494 / 1495 (and 0xEA0 / 0xEA6's jumps, kit 339) x17 runs 0xEA6 -> 0xC8B -> .. -> 0xEA6
--> 0xEAB as silicon's counters do and stops at 0xECC (609e1017 00000d32 6001e004, UnknownForm).
+With 1494 / 1495 (and 10808017 20000000 .. / 00000017 96330060 ..'s jumps, kit 339) x17 runs 0xEA6 -> 0xC8B -> .. -> 0xEA6
+-> 0xEAB as silicon's counters do and stops at 609e1017 00000d32 .. (609e1017 00000d32 6001e004, UnknownForm).
 The word alone in census.py's frame: seed set A / B, p all 0 / 1, dump halves _a (292 bytes) and
 _b (16 bytes); single-pK files (oK: p all 0 but pK, xK: p all 1 but pK; _a, A seeds) for the
 case it jumps on one side.  No marker 0x5A5 = it jumped.  Wipe first.
@@ -18,7 +18,7 @@ import kitlib as K  # noqa: E402
 sys.path.insert(0, HERE)
 from mk337 import frame  # noqa: E402
 
-WORDS = {0xECC: [0x609E1017, 0x00000D32, 0x6001E004]}
+WORDS = {0x609E101700000D32: [0x609E1017, 0x00000D32, 0x6001E004]}
 
 
 def main(out):

@@ -1,10 +1,10 @@
 """Three-hundred-and-seventy-seventh round: the route's bcc pairs and dld with X seeded.
 
-Kit 376: the Y loads read plain Y (the unwritten rows were the previous run's Y), but 0x431's s5 kept
+Kit 376: the Y loads read plain Y (the unwritten rows were the previous run's Y), but 08029550 60248281's s5 kept
 0xFF859A (A) / 0xFFA91C (B) whatever Y held.  Here X at A4 and three cells either side (the bcc
 pairs step A4) is stored before the seeds, 24-bit, in two patterns, and Y at e1 as in kit 376.
 census.py's _a frame (73 slots, mark last), p all 0.
-  QQQQ_S_Y  word at AAC q 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
+  QQQQ_S_Y  word at 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
             w nothing stored, 1 X[a] <- 0x316000 | a[11:0], 2 X[a] <- 0xC50A00 | a[7:0]
             (Y at e1 +-1 as kit 376's patterns).
 Read 292 bytes.  Wipe first.
@@ -20,12 +20,12 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0x431, [0x08029550, 0x60248281]),
-    (0x433, [0x08029570, 0x60248181]),
-    (0x435, [0x080295D0, 0x60248081]),
-    (0x437, [0x08029610, 0x60248301]),
-    (0xB96, [0x08029550, 0x60248301]),
-    (0x43A, [0x41D23029]),
+    (0x0802955060248281, [0x08029550, 0x60248281]),
+    (0x0802957060248181, [0x08029570, 0x60248181]),
+    (0x080295D060248081, [0x080295D0, 0x60248081]),
+    (0x0802961060248301, [0x08029610, 0x60248301]),
+    (0x0802955060248301, [0x08029550, 0x60248301]),
+    (0x41D23029, [0x41D23029]),
 ]
 E_IDX = (1,)
 

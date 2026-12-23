@@ -1,4 +1,4 @@
-"""Two-hundred-and-sixty-fourth round: 0xB30's select threshold T (9 .. 0x10).
+"""Two-hundred-and-sixty-fourth round: 1d0330e3 00000018 ..'s select threshold T (9 .. 0x10).
 
 Kit 263: s6 <- s7 for signed s6 -1, 0 .. 8; 0 for 0x10, 0x1F.  Kit 263's files for s6 = 9, 0xA,
 0xB, 0xC, 0xD, 0xE, 0xF.  Read 276 bytes.

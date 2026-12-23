@@ -5,7 +5,7 @@ for somewhere other than x17's W + 0x20, where the dump began.  Here the word si
 nop delay slots, then a sled of 4-syllable marker blocks at W + 4k (k = 1..96): each sets s10 = k
 and jumps to OUT, which stores s10 at Y:0x700 and the head ALU's s9 at slots 1/2 (24 bits).
   k = 1         the bcc fell through (or landed at W + 4)
-  k = n         landed at W + 4n; 0x0BAD: landed off the 4-grid or outside the sled
+  k = n         landed at W + 4n; 2fa00012 2c080000: landed off the 4-grid or outside the sled
 Also a sled before W (blocks at W - 4k, s10 = 0x100 + k) for a backward jump.
   bcc_sJ    seeds J
 Read 12 bytes.

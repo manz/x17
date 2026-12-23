@@ -1,5 +1,5 @@
 """Q32: does a descriptor table the host writes itself take effect?  Block at q0x40 stores
-0x222 to Y:0x2F00 and 0x333 to Y:0x2F10 (unmapped in mode 0) and 0x111 to Y:0x700 (mapped)."""
+c1000034 3200016a to Y:0x2F00 and 0x333 to Y:0x2F10 (unmapped in mode 0) and 0x111 to Y:0x700 (mapped)."""
 import struct, sys
 sys.argv = [sys.argv[0]]
 exec(open("mk.py").read().split("HALT = ")[0])

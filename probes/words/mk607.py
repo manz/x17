@@ -1,9 +1,9 @@
-"""Six-hundred-and-seventh round: the arithmetic of AAC's noise-shaping block on large values.
+"""Six-hundred-and-seventh round: the arithmetic of the noise-shaping block on large values.
 
-Kit 606 named the registers of 0xF69 .. 0x10BD's words with small seeds, where a product's high half,
+Kit 606 named the registers of 41ec2187 .. 4031100a's words with small seeds, where a product's high half,
 a shift or a rounding reads 0.  Here s and X hold large 24-bit values of both signs.
   <q>_<f><p>: the word at q alone, value frame f, p all p.
-  m<n>: 0x109E, then 0x10A2 .. 0x10AC's first n words: the filter's accumulator.
+  m<n>: 80800018 00028001 .., then c0000003 20006800 .. to 00000003 20006800 ..'s first n words: the filter's accumulator.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk607.py [OUTDIR]
@@ -23,12 +23,12 @@ from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 from mk598 import value  # noqa: E402
 
-SINGLE = [("0fb4", [0x4C250125]), ("1013", [0x4F0181C5]), ("1027", [0x478081C5]), ("1050", [0x4D0181C5]),
-          ("1051", [0x4E0181C5]), ("10b5", [0x440111E5])]
-PICK = """0f97 0f99 0f9c 0fa7 0fad 0fb5 0fc9 0fda 0fdf 0fe7 0feb 0fee 0ff8 0ffa 0ffe 1001 1005 100d 100f 1014
-1028 104a 104e 1052 1057 1059 1069 1094 1096 109e 10a2 10ac 10b2 10b6 10b8""".split()
+SINGLE = [("4c250125", [0x4C250125]), ("4f0181c501", [0x4F0181C5]), ("478081c5", [0x478081C5]), ("4d0181c502", [0x4D0181C5]),
+          ("4e0181c502", [0x4E0181C5]), ("440111e503", [0x440111E5])]
+PICK = """18000012a0030533 2ba2a03700000013 80000003002c0001 00006fe200000000 110518c3013c0000 0a028a8fa00b8050 0000d00000940000 c0000015a56f7584 000000020000a00000061170 1e00001980078807 0000017600424800 9441e152a4000001 210450f133c00100 0003d812a0110580 0d819c7080e24000 00000018e0540003 000000030000000001400000 00000010a006e2e0 00600018c0028013 9c200012a0038533
+46819d45 d13271ac 0e818335a20bb800 0c81813081a04000 054098d5a20bb800 9c000012a0038513 00200018c0030040 4442303061648001 8020001800030042 8080001800028001 c000000320006800 0000000320006800 00000f7760027100e0080060 4600000e24050110 454118d5a96bb881""".split()
 WORDS = SINGLE + [(q, dict(mk606.BLOCK)[q]) for q in PICK]
-MAC = [dict(mk606.BLOCK)[q] for q in ("109e", "10a2", "10ac", "10a2", "10ac")]
+MAC = [dict(mk606.BLOCK)[q] for q in ("8080001800028001", "c000000320006800", "0000000320006800", "c000000320006800", "0000000320006800")]
 
 
 def frame(words, space, p):

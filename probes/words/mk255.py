@@ -1,4 +1,4 @@
-"""Two-hundred-and-fifty-fifth round: 0xB27's s7 <- X[A12 + d]?
+"""Two-hundred-and-fifty-fifth round: 00000122 00000108 ..'s s7 <- X[A12 + d]?
 
 Kit 254: Y around A12 left s7.  X planted around A12 with 0x2200 + i through fact 1330's word
 (42229314 0a200738: X:[A1] <- s3, then A1 <- #0x1498, s1 written), first in the frame; the seeds
@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk216  # noqa: E402
 from mk216 import frame  # noqa: E402
-from mk251 import B27  # noqa: E402
+from mk251 import W0000012200000108  # noqa: E402
 
 XST = [0x42229314, 0x0A200738]
 
@@ -31,7 +31,7 @@ def planted(base, over=()):
     seeds = K.seeds
     K.seeds, mk216.OUT = (lambda: plant + seeds()), 0x1C0
     try:
-        return frame(B27, over=over)
+        return frame(W0000012200000108, over=over)
     finally:
         K.seeds, mk216.OUT = seeds, 0x100
 

@@ -1,6 +1,6 @@
-"""Five-hundred-and-ninety-first round: which p AAC's route words test, and what sets theirs.
+"""Five-hundred-and-ninety-first round: which p the route words test, and what sets theirs.
 
-Kit 587 has 0xA32 not jump with p clear: its old rule was read under the program's p alone.
+Kit 587 has 0000f800 01800018 .. not jump with p clear: its old rule was read under the program's p alone.
   j<qqqq>_<b>: kit 587's words, frame A, p<k> = bit b of k: the four rows spell the p.
   n<qqqq>_<v>: every e = v, for the words that change a p there.
 Kit 463's dump.  Read 292 bytes, .stream files beside.  Wipe first.
@@ -23,7 +23,7 @@ from mk581 import bits, every_e  # noqa: E402
 from mk587 import WORDS  # noqa: E402
 
 DONE = {q for q, w in mk586.WORDS if len(w) > 2}
-SETS = ("92f", "93a", "95b", "a13", "a16", "a1c", "a22", "a95", "aa4", "aaa", "1849", "187a", "1885", "18b2")
+SETS = ("1de0001700000a90", "c08691d600a04504", "0e000010a4f7e5ee", "0c054e1718069200", "0000000300300120", "190281e300180118", "990281e3a0000119", "4c054e17c037281e", "a2000010be07636d", "aaa", "2bc0001222080020", "d0000457f9938303", "d00000d768128303", "000000184940005001")
 
 
 def rows():

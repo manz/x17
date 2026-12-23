@@ -1,11 +1,11 @@
-"""Four-hundred-and-forty-third round: AAC 0x142E from the route's registers.
+"""Four-hundred-and-forty-third round: 00029dd7 37208000 .. from the route's registers.
 
-ck50: before 0x142E all matches; at 0x1431 silicon has A1 = 0x1494 (x17 0x400) and s9 = e1 =
-0x14EE; at 0x1434 e1 = 0x2EA3 (x17 0x14ED).  Neither value is in x17's route state.  Every
-register here is x17's route value at 0x142E (mk441's frame), then the words, then
+ck50: before 00029dd7 37208000 .. all matches; at 20029daf 21438000 silicon has A1 = 0x1494 (x17 0x400) and s9 = e1 =
+0x14EE; at 40000005 e1 = 0x2EA3 (x17 0x14ED).  Neither value is in x17's route state.  Every
+register here is x17's route value at 00029dd7 37208000 .. (mk441's frame), then the words, then
 census.py's _a dump:
-  run        0x142E .. 0x1436
-  one        0x142E alone (then nops)
+  run        00029dd7 37208000 .. to 40000005
+  one        00029dd7 37208000 .. alone (then nops)
   e1, e4     run with e1 / e4 + 0x100
   r1, r4     run with R1 / R4 = 0x500
   s1         run with s1 = 0x30

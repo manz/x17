@@ -4,7 +4,7 @@ Kits 106 / 107: after 1336's word, d72278f0 61648002 left s9 = 0x5000 = X:[0x19C
 whatever A11 held (0x19EE / 0x19F0; the word itself moved A11 by +0x2C).  Without the word it loads
 X:[A11].  Is it X:[0x19C2] (through some A), or 0x5000 from elsewhere?  State as kit 106 except
 the X cells and the A that writes them:
-  v3333     X:[0x19C2] = 0x3333 (through A20); other cells as kit 106 (no 0x19C4 cell)
+  v3333     X:[0x19C2] = 0x3333 (through A20); other cells as kit 106 (no 0a00002c cell)
   none      X:[0x19C2] not written (0x19EE.. as kit 106)
   a21       X:[0x19C2] = 0x5000 through A21; then A20 = 0x19D0 with X:[0x19D0] = 0x4444
 Each: the word, d72278f0 61648002, Y:0x700 = s9[15:0], Y:0x701 = s9 >> 8 (out_s).  Read 4 bytes.

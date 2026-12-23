@@ -1,6 +1,6 @@
-"""Five-hundred-and-twenty-ninth round: which register AAC 0x1C1F puts in s15.
+"""Five-hundred-and-twenty-ninth round: which register 43e00019 08010000 .. puts in s15.
 
-mk99: on the route 0x1C1F takes s15 from 0x880 to 2 (A1 0 after, ck127); kit 527: in kit 463's
+mk99: on the route 43e00019 08010000 .. takes s15 from 0x880 to 2 (A1 0 after, ck127); kit 527: in kit 463's
 frame it gives s15 0 and A1 0xA04 / 0xD04 (A16 unseeded).  x17 has s15 = A1 = AGU3 fn 5 = A16.
 Kit 463's A frame, p 0, one register set, the word, kit 463's dump:
   <reg>: none, A16 0x55, A16 2, A11 2, R2 2, s9 0x77, A1 0x2C0, R0 2 (rimm), e2 2.
@@ -35,7 +35,7 @@ def main(out):
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, lines) in enumerate(SETS, 1):
             pre = K.asm(*lines) + [K.NOP] * 2 if lines else []
-            K.write(out, name, mk463.kit(pre + mk527.W1C1F, False, 0))
+            K.write(out, name, mk463.kit(pre + mk527.W43E0001908010000, False, 0))
             f.write("%d %s one 292\n" % (i, name))
 
 

@@ -1,6 +1,6 @@
-"""Four-hundred-and-sixty-first round: AAC 0x1C88 and 0x1C8C.
+"""Four-hundred-and-sixty-first round: 00000018 20000001 .. and b4000017 b802a016 ...
 
-With 1600 the route runs 0x1C84 and 0x1C88 and stops at 0x1C8C (x17 b4000017 b802a016 c0026081,
+With 1600 the route runs 06600019 08088d00 .. and 00000018 20000001 .. and stops at b4000017 b802a016 .. (x17 b4000017 b802a016 c0026081,
 no form).  Kit 445's shape (word alone, census.py's _a frame, A / B seeds, p all 0 / 1), with Y
 planted first at every e seed so a Y load reads a named value: Y:[e_k] = 0x0A00 + k (A seeds,
 e_k = 0x1000 + 0x10k) or 0x0D00 + k (B seeds, e_k = 0x800 + 0x20k).  QQQQ_S_P.  Read 292 bytes.
@@ -18,8 +18,8 @@ import kitlib as K  # noqa: E402
 import census as C  # noqa: E402
 
 WORDS = [
-    (0x1C88, [0x00000018, 0x20000001, 0x341E0008, 0xA0110800]),
-    (0x1C8C, [0xB4000017, 0xB802A016, 0xC0026081]),
+    (0x0000001820000001, [0x00000018, 0x20000001, 0x341E0008, 0xA0110800]),
+    (0xB4000017B802A016, [0xB4000017, 0xB802A016, 0xC0026081]),
 ]
 
 

@@ -1,7 +1,7 @@
-"""Five-hundred-and-first round: AAC 0x1377 and the bundles before it.
+"""Five-hundred-and-first round: 06a00016 00b40034 .. and the bundles before it.
 
-After 1642 (0x1369, a long END) x17 runs 0x136C, 0x136F, 0x1373 in its shadow and stops at
-0x1377, which may be the jump that cancels the stop (as 0x1487 did).  Kit 463's A / B frames, p all 0 / 1, then kit 476's
+After 1642 (02e00016 02185560 .., a long END) x17 runs 06a00016 00040004 .., 02c00058 00046562 .., 00e00018 08428066 .. in its shadow and stops at
+06a00016 00b40034 .., which may be the jump that cancels the stop (as 40000003 1fc80001 .. did).  Kit 463's A / B frames, p all 0 / 1, then kit 476's
 s9 <- e1 copy:
   136c / 136f / 1373 / 1377 _<f>_<p>: the word alone.
 Read 292 bytes.  Wipe first.
@@ -19,10 +19,10 @@ import mk463  # noqa: E402
 import mk476  # noqa: E402
 
 WORDS = [
-    (0x136C, [0x06A00016, 0x00040004, 0x8A000105]),
-    (0x136F, [0x02C00058, 0x00046562, 0x00670005, 0xE2023000]),
-    (0x1373, [0x00E00018, 0x08428066, 0x0002A451, 0x02060000]),
-    (0x1377, [0x06A00016, 0x00B40034, 0x8BFFF105]),
+    (0x06A0001600040004, [0x06A00016, 0x00040004, 0x8A000105]),
+    (0x02C0005800046562, [0x02C00058, 0x00046562, 0x00670005, 0xE2023000]),
+    (0x00E0001808428066, [0x00E00018, 0x08428066, 0x0002A451, 0x02060000]),
+    (0x06A0001600B40034, [0x06A00016, 0x00B40034, 0x8BFFF105]),
 ]
 
 

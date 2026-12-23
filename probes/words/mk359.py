@@ -1,6 +1,6 @@
-"""Three-hundred-and-fifty-ninth round: AAC 0xF18's (00000018 46a40004 17000a0c a4001004) A8.
+"""Three-hundred-and-fifty-ninth round: 00000018 46a40004 17000a0c a4001004 A8.
 
-alone (p clear): e2 <- R2 - 10 fits both seed sets, but A8 (A 0x15DF, B 0xB35) has many
+alone (p clear): e2 <- R2 - 10 fits both seed sets, but A8 (A 80000003 8000e801 .., B 0xB35) has many
 three-term fits on gen.py's linear seeds.  Three random seed sets break the ties: census dump_a
 frame (73 slots), p all 0, seeds s / e / A / R k drawn from a fixed RNG in 0x100 .. 0x7FF.
   z_N       seed set N (0, 1, 2); SEEDS in this file lists the values.

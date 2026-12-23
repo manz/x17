@@ -1,6 +1,6 @@
 """Can one x02 load, step a counter R, test it into p, and add in its third slot?
 
-Base: 936's mode-1 word (0x4D5 shape), p<w2[16:13]> = p3 <- R<w5[25:22]> = R2 != 0, measured with
+Base: 936's mode-1 word (00000002 00000008 .. shape), p<w2[16:13]> = p3 <- R<w5[25:22]> = R2 != 0, measured with
 A fn w2[26:22] = 26 and R 0 / 1 only.  Pieces added to it:
   R slot   w5[27:26] = 01, w5[11] = 1 (AGU10), fn w1[10:7] = 5 (y - 1): R2 <- R2 - 1
            (dest w3[22:19] = 2).  With R2 = 1, p3 = 1 means p read R2 before the step, 0 after.

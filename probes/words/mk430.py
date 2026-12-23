@@ -1,14 +1,14 @@
-"""Four-hundred-and-thirtieth round: the delay slots of AAC 0x10C6's x16 jump.
+"""Four-hundred-and-thirtieth round: the delay slots of 00007ff6 01180032 .. jump.
 
-ck44: on the route silicon runs 0x10C9 (2 syllables) after 0x10C6's x16 class-100 jump
-(00007ff6 01180032 80002400, q + 0x12 on p6) and lands at 0x10D8 without running 0x10CB, the
+ck44: on the route silicon runs 10a00012 ae902006 (2 syllables) after 00007ff6 01180032 .. class-100 jump
+(00007ff6 01180032 80002400, q + 0x12 on p6) and lands at 1ca00018 0013e306 .. without running 005001d7 8002a060 .., the
 second slot x17 runs.  Here the jump (p all 1, so taken; p all 0 as control), then slots D1 D2
 D3, nops, a marker s9 <- 0x99 at J + 0x11 (runs only if it lands early) and the dump at J + 0x12.
 census.py's _a frame, gen.py seeds A:
   a_P    D1 nop, D2 s6 <- 0x66, D3 s7 <- 0x77             (1-syllable slots)
-  b_P    D1 0x10C9's x12 (2 syllables), D2 s6, D3 s7
+  b_P    D1 10a00012 ae902006's x12 (2 syllables), D2 s6, D3 s7
   c_P    D1 x16.ldi s12, #0x18 (3 syllables), D2 s6, D3 s7
-  d_P    D1 s5 <- 0x55, D2 0x10C9's x12, D3 s7
+  d_P    D1 s5 <- 0x55, D2 10a00012 ae902006's x12, D3 s7
 Read 292 bytes.  Wipe first.
 
     python3 -I mk430.py [OUTDIR]

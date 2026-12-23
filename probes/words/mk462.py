@@ -1,6 +1,6 @@
-"""Four-hundred-and-sixty-second round: AAC 0x1C8C's s8 and p1.
+"""Four-hundred-and-sixty-second round: b4000017 b802a016 ..'s s8 and p1.
 
-Kit 461: 0x1C8C (x17 b4000017 b802a016 c0026081) writes e2 <- e2 - 1, A13 <- A13 + 1, p1 <- 1 and
+Kit 461: b4000017 b802a016 .. (x17 b4000017 b802a016 c0026081) writes e2 <- e2 - 1, A13 <- A13 + 1, p1 <- 1 and
 s8 <- a 24-bit value (A 0x00A939, B 0xFED78A) fitting no seed: perhaps X:[A13] (stale X) read
 before the step, and p1 perhaps e2's count (e2 - 1 > 0 in both).  Kit 461's A frame (Y plants,
 p all 0), with X planted first at 0x2CF / 0x2D0 / 0x2D1 = 0x0ABCDE / 0x123456 / 0x0FEDCB:

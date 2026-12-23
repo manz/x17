@@ -1,9 +1,9 @@
-"""Six-hundred-and-thirteenth round: the transform's headroom scan, AAC 0x1D87 to 0x1D9D.
+"""Six-hundred-and-thirteenth round: the transform's headroom scan, a run of words.
 
-Every second pass silicon scans the block before it scales; x17 has no rule for 0x1D87.
-  <w>_<i>     0x1D87 and 0x1D8C with s1, s5 = PAIRS[i]: is it s5 <- max(s5, |s1|)?
+Every second pass silicon scans the block before it scales; x17 has no rule for 8e82ad57 7802a021 ...
+  <w>_<i>     8e82ad57 7802a021 .. and c682ad45 with s1, s5 = PAIRS[i]: is it s5 <- max(s5, |s1|)?
   t<n>_<i>    s5 = PEAKS[i], s1 .. s4 as seeded, the first n of the words after the scan.
-  st<k>_<i>   0x1D9B alone, R7 and e3 as seeded, s1, s5 = PAIRS[i], p2 = k.
+  st<k>_<i>   2416e010 4e140000 alone, R7 and e3 as seeded, s1, s5 = PAIRS[i], p2 = k.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk613.py [OUTDIR]
@@ -20,7 +20,7 @@ from mk126 import ENABLE  # noqa: E402
 from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 
-SCAN = [("1d87", [0x8E82AD57, 0x7802A021, 0xC2054540]), ("1d8c", [0xC682AD45])]
+SCAN = [("8e82ad577802a021", [0x8E82AD57, 0x7802A021, 0xC2054540]), ("c682ad45", [0xC682AD45])]
 TAIL = [[0x1CA0004E, 0x50056100], [0x46808325], [0x450081C5], [0x460081C5], [0x14B20970, 0x84004000]]
 STORE = [0x2416E010, 0x4E140000]
 PAIRS = [(0x100, 0x200), (0x200, 0x100), (0xFFFF00, 0x80), (0xFFFF00, 0x200), (0x100, 0xFFFF00),

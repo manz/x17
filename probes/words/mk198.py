@@ -1,4 +1,4 @@
-"""Hundred-and-ninety-eighth round: the x03 x17 traps on at AAC 0xAEA,
+"""Hundred-and-ninety-eighth round: the x03 x17 traps on at 078001c3 00000050 ..,
 078001c3 00000050 01464000 56100001 00004006 80302410.
 
 x17's p there: p0..p6, p8, p10, p12..p14; silicon's p6 / p7 may be swapped (p7 instead of p6).

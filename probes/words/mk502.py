@@ -1,10 +1,10 @@
-"""Five-hundred-and-second round: which p AAC 0x1377 jumps on, and where it lands.
+"""Five-hundred-and-second round: which p 06a00016 00b40034 .. jumps on, and where it lands.
 
-Kit 501: 0x1377 (06a00016 00b40034 8bfff105) writes 0x136C's s5 / e8 and, with p all 1, leaves
+Kit 501: 06a00016 00b40034 8bfff105 writes 06a00016 00040004 ..'s s5 / e8 and, with p all 1, leaves
 the kit.  Rows:
   p<k>: kit 463's A frame, p all 0 but p<k>, the word, kit 476's s9 <- e1 copy: an unwritten
         dump means the jump was taken on p<k>.
-  back / far / fwd: p all 1 and a marker sled (kit 494's) before the word at 3 .. 426 / 0x183 ..
+  back / far / fwd: p all 1 and a marker sled (kit 494's) before the word at 3 .. 426 / 000001c2 80000040 .. ..
         0x326 syllables back, or after it (fwd: the word, two nops, the sled; a landing at
         marker j writes cells j .. 139).  ctl: fwd with nops for the word.
 Read 292 bytes.  Wipe first.
@@ -22,7 +22,7 @@ import mk463  # noqa: E402
 import mk476  # noqa: E402
 import mk477  # noqa: E402
 
-W1377 = [0x06A00016, 0x00B40034, 0x8BFFF105]
+W06A0001600B40034 = [0x06A00016, 0x00B40034, 0x8BFFF105]
 HALT = K.asm("x17.halt")
 
 
@@ -58,10 +58,10 @@ def fwd(word):
 def rows():
     for k in range(1, 16):
         pre = K.asm("x18.pset p%d" % k)
-        yield "p%d" % k, mk463.kit(pre + W1377 + [K.NOP] + mk476.E1S9, False, 0)
-    yield "back", back(W1377, 0)
-    yield "far", back(W1377, 0x180)
-    yield "fwd", fwd(W1377)
+        yield "p%d" % k, mk463.kit(pre + W06A0001600B40034 + [K.NOP] + mk476.E1S9, False, 0)
+    yield "back", back(W06A0001600B40034, 0)
+    yield "far", back(W06A0001600B40034, 0x180)
+    yield "fwd", fwd(W06A0001600B40034)
     yield "ctl", fwd([K.NOP, K.NOP, K.NOP])
 
 

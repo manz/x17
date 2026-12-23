@@ -1,4 +1,4 @@
-"""Five-hundred-and-fifty-third round: AAC 0xA16 with two or more of p5, p7, p11, p15 set.
+"""Five-hundred-and-fifty-third round: 00000003 00300120 .. with two or more of p5, p7, p11, p15 set.
 
 1402: 00000003 00300120 78012000 9a000000 00004831 30324000 writes s6 <- 0, e3 <- e4 - 1, e4 <-
 e3 + 1, p9 <- 1; with p all 1 it also cleared most p and moved e1.  Packet 1 enters it with p11

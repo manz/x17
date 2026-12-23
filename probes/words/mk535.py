@@ -1,12 +1,12 @@
-"""Five-hundred-and-thirty-fifth round: does AAC 0x1377's taken jump clear Y:0x2EC2?
+"""Five-hundred-and-thirty-fifth round: does 06a00016 00b40034 ..'s taken jump clear Y:0x2EC2?
 
-Kit 534: with p6 clear none of 0x1377 / 0x137A / 0x137D, alone or in order, touches Y:0x2EC2; on
-the route it is 2 after 0x1373 and 0 at the landing (mk104 .. mk107).  The words sit at their
-route q, so the landing is 0x1AD whether the target is absolute or relative.  Layout: kit 534's
+Kit 534: with p6 clear none of 06a00016 00b40034 .. / 02e00016 02145560 .. / 06a00016 00040004 .., alone or in order, touches Y:0x2EC2; on
+the route it is 2 after 00e00018 08428066 .. and 0 at the landing (mk104 .. mk107).  The words sit at their
+route q, so the landing is 44029ee6 whether the target is absolute or relative.  Layout: kit 534's
 frame (p6 set where the row says) at q 0, br hops over 0x1A5 .. 0x1B6 (eight nops, then Y:0x700 /
-0x701 <- Y:0x2EC2 / 0x2EC3 at 0x1AD) to the words at 0x1377, halts in the gaps; then the words,
+0x701 <- Y:0x2EC2 / 0x2EC3 at 44029ee6) to the words at 06a00016 00b40034 .., halts in the gaps; then the words,
 three nops, Y:0x702 / 0x703 <- Y:0x2EC2 / 0x2EC3 (the fall-through's), halts:
-  jump3 (p6, the three words), jump1 (p6, 0x1377 and two nops), fall3 (p6 clear, the three words).
+  jump3 (p6, the three words), jump1 (p6, 06a00016 00b40034 .. and two nops), fall3 (p6 clear, the three words).
 Read 292 bytes; cells 0 .. 3.  Wipe first.
 
     python3 -I mk535.py [OUTDIR]
@@ -61,8 +61,8 @@ def kit(words, p6):
     return w + words + [K.NOP] * 3 + readout(2) + HALT * 0x40
 
 
-ROWS = [("jump3", mk534.W1377 + mk534.W137A + mk534.W137D, True), ("jump1", mk534.W1377 + [K.NOP] * 2, True),
-        ("fall3", mk534.W1377 + mk534.W137A + mk534.W137D, False)]
+ROWS = [("jump3", mk534.W06A0001600B40034 + mk534.W02E0001602145560 + mk534.W06A000160004000401, True), ("jump1", mk534.W06A0001600B40034 + [K.NOP] * 2, True),
+        ("fall3", mk534.W06A0001600B40034 + mk534.W02E0001602145560 + mk534.W06A000160004000401, False)]
 
 
 def main(out):

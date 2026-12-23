@@ -1,7 +1,7 @@
-"""Four-hundred-and-fifty-second round: what AAC 0x1C52's p2 clear reads.
+"""Four-hundred-and-fifty-second round: what 9c600018 00001007 ..'s p2 clear reads.
 
-ck56: on the route p2 is 1 at 0x1C52 and 0 at 0x1C56 (everything else matches); kit 445's p all
-1 frames kept p2 = 1.  Each file is 0x1C52 run from ck56's 0x1C52 registers (P0 = p4, p5, p7,
+ck56: on the route p2 is 1 at 9c600018 00001007 .. and 0 at 40c00688 (everything else matches); kit 445's p all
+1 frames kept p2 = 1.  Each file is 9c600018 00001007 .. run from ck56's 9c600018 00001007 .. registers (P0 = p4, p5, p7,
 p9, p14 clear), with one of those p set to 1 (p_K); "one" sets none.  Read 292 bytes.  Wipe first.
 
     python3 -I mk452.py [OUTDIR]

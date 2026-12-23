@@ -1,10 +1,10 @@
-"""Hundred-and-sixtieth round: the Y stores x17 misses at 0x38C / 0x391, 0x39A and 0x1F8C (1385-1387).
+"""Hundred-and-sixtieth round: the Y stores x17 misses at 0x38C / 0x391, 0x39A and 000001d7 60010009 .. (1385-1387).
 
-AAC packet 0 on silicon (whole-Y halts):
+packet 0 on silicon (whole-Y halts):
   1385  0x391 38029d16 00158500 ee370075: Y[e1 before] <- s5, then e1 <- #head 0x14E8 (e1 came from
-        0x38C 38029d36 00158700 f2370077's head, 0x14E9).  x17 sets e1, stores nothing.
-  1386  0x39A c0903c51 20200003: Y[e1] <- s3.  x17 stores nothing.
-  1387  0x1F8C 000001d7 60010009 64021a0a (jumps to 0x1F94): Y[e2] <- s3, e2 <- 0.  x17: e2 <- 0 only.
+        38029d36 00158700 f2370077's head, 0x14E9).  x17 sets e1, stores nothing.
+  1386  c0903c51 20200003 c0903c51 20200003: Y[e1] <- s3.  x17 stores nothing.
+  1387  000001d7 60010009 64021a0a (jumps to 150001c3 00280018 ..): Y[e2] <- s3, e2 <- 0.  x17: e2 <- 0 only.
 Each file: seeds (s3 0x323, s5 0x523); Y zeroed at the peek cells below (st.wr of s11 = 0); then
 lde e1 #0x1010, e2 #0x1020, e9 #0x1090, two nops; the words; twelve nops (1387's jump lands in them);
 slots 0..4 = e1, e2, e9, s3, s5.  Read 20 bytes, then peek Y at 0, 0x1010, 0x1020, 0x1090, 0x14E8,
@@ -23,9 +23,9 @@ import kitlib as K  # noqa: E402
 W38C = [0x38029D36, 0x00158700, 0xF2370077]
 W391 = [0x38029D16, 0x00158500, 0xEE370075]
 W39A = [0xC0903C51, 0x20200003]
-W1F8C = [0x000001D7, 0x60010009, 0x64021A0A]
+W000001D760010009 = [0x000001D7, 0x60010009, 0x64021A0A]
 PEEK = (0, 0x1010, 0x1020, 0x1090, 0x14E8, 0x14E9)
-CASES = (("w38c", W38C), ("w391", W391), ("w38c_391", W38C + W391), ("w39a", W39A), ("w1f8c", W1F8C))
+CASES = (("w38c", W38C), ("w391", W391), ("w38c_391", W38C + W391), ("w39a", W39A), ("w000001d760010009", W000001D760010009))
 
 
 def copy_e(k, d):

@@ -3,7 +3,7 @@
 Return word: 00000000 00000000 00004000 00000005 00000020 80000010 00000000 (x00 control 5).
 Kit layout (word index = kit q):
   q 0      br p0 to the setup at q 0x300, two nops
-  q 0x1CD  empty-link pad: s11 <- 0xE, slot 0 <- s11, halt (a bare return parked there in a kit)
+  q 201ff84f 20030000  empty-link pad: s11 <- 0xE, slot 0 <- s11, halt (a bare return parked there in a kit)
   q 0x300  setup: seeds, p all 0, s11 <- 0
   q J      (0x3A0) the call, two nop delay bundles, then the link pad: s11 <- 0xA, slot 0, halt
   q T      the call's target: the return word, two nops, then s11 <- 0xB, slot 0, halt

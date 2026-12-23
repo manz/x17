@@ -1,7 +1,7 @@
-"""Four-hundred-and-sixty-sixth round: which p AAC 0x1C9A jumps on.
+"""Four-hundred-and-sixty-sixth round: which p 154118d9 1fc80003 .. jumps on.
 
-Kit 465: 0x1C9A (x19 154118d9 1fc80003 80d80001 c0060000) jumps with p all 1, falls through with
-p all 0 (s2 <- 0, A12 += 1).  w1[28:18] = -14 would land on 0x1C8C, the loop head whose e2 count
+Kit 465: 154118d9 1fc80003 .. (x19 154118d9 1fc80003 80d80001 c0060000) jumps with p all 1, falls through with
+p all 0 (s2 <- 0, A12 += 1).  w1[28:18] = -14 would land on b4000017 b802a016 .., the loop head whose e2 count
 writes p1 (1601).  Kit 463's A frame with only p_K set (pK), K = 1..15, and p all 0 (none).
 A jump shows as unwritten cells.  Read 292 bytes.  Wipe first.
 

@@ -1,10 +1,10 @@
-"""Two-hundred-and-eighty-eighth round: does 0xB6A <- 004c0008 move 0xB69's landing to +0x13?
+"""Two-hundred-and-eighty-eighth round: does 0xB6A <- 004c0008 move 005001c3 00480008 ..'s landing to +0x13?
 
-The program MARK 0xB6A 00480008 -> 004c0008 (read as 0xB69's offset field, 1434's
+The program MARK 0xB6A 00480008 -> 004c0008 (read as 005001c3 00480008 ..'s offset field, 1434's
 {w2[0], w1[31:18]}) changed nothing on silicon.  Kit 275's lay with that syllable, and the
 original as control.  Y:0x2EC4 0, e1 0x2EC4, p as the program's, kit 216's frame, OUT 0x140.
 Read 276 bytes.
-  lay_13      0xB69 with 004c0008 (expect R1 .. R11 skipped)
+  lay_13      005001c3 00480008 .. with 004c0008 (expect R1 .. R11 skipped)
   lay_12      the original (R1 .. R10 skipped)
 
     python3 -I mk288.py [OUTDIR]

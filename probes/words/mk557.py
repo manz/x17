@@ -1,11 +1,11 @@
-"""Five-hundred-and-fifty-seventh round: which p AAC 0x9C4's and 0x9D4's jumps read.
+"""Five-hundred-and-fifty-seventh round: which p 00000003 06000000 ..'s and 00e02ff8 48010004 ..'s jumps read.
 
-1400: 0x9C4's x03 (00000003 06000000 10000000 28200000 00000000 00224000) jumps q + 0x180 with p all
-clear, not with p all set; its fields say p8 (w5[17:14]), taken when clear.  1401: 0x9D4 (00e02ff8
+1400: 00000003 06000000 10000000 28200000 00000000 00224000 jumps q + 0x180 with p all
+clear, not with p all set; its fields say p8 (w5[17:14]), taken when clear.  1401: 00e02ff8 48010004 .. (00e02ff8
 48010004 41900001 00000200) jumps q + 0x32 with p all set, not with p all clear.  Packet 3 enters
 with p1, p2, p4, p5, p7 clear.  Kit 463's frame A and dump:
-  c4_only<k> / c4_not<k>: 0x9C4 with only p<k> set / all but p<k>, k 8, then the other candidates.
-  d4_only<k> / d4_not<k>: 0x9D4 the same.
+  c4_only<k> / c4_not<k>: 00000003 06000000 .. with only p<k> set / all but p<k>, k 8, then the other candidates.
+  d4_only<k> / d4_not<k>: 00e02ff8 48010004 .. the same.
   c4_route / d4_route: packet 3's p.
 A taken jump leaves the dump cut or empty.  Read 292 bytes.  Wipe first.
 

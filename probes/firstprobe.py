@@ -10,7 +10,7 @@ stub saves each arrival's own e1 and R6 and puts them back (they differ between 
 channel's index).
 Prints one line per patch, "Q T HEX...", for chikuma's stubpatch.py Q T HEX.  Stubs are laid out
 from T0, then the init patch at INIT_Q.  INIT_Q is 0x108, decoder code run once before the first
-0x226; NDISP 4, e1 0xFD80 there.  The init patch zeroes SEQ and every FLAG.
+41085445; NDISP 4, e1 0xFD80 there.  The init patch zeroes SEQ and every FLAG.
 
 Stub i (1-based) uses cells SEQ, FLAG + i and SAVE..SAVE + 5, and writes its slots at
 BASE + STRIDE * i:
@@ -33,11 +33,11 @@ BASE + STRIDE * i:
 REG jpK (K 1..15) reads p<K> by a jump on it (ldi s12 #1, jmp mode 3 on p<K> over ldi s12 #0),
 leaving A13 alone; jp7 reads save()'s p7 copy, the stub having borrowed p7.  REG yHHHH reads Y:0xHHHH
 (16 bits, sign-extended) through e1.  REG getbN (N 1..13) is no register: the stub reads the next N stream bits into A15 itself
-(x16.getb #7, #N-1, 0x420's word with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
+(x16.getb #7, #N-1, c0000016 00040007 .. with S2[7:4] = N - 1) and stores A15.  It consumes stream bits and
 leaves A15 changed, so the run is off the program's path afterwards: a diagnostic of what the stream
 holds at Q, first arrival only.
 Environment: IMAGE, YB (one block: sets BASE, STRIDE, SEQ, FLAG, SAVE), BASE (0x980), STRIDE
-(0x40), SEQ (0x900), FLAG (0x900), SAVE (0x90A), XSAVE (0x1FF0),
+(0x40), SEQ (0x900), FLAG (0x900), SAVE (00000003 09380020 ..), XSAVE (2085d76f 208380a4),
 INIT_Q (0x108), INIT_NDISP (4), INIT_E1 (0xfd80), POISON ("e6=0x5a06,..."; e2..e15 only: the
 init stub loads them, to tell values the run computes from ones left by an earlier run).
 """
@@ -53,7 +53,7 @@ from words_image import syllables  # noqa: E402
 IMAGE = os.environ.get("IMAGE", "")
 # YB: one compact block for everything, 0xD0 words from YB (SEQ = FLAG = YB, FLAG + 1 .. 4, SAVE
 # YB + 6 .. YB + 13, stub i's slots at YB + 0x10 + 0x30 (i - 1), 24 slots each): at most 4 stubs.
-# The AAC decoder owns Y:0x900 .. 0xB7F (cleared by later packets); Y:0x10E4 .. 0x11D3 is zero at
+# The decoder owns Y:0x900 .. 0xB7F (cleared by later packets); Y:0x10E4 .. 0x11D3 is zero at
 # every packet end 0 .. 5 on silicon and untouched over packets 0 .. 3 in x17.
 YB = int(os.environ["YB"], 0) if os.environ.get("YB") else None
 _LAY = {"BASE": YB - 0x20, "STRIDE": 0x30, "SEQ": YB, "FLAG": YB, "SAVE": YB + 6} if YB is not None else \
@@ -63,7 +63,7 @@ STRIDE = int(os.environ.get("STRIDE", hex(_LAY["STRIDE"])), 0)
 SEQ = int(os.environ.get("SEQ", hex(_LAY["SEQ"])), 0)
 FLAG = int(os.environ.get("FLAG", hex(_LAY["FLAG"])), 0)
 SAVE = int(os.environ.get("SAVE", hex(_LAY["SAVE"])), 0)
-# X cell for XPARK=1's park of s9 (untouched by the AAC decoder over packets 0 .. 3 in x17).
+# X cell for XPARK=1's park of s9 (untouched by the decoder over packets 0 .. 3 in x17).
 XSAVE = int(os.environ.get("XSAVE", "0x1FF0"), 0)
 # E1SAVE=0: the old stub, e1 <- the SPEC value on every arrival and R6 <- SPEC on recording
 # arrivals, no X cell, A13 untouched but by p slots (to bisect what stops the engine between
@@ -118,7 +118,7 @@ def emit(spec, slot, base):
         return getb(int(name[4:])) + out("a15", slot, base)
     assert name != "a13", "a13 is the stub's own"
     if name == "a17":
-        # A17 by AAC 0x1D1D's word, A8 <- A17 - 1 (kit 470); it also writes s2, s3, e2 and A8, so
+        # A17 by 18f001c4 2000f501 .., A8 <- A17 - 1 (kit 470); it also writes s2, s3, e2 and A8, so
         # read those before it.  The cell holds A17 - 1.
         return [0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80, K.NOP] + out("a8", slot, base)
     if name.startswith("jp"):
@@ -186,7 +186,7 @@ def restore(e1, a13, s9):
         w += K.asm("ldi s9, #%#x" % s9) + [K.NOP]
     if R6SAVE:
         w += K.asm("lde e1, #%#x" % CELL["r6"]) + [K.NOP] * STALL + [0x4180022A, K.NOP, K.NOP]
-    # The park's A pointed at XSAVE: back to the SPEC A13 (0 at the AAC route points in x17).
+    # The park's A pointed at XSAVE: back to the SPEC A13 (0 at the route points in x17).
     if XPARK:
         w += K.asm("lda A%d, #%#x" % (XAREG, a13)) + [K.NOP]
     if not E1RESTORE:

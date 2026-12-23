@@ -1,11 +1,11 @@
-"""Five-hundred-and-fortieth round: the e1 that AAC 0x13C3 .. 0x13CC leave.
+"""Five-hundred-and-fortieth round: the e1 that a run of words leave.
 
 Kit 463's dump starts at e2, so kits 538 / 539 match without showing e1; mk108 has e1 = 1 after
 0x13CC on silicon (x17 0).  Y:[5] is the output ring's ready flag and X:0x14A4 its next slot, so
-0x13CC's e1 may be s6 or s7, not a Y load.  Kits 538 / 539's rows with kit 476's s9 <- e1 copy
+000001c0 b7840008 ..'s e1 may be s6 or s7, not a Y load.  Kits 538 / 539's rows with kit 476's s9 <- e1 copy
 just before the dump (s9 = e1):
   13c3, 13c7, 13ca, 1380, 1386: the word alone.
-  13cc, cacc, c3cc: 0x13CC at its own q, the copy and the dump at 0x1AD.
+  13cc, cacc, c3cc: 0x13CC at its own q, the copy and the dump at 44029ee6.
 Each _<f>_<p>.  Read 292 bytes.  Wipe first.
 
     python3 -I mk540.py [OUTDIR]
@@ -23,8 +23,8 @@ import mk537  # noqa: E402
 import mk538  # noqa: E402
 import mk539  # noqa: E402
 
-LONE = mk539.LONE + [("1380", mk538.W1380), ("1386", mk537.W1386)]
-RUNS = [("13cc", [])] + [r for r in mk539.RUNS if r[0] != "c9cc"]
+LONE = mk539.LONE + [("dc33303120240305", mk538.WDC33303120240305), ("0004023040177000", mk537.W0004023040177000)]
+RUNS = [("000001c0b7840008", [])] + [r for r in mk539.RUNS if r[0] != "c9cc"]
 
 
 def placed(lead, shift, p):
@@ -37,7 +37,7 @@ def placed(lead, shift, p):
     out = K.asm("jmp #0x1, #0x0, #%#x" % start) + [K.NOP] * 2
     out = mk538.pad(mk538.pad(out, mk538.LAND) + dump, start) + frame
     assert len(out) == mk538.WORD
-    return out + mk538.W13CC + [K.NOP] * 2 + mk538.HALT * 0x40
+    return out + mk538.W000001C0B7840008 + [K.NOP] * 2 + mk538.HALT * 0x40
 
 
 def main(out):

@@ -1,6 +1,6 @@
 """Hundred-and-seventy-first round: 1320's e11 repeat at large counts, and the probe counter's width.
 
-rep_*: the AAC program's 0x18F7..0x1901 run (agu10r 00400010 a0076560, then mk86's x18s A / B / C)
+rep_*: the program's a run of words run (agu10r 00400010 a0076560, then mk86's x18s A / B / C)
 from e11 = E, e6 = 0, p all 1.  1320 is measured at e11 0x10 and 0x7B..0x7D only; the program's
 post-detour visit enters with e11 = 0x14D4, where x17 runs C E times (e11 -> 0xFFFD,
 e6 -> E + 2).  Slots 0..2 = e11, e6, p2.  Read 12 bytes.

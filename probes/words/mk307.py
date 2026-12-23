@@ -1,6 +1,6 @@
 """Three-hundred-and-seventh round: the 0x6..eb predicate, one p at a time.
 
-Kits 305 / 306: 618000eb (0xB7F) jumps +7 with p all clear only; clearing p5 or p6 from the
+Kits 305 / 306: 618000eb jumps +7 with p all clear only; clearing p5 or p6 from the
 program's p does not make it jump.  Here p all clear except one, 618000eb in kit 216's frame
 (taken: R3 .. R6 skipped).  Read 276 bytes.
   only_pK   K = 3, 4, 8, 10, 12, 13, 14

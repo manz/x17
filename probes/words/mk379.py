@@ -1,10 +1,10 @@
-"""Three-hundred-and-seventy-ninth round: which w4 bit makes 0xB9A's MAC slot read X:[A].
+"""Three-hundred-and-seventy-ninth round: which w4 bit makes 00000000 204c0008 ..'s MAC slot read X:[A].
 
-Kit 378: 0xB9A's s7 (w6[11:8]) <- X:[A<w2[22:18]>] 24 bits; own-x00xd's word reads xd there.  The two
-differ in w4[20] and w4[31] (both set in 0xB9A).  0xB9A with each cleared, and both, in kit 377's
+Kit 378: 00000000 204c0008 ..'s s7 (w6[11:8]) <- X:[A<w2[22:18]>] 24 bits; own-x00xd's word reads xd there.  The two
+differ in w4[20] and w4[31] (both set in 00000000 204c0008 ..).  00000000 204c0008 .. with each cleared, and both, in kit 377's
 frame.  QQQQ is 0b9a with a suffix: f the word as is, k w4[20] clear, m w4[31] clear, n both clear.
 census.py's _a frame (73 slots, mark last), p all 0.
-  QQQQ_S_Y  word at AAC q 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
+  QQQQ_S_Y  word at 0xQQQQ, seeds S (A gen.py, B shifted), Y pattern Y:
             w nothing stored, 1 X[a] <- 0x316000 | a[11:0], 2 X[a] <- 0xC50A00 | a[7:0]
             (Y at e1 +-1 as kit 376's patterns).
 Read 292 bytes.  Wipe first.
@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-B9A = [0x00000000, 0x204C0008, 0x00100000, 0x00000003, 0x80920020, 0x00000012, 0x00000700]
-WORDS = [("f", B9A)] + [(t, B9A[:4] + [B9A[4] & ~m] + B9A[5:]) for t, m in (("k", 1 << 20), ("m", 1 << 31), ("n", 1 << 20 | 1 << 31))]
+W00000000204C0008 = [0x00000000, 0x204C0008, 0x00100000, 0x00000003, 0x80920020, 0x00000012, 0x00000700]
+WORDS = [("f", W00000000204C0008)] + [(t, W00000000204C0008[:4] + [W00000000204C0008[4] & ~m] + W00000000204C0008[5:]) for t, m in (("k", 1 << 20), ("m", 1 << 31), ("n", 1 << 20 | 1 << 31))]
 E_IDX = (1,)
 
 

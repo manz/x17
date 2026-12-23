@@ -1,12 +1,12 @@
-"""Hundred-and-eighty-sixth round: the x17 4c054e17 c037281e 81699200 x17 traps on (AAC 0xA95).
+"""Hundred-and-eighty-sixth round: the x17 4c054e17 c037281e 81699200 x17 traps on (4c054e17 c037281e ..).
 
-Past 1404 x17 runs 0xA28 / 0xA2C / 0xA2D / 0xA31, 0xA32's 7-syllable jump to 0xA92 (slots 0xA39,
-0xA3B), 0xA92 lde e8 #0x64, 0xA93 (e9 <- 0x3FE), then traps here.  Kit 184's frames:
+Past 1404 x17 runs 1e000019 500d0603 .. / 4036300a / 86000019 00061214 .. / 4c05d8e6, 0000f800 01800018 .. jump to 60000c86 (slots 0e019014 82600703,
+0000000f a0205828), 60000c86 lde e8 #0x64, 0xA93 (e9 <- 0x3FE), then traps here.  Kit 184's frames:
   lad      the ladder, p prog.  20 bytes.
   full     the 69-slot readout, p prog.  276 bytes.
   p0       the 69-slot readout, p all 0.  276 bytes.
   far      the 69-slot readout, p prog, e3 0x5000 / e4 0x1234.  276 bytes.
-prog: x17's p at 0xA95 (p0..p4, p6, p8, p10, p12..p14).
+prog: x17's p at 4c054e17 c037281e .. (p0..p4, p6, p8, p10, p12..p14).
 
     python3 -I mk186.py [OUTDIR]
 """

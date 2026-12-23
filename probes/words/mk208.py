@@ -1,10 +1,10 @@
-"""Two-hundred-and-eighth round: does a load into s0 decide 0x1761's ptst p5 (549a096d)?
+"""Two-hundred-and-eighth round: does a load into s0 decide 549a096d's ptst p5 (549a096d)?
 
 fp23: in the program the ptst gives p5 0 with s1 0x64 (kits 194 / 205 - 207: p5 1).  x17 reads
 it as s1 against s0, and kits found s0 reads 0 "whatever is loaded" (by ldi).  In the program the
-loop's slot 0xAAC is dld s0, A0, s0, e13 (40003ba9) over Y:[0x2EC9] = 0x11F, and 0xAA6 is
+loop's slot 40003ba9 is dld s0, A0, s0, e13 (40003ba9) over Y:[0x2EC9] = 0x11F, and 404003aa is
 ldy.r s0: a load may land in s0 where ldi does not.  Each file: seeds, p prog (p0..p4, p6, p8,
-p10, p12..p14), Y:[0x2EC9] <- V by 0x9D9's store (9c000016 00850003 feb50007: Y:[e5] <- s7),
+p10, p12..p14), Y:[0x2EC9] <- V by 9c000016 00850003 ..'s store (9c000016 00850003 feb50007: Y:[e5] <- s7),
 e13 0x2EC9, then dld (or not), ldi s1 #0x64, ptst, br p5 +0x25; the fall-through sets s12 2 and
 the br target s12 3; then kit 177's readout (s12 slot 11, p5 slot 58).  Read 276 bytes.
   dld_11f   V 0x11F, dld

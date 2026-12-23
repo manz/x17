@@ -1,7 +1,7 @@
-"""Three-hundred-and-fifteenth round: 0x1FF4's stream read with an s write.
+"""Three-hundred-and-fifteenth round: 40800236 00046200 ..'s stream read with an s write.
 
 With the three 1-bit reads in, x17 runs packet 0's reads as the stream lays them out and stops
-at 0x1FF4: 40800236 00046200 e0250034, a getb head (h[30:25] = 0x20) with an s write in
+at 40800236 00046200 ..: 40800236 00046200 e0250034, a getb head (h[30:25] = 0x20) with an s write in
 h[24:21] (s4) and S2[28:13] set, both refused (783's admitted shape has neither).  The word
 alone after the stream enable (kit 126), then the getb8 probe (A15 <- the next 8 bits).
 Out: A15, s4, A1, e5 (slots 0 .. 3; A0 has no measured copy out).  Read 16 bytes.
@@ -21,7 +21,7 @@ import kitlib as K  # noqa: E402
 from mk126 import ENABLE  # noqa: E402
 from mk312 import PAT, PROBE  # noqa: E402
 
-W1FF4 = [0x40800236, 0x00046200, 0xE0250034]
+W4080023600046200 = [0x40800236, 0x00046200, 0xE0250034]
 
 
 def kit(word):
@@ -31,7 +31,7 @@ def kit(word):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    files = (("pat", kit(W1FF4), PAT), ("ff", kit(W1FF4), b"\xff" * 256), ("none", kit([]), PAT))
+    files = (("pat", kit(W4080023600046200), PAT), ("ff", kit(W4080023600046200), b"\xff" * 256), ("none", kit([]), PAT))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words, stream) in enumerate(files, 1):
             K.write(out, name, words)

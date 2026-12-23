@@ -1,13 +1,13 @@
-"""Hundred-and-sixty-seventh round: the e8 and e3 writes in 0x18D0..0x18DB's run-through (1394, 1395).
+"""Hundred-and-sixty-seventh round: the e8 and e3 writes in 189dd004 0002a504 ....00000017 36030080 ..'s run-through (1394, 1395).
 
-AAC program, silicon vs x17 at 607397c: across 0x18D0 189dd004 0002a504 0000006a 00180000 00000000
-41000000 silicon has e8 0x13BC -> 0x13BA (x17 keeps it); by 0x18DE silicon has e3 = e4 = 0x13AA where
-x17 keeps e3 0x2EC9, from 0x18D6 80a00010 a80a0000, 0x18D8 00027557 0006a200 80040400 or 0x18DB
+program, silicon vs x17 at 607397c: across 189dd004 0002a504 0000006a 00180000 00000000
+41000000 silicon has e8 0x13BC -> 0x13BA (x17 keeps it); by 00000018 00040180 .. silicon has e3 = e4 = 0x13AA where
+x17 keeps e3 0x2EC9, from 0x18D6 80a00010 a80a0000, 00027557 0006a200 80040400 or 00000017 36030080 ..
 00000017 36030080 40002c06.
 Each file: seeds (e_k = 0x1000 + 0x10k, R_k = 0x3000 + k, s_k = 0x100k + 0x23), p all 0, [e8 = E];
 one bundle; twelve nops (in case it jumps); slots 0 = e1, 1..10 = e2..e11, 11..25 = R1..R15,
 26..41 = p0..p15.  Read 168 bytes.
-  w18d0, w18d0_e8   the x04 at 0x18D0 (seed e8 0x1080 / the program's 0x13BC)
+  w18d0, w18d0_e8   the x04 at 189dd004 0002a504 .. (seed e8 0x1080 / the program's 0x13BC)
   w18d6, w18d8, w18db
 
     python3 -I mk167.py [OUTDIR]
@@ -19,12 +19,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-W18D0 = [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000]
-W18D6 = [0x80A00010, 0xA80A0000]
-W18D8 = [0x00027557, 0x0006A200, 0x80040400]
-W18DB = [0x00000017, 0x36030080, 0x40002C06]
-CASES = (("w18d0", W18D0, None), ("w18d0_e8", W18D0, 0x13BC), ("w18d6", W18D6, None), ("w18d8", W18D8, None),
-         ("w18db", W18DB, None))
+W189DD0040002A504 = [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000]
+W80A00010A80A0000 = [0x80A00010, 0xA80A0000]
+W000275570006A200 = [0x00027557, 0x0006A200, 0x80040400]
+W0000001736030080 = [0x00000017, 0x36030080, 0x40002C06]
+CASES = (("w189dd0040002a504", W189DD0040002A504, None), ("w189dd0040002a504_e8", W189DD0040002A504, 0x13BC), ("w80a00010a80a0000", W80A00010A80A0000, None), ("w000275570006a200", W000275570006A200, None),
+         ("w0000001736030080", W0000001736030080, None))
 
 
 def copy_e(k, d):

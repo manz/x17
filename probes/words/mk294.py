@@ -1,7 +1,7 @@
-"""Two-hundred-and-ninety-fourth round: AAC 0xB71 .. 0xB79, one bundle at a time.
+"""Two-hundred-and-ninety-fourth round: a run of words, one bundle at a time.
 
-With 0xB67's p3 <- !p8 (1464) and 0xB69's jump on p3 (1469) x17 now falls through 0xB69 like
-silicon and stops at 0xB72's 18c5daf7 c00e0000 8360040a.  x17's state at 0xB72: e1 1, e2 0x2A70,
+With 9c05d895 660003c0's p3 <- !p8 (1464) and 005001c3 00480008 ..'s jump on p3 (1469) x17 now falls through 005001c3 00480008 .. like
+silicon and stops at 18c5daf7 c00e0000 ..'s 18c5daf7 c00e0000 8360040a.  x17's state at 18c5daf7 c00e0000 ..: e1 1, e2 0x2A70,
 e3 0x1F, e4 0x2ED6, e5 0xFFFF, e6 0x31, e7 0x60, e8 9, e9 0x3FD, R1 0x880, R2 0x60, R3 0x31, R6 1,
 R7 1, R10 1, R11 1, R12 1, s3 0x1F, s4 4, s8 1, the program's p.  Y planted: 0x2EC4 0, 0x2ED6 1,
 0x2ED7 0x2345, 0x2EC5 0x55.  Kit 216's frame, OUT 0x140.  Read 276 bytes.
@@ -9,7 +9,7 @@ R7 1, R10 1, R11 1, R12 1, s3 0x1F, s4 4, s8 1, the program's p.  Y planted: 0x2
   w72     18c5daf7 c00e0000 8360040a
   w75     00c5d899 02142000 25010016 09c63001
   w79     1c000015 26c383a0
-  w72_79  0xB72 .. 0xB7A together
+  w72_79  18c5daf7 c00e0000 .. .. 0xB7A together
 
     python3 -I mk294.py [OUTDIR]
 """

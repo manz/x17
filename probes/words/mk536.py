@@ -1,11 +1,11 @@
-"""Five-hundred-and-thirty-sixth round: where AAC 0x1377's jump lands in a kit, and does the
-route's long-END shadow (0x1369) clear Y:0x2EC2?
+"""Five-hundred-and-thirty-sixth round: where 06a00016 00b40034 ..'s jump lands in a kit, and does the
+route's long-END shadow (02e00016 02185560 ..) clear Y:0x2EC2?
 
-Kit 535: with p6 the jump is taken but 0x1AD's readout never runs; kit 503's landings (kit q
-0x1A9 .. 0x1AD with the word near 0x1B8) fit q - 15 outside a shadow, 0x1368 here.  Kit 535's
+Kit 535: with p6 the jump is taken but 44029ee6's readout never runs; kit 503's landings (kit q
+3380042c .. 44029ee6 with the word near 5a0295f0 60248683) fit q - 15 outside a shadow, 0x1368 here.  Kit 535's
 layout with a second readout block at 0x1368 (Y:0x704 / 0x705), and a row carrying the route's
-0x1369 .. 0x137D at their own q (0x1369's long END, 0x1373's p6 <- 1):
-  jump3, jump1, fall3 (kit 535's rows), shadow (0x1369 .. 0x137D).
+02e00016 02185560 .. to 06a00016 00040004 .. at their own q (02e00016 02185560 ..'s long END, 00e00018 08428066 ..'s p6 <- 1):
+  jump3, jump1, fall3 (kit 535's rows), shadow (02e00016 02185560 .. to 06a00016 00040004 ..).
 Read 292 bytes; cells 0 .. 5.  Wipe first.
 
     python3 -I mk536.py [OUTDIR]
@@ -22,7 +22,7 @@ import mk534  # noqa: E402
 import mk535  # noqa: E402
 
 NEAR = 0x1368
-SHADOW = [w for q, ws in mk521.WORDS if 0x1369 <= q <= 0x137A for w in ws] + mk534.W137D
+SHADOW = [w for q, ws in mk521.WORDS[3:9] for w in ws] + mk534.W06A000160004000401
 
 
 def place(w, at, block):

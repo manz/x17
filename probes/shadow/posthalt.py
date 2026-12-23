@@ -4,7 +4,7 @@ right after a hanging file (fields c_w3_b05) it gave s5 = 0xF23, s11 = 0xFCBF63.
 
 Every file runs the paint in normal flow from a known state, then the sweep's dump (304 bytes).
 NAME_J uses fields.py's seed set J (0..3); the tags change one thing before the paint:
-  s8, s15   that register set to 0x100 after the seeds (0x823 = s8, 0xF23 = s15 are suspects)
+  s8, s15   that register set to 0x100 after the seeds (01764c02 00000118 .. = s8, 0xF23 = s15 are suspects)
   xd        xd set by a pure X load of 0x555 (x03.tap0 from X:[A4], A4 then reseeded)
   yd        yd set by a Y read of 0x777 (yld10 from Y:[e14], e14 then reseeded)
 

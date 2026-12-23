@@ -1,9 +1,9 @@
-"""Five-hundred-and-twentieth round: AAC 0x1AF and 0x1BC's X stores.
+"""Five-hundred-and-twentieth round: 41bf928a and 00a55800 00500000 ..'s X stores.
 
-Kit 519: 0x1D0 .. 0x210's copy is right alone, Y:0x108B <- X:0x14A2; ck122 has X:0x14A2 = X:0x14A4
-= 0 at 0x134D, but silicon ends packet 0 with Y:0x108B = Y:0x1090 = 1, so something on 1656's path
-writes 1 there first.  x17's only X stores on it are 0x1AF (41bf928a: X:0x11C4 <- Y:0x2ECE) and
-0x1BC (X:0x11C3 <- 0xFFFFFF).  Kit 463's frames; X:0x11C3, 0x11C4, 0x14A2, 0x14A4 <- 0x31 .. 0x34,
+Kit 519: 40021190 602c868b .. 00000016 90040000 ..'s copy is right alone, Y:0x108B <- X:0x14A2; ck122 has X:0x14A2 = X:0x14A4
+= 0 at 00c00056 08046002 .., but silicon ends packet 0 with Y:0x108B = Y:0x1090 = 1, so something on 1656's path
+writes 1 there first.  x17's only X stores on it are 41bf928a (41bf928a: X:0x11C4 <- Y:0x2ECE) and
+00a55800 00500000 .. (X:0x11C3 <- 0xFFFFFF).  Kit 463's frames; X:0x11C3, 0x11C4, 0x14A2, 0x14A4 <- 0x31 .. 0x34,
 Y:0x2ECE <- 5 (kit 477's store), the route's e1 0x14F7, e4 0x2ECE, A13 0x14AF, the word, then
 s9 .. s12 <- those X cells (dld through A13):
   <q>_<f>_<p>.
@@ -23,8 +23,8 @@ import mk463  # noqa: E402
 import mk477  # noqa: E402
 
 WORDS = [
-    (0x01AF, [0x41BF928A]),
-    (0x01BC, [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]),
+    (0x41BF928A, [0x41BF928A]),
+    (0x00A5580000500000, [0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000]),
 ]
 XCELLS = [(9, 0x11C3), (10, 0x11C4), (11, 0x14A2), (12, 0x14A4)]
 

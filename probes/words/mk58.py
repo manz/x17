@@ -1,6 +1,6 @@
 """Fifty-eighth round: more e1 writers.
 
-On silicon e1 came out 0x10A1 (two more than x17 gives after mk57's wc) and later 0x1450, where
+On silicon e1 came out 0x10A1 (two more than x17 gives after mk57's wc) and later 00021fd6 07000006 .., where
 x17 has 0x10A0 -> 0x80 (1273, measured before an e1 readout proved broken) -> 0x7E.
 mk11's regs files (e1 = 0x7F8, seeds 0 / 1), p all 0 (312 bytes):
   wa     30168450 40173000 (ystm e2, e2, R4, ...)

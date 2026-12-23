@@ -1,4 +1,4 @@
-"""Four-hundred-and-seventy-first round: which s registers AAC 0x1D3D to 0x1D67 combine.
+"""Four-hundred-and-seventy-first round: which s registers a run of words combine.
 
 Kit 469's results are sums and differences of two s registers (A frame (i + j) 0x100 + 0x46, B
 frame (i + j) 0x80 + 0x22), so its linear seeds can't name the pair.  Kit 463's A frame, p all 0,

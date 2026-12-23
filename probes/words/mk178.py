@@ -1,13 +1,13 @@
-"""Hundred-and-seventy-eighth round: where 0x92A's 00000016 01181848 80012800 jumps (1399).
+"""Hundred-and-seventy-eighth round: where 00000016 01181848 ..'s 00000016 01181848 80012800 jumps (1399).
 
-Program markers: silicon runs 0x92A, never 0x92D..0x941, and lands at 0x9BE (q + 0x94).  Kit 177's
+Program markers: silicon runs 00000016 01181848 .., never 0000000f a0202828..422800a7, and lands at 60156610 4014012a (q + 0x94).  Kit 177's
 12-nop sled hid any jump.  Kit 173's increment ladder (alu s9, s9, s14, #0x1, s14 = 1) around it:
   low    [P, J - 8): s12 1, landing q = J - 8 - s9
   high   [J + 0xC, J + 0x200): s12 3, landing q = J + 0x200 - s9  (q + 0x94: s9 0x16C)
 The word at J = 0x400, slots ldi s3, #1; ldi s4, #1; the fall-through sets s12 <- 2.
 Slots 0..4 = s3, s4, s9, s12, R3 (1398: 0).  Read 20 bytes.
   p0, p1    p all 0 / all 1
-  prog      p as x17 has it at 0x92A (p0..p4, p6, p8, p10, p12..p14)
+  prog      p as x17 has it at 00000016 01181848 .. (p0..p4, p6, p8, p10, p12..p14)
 
     python3 -I mk178.py [OUTDIR]
 """

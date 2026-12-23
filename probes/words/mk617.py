@@ -1,15 +1,15 @@
-"""Six-hundred-and-seventeenth round: AAC's window grouping loop, 0x1FCA to 0x1FDD (mk616's words).
+"""Six-hundred-and-seventeenth round: the window grouping loop, a run of words (mk616's words).
 
-0x1FD1 arms the halt deadline, so a kit cannot run it and dump: here it goes as 40280a87.
+80280a87 arms the halt deadline, so a kit cannot run it and dump: here it goes as 40280a87.
   g<c>_<b>    the whole chain in the route's frame, <c> windows, seven grouping bits <b>, registers.
   m<c>_<b>    the same, then the Y cells.
-  n<c>_<b>    the same without 0x1FD1's place taken (a NOP there), registers.
-  t<k>_<b>    the chain cut before 0x1FD4 (k = 0), after it (1), after 0x1FD7 (2), 0x1FD8 (3), 0x1FD9 (4).
-  j_p<k>      0x1FD4 with p<k> alone set (p0: none), then a sled of ldi: which words it jumps over.
+  n<c>_<b>    the same without 80280a87's place taken (a NOP there), registers.
+  t<k>_<b>    the chain cut before 00000817 30004008 .. (k = 0), after it (1), after 40e00087 (2), 502e6ca7 (3), 00040450 40174000 (4).
+  j_p<k>      00000817 30004008 .. with p<k> alone set (p0: none), then a sled of ldi: which words it jumps over.
   j_e<v>_<p>  the same with e4 = v, p all p.
-  f_<r>       0x1FCA, seeds A, register r = 0x0E.
-  f_s3_<v>    0x1FCA, s3 = v.
-  h_S         0x1FD1 as 40280a87, seeds S; h0_S as 00280a87.
+  f_<r>       1f6009d7 00050400 .., seeds A, register r = 0x0E.
+  f_s3_<v>    1f6009d7 00050400 .., s3 = v.
+  h_S         80280a87 as 40280a87, seeds S; h0_S as 00280a87.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk617.py [OUTDIR]
@@ -28,7 +28,7 @@ from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 
 WORDS = dict(M.CHAIN)
-LOOP = WORDS[0x1FD4]
+LOOP = WORDS[0x0000081730004008]
 SOFT = [0x40280A87]
 GROUPS = (0x7F, 0, 0x55, 0x2A, 0x3F, 0x7E, 0x40, 1)
 
@@ -48,11 +48,12 @@ def frame(count):
     return ENABLE + DELAY + w + K.asm(*K.p_all(0)) + [K.NOP]
 
 
-def chain(count, arm, last=0x1FDD, mem=False):
+def chain(count, arm, last=None, mem=False):
     words = []
     for q, ws in M.CHAIN:
-        if q <= last:
-            words += arm if q == 0x1FD1 else ws
+        words += arm if q == 0x80280A87 else ws
+        if q == last:
+            break
     return frame(count) + words + M.close(M.cells() if mem else C.dump_a()[0])
 
 
@@ -69,11 +70,11 @@ def rows():
     for c, bits in [(8, b) for b in GROUPS] + [(1, 0x7F), (2, 0x7F), (4, 0x7F), (4, 0)]:
         out += [("g%d_%02x" % (c, bits), chain(c, SOFT), stream(bits)), ("m%d_%02x" % (c, bits), chain(c, SOFT, mem=True), stream(bits))]
     out += [("n8_%02x" % b, chain(8, [K.NOP]), stream(b)) for b in GROUPS[:3]]
-    for k, q in enumerate((0x1FD3, 0x1FD4, 0x1FD7, 0x1FD8, 0x1FD9)):
+    for k, q in enumerate((0x4400040D01, 0x0000081730004008, 0x40E00087, 0x502E6CA7, 0x0004045040174000)):
         out += [("t%d_%02x" % (k, b), chain(8, SOFT, q), stream(b)) for b in (0x7F, 0)]
     out += [("j_p%d" % k, sled((), 0, k), PAT) for k in range(0, 9)]
     out += [("j_e%x_%d" % (v, p), sled(("lde e4, #%#x" % v,), p), PAT) for v in (0, 1, 2, 0x8000) for p in (0, 1)]
-    q = WORDS[0x1FCA]
+    q = WORDS[0x1F6009D700050400]
     for r in ("s1", "s2", "s3", "s4", "e2", "e4", "e5", "e6", "R3", "R5", "R6", "A1", "A3", "A5"):
         op = {"s": "ldi", "e": "lde", "R": "rimm", "A": "lda"}[r[0]]
         out.append(("f_" + r, M.single(q, False, 0, ("%s %s, #0xe" % (op, r),)), PAT))

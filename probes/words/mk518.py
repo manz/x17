@@ -1,8 +1,8 @@
-"""Five-hundred-and-eighteenth round: where AAC 0x1312, 0x14BD and 0x1AAE's stores land.
+"""Five-hundred-and-eighteenth round: where 2002552f 60638000, 41c00628 and 40429e6f 20438064's stores land.
 
-ck119 / pkt_k1: silicon ends packet 0 with Y:0x2E8A = 0x1A00 (x17's 0x1312, st.sel, zeroes it
-after 0x1AB2 writes it) and Y:0x14F3 = 1 (no x17 writer; 0x1AB0 reads it, 0x14BB / 0x14BD
-store next door at 0x14F2).  Kit 463's frames; Y:0x6FF / 0x700 / 0x701 <- 0x55 / 0x66 / 0x77
+ck119 / pkt_k1: silicon ends packet 0 with Y:0x2E8A = 0x1A00 (x17's 2002552f 60638000, st.sel, zeroes it
+after c0142430 40172109 writes it) and Y:0x14F3 = 1 (no x17 writer; 4040024a reads it, 20029e4f 20c38000 / 41c00628
+store next door at 0a00000c).  Kit 463's frames; Y:0x6FF / 0x700 / 0x701 <- 0x55 / 0x66 / 0x77
 (kit 477's store), e1 <- 0x700, the word, then s9 / s10 / s11 <- Y:0x6FF / 0x700 / 0x701 (dld)
 in place of kit 476's copy:
   <q>_<f>_<p>.
@@ -21,9 +21,9 @@ import mk463  # noqa: E402
 import mk477  # noqa: E402
 
 WORDS = [
-    (0x1312, [0x2002552F, 0x60638000]),
-    (0x14BD, [0x41C00628]),
-    (0x1AAE, [0x40429E6F, 0x20438064]),
+    (0x2002552F60638000, [0x2002552F, 0x60638000]),
+    (0x41C0062807, [0x41C00628]),
+    (0x40429E6F20438064, [0x40429E6F, 0x20438064]),
 ]
 CELLS = ((0x6FF, 0x55), (0x700, 0x66), (0x701, 0x77))
 

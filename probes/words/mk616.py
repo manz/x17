@@ -1,11 +1,11 @@
-"""Six-hundred-and-sixteenth round: AAC's short window header, 0x1F76 to 0x1FE0.
+"""Six-hundred-and-sixteenth round: the short window header, a run of words.
 
-0x1F7F jumps to 0x1FC4, which reads a 4-bit max_sfb and seven grouping bits; x17 never went there.
+00000016 01000040 .. jumps to 18952416 03304501 .., which reads a 4-bit max_sfb and seven grouping bits; x17 never went there.
   <q>_S_P     one word, seeds S (A, B), p all P.
   <q>_<b>     a word that reads the stream, p 0, the stream all bytes b.
-  1f76_r<v>   0x1F76 with R2 = v, p 0.
-  1f7f_p<k>   0x1F7F with p<k> alone set: it jumps away on its predicate.
-  c<n>_<i>    the first n words of 0x1FC4 to 0x1FDD in the route's frame, stream STREAMS[i].
+  1f76_r<v>   04000019 00044400 .. with R2 = v, p 0.
+  1f7f_p<k>   00000016 01000040 .. with p<k> alone set: it jumps away on its predicate.
+  c<n>_<i>    the first n words of 18952416 03304501 .. to 40000005 in the route's frame, stream STREAMS[i].
   c<n>m_<i>   the same, then the Y cells in place of the registers.
 Read 292 bytes, .stream files beside.  Wipe first.
 
@@ -24,26 +24,26 @@ from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 
 CHAIN = [
-    (0x1FC4, [0x18952416, 0x03304501, 0x60002000]),
-    (0x1FC7, [0x0C224850, 0x44160000]),
-    (0x1FC9, [0x1A40002C]),
-    (0x1FCA, [0x1F6009D7, 0x00050400, 0x46000006]),
-    (0x1FCD, [0x04008808]),
-    (0x1FCE, [0x4C2000A7]),
-    (0x1FCF, [0x40144410, 0x4014014D]),
-    (0x1FD1, [0x80280A87]),
-    (0x1FD2, [0x402008A7]),
-    (0x1FD3, [0x4400040D]),
-    (0x1FD4, [0x00000817, 0x30004008, 0x4001C400]),
-    (0x1FD7, [0x40E00087]),
-    (0x1FD8, [0x502E6CA7]),
-    (0x1FD9, [0x00040450, 0x40174000]),
-    (0x1FDB, [0x46DFFF0B]),
-    (0x1FDC, [0x482400C7]),
-    (0x1FDD, [0x40000005]),
+    (0x1895241603304501, [0x18952416, 0x03304501, 0x60002000]),
+    (0x0C22485044160000, [0x0C224850, 0x44160000]),
+    (0x1A40002C, [0x1A40002C]),
+    (0x1F6009D700050400, [0x1F6009D7, 0x00050400, 0x46000006]),
+    (0x04008808, [0x04008808]),
+    (0x4C2000A7, [0x4C2000A7]),
+    (0x401444104014014D, [0x40144410, 0x4014014D]),
+    (0x80280A87, [0x80280A87]),
+    (0x402008A7, [0x402008A7]),
+    (0x4400040D01, [0x4400040D]),
+    (0x0000081730004008, [0x00000817, 0x30004008, 0x4001C400]),
+    (0x40E00087, [0x40E00087]),
+    (0x502E6CA7, [0x502E6CA7]),
+    (0x0004045040174000, [0x00040450, 0x40174000]),
+    (0x46DFFF0B, [0x46DFFF0B]),
+    (0x482400C7, [0x482400C7]),
+    (0x40000005151, [0x40000005]),
 ]
-JUMPS = (0x1FCD, 0x1FDB)
-READERS = (0x1FC4, 0x1FD3)
+JUMPS = (0x04008808, 0x46DFFF0B)
+READERS = (0x1895241603304501, 0x4400040D01)
 FLAG = [0x04000019, 0x00044400, 0x00000008, 0x27B00000]
 JUMP = [0x00000016, 0x01000040, 0x20008A1C]
 STREAMS = [bytes([0xEF, 0xEF, 0xF0, 0x2E]) * 64, bytes(256), b"\xff" * 256, bytes([0xE5, 0x5A, 0xA5, 0x5A]) * 64, bytes([0x15, 0x33]) * 128]

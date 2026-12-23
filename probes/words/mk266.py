@@ -1,14 +1,14 @@
-"""Two-hundred-and-sixty-sixth round: 0xB27 .. 0xB30 from x17's whole state at 0xB27.
+"""Two-hundred-and-sixty-sixth round: 00000122 00000108 .. to 1d0330e3 00000018 .. from x17's whole state at 00000122 00000108 ...
 
-A MARK word at 0xB2D stayed in P and never ran in packet 0 while 0xB27 runs, yet every frame so
+A MARK word at 10c00137 9006a800 .. stayed in P and never ran in packet 0 while 00000122 00000108 .. runs, yet every frame so
 far (p prog / clear / set, kit 261's partial program state, kit 265's e8 / e14 / e5) ran 0xB27 ->
-0xB2D straight.  Here every s, e, R, A1 .. A15 and p is set as x17 has it at 0xB27 (which matched
-silicon's 0xB27 fingerprints), then 0xB27, 0xB2D, 0xB30 at their offsets and kit 216's fifteen
+10c00137 9006a800 .. straight.  Here every s, e, R, A1 .. A15 and p is set as x17 has it at 00000122 00000108 .. (which matched
+silicon's 00000122 00000108 .. fingerprints), then 00000122 00000108 .., 10c00137 9006a800 .., 1d0330e3 00000018 .. at their offsets and kit 216's fifteen
 markers.  Kit 216's frame (OUT 0x200).  Read 276 bytes.
   full        that state
   full_p4     p4 set too
 Markers below their base + 1 (R1 0x880, R2 0x60, R3 0x31, R7 1, R10 1, R11 0x400, others 0, plus
-0xB30's R1 / R2 writes) or a timeout name a jump out of 0xB27 .. 0xB30.
+1d0330e3 00000018 ..'s R1 / R2 writes) or a timeout name a jump out of 00000122 00000108 .. to 1d0330e3 00000018 ...
 
     python3 -I mk266.py [OUTDIR]
 """
@@ -21,9 +21,9 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk216  # noqa: E402
 from mk216 import frame  # noqa: E402
-from mk251 import B27  # noqa: E402
-from mk256 import B2D  # noqa: E402
-from mk258 import B30  # noqa: E402
+from mk251 import W0000012200000108  # noqa: E402
+from mk256 import W10C001379006A800  # noqa: E402
+from mk258 import W1D0330E300000018  # noqa: E402
 
 S = {3: 0x1F, 4: 4, 6: 0xFFFFE1, 7: 0x1F, 8: 1}
 E = {1: 0x2A70, 2: 0x2A70, 3: 0x1F, 4: 0x13C8, 5: 0x31, 6: 0x31, 7: 0x60, 8: 0x3FF, 9: 0x3FD,
@@ -48,7 +48,7 @@ def state():
 def run(ps):
     mk216.OUT = 0x200
     try:
-        return frame(B27 + B2D + B30, ps=ps, over=state())
+        return frame(W0000012200000108 + W10C001379006A800 + W1D0330E300000018, ps=ps, over=state())
     finally:
         mk216.OUT = 0x100
 

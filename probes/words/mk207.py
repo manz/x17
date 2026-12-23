@@ -1,9 +1,9 @@
-"""Two-hundred-and-seventh round: AAC 0x1761's ptst p5 (549a096d) in the program's register state.
+"""Two-hundred-and-seventh round: 549a096d's ptst p5 (549a096d) in the program's register state.
 
-fp22: 0x1760 / 0x1761 / 0x1762 run once a pass, yet the br at 0x1762 falls through on silicon;
+fp22: f2200c8b / 549a096d / 14012808 run once a pass, yet the br at 14012808 falls through on silicon;
 kits 194 / 205 / 206 (kit seeds, s_k = 0x100k + 0x23) set p5 and take it.  x17 reads the ptst
-as row 001 (b = s0), rel h[18:15] = 4, a = s1.  The program at 0xAA3 has s1 0, s4 4, s7 0x1F,
-s8 1, every other s 0 (0x1760 then loads s1 0x64).  Is b really s4 (s1 0x64 vs 4)?  Each file:
+as row 001 (b = s0), rel h[18:15] = 4, a = s1.  The program at 406cc0a7 has s1 0, s4 4, s7 0x1F,
+s8 1, every other s 0 (f2200c8b then loads s1 0x64).  Is b really s4 (s1 0x64 vs 4)?  Each file:
 seeds, the overrides, p prog (p0..p4, p6, p8, p10, p12..p14), ptst; br p5 +0x25; the
 fall-through sets s12 2 and the br target s12 3; then kit 177's readout (s12 slot 11, p5 slot
 58).  Read 276 bytes.

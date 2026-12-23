@@ -1,6 +1,6 @@
-"""Three-hundred-and-ninety-sixth round: AAC 0xD5F's e12 source.
+"""Three-hundred-and-ninety-sixth round: 00000000 24840060 ..'s e12 source.
 
-Kit 395: 0xD5F alone (p5 clear, no jump) writes A5 <- R7 and e12 <- A 0 / B 0xF609 from
+Kit 395: 00000000 24840060 .. alone (p5 clear, no jump) writes A5 <- R7 and e12 <- A 0 / B 0xF609 from
 gen.py / shifted seeds; on the route e12 4 -> 8 with R7 4.  Its D is a fresh Y:[e<w4[8:5]>] =
 Y:[e10] (w5[4] = 1), stale in those kits.  Here Y:[0x100k] <- Y_k for k = 0 .. 15 before the
 seeds, then e_k <- 0x100k (k = 1 .. 15) and R7 <- R.  census.py's _a frame, p all 0.
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-D5F = [0x00000000, 0x24840060, 0xB0000000, 0x00500003, 0x57100140, 0x00000010, 0x00000000]
+W0000000024840060 = [0x00000000, 0x24840060, 0xB0000000, 0x00500003, 0x57100140, 0x00000010, 0x00000000]
 
 
 def yval(p, k):
@@ -29,7 +29,7 @@ def kit(p, r7):
     for k in range(16):
         pre += K.asm("ldi s2, #%d" % yval(p, k)) + [K.NOP] + K.store(2, 0x100 * k) + [K.NOP]
     setup = ["lde e%d, #%#x" % (k, 0x100 * k) for k in range(1, 16)] + ["rimm R7, #%#x" % r7]
-    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(0)) + [K.NOP] + D5F + [K.NOP] * 3
+    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(0)) + [K.NOP] + W0000000024840060 + [K.NOP] * 3
     body, _ = C.dump_a()
     return w + body + K.asm("x17.halt") * 0x200
 

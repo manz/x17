@@ -1,7 +1,7 @@
-"""Two-hundred-and-ninety-eighth round: 0xB75's p4 against memory at A12.
+"""Two-hundred-and-ninety-eighth round: 00c5d899 02142000 ..'s p4 against memory at A12.
 
-Kit 297: 0xB75 writes s6 <- e1 (old) and e1 <- 0x2EC4; its p4 ignores e1 and follows A12 (1: 0;
-2, 0x2C0: 1).  0xB72 sets A12 1 every pass, so for the exit to differ per pass p4 likely tests
+Kit 297: 00c5d899 02142000 .. writes s6 <- e1 (old) and e1 <- 0x2EC4; its p4 ignores e1 and follows A12 (1: 0;
+2, 0x2C0: 1).  18c5daf7 c00e0000 .. sets A12 1 every pass, so for the exit to differ per pass p4 likely tests
 memory at A12.  X:A and Y:A planted (the same value) before the seeds; kit 294's state otherwise.
 Kit 216's frame, OUT 0x180.  Read 276 bytes.
   a1_v0 a1_v1 a1_v2 a1_vffff   A12 1, X:1 = Y:1 = 0 / 1 / 2 / 0xFFFF

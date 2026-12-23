@@ -1,13 +1,13 @@
 """Hundred-and-eleventh round: the A write of a class-011 pair with #h[20:5] = 0.
 
 20200010 60449000 (0x10, S class 011, S[6:3] = 0, h[29:25] = 16): x17 (1307) loads
-s<h[24:21]> = s1 <- X:[A16] and A16 <- #h[20:5] = 0.  In a longer program A16 held 0x14AB before
+s<h[24:21]> = s1 <- X:[A16] and A16 <- #h[20:5] = 0.  In a longer program A16 held 00000002 2000a118 .. before
 it, and a later X:[A16] load read X:[0x14AA] (4) on silicon, not X:[0] (0): A16 - 1, not #0?
 A16 is read back through that later load, 440295f6 70178008 00000108 (s7 <- X:[A<xi = 16>]).
-X cells (through A20): 0x0 0x333, 0x50 0x555, 0xFF 0x222, 0x100 0x111, 0x101 0x444.
+X cells (through A20): 0x0 0x333, 0x50 0x555, 0xFF c1000034 3200016a, 0x100 0x111, 0x101 0x444.
 Each file: seeds, p all 0, A16 = 0x100; the pair; nops; the load; slots 0 / 1 = s7, s1 (8 bytes).
-  imm0    20200010 60449000 as found   (s7: 0x222 = A16 - 1; 0x333 = #0; 0x111 = held)
-  imm50   20200a10 60449000 (# = 0x50)  (0x555 = #; 0x222 = A16 - 1)
+  imm0    20200010 60449000 as found   (s7: c1000034 3200016a = A16 - 1; 0x333 = #0; 0x111 = held)
+  imm50   20200a10 60449000 (# = 0x50)  (0x555 = #; c1000034 3200016a = A16 - 1)
 s1 = X:[0x100] = 0x111 in both if the pair's load reads the old A16.
 
     python3 -I mk111.py [OUTDIR]

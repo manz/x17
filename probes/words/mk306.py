@@ -1,9 +1,9 @@
 """Three-hundred-and-sixth round: the p behind the 0x6..eb jumps.
 
-Kit 305: 618000eb (0xB7F) and 6040d9eb (0x4B7) jump with p all clear, not with p all set or the
-program's p (3, 5, 6, 8, 10, 12 .. 14).  x17's p at 0x4B7: visit 1 p4, p6, p8 .. p10, p12 .. p14;
+Kit 305: 618000eb and 6040d9eb jump with p all clear, not with p all set or the
+program's p (3, 5, 6, 8, 10, 12 .. 14).  x17's p at 6040d9eb: visit 1 p4, p6, p8 .. p10, p12 .. p14;
 visit 2 (after packet 0's tail, where silicon seems to jump) p4, p5, p7 .. p10, p12 .. p14: p6
-clear.  Kit 216's frame.  Read 276 bytes (a 0x4B7 timeout = taken).
+clear.  Kit 216's frame.  Read 276 bytes (a 6040d9eb timeout = taken).
   b7f_no6     618000eb, the program's p without p6
   b7f_no5     618000eb, the program's p without p5
   w4b7_no6    6040d9eb, the program's p without p6

@@ -1,6 +1,6 @@
-"""Three-hundred-and-forty-second round: AAC 0xEE4, the form x17 refuses after 0xECC.
+"""Three-hundred-and-forty-second round: 00000003 07880000 .., the form x17 refuses after 609e1017 00000d32 ...
 
-With 1498 (0xECC's e4 / R1 <- R12 + 0x13C2, p6 clear) x17 runs on to 0xEE4 (00000003 07880000
+With 1498 (609e1017 00000d32 ..'s e4 / R1 <- R12 + 0x13C2, p6 clear) x17 runs on to 00000003 07880000 .. (00000003 07880000
 1dc90000 20200000 0000c838 31a18020, UnknownForm).
 The word alone in census.py's frame: seed set A / B, p all 0 / 1, dump halves _a (292 bytes) and
 _b (16 bytes); single-pK files (oK: p all 0 but pK, xK: p all 1 but pK; _a, A seeds) for the
@@ -18,7 +18,7 @@ import kitlib as K  # noqa: E402
 sys.path.insert(0, HERE)
 from mk337 import frame  # noqa: E402
 
-WORDS = {0xEE4: [0x00000003, 0x07880000, 0x1DC90000, 0x20200000, 0x0000C838, 0x31A18020]}
+WORDS = {0x0000000307880000: [0x00000003, 0x07880000, 0x1DC90000, 0x20200000, 0x0000C838, 0x31A18020]}
 
 
 def main(out):

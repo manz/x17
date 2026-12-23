@@ -1,15 +1,15 @@
-"""Two-hundred-and-ninth round: the 0xAA3 loop's straight-line body up to 0x1762, in one frame.
+"""Two-hundred-and-ninth round: the 406cc0a7 loop's straight-line body up to 14012808, in one frame.
 
-fp23: the program's 0x1761 ptst p5 (549a096d) gives p5 0; kits 205 - 208 (ldi / ptst / br alone,
+fp23: the program's 549a096d ptst p5 (549a096d) gives p5 0; kits 205 - 208 (ldi / ptst / br alone,
 landed on by a jump, s at the program's values, s0 loaded) all give p5 1.  Here the frame runs the
-program's own words 0xAA1 .. 0xAA8 (e11 <- e6, lde e15, rop R1, the 0xAA4 bcc (1414: no jump),
-ldy.r s0, rop s3, ptst p2), then 0xAA9's jmp mode 3 on p2 re-aimed 0x20 ahead with its slots
-0xAAA / 0xAAC, landing on ldi s1 #0x64; ptst; br p5 +0x25.  The fall-through sets s12 2 and the
+program's own words a run of words (e11 <- e6, lde e15, rop R1, the a2000010 be07636d bcc (1414: no jump),
+ldy.r s0, rop s3, ptst p2), then 486196eb's jmp mode 3 on p2 re-aimed 0x20 ahead with its slots
+9c05d935 24000506 / 40003ba9, landing on ldi s1 #0x64; ptst; br p5 +0x25.  The fall-through sets s12 2 and the
 br target s12 3; then kit 177's readout (s12 slot 11, p5 slot 58).  Read 276 bytes.  State
 before 0xAA1 as the program's at pass 1 (x17, matching fp18 / fp24 / fp25 where measured): s
 all 0 but s4 4, s7 0x1F, s8 1; e5 0, e6 0x31, e8 0x64, e13 0x13CE; R1 4, R6 0; p prog.
-  body       0xAA1 .. 0xAAC, the jump, ldi / ptst / br
-  from_aa7   0xAA7 .. 0xAAC only
+  body       a run of words, the jump, ldi / ptst / br
+  from_aa7   a run of words only
   from_aa9   the jump and its slots only (kit 206's m3_slots, program state)
 
     python3 -I mk209.py [OUTDIR]

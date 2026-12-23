@@ -1,7 +1,7 @@
 """Unmodelled bundles, measured whole before they are split by field.  Each word in WORDS gets:
 
   NAME_rJ_pP  seeds (fields.py set J), p1..p15 all P, the bundle, two nops, the sweep dump
-              (slot 74 stays 0xBAD if the bundle jumped away first), then Y:0x7F8 in slot 76;
+              (slot 74 stays 2fa00012 2c080000 if the bundle jumped away first), then Y:0x7F8 in slot 76;
               read 312 bytes.  For w1cf* and w13e, after the seeds Y:0x7F8 = 0x8123 and e1 = 0x7F8
               (s9 reseeded).
   NAME_fP     the flow file, p1..p15 all P: 16 counter bundles before the bundle and 40 after
@@ -34,17 +34,17 @@ FL = _load("shadow_fields", os.path.join(HERE, "..", "shadow", "fields.py"))
 
 YD = 0x7F8  # Y data word the pre lines set and slot 76 reads back
 WORDS = {
-    "w3b3": [0x00000019, 0x5AD00000, 0x04040000, 0xA2000037],
+    "wjp14": [0x00000019, 0x5AD00000, 0x04040000, 0xA2000037],
     "w113": [0x00000002, 0x0002A040, 0x00000090, 0x00680000, 0x00000808, 0x40020000],
     # low5 0x08, [31:29] = 010, op [10:5] = 0x11 (stk's class, not its 0x30 + k): e1 -> Y:0x7F8.
-    "w1cf": [0x40000228],
-    "w1cf_s5": [0x40000228 | 5 << 22],
-    "w1cf_k3": [0x40000268],
+    "w40000228": [0x40000228],
+    "w40000228_s5": [0x40000228 | 5 << 22],
+    "w40000228_k3": [0x40000268],
     # aset0b (low5 0x0B, class 101): A13 <- Y:[e1] with the word's bit 15 set (x17 refuses).
-    "w13e": [0xB416A02B],
+    "wb416a02b": [0xB416A02B],
 }
 def pre(name, j):
-    if not name.startswith(("w1cf", "w13e")):
+    if not name.startswith(("w40000228", "wb416a02b")):
         return []
     w = K.asm("ldi s9, #-0x7edd") + K.store(9, YD) + [K.NOP]  # Y:0x7F8 = 0x8123, e1 = 0x7F8
     return w + K.asm("ldi s9, #%d" % SEED_S9[j])
@@ -93,7 +93,7 @@ def main(out):
     i = 0
     with open(os.path.join(out, "INDEX"), "w") as f:
         for name, word in WORDS.items():
-            sets = ((0, 0), (0, 1), (1, 1), (2, 1)) if name in ("w3b3", "w113") else ((0, 1), (1, 1))
+            sets = ((0, 0), (0, 1), (1, 1), (2, 1)) if name in ("wjp14", "w113") else ((0, 1), (1, 1))
             for j, p in sets:
                 i += 1
                 K.write(out, "%s_r%d_p%d" % (name, j, p), regs(name, word, j, p, i))

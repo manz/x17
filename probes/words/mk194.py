@@ -1,4 +1,4 @@
-"""Hundred-and-ninety-fourth round: ptst 549a096d (AAC 0x1761), row 001 under relation 4.
+"""Hundred-and-ninety-fourth round: ptst 549a096d, row 001 under relation 4.
 
 549a096d: p_dest p5, a = s1, c 4 (row 001, b = s0 by 376's 4 * c[1:0]), h[18:15] 4 (ptstRel's !=).
 x17 has row 001 measured only under relation 7 (970).  The program reaches it with s1 0x64, s0 0.
@@ -8,7 +8,7 @@ Each file: kitlib's seeds, p prog (p5 clear unless noted), s1 / s0 as named, 4 n
                                                        (0, 0x64), (-5, 0), (0x64, -0x64)
   a64_b0_p5   (0x64, 0) with p5 set first
   a0_b0_p5    (0, 0) with p5 set first
-prog: x17's p at 0x1761 (p0..p4, p6, p8, p10, p12..p14).
+prog: x17's p at 549a096d (p0..p4, p6, p8, p10, p12..p14).
 
     python3 -I mk194.py [OUTDIR]
 """

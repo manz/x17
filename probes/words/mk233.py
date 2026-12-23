@@ -1,10 +1,10 @@
-"""Two-hundred-and-thirty-third round: what 0x1777 reads in sequence.
+"""Two-hundred-and-thirty-third round: what 1142a817 b20ce19c .. reads in sequence.
 
-0x1777 adds 3 to e12 after 0x1765 .. 0x1773 (kits 228, 231, even with nops between) but 1 alone
+1142a817 b20ce19c .. adds 3 to e12 after 84a00013 23ac6102 .. 00000019 00040000 .. (kits 228, 231, even with nops between) but 1 alone
 (kits 224 .. 232, whatever A1 / A5 / R1 / R3 / s3 / s11 / e7 / e10 / e12).  With 1444 / 1445 x17
 matches silicon's e3 / R2 / R11 at every pass; e12 is short by width - 2 a pass (0x3A1 against
-0x3FF at 0xB0E), so in the program 0x1777 adds width - 1.  Here kit 228's frame runs 0x1765 ..
-0x1773, then overwrites one group with the frame's seed values, then 0x1777, then e11 <- e12.
+0x3FF at 00000003 00340108 ..), so in the program 1142a817 b20ce19c .. adds width - 1.  Here kit 228's frame runs 84a00013 23ac6102 ..
+00000019 00040000 .., then overwrites one group with the frame's seed values, then 1142a817 b20ce19c .., then e11 <- e12.
 Registers the 69 slots never showed (e12 .. e15) and e1 are the likeliest.  Read 276 bytes.
   base       no overwrite (expect e12 3)
   o_e13      e13 <- 0x10D0
@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
-from mk212 import W1770  # noqa: E402
+from mk212 import W026003F74283CA00  # noqa: E402
 from mk215 import WORDS  # noqa: E402
 from mk220 import SEQ  # noqa: E402
 from mk228 import frame as frame228  # noqa: E402
@@ -33,7 +33,7 @@ W = dict(WORDS)
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    to_1773 = SEQ + W1770 + W["w1773"]
+    to_1773 = SEQ + W026003F74283CA00 + W["w0000001900040000"]
     groups = (
         ("base", ()),
         ("o_e13", ("lde e13, #0x10d0",)),
@@ -46,7 +46,7 @@ def main(out):
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, over) in enumerate(groups, 1):
             mid = (K.asm(*over) if over else []) + [K.NOP, K.NOP]
-            K.write(out, name, frame228(to_1773 + mid + W["w1777"]))
+            K.write(out, name, frame228(to_1773 + mid + W["w1142a817b20ce19c"]))
             f.write("%d %s one 276\n" % (i, name))
 
 

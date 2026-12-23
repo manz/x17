@@ -1,4 +1,4 @@
-"""Four-hundred-and-eighteenth round: the jump predicates of AAC 0xC2B, 0xC35 and 0xC45.
+"""Four-hundred-and-eighteenth round: the jump predicates of 00200016 04005000 .., cf0181d0 801002c5 and 00200016 03005000 ...
 
 Kit 417: each jumps with p all 1 and not with p all 0.  kit 412's p bisect, gen.py seeds,
 census.py's _a frame:
@@ -17,7 +17,7 @@ import kitlib as K  # noqa: E402
 import mk412  # noqa: E402
 import mk417  # noqa: E402
 
-JUMPS = (0xC2B, 0xC35, 0xC45)
+JUMPS = (0x0020001604005000, 0xCF0181D0801002C5, 0x0020001603005000)
 
 
 def main(out):

@@ -1,12 +1,12 @@
-"""Six-hundred-and-eighth round: sums past 24 bits in the transform's last pass, and 0x143B's p7.
+"""Six-hundred-and-eighth round: sums past 24 bits in the transform's last pass, and 00280000 00000000 ..'s p7.
 
-0x1E36 and 0x1E3C put a rounded sum in s4 / s2, and the next word scales it down by s3 = 19.  x17 holds
+00000003 a000f000 .. and 0e000018 6804e800 .. put a rounded sum in s4 / s2, and the next word scales it down by s3 = 19.  x17 holds
 the sum to 24 bits first, so its peaks stop at +-16; the route's go to -18.
-  a<c>_1: 0x1E36 alone, s4's operands from CASES[c].       a<c>_2: then 0x1E3C (s8 <- s4 >> s3).
-  a<c>_3: 0x1E36, three nops, 0x1E3C.                      a<c>_4: 0x1E36, 0x1E3C, 0x1E1E.
-  b<c>_1: 0x1E3C alone, s2's operands from CASES[c].       b<c>_2: then 0x1E1E (s2 <- s2 >> s3).
-  b<c>_3: 0x1E3C, three nops, 0x1E1E.
-  p<r>_<p>: 0x143B with R6 = R6S[r], p all p.
+  a<c>_1: 00000003 a000f000 .. alone, s4's operands from CASES[c].       a<c>_2: then 0e000018 6804e800 .. (s8 <- s4 >> s3).
+  a<c>_3: 00000003 a000f000 .., three nops, 0e000018 6804e800 ...                      a<c>_4: 00000003 a000f000 .., 0e000018 6804e800 .., 000000e2 00000110 ...
+  b<c>_1: 0e000018 6804e800 .. alone, s2's operands from CASES[c].       b<c>_2: then 000000e2 00000110 .. (s2 <- s2 >> s3).
+  b<c>_3: 0e000018 6804e800 .., three nops, 000000e2 00000110 ...
+  p<r>_<p>: 00280000 00000000 .. with R6 = R6S[r], p all p.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk608.py [OUTDIR]
@@ -23,10 +23,10 @@ from mk126 import ENABLE  # noqa: E402
 from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 
-W1E36 = [0x00000003, 0xA000F000, 0x014008F0, 0x00001405, 0x00040000, 0x00000900]
-W1E3C = [0x0E000018, 0x6804E800, 0x00040001, 0x81044118]
-W1E1E = [0x000000E2, 0x00000110, 0x04402001, 0x13033DA3, 0x88D85843, 0x00001E80]
-W143B = [0x00280000, 0x00000000, 0xD001C000, 0xC0000000, 0x0600A080, 0xC6000030, 0x00000000]
+W00000003A000F000 = [0x00000003, 0xA000F000, 0x014008F0, 0x00001405, 0x00040000, 0x00000900]
+W0E0000186804E800 = [0x0E000018, 0x6804E800, 0x00040001, 0x81044118]
+W000000E200000110 = [0x000000E2, 0x00000110, 0x04402001, 0x13033DA3, 0x88D85843, 0x00001E80]
+W0028000000000000 = [0x00280000, 0x00000000, 0xD001C000, 0xC0000000, 0x0600A080, 0xC6000030, 0x00000000]
 # a, b, c: 2 * a * b -+ c, as fractions of 1: just inside, 1.125, 1.5, 1.9 of full scale, both signs
 CASES = [(0x600000, 0x7FFFFF, 0x100000), (0x700000, 0x7FFFFF, 0x200000), (0x7FFFFF, 0x7FFFFF, 0x400000),
          (0x7FFFFF, 0x7FFFFF, 0x733333), (0xA00000, 0x7FFFFF, 0xF00000), (0x900000, 0x7FFFFF, 0xE00000),
@@ -51,12 +51,12 @@ def rows():
     out = []
     for i, (a, b, c) in enumerate(CASES):
         s = {7: a, 8: b, 5: NEG(c), 4: 0, 3: 19, 2: 0, 6: 0, 1: 0}
-        for n, w in enumerate((W1E36, W1E36 + W1E3C, W1E36 + gap + W1E3C, W1E36 + W1E3C + W1E1E), 1):
+        for n, w in enumerate((W00000003A000F000, W00000003A000F000 + W0E0000186804E800, W00000003A000F000 + gap + W0E0000186804E800, W00000003A000F000 + W0E0000186804E800 + W000000E200000110), 1):
             out.append(("a%d_%d" % (i, n), frame(s, w)))
         s = {2: a, 8: b, 6: c, 1: 0, 3: 19, 4: 0, 5: 0, 7: 0}
-        for n, w in enumerate((W1E3C, W1E3C + W1E1E, W1E3C + gap + W1E1E), 1):
+        for n, w in enumerate((W0E0000186804E800, W0E0000186804E800 + W000000E200000110, W0E0000186804E800 + gap + W000000E200000110), 1):
             out.append(("b%d_%d" % (i, n), frame(s, w)))
-    return out + [("p%d_%d" % (i, p), frame({}, W143B, p, r)) for i, r in enumerate(R6S) for p in (0, 1)]
+    return out + [("p%d_%d" % (i, p), frame({}, W0028000000000000, p, r)) for i, r in enumerate(R6S) for p in (0, 1)]
 
 
 def main(out):

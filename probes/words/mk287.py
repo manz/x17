@@ -1,13 +1,13 @@
-"""Two-hundred-and-eighty-seventh round: kit 286 with 0xB69 at the program's fetch alignment.
+"""Two-hundred-and-eighty-seventh round: kit 286 with 005001c3 00480008 .. at the program's fetch alignment.
 
-Kit 286's verbatim 0xB69 .. 0xB7A gave e4 0x2ED6 in a frame, where silicon's program gets 0xB72's
-0x2ED7.  The program's 0xB69 sits at q = 1 mod 8 (an 8-syllable fetch line: 0xB70 .. 0xB77 holds
-the second slot and 0xB72); the frames had it at 5 mod 8.  Here nops in front put it at 1 mod 8
+Kit 286's verbatim 005001c3 00480008 .. .. 0xB7A gave e4 0x2ED6 in a frame, where silicon's program gets 18c5daf7 c00e0000 ..'s
+0x2ED7.  The program's 005001c3 00480008 .. sits at q = 1 mod 8 (an 8-syllable fetch line: a run of words holds
+the second slot and 18c5daf7 c00e0000 ..); the frames had it at 5 mod 8.  Here nops in front put it at 1 mod 8
 (checked on the built file).  As kit 286 otherwise.  Read 276 bytes.
   full_a      verbatim
-  mk72_a      0xB72's head 18c5da17 ([20:5] 0x2ED0)
+  mk72_a      18c5daf7 c00e0000 ..'s head 18c5da17 ([20:5] 0x2ED0)
   nop72_a     0xB72 / 0xB73 <- nops
-  lay_a       kit 275's lay (0xB69, 0xB6F, 0xB70 only; markers from 0xB71's offset)
+  lay_a       kit 275's lay (005001c3 00480008 .., 5005dac6, 4180028a only; markers from 42e40227's offset)
 
     python3 -I mk287.py [OUTDIR]
 """

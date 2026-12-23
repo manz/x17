@@ -1,6 +1,6 @@
-"""Five-hundred-and-eighty-ninth round: what AAC 0x83B compares for p1.
+"""Five-hundred-and-eighty-ninth round: what 00004002 00000000 .. compares for p1.
 
-p1 is 1 in both seed frames (kit 586); on packet 3's route it must be 0 (ck145 at 0x863).
+p1 is 1 in both seed frames (kit 586); on packet 3's route it must be 0 (ck145 at 18002017 a0020592 ..).
   z_<g>: group g zero (s, e, R, A, all four).
   s_<b>, e_<b>, r_<b>, a_<b>: register k of the group zero where bit b of k is set: the rows whose p1
   is 0 spell the register.
@@ -23,7 +23,7 @@ W = dict(WORDS)
 
 
 def frame(pre):
-    return mk463.kit(SEED + pre + W["83b"] + SHOW, False, 0)
+    return mk463.kit(SEED + pre + W["0000400200000000"] + SHOW, False, 0)
 
 
 def rows():

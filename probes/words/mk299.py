@@ -1,11 +1,11 @@
-"""Two-hundred-and-ninety-ninth round: 0xB72's "1" source, and 0xB75 with A12 0.
+"""Two-hundred-and-ninety-ninth round: 18c5daf7 c00e0000 ..'s "1" source, and 00c5d899 02142000 .. with A12 0.
 
-Kit 298: 0xB75's p4 follows A12 itself (1: 0; 2, 0x2C0: 1), not memory.  0xB72 writes s6 1 and
-A12 1 from none of R6, R7, R10, R12, e1, Y[0x2ED6]; still 1 in kit 294's state: R11 (0xB71's
+Kit 298: 00c5d899 02142000 ..'s p4 follows A12 itself (1: 0; 2, 0x2C0: 1), not memory.  18c5daf7 c00e0000 .. writes s6 1 and
+A12 1 from none of R6, R7, R10, R12, e1, Y[0x2ED6]; still 1 in kit 294's state: R11 (42e40227's
 new e1, the pass count) and s8.  Kit 294's state and planting unless noted.  Read 276 bytes.
-  w72_r11   0xB72, R11 5
-  w72_s8    0xB72, s8 6
-  w75_a0    0xB75, A12 0
+  w72_r11   18c5daf7 c00e0000 .., R11 5
+  w72_s8    18c5daf7 c00e0000 .., s8 6
+  w75_a0    00c5d899 02142000 .., A12 0
 
     python3 -I mk299.py [OUTDIR]
 """

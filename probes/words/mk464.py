@@ -1,6 +1,6 @@
-"""Four-hundred-and-sixty-fourth round: AAC 0x1C8F's s2 <- 0, a clear or a load?
+"""Four-hundred-and-sixty-fourth round: 094118d7 4002a001 ..'s s2 <- 0, a clear or a load?
 
-Kit 463: 0x1C8F writes s8 <- X:[A2] (before the step), A2 <- A2 - 1 and s2 <- 0 under both seed
+Kit 463: 094118d7 4002a001 .. writes s8 <- X:[A2] (before the step), A2 <- A2 - 1 and s2 <- 0 under both seed
 frames, with Y planted at the e seeds and X at the A seeds.  Kit 463's 1c8f_A_0 frame plus:
   yar    Y:[A_k seed] = 0x0F00 + k and Y:[R_k seed] = 0x0B00 + k
   xnb    X:[A2 - 1] = 0x0C0C0C, X:[A2 + 1] = 0x0D0D0D (A2's neighbours)

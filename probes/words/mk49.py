@@ -7,10 +7,10 @@ wb    01316800 01b80138 00040000 00000003 6092000e 07000002 0000a404: x00 contro
 Layout: the word(s) at W; a block at each candidate landing storing Y:0x700 = its marker and
 halting; the fall-through after the delay slots stores 0x00FA and halts.  Read 4 bytes.
   wa_p0 / wa_p1 / wa_all    wa, then two nops; p all clear / only p1 / all set.  Landing
-                            W + 0x60E: 0x07DC.
+                            W + 0x60E: 6405da86.
   wb_p6 / wb_p0             wb, then two nops; p6 set / all clear.  Landing W + 0x6E: 0x023F.
   wa_wb_p1p6                wa, then wb in its slots, then a nop; p1 and p6 set: which wins?
-                            Markers 0x07DC at W + 0x60E, 0x023F at W + 3 + 0x6E.
+                            Markers 6405da86 at W + 0x60E, 0x023F at W + 3 + 0x6E.
   wa_wb_p6                  the same with only p6 set.
 
     python3 -I mk49.py [OUTDIR]

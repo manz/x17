@@ -1,7 +1,7 @@
-"""Five-hundred-and-forty-eighth round: AAC's output copy loop, 0x135D .. 0x1388, at its own q.
+"""Five-hundred-and-forty-eighth round: the output copy loop, a run of words, at its own q.
 
-Silicon ends packet 0 with A4 = 0x87F and A12 = 0xC7F, 1022 steps past x17's values at 0x136F: the
-words from there to 0x137F are a loop, 0x1377 its jump on p6 and e4 its count.  x17 runs it once
+Silicon ends packet 0 with A4 = 0x87F and A12 = 0xC7F, 1022 steps past x17's values at 02c00058 00046562 ..: the
+words from there to 0x137F are a loop, 06a00016 00b40034 .. its jump on p6 and e4 its count.  x17 runs it once
 (1665).  X:0x400 + i <- 4 (0x100 + i), X:0x500 + i <- 4 (0x200 + i); s5 = s6 = 2, s7 = 0x80, e8 0,
 A4 0x401, A12 0x500, e1 = Y:0x700, e4 = N; the words; then
   cells 0 ..: what the loop stored (a sample stores as its 0x100 + i / 0x200 + i);

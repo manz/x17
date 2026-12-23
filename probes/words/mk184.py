@@ -1,14 +1,14 @@
-"""Hundred-and-eighty-fourth round: the next three words past 1403 (AAC 0xA22, 0xA28, 0xA2D), each alone.
+"""Hundred-and-eighty-fourth round: the next three words past 1403 (990281e3 a0000119 .., 1e000019 500d0603 .., 86000019 00061214 ..), each alone.
 
-  A 0xA22  990281e3 a0000119 180d2000 1a000006 00004832 303e4000 (1402 / 1403's x03 family)
-  B 0xA28  1e000019 500d0603 00cc0000 00030030
-  C 0xA2D  86000019 00061214 09e42000 21d38000
+  A 990281e3 a0000119 ..  990281e3 a0000119 180d2000 1a000006 00004832 303e4000 (1402 / 1403's x03 family)
+  B 1e000019 500d0603 ..  1e000019 500d0603 00cc0000 00030030
+  C 86000019 00061214 ..  86000019 00061214 09e42000 21d38000
 Per word X: kit 180's frames.
   X_lad    the ladder (word at J = 0x400; s12 2 fall-through, 1 low, 3 high), p prog.  20 bytes.
   X_full   the 69-slot readout, p prog.  276 bytes.
   X_p0     the 69-slot readout, p all 0.  276 bytes.
   X_far    the 69-slot readout, p prog, e3 0x5000 / e4 0x1234.  276 bytes.
-prog: x17's p at 0xA22 (p0..p4, p6, p8..p10, p12..p14).
+prog: x17's p at 990281e3 a0000119 .. (p0..p4, p6, p8..p10, p12..p14).
 
     python3 -I mk184.py [OUTDIR]
 """

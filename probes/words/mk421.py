@@ -1,12 +1,12 @@
-"""Four-hundred-and-twenty-first round: AAC 0xED8 .. 0xEDF from the route's own registers.
+"""Four-hundred-and-twenty-first round: a run of words from the route's own registers.
 
-Silicon sets p7 between 0xED3 and 0xEE2 (ck37, ck43), and checkpoint 0xED3 matched x17 in every
+Silicon sets p7 between 98851016 00000530 .. and 40146890 4216014e (ck37, ck43), and checkpoint 98851016 00000530 .. matched x17 in every
 register.  Kits 419 / 420 ran these words from seeds and never set p7.  Here every register is
-x17's route value at 0xED8 (0xED3 and 0xED6 applied), and the cells the stretch reads are the
+x17's route value at 08856819 00004502 .. (98851016 00000530 .. and 00162890 42160032 applied), and the cells the stretch reads are the
 route's (X:[0] = 0, Y:[0x13BA] = 1, Y:[0x10A2] = Y:[0x10AD] = 0).  census.py's _a frame:
-  one        0xED8 alone
-  seq        0xED8, 0xEDC, 0xEDE, 0xEDF in order
-  seq_y0     seq with Y:[0x13BA] = 0 (0xEDE's load, A12 <- 0)
+  one        08856819 00004502 .. alone
+  seq        08856819 00004502 .., a0157010 4014013b, 8016310b, 00000017 17008000 .. in order
+  seq_y0     seq with Y:[0x13BA] = 0 (8016310b's load, A12 <- 0)
   seq_p7     seq from p7 = 1: whether the stretch clears it
 Read 292 bytes.  Wipe first.
 
@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-ED8 = [0x08856819, 0x00004502, 0xB801F103, 0x89D20001]
-SEQ = ED8 + [0xA0157010, 0x4014013B, 0x8016310B, 0x00000017, 0x17008000, 0xA0000162]
+W0885681900004502 = [0x08856819, 0x00004502, 0xB801F103, 0x89D20001]
+SEQ = W0885681900004502 + [0xA0157010, 0x4014013B, 0x8016310B, 0x00000017, 0x17008000, 0xA0000162]
 
 S = [0, 0x30, 0x33, 4, 3, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
 E = [0x10A2, 0, 0x2ECA, 0x10A2, 0, 0, 0, 0x1450, 0x10BC, 0x285A, 0x30, 0x3A0, 0x400, 0xFFFF, 0]
@@ -53,7 +53,7 @@ def kit(words, y13ba=1, p7=0):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("one", kit(ED8)), ("seq", kit(SEQ)), ("seq_y0", kit(SEQ, y13ba=0)), ("seq_p7", kit(SEQ, p7=1))]
+    rows = [("one", kit(W0885681900004502)), ("seq", kit(SEQ)), ("seq_y0", kit(SEQ, y13ba=0)), ("seq_p7", kit(SEQ, p7=1))]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

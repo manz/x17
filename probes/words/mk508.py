@@ -1,7 +1,7 @@
-"""Five-hundred-and-eighth round: what AAC 0x144A's p7 tests.
+"""Five-hundred-and-eighth round: what 00000003 00000000 ..'s p7 tests.
 
 1584 read p7 <- (Y:[e1] != 0) from kit 474 (Y 0xA01 / 0xD01 gave 1) and ck76 (0 gave 0); ck110:
-silicon's second pass loads A10 <- Y:[0x14E8] = 0x240 and still falls through 0x1450, which jumps
+silicon's second pass loads A10 <- Y:[0x14E8] = 0x240 and still falls through 00021fd6 07000006 .., which jumps
 on p7 (kit 474).  Kit 463's A frame, p all 0, then Y:[0x700] <- v (s14, kit 477's store), e1 <-
 0x700, 0x144A, kit 476's s9 <- e1 copy:
   y_<v>.

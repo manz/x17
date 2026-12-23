@@ -1,6 +1,6 @@
-"""Four-hundred-and-seventieth round: where AAC 0x1D1D's A8 and 0x1D31's A14 come from.
+"""Four-hundred-and-seventieth round: where 18f001c4 2000f501 ..'s A8 and 98f00004 00000501 ..'s A14 come from.
 
-Kit 468 read A8 <- 0x11C2 at 0x1D1D and A14 <- 0x11C3 at 0x1D31 under both seed frames, while ck68
+Kit 468 read A8 <- 0x11C2 at 18f001c4 2000f501 .. and A14 <- 0x11C3 at 98f00004 00000501 .. under both seed frames, while ck68
 has 0x7FF / 0x800 on the route.  The init leaves A17 = 0x11C3 and A18 = 0x11C4, which the kits
 don't seed: A8 <- A17 - 1 and A14 <- A17 would fit both.  Kit 463's A frame, p all 0, with
 A17 / A18 planted (lda) after the seeds:
@@ -23,8 +23,8 @@ import mk461  # noqa: E402
 import mk463  # noqa: E402
 
 WORDS = [
-    (0x1D1D, [0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80]),
-    (0x1D31, [0x98F00004, 0x00000501, 0x015C0000, 0x00000011, 0x00162810, 0x01404000]),
+    (0x18F001C42000F501, [0x18F001C4, 0x2000F501, 0x005004A6, 0x00000011, 0xC8000000, 0x01000D80]),
+    (0x98F0000400000501, [0x98F00004, 0x00000501, 0x015C0000, 0x00000011, 0x00162810, 0x01404000]),
 ]
 ROWS = [("a", 0x0800, 0x0900), ("b", 0x1234, 0x0900), ("c", 0x1234, 0x2345)]
 

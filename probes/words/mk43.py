@@ -6,7 +6,7 @@ second showed nowhere near e1.
 Here the window is Y:0x7E0..0x7E7 (seeded 0x5A5A), s4 = 0x11C0, and the stores are aimed into it;
 slots 0..7 = Y:0x7E0..0x7E7 after, slot 8 = e1.  Read 18 bytes.
   sta       e1 = 0x7E1, then 9c85d055 20838c00
-  stb       lde e1, #0x7e0 (4405d006 with its immediate moved to 0x7E0), then st.wr 2000008f 20838000
+  stb       lde e1, #0x7e0 (4405d006 with its immediate moved to 1001d008), then st.wr 2000008f 20838000
   stb_k     x17's own `lde e1, #0x7e0` then the st.wr (mk17's stwr, the control)
 wa_sJ     060411d0 2c987fc6 (x17 stops on it): mk11's regs files (312 bytes).
 
