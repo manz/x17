@@ -1,6 +1,7 @@
 //! The writes a bundle makes after everything else it does.
 
 const std = @import("std");
+const testing = std.testing;
 
 const blocks_zig = @import("blocks.zig");
 const Pre1708 = blocks_zig.Pre1708;
@@ -51,7 +52,7 @@ pub fn Late(comptime full: bool) type {
             return if (l.has(rule)) @field(l.v, @tagName(rule)) else null;
         }
 
-        pub fn finish(l: *const Self, gpa: std.mem.Allocator, state: *State, bundle: []const u32) void {
+        pub fn finish(l: *const Self, gpa: std.mem.Allocator, state: *State, bundle: []const u32) error{OutOfMemory}!void {
             if (l.has(.arm1379)) state.loop1379_count = (state.e[6] + 1) & 0xFFFF;
             if (l.has(.cnt1379)) {
                 state.loop1379 = sx16(state.e[6]) > 0;
@@ -69,10 +70,10 @@ pub fn Late(comptime full: bool) type {
             if (l.has(.x02_mul)) x02Product(state, bundle, l.x02_mul, l.w000000020002a010);
             if (l.has(.s0)) state.s[0] = 0;
             if (full) {
-                routineWords(l, gpa, state, bundle);
+                try routineWords(l, gpa, state, bundle);
                 blockWords(l, state);
                 groupLoop(l, state);
-                ringAndEscape(l, gpa, state);
+                try ringAndEscape(l, gpa, state);
             }
         }
     };
@@ -276,7 +277,7 @@ fn stepsAndLoads(l: *const Late(true), state: *State, bundle: []const u32) void 
 }
 
 /// 1580, 1589, 1657 and 1673.
-fn routineWords(l: *const Late(true), gpa: std.mem.Allocator, state: *State, bundle: []const u32) void {
+fn routineWords(l: *const Late(true), gpa: std.mem.Allocator, state: *State, bundle: []const u32) error{OutOfMemory}!void {
     if (l.get(.r444)) |v| {
         switch (v.k) {
             1 => {
@@ -319,7 +320,7 @@ fn routineWords(l: *const Late(true), gpa: std.mem.Allocator, state: *State, bun
             state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
         }
     }
-    if (l.get(.w41bf928a)) |v| state.putX(gpa, v[0], v[1]) catch {};
+    if (l.get(.w41bf928a)) |v| try state.putX(gpa, v[0], v[1]);
     if (l.has(.p8_1673)) state.p[8] = 1;
 }
 
@@ -366,7 +367,7 @@ fn groupLoop(l: *const Late(true), state: *State) void {
 }
 
 /// 1650 to 1672 and 1784: the output ring's and the escape's.
-fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) void {
+fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) error{OutOfMemory}!void {
     if (l.get(.s11_1672)) |v| state.s[11] = @intCast(v);
     if (l.get(.a11_1671)) |v| state.setA(11, v);
     if (l.get(.e5_1669)) |v| state.e[5] = @intCast(v);
@@ -377,7 +378,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) vo
     if (l.has(.r1663)) state.r[2] = 0;
     if (l.get(.a1662)) |v| state.setA(1, v & 0xFFFF);
     if (l.has(.r1660)) state.r[6] = state.e[2] & 0xFFFF;
-    if (l.get(.y1650)) |v| state.putY(gpa, 0x2EC5, state.getY(v) orelse 0) catch {};
+    if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
 const LateRule = enum { y1650, r1660, a1662, r1663, s6_1666, e4_1666, e1_1667, p1_1784, e5_1669, a11_1671, s11_1672, p2_1677, w000001d6, w1c0278f4, e9_1691, p3_1692, a10_1693, e2_1694, p1_1699, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, w41bf928a, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, x04_1394, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, x18_rep, x18_rep_b, s1_r1p3, not_p, p2_1811, p6_1793, x18_p4, x18_cnt, eaf, c9, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, a7_1595, e2_1596, a3_1605, s4_1606, s1_1606, w00000003_1609, w30f09064_1612, w98f00004_1612, w0000000200000110_1612, w10003004_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, is_x18_e9, is_x00_7, is_x03_s2, cnt1379, arm1379 };
@@ -454,3 +455,13 @@ const LateValues = struct {
     x18_rep_b: i64,
     y1650: u32,
 };
+
+test "a late store that runs out of memory fails the bundle" {
+    for ([_][]const u32{ &.{0x41BF928A}, &.{ 0x20E5D8AF, 0x20E98024 } }) |w| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        var full = Late(true){};
+        if (w.len == 1) full.put(.w41bf928a, .{ 0x11C4, 1 }) else full.put(.y1650, 0x2ED8);
+        try testing.expectError(error.OutOfMemory, full.finish(testing.failing_allocator, &state, w));
+    }
+}

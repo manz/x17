@@ -68,9 +68,12 @@ pub fn executeSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
 
 pub fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     var late: Late(full) = .{};
-    defer late.finish(gpa, state, bundle);
     // Inlined, the ordinary bundle's few values stay in registers.
-    return @call(if (full) .never_inline else .always_inline, runSlots, .{ full, gpa, state, bundle, &late });
+    const ran = @call(if (full) .never_inline else .always_inline, runSlots, .{ full, gpa, state, bundle, &late });
+    // The late writes land on every way out, a refused bundle's included.
+    const landed = late.finish(gpa, state, bundle);
+    try ran;
+    return landed;
 }
 
 fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(full)) RunError!void {
