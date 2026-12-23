@@ -1,0 +1,336 @@
+//! Low5 0x0F: st.y, st.e, rimm and their pairs.
+
+const std = @import("std");
+const asm_mod = @import("asm");
+const testing = std.testing;
+
+const bundle_zig = @import("bundle.zig");
+const executeBundle = bundle_zig.executeBundle;
+
+const num_zig = @import("num.zig");
+const M24 = num_zig.M24;
+
+const run_zig = @import("run.zig");
+const yAddrE = run_zig.yAddrE;
+
+const state_zig = @import("state.zig");
+const RunError = state_zig.RunError;
+const State = state_zig.State;
+
+/// st paired with its wr second ([31:29] = 001 or 011, [16:15] = 11; 899).
+pub fn isStWr(slice: []const u32) bool {
+    return slice.len == 2 and slice[0] & 0x1F == 0x0F and slice[0] >> 29 == 1 and stSecond(slice[1]) and (slice[1] >> 15) & 3 == 3;
+}
+
+/// A word st takes as its second: class 001 or 011 (765, 899).  Another st head (low5 0x0F)
+/// is x17's back-to-back store shorthand (the own-st3 gates; on silicon each has its own
+/// second, 899), so it is not taken.
+pub fn stSecond(w: u32) bool {
+    return (w >> 29 == 0b001 or w >> 29 == 0b011) and w & 0x1F != 0x0F;
+}
+
+/// The st pairs 1384 measured (mk159): their e0 is OPEN.
+pub fn isSt1384(b: []const u32) bool {
+    // 1384 (mk159): these pairs alone.
+    return b.len == 2 and ((b[0] == 0x20029E8F and b[1] == 0x20658001) or
+        (b[0] == 0x20029EAF and b[1] == 0x20B38001) or (b[0] == 0x20029ECF and b[1] == 0x20F38001));
+}
+
+/// st (fact 21, 47, 65, 75): Y:[head[20:5]] <- the lane's V; a second
+/// syllable with [16:15] = 11 is a wr, Y:[e<[20:17]>] <- reg[25:21] (16 reads 0),
+/// its address read before st's own e1 <- [20:5].
+pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const head = bundle[0];
+    const addr: u32 = (head >> 5) & 0xFFFF;
+    // 1384 (mk159): these pairs store Y:[e<w[20:17]>] <- s<w[24:21]> (e as it stood before the
+    // bundle) and write e9 <- the head address; e1 and e2 kept, nops between them change nothing.
+    // Their seconds have S[3:0] = 1 where the e1-writing st.wr has 0; whether that field picks
+    // e9, and what e0 does, is OPEN.  Only those words.
+    if (isSt1384(bundle)) {
+        const w = bundle[1];
+        const v: u32 = state.s[(w >> 21) & 0xF] & 0xFFFF;
+        state.putY(gpa, try yAddrE(state, (w >> 17) & 0xF), v) catch return RunError.OutOfMemory;
+        state.e[9] = addr;
+        return;
+    }
+    // sel [22:21] (fact 21-22): before the store, 1 sets V2 and 2 sets
+    // V1 and V3 to the previous store's address; 3 does nothing.
+    switch ((head >> 21) & 3) {
+        1 => state.v[2] = state.e[1],
+        2 => {
+            state.v[1] = state.e[1];
+            state.v[3] = state.e[1];
+        },
+        else => {},
+    }
+    const pair = bundle.len >= 2 and stSecond(bundle[1]);
+    if (pair) {
+        // 765: with a class-001 store second the one store is Y:[e<w[20:17]>] <- s<w[24:21]>,
+        // e as it stood before the bundle; w[25] inert, no lane or position dependence.
+        // 899: class 011 is the same; [16:15] = 00 writes e1 alone, no store; 972: 10 too; 01 OPEN.
+        const w = bundle[1];
+        // 935: with S[3:0] = 4 and S[9] = 0, s<head[24:21]> <- e<S[8:5]> as it stood
+        // before the bundle.  Other S[3:0] values give other words (OPEN, not modelled).
+        // 989: S[3:0] = 2 with S[9] = 1 and S[8:5] = 0 (head[24:21] = 6) copies an R, as
+        // it stood before the bundle.  1319: the R is R<head[28:25]> (four heads gave R6, R12,
+        // R11, R1 into s6), not the s dest's index.
+        const s_copy: ?u32 = if (w >> 29 == 1 and w & 0xF == 4 and (w >> 9) & 1 == 0)
+            state.e[(w >> 5) & 0xF]
+        else if (w >> 29 == 1 and w & 0x3EF == 0x202)
+            state.r[(head >> 25) & 0xF]
+        else
+            null;
+        defer if (s_copy) |v| {
+            if ((head >> 21) & 0xF != 0) state.s[(head >> 21) & 0xF] = v;
+        };
+        switch ((w >> 15) & 3) {
+            3 => {
+                const v: u32 = state.s[(w >> 21) & 0xF] & 0xFFFF;
+                state.putY(gpa, try yAddrE(state, (w >> 17) & 0xF), v) catch return RunError.OutOfMemory;
+            },
+            0, 2 => {},
+            else => return RunError.UnknownForm,
+        }
+    } else {
+        const value: u32 = state.v[state.cur_lane & 0x3];
+        state.putY(gpa, addr, value) catch return RunError.OutOfMemory;
+        if (bundle.len >= 2 and bundle[1] != 0) {
+            const w = bundle[1];
+            if (!(w >> 29 == 1 and (w >> 15) & 3 == 0)) return RunError.UnknownForm;
+        }
+    }
+    state.e[1] = addr;
+    state.e[0] = addr;
+}
+
+/// low5 0x0F, S class 101 without S[22] & S[20] (fact 127): R<S[14:11]> <- #head[20:5];
+/// a bundle that also writes s<head[24:21]> is refused (488).
+pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
+    try checkRimm(bundle);
+    state.head_imm_now = true;
+    const h = bundle[0];
+    const sw = bundle[1];
+    const imm: u32 = (h >> 5) & 0xFFFF;
+    // 1522: the e slot by S[22:20]: 010 e<S[6:3]> <- #head[20:5] (0000000f a0202828 a0202828 e5, 0000000f
+    // a0205828 a0205828 e5, a0202810 e2, all imm 0), 000 e<S[6:3]> <- e<S[18:15]> + 1 (080268af a0088128
+    // a0088128 e5 <- e1 + 1, 0c0278ef a0090130 a0090130 e6 <- e2 + 1); other codes write no e.  Operands read
+    // first.
+    const e_dest: u32 = (sw >> 3) & 0xF;
+    const e_val: ?u32 = switch ((sw >> 20) & 7) {
+        0b010 => imm,
+        0b000 => (state.e[(sw >> 15) & 0xF] +% 1) & 0xFFFF,
+        else => null,
+    };
+    rimmWrite(state, bundle);
+    if (e_val) |v| if (e_dest != 0) {
+        state.e[e_dest] = v;
+    };
+    // 1522: with head[29] = 0, A<head[28:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
+    // a0002000 A10, 080268af a0088128 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
+    const a_dest: u32 = (h >> 25) & 0xF;
+    if ((h >> 29) & 1 == 0 and a_dest != 0) state.setA(a_dest, imm);
+}
+
+/// 488: rimm's s<head[24:21]> write reads 0x0700 before any st.y and 0x5000 after (source
+/// OPEN): refused, on rimm and on st.x alike (525).
+fn checkRimm(bundle: []const u32) RunError!void {
+    if ((bundle[0] >> 21) & 0xF != 0) return RunError.UnknownForm;
+}
+
+/// R<S[14:11]> <- #head[20:5] (127; st.x too, 525).
+fn rimmWrite(state: *State, bundle: []const u32) void {
+    const dest: u32 = (bundle[1] >> 11) & 0xF;
+    if (dest != 0) state.r[dest] = (bundle[0] >> 5) & 0xFFFF;
+}
+
+/// low5 0x0F, S class 101 with S[22] and S[20] (fact 127):
+/// X:[A<4*S[2:0] + head[31:30]>] <- sx24 s<S[28:25]>; and e<S[6:3]> <- #head[20:5] under any
+/// head[31:30] (437, measured with S[22:20] = 111 only); and rimm's writes (525); and with
+/// head[29] = 0, A<head[28:25]> <- #head[20:5] (869).
+pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    try checkRimm(bundle);
+    const sw = bundle[1];
+    const a_idx: u32 = 4 * (sw & 7) + (bundle[0] >> 30);
+    // Through A0 the store lands at the previous word's h[20:5] (694; a nop before it gives 0):
+    // not modelled, refused.
+    if (a_idx == 0) return RunError.UnknownForm;
+    const v: u32 = state.s[(sw >> 25) & 0xF] & M24;
+    state.putX(gpa, state.readA(a_idx), v) catch return RunError.OutOfMemory;
+    const e_dest: u32 = (sw >> 3) & 0xF;
+    if (e_dest != 0) state.e[e_dest] = (bundle[0] >> 5) & 0xFFFF;
+    rimmWrite(state, bundle);
+    // 869: with head[29] = 0, A<head[28:25]> <- #head[20:5], after the store read its A.
+    const dest_a: u32 = (bundle[0] >> 25) & 0xF;
+    if ((bundle[0] >> 29) & 1 == 0 and dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
+}
+
+/// 0x0F with a class-001 second (fact 279, 552): e<{w1[0], head[31:29]}> <- #head[20:5];
+/// with that index 0, s<head[24:21]> <- e<w1[20:17]>, + 1 when w1[2].  Fact 827: p<w1[28:25]>
+/// <- 1 iff R<head[28:25]> and R<w1[12:9]> are both 0 (no 16- or 24-bit sum); 1528: R<head[28:25]>
+/// alone with w1[14:13] = 11.  1363: with
+/// w1[16:15] = 11 it also stores Y:[e<w1[20:17]>] <- s<w1[24:21]> (16 bits), e read before the
+/// bundle's e write, as fact 47's wr syllable.
+pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const w1 = bundle[1];
+    // 1363: five 4002xxxf 20x58000 words in a longer program stored s2 / s3 / s4 at Y:[e2] before moving e2
+    // (0xE0, 0, 8, 3, 5 landed where silicon had them). 1378 (mk152): the store holds for any w1[14:0]:
+    // #230's w1[14:0] = 0 gate dropped real stores (20a78202 at 66a5dacf 20a78202..76a5da6f 20a78202,
+    // 20b18084 at 80a5d82f 20b18084, 202b80c4 at a025d8cf 202b80c4 in a longer program; kit 152: old s1 to
+    // the old e5, as 1363).
+    if ((w1 >> 15) & 3 == 3) {
+        // 1723 (ck146): the source is 4 bits, w1[25] being the p field's: b820100f 2a2bed24 stores s1, the
+        // group count 40002aa9 reads back.
+        const src: u32 = (w1 >> 21) & 0xF;
+        state.putY(gpa, state.e[(w1 >> 17) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
+    }
+    const p_dest: u32 = (w1 >> 25) & 0xF;
+    if (p_dest != 0) {
+        const ra = state.r[(bundle[0] >> 25) & 0xF];
+        const rb = state.r[(w1 >> 9) & 0xF];
+        // 1528 (mk380): a4054d8f 30006c00 sets p8 on R2 == 0 alone (R6 0, 1, 0x13CB or 0x3006 alike; R2
+        // 0x8000 gives 0).  827's word (w1 38000e00) has w1[14:13] = 00, a4054d8f 30006c00's 11: taken as the
+        // bits that drop R<w1[12:9]>'s term, INFERRED from those two words.
+        const both = (w1 >> 13) & 3 == 0;
+        state.p[p_dest] = @intFromBool(ra == 0 and (!both or rb == 0));
+    }
+    const dest: u32 = ((w1 & 1) << 3) | (bundle[0] >> 29);
+    if (dest != 0) {
+        // 1364, 1369 (mk135, mk147): 757's s mux runs on class-001 seconds too: s<h[24:21]> <- by
+        // w1[2:1]: 1 R<h[28:25]> (R1 / R3 / R12 / R11 seeds landed in s5), 2 e<w1[8:5]> read before
+        // the e write (old e5 / e3).  Muxes 0 and 3 are unmeasured here: no s write.
+        const hs: u32 = (bundle[0] >> 21) & 0xF;
+        // Index 0 names no source: 552's 4060246f 20060004 (mux 2, e0) kept s3.
+        const ri: u32 = (bundle[0] >> 25) & 0xF;
+        const ei: u32 = (w1 >> 5) & 0xF;
+        const mux_v: ?u32 = switch ((w1 >> 1) & 3) {
+            1 => if (ri != 0) state.r[ri] else null,
+            2 => if (ei != 0) state.e[ei] else null,
+            else => null,
+        };
+        state.e[dest] = (bundle[0] >> 5) & 0xFFFF;
+        if (hs != 0) if (mux_v) |v| {
+            state.s[hs] = v;
+        };
+        return;
+    }
+    state.s[(bundle[0] >> 21) & 0xF] = (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF;
+}
+
+/// 0x0F with a class-011 second (fact 757): e<{w1[0], head[31:29]}> <- #head[20:5]; when
+/// head[24:21] != 0, s<head[24:21]> <- 326's mux on w1[2:1] (0, R<head[28:25]>, e<w1[8:5]>, 0).
+/// Measured with w1[16:15] = 00 only (no store); the store forms and index 0 are refused.
+pub fn execSte011(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    if ((w1 >> 15) & 3 != 0) return RunError.UnknownForm;
+    const dest: u32 = ((w1 & 1) << 3) | (h >> 29);
+    if (dest == 0) return RunError.UnknownForm;
+    const s_dest: u32 = (h >> 21) & 0xF;
+    const s_val: u32 = switch ((w1 >> 1) & 3) {
+        1 => state.r[(h >> 25) & 0xF],
+        2 => state.e[(w1 >> 5) & 0xF],
+        else => 0,
+    };
+    state.e[dest] = (h >> 5) & 0xFFFF;
+    if (s_dest != 0) state.s[s_dest] = s_val;
+}
+
+test "st.y writes the lane's V register to Y memory" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.v[2] = 2; // silicon default for lane 2 per fact 21
+    state.cur_lane = 2;
+
+    const b = try asm_mod.assembleOne("st.y Y:0x200");
+    try executeBundle(testing.allocator, &state, b.slice());
+    try testing.expectEqual(@as(u32, 2), state.getY(0x200).?);
+}
+
+test "stY S[16:15] = 10 writes e1 only; x0e mux 0 sel 7 is 0; jmp mode 15 on p clear falls through (fact 972)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    try executeBundle(testing.allocator, &state, &.{ 0x201ff84f, 0x20030000 });
+    try testing.expectEqual(@as(u32, 0xFFC2), state.e[1]);
+    for ([_]u8{ 0, 1 }) |pv| {
+        state.p[10] = pv;
+        state.s[1] = 0x123;
+        try executeBundle(testing.allocator, &state, &.{ 0x4020000e, 0x0af48000 });
+        try testing.expectEqual(@as(u32, 0), state.s[1]);
+    }
+    state.p[14] = 0;
+    try executeBundle(testing.allocator, &state, &.{0x79e0008b});
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[14] = 1;
+    // 1247: taken on p set, to q + imm, arming the halt deadline.
+    try executeBundle(testing.allocator, &state, &.{0x79e0008b});
+    try testing.expectEqual(@as(?i32, 4), state.pending_jmp_offset);
+    try testing.expect(state.arm_now);
+    state.pending_jmp_offset = null;
+    state.arm_now = false;
+}
+
+test "an st pair copies R6 into s6 (fact 989)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[6] = 0x777;
+    state.e[1] = 0x555;
+    state.s[12] = 0x666;
+    try executeBundle(testing.allocator, &state, &.{ 0x2cc5d9cf, 0x20000202 });
+    try testing.expectEqual(@as(u32, 0x777), state.s[6]);
+}
+
+test "0000000f clears R5 and e2, 27c401f2 sets p1 with R7 (fact 1151)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[2] = 0x2462;
+    state.r[5] = 0x5AF;
+    try executeBundle(testing.allocator, &state, &.{ 0x0000000F, 0xA0202810 });
+    try testing.expectEqual(@as(u32, 0), state.e[2]);
+    try testing.expectEqual(@as(u32, 0), state.r[5]);
+    state.e[15] = 0x26DF;
+    try executeBundle(testing.allocator, &state, &.{ 0x27C401F2, 0x22F80068 });
+    try testing.expectEqual(@as(u32, 0x26E0), state.r[7]);
+    try testing.expectEqual(@as(u8, 1), state.p[1]);
+}
+
+test "0000000f a0205828 clears R11 and e5 (1410, mk188)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[11] = 0x300B;
+    state.e[5] = 0x1050;
+    state.r[3] = 0x1030;
+    try executeBundle(testing.allocator, &state, &.{ 0x0000000F, 0xA0205828 });
+    try testing.expectEqual(@as(u32, 0), state.r[11]);
+    try testing.expectEqual(@as(u32, 0), state.e[5]);
+    try testing.expectEqual(@as(u32, 0x1030), state.r[3]);
+}
+
+test "an s0 store right after rimm or after an x02 store refuses (1205)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[2] = 0x300;
+    state.s[5] = 0x7ABCDE;
+    const stx0: u32 = 0x4030000A | 2 << 11;
+    const rimm = try asm_mod.assembleOne("rimm R5, #0x1234");
+    try executeBundle(testing.allocator, &state, rimm.slice());
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{stx0}));
+    const pks5 = try asm_mod.assembleOne("x02.vs s0, A2, A2, A0, A2, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #5, #0, #0, R0");
+    const pks0 = try asm_mod.assembleOne("x02.vs s0, A2, A2, A0, A2, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0");
+    try executeBundle(testing.allocator, &state, pks5.slice());
+    try testing.expectEqual(@as(?u32, 0x7ABCDE), state.readX(0x300));
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, pks0.slice()));
+    try executeBundle(testing.allocator, &state, (try asm_mod.assembleOne("alu s0, s0, s0, #0")).slice());
+    try executeBundle(testing.allocator, &state, pks0.slice());
+}
+
+test "080268af a0088128 writes e5 <- e1 + 1 and 88004804 00000581 .. steps e5 down (1489, 1490)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    state.e[5] = 0x1050;
+    try executeBundle(testing.allocator, &state, &.{ 0x080268AF, 0xA0088128 });
+    try testing.expectEqual(@as(u32, 0x1011), state.e[5]);
+    try executeBundle(testing.allocator, &state, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
+    try testing.expectEqual(@as(u32, 0x1010), state.e[5]);
+}

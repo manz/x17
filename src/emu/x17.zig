@@ -1,0 +1,1057 @@
+//! Low5 0x17: the x17 family.
+
+const std = @import("std");
+const isa = @import("isa");
+const asm_mod = @import("asm");
+const testing = std.testing;
+
+const agu_zig = @import("agu.zig");
+const agu10Eval = agu_zig.agu10Eval;
+const agu10ImmEval = agu_zig.agu10ImmEval;
+
+const alu_zig = @import("alu.zig");
+const ALU05 = alu_zig.ALU05;
+const AluTriple = alu_zig.AluTriple;
+const alu05Eval = alu_zig.alu05Eval;
+const alu05Shift = alu_zig.alu05Shift;
+const aluOpen = alu_zig.aluOpen;
+const aluWord = alu_zig.aluWord;
+
+const bundle_zig = @import("bundle.zig");
+const executeBundle = bundle_zig.executeBundle;
+
+const num_zig = @import("num.zig");
+const M24 = num_zig.M24;
+const peak1800 = num_zig.peak1800;
+const sx16 = num_zig.sx16;
+const sx16To24 = num_zig.sx16To24;
+const sx24 = num_zig.sx24;
+const wordsEq = num_zig.wordsEq;
+
+const run_zig = @import("run.zig");
+const runFrom = run_zig.runFrom;
+const yAddrE = run_zig.yAddrE;
+
+const state_zig = @import("state.zig");
+const RunError = state_zig.RunError;
+const State = state_zig.State;
+
+const x03_zig = @import("x03.zig");
+const walkOp = x03_zig.walkOp;
+
+const x19_zig = @import("x19.zig");
+const rCond = x19_zig.rCond;
+
+/// Classify an x17 bundle by its (S1 class, S2 class) field pair.
+///   S2 class 101                      -> halt (no state change)
+///   S1 class 011 + S2 class 111       -> imm load
+///   S1 class 001 + S2 class 111       -> alu
+/// Everything else is UnknownForm for now.
+pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    if (bundle.len < 3) return RunError.UnknownForm;
+    // 1395 (mk167): 00000017 36030080 40002c06 writes e3 <- e4 + R3 (16 bits; 0x1040 + 0x3003, and 0x13AA +
+    // 0) and nothing else.  Only that word.
+    if (bundle[0] == 0x00000017 and bundle[1] == 0x36030080 and bundle[2] == 0x40002C06) {
+        state.e[3] = (state.e[4] +% state.r[3]) & 0xFFFF;
+        return;
+    }
+    // 1051: c0960017 100500a0 40000110, any p: A12 <- A12 + R8 and R8 <- the same sum,
+    // 16 bits.  Only that word.
+    if (bundle[0] == 0xC0960017 and bundle[1] == 0x100500A0 and bundle[2] == 0x40000110) {
+        const v: u32 = (state.readA(12) +% state.r[8]) & 0xFFFF;
+        state.setA(12, v);
+        state.r[8] = v;
+        return;
+    }
+    // 1762 (kit 588): 08406012 a0000001 and 40820017 40000000 .., the group loop of a radix-2 stage: on p2 clear (p all 0 against
+    // all 1; kit 603: each p alone, only p2 falls through) a jump after two delay bundles to q +
+    // sx11(w2[24:14]) (-0x3B: 01200019 0a028001 .. / 81400019 0a028001 .., 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6
+    // += R3 / A4 += R5) either way. 1049 / 1050 read the kit frames' jump out of the kit as a host wait.
+    if (bundle[1] == 0x40000000 and (bundle[0] == 0x60830017 and bundle[2] == 0x41F14406 or
+        bundle[0] == 0x40820017 and bundle[2] == 0x41F1440A))
+    {
+        const k: u5 = @intCast(bundle[0] >> 28);
+        state.setA(k, (state.readA(k) +% state.r[(bundle[2] >> 1) & 0xF]) & 0xFFFF);
+        if (state.p[2] == 0) {
+            const f: u32 = (bundle[2] >> 14) & 0x7FF;
+            state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
+        }
+        return;
+    }
+    // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1, p2 <- (new e5 > 0,
+    // signed 16 bits).  1800 (kit 609): 8e82ad57 7802a021 c2054540 does the same beside c682ad45's s5 <-
+    // max(s5, s1), s1 read before the load.  Only those words.
+    const scan = bundle[0] == 0x8E82AD57 and bundle[1] == 0x7802A021 and bundle[2] == 0xC2054540;
+    if (scan or (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540)) {
+        if (scan) state.s[5] = peak1800(state);
+        const x: u32 = (state.readX(state.readA(3)) orelse 0) & M24;
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
+        state.s[1] = x;
+        state.e[5] = e5;
+        state.p[2] = @intFromBool(sx16(e5) > 0);
+        return;
+    }
+    // 1057: 8c000017 4002a001 c0004800, any p: s2 <- X:[A2] (A2 kept), A3 += 1.
+    // Only that word.
+    if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
+        const x: u32 = (state.readX(state.readA(2)) orelse 0) & M24;
+        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
+        state.s[2] = x;
+        return;
+    }
+    // 1802 (kit 601): 2c000017 9802a034 .., 1046's of the scaled pass: s11 <- X:[A4], A8 <- A11 + 1, e5 and
+    // p3 the same.
+    if (wordsEq(bundle, &.{ 0x2C000017, 0x9802A034, 0xC0056D40 })) {
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.s[11] = (state.readX(state.readA(4)) orelse 0) & M24;
+        state.setA(8, (state.readA(11) +% 1) & 0xFFFF);
+        state.e[5] = e5;
+        state.p[3] = @intFromBool(sx16(e5) > 0);
+        return;
+    }
+    // 1046: 1c000017 d802a034 c0056d40, any p: s11 <- X:[A6], A8 <- A7 + 1,
+    // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
+    if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
+        const x: u32 = (state.readX(state.readA(6)) orelse 0) & M24;
+        const a8: u32 = (state.readA(7) +% 1) & 0xFFFF;
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.s[11] = x;
+        state.setA(8, a8);
+        state.e[5] = e5;
+        state.p[3] = @intFromBool(sx16(e5) > 0);
+        return;
+    }
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const s1_class: u32 = (s1 >> 29) & 0x7;
+    const s2_class: u32 = (s2 >> 29) & 0x7;
+
+    // S2 class 101: S2[1] stores Y:[e<S1[16:15]>] <- reg<S1[28:24]> (fact
+    // 22, 32, 47; [16:15] = 10 hits the drifting pointer a2).
+    if (s2_class == 0b101 and (s1 >> 19) & 0xF == 1) return x17JumpP8(state, bundle);
+    if (s2_class == 0b101) return execX17Ms(gpa, state, bundle);
+    // S1[22:20] = 010 on any other continue-shape form: its fields, then the stop
+    // (fact 478: all 20 silicon rows stopped; the two-bundle shadow is the synthetic's).
+    if (s1 & (7 << 20) == isa.STOP_ROW) {
+        const b3 = [3]u32{ bundle[0], s1 & ~isa.STOP_ROW, s2 };
+        // Forms with an operand on those bits (x17.ld, ...) read 010 as a field: not a stop.
+        if (isa.matchSubForm(&b3)) |sf| if (isa.stopCapable(sf)) {
+            try execX17(gpa, state, &b3);
+            state.wedge_pending = true;
+            return;
+        };
+    }
+    if (s1_class == 0b011 and s2_class == 0b111) return execX17Imm(gpa, state, bundle);
+    if (s2_class == 0b111) return execX17Alu(gpa, state, bundle);
+    // Any S1 class but 000 (x17mve's) with S1[28]: 001 and 010 (609's row) measured, the rest
+    // INFERRED from 113's "any S1[31:29]".
+    if (s1_class != 0b000 and s2_class == 0b010 and (s1 >> 28) & 1 == 1) return execX17Agu(gpa, state, bundle);
+    // S1 classes 011, 101 (fact 551) and 111 (619) run as 001.
+    if (s1_class & 1 == 1 and s2_class == 0b000) return execX17Agu2(gpa, state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b100 and (s1 >> 18) & 0x3F == 0x3F) return x17EJump(state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b100) return execX17E(gpa, state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b011) return execX17Ld(gpa, state, bundle);
+    if (s2_class == 0b011) return execX17Sty(gpa, state, bundle);
+    if (s1_class == 0b100 and s2_class == 0b100) return execX17Eagu(state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b000) return execX17Yld(state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b110) return execX17Alu05(gpa, state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b010) return execX17Mve(gpa, state, bundle);
+    // x17sub ignores S1[31:29] (619, 620).
+    if (s2_class == 0b001) return execX17Rsub(gpa, state, bundle);
+    if (s1_class == 0b100 and s2_class == 0b110) return execX17Xpm(gpa, state, bundle);
+    if ((s1_class == 0b001 or s1_class == 0b010) and s2_class == 0b110 and ((bundle[0] >> 27) & 1) == 0) return execX17Xld(state, bundle);
+    if (bundle[0] & 0x3FFFFFFF == 0x20200017 and s1 & 0xFFFFFFF0 == 0x60300000 and bundle[2] & 0xFFFFFFF0 == 0x80202000) return x17Skip(state, bundle);
+    return RunError.UnknownForm;
+}
+
+/// 1016: x17 a0200017 60300002 80202004 lands q + 4 * S1[3:0] + head[31:30] whatever
+/// p, R1 or R2 hold; S2[3:0] is inert.  1350 (mk119): with the landing at q + 0xA every syllable
+/// from q + 3 to q + 9 runs first (seven one-syllable adds all landed), so nothing is skipped and
+/// the landing is reached by falling through.  Whether a farther landing (S1[3:0] > 2) skips
+/// anything is OPEN; x17 falls through there too.  Only that word shape is admitted.
+fn x17Skip(state: *State, bundle: []const u32) RunError!void {
+    _ = state;
+    _ = bundle;
+}
+
+/// S2 class 101.  S1[22:20] = 011 is the stop, with its S2[1] store.  Otherwise four slots, reads before writes (fact
+/// 410-413, own-x17st/-r/-e/-y).  Y:[e<S1[18:15]>] <- s<S1[27:24]>; R<S2[8:5]> and
+/// e<{S2[0], S1[31:29]}> <- #h[20:5]; with S1[28], s<h[24:21]> <- mux S2[3:1] of the Y word at
+/// e<S1[18:15]>: 0 gives 0, 2 the word, 6 its low byte << 8.  S1[22:20] = 010 runs the slots,
+/// two more bundles and stops unhalted (457, 465); S1[19], S1[22] and other S1[21] rows wedge;
+/// mux 2 sign-extends (414), mux 4 is the same word (436); S1[28] = 0 with mux 4 loads 0 in a plain program (490); muxes
+/// 1/3/5 are OPEN.
+/// 922: S2 class 101 with S1[22:19] = 0001 jumps q + sx15(S2[23:9]) after two delay
+/// bundles iff p8.  No flipped field moves the p (S1[28:25], S1[20] included): it is fixed for
+/// this selector, or encoded in it.
+fn x17JumpP8(state: *State, bundle: []const u32) RunError!void {
+    const off: u32 = (bundle[2] >> 9) & 0x7FFF;
+    if (off == 0) return RunError.UnknownForm;
+    // 1351: the class-101 e slot (410-413) runs beside the jump: e<{S2[0], S1[31:29]}> <-
+    // #h[20:5] before the delay slots (00021697 31088000 a1d5dc02 loaded e1 <- 0x10B4; the
+    // store in its slot used it).
+    const e_idx: u32 = ((bundle[2] & 1) << 3) | (bundle[1] >> 29);
+    if (e_idx != 0) state.e[e_idx] = (bundle[0] >> 5) & 0xFFFF;
+    if (state.p[8] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+}
+
+/// 927: S1 class 000 / S2 class 100 with S1[23:18] all set jumps q + 0xE after two
+/// delay bundles iff p<S2[15:12]> (0: always).  Only h[16:13] = 0xE with S1[4:0] = 3 is
+/// measured; other values wedge (the encoding is OPEN), and the other slots are unmeasured.
+fn x17EJump(state: *State, bundle: []const u32) RunError!void {
+    if ((bundle[0] >> 13) & 0xF != 0xE or bundle[1] & 0x1F != 3) return RunError.UnknownForm;
+    const sel: u32 = (bundle[2] >> 12) & 0xF;
+    if (sel == 0 or state.p[sel] != 0) state.pending_jmp_offset = 0xE;
+    // 1332 (mk96): 80a5d7f7 00fc0003 84013108 also loads e1 <- #h[20:5] (0x2EBF), taken or
+    // not; e2 / e3 untouched.  Which field names e1 is OPEN (S1[16:15] is 0 here; S2[17:16] and
+    // S2[9:8] both read 1).  Only that word.
+    if (bundle[0] == 0x80A5D7F7 and bundle[1] == 0x00FC0003 and bundle[2] == 0x84013108) state.e[1] = (bundle[0] >> 5) & 0xFFFF;
+}
+
+fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    if ((s1 >> 20) & 7 == 0b011) {
+        // The stop (halt row): S2[1] stores Y:[e<S1[16:15]>] <- reg<S1[28:24]> (fact
+        // 22, 32, 47); the stop itself is the runner's.
+        if (s2 & 2 != 0) {
+            const k: u32 = (s1 >> 24) & 0x1F;
+            if (k < 16) return RunError.UnknownForm;
+            const v: u32 = if (k == 16) 0 else state.s[k - 16] & 0xFFFF;
+            const ei: u32 = (s1 >> 15) & 3;
+            state.putY(gpa, state.e[ei], v) catch return RunError.OutOfMemory;
+            // 1262: then e<S1[16:15]> <- #h[20:5], seen by the shadow bundles (an
+            // init-pass stopx with h[20:5] = 0xFDFF: its shadow st1 through e1 lands at Y:0xFDFF,
+            // and a scrubbed configure reads it there).  Measured with that head only; the plain
+            // halt (no S2[1] store) is left as it was.
+            state.e[ei] = (h >> 5) & 0xFFFF;
+        }
+        return;
+    }
+    // S1[22:20] = 010 runs the slots, then one more bundle, then stops unhalted (457).
+    const wedge_row = (s1 >> 20) & 7 == 0b010;
+    if ((s1 >> 19) & 1 == 1 or (s1 >> 22) & 1 == 1 or ((s1 >> 21) & 1 == 1 and !wedge_row)) return RunError.UnknownForm;
+    if (wedge_row) {
+        // With S1[27:24] = 0 silicon stored s1, not nothing (465): refused.
+        if ((s1 >> 24) & 0xF == 0) return RunError.UnknownForm;
+        state.wedge_pending = true;
+    }
+    const y_addr: u32 = state.e[(s1 >> 15) & 0xF];
+    // S1[28] = 0 reads yd, the last Y read, instead of Y:[e] (550; 490's "0 in a plain program,
+    // 0xA050 under x99" was yd).
+    const yv: u32 = (if ((s1 >> 28) & 1 == 1) state.getY(y_addr) orelse 0 else state.yd) & 0xFFFF;
+    const imm: u32 = (h >> 5) & 0xFFFF;
+    const ld_dest: u32 = (h >> 21) & 0xF;
+    var ld_val: u32 = 0;
+    if (ld_dest != 0) {
+        ld_val = switch ((s2 >> 1) & 7) {
+            0 => 0,
+            // mux 2 sign-extends, like ldy (414); mux 4 is the same word (436), its top byte
+            // unmeasured and taken as 2's
+            2, 4 => sx16To24(yv),
+            6 => (yv & 0xFF) << 8,
+            // 1024: mux 1 loads 0 (0xE209 in Y gave 0)
+            1 => 0,
+            else => return RunError.UnknownForm,
+        };
+    }
+    // 1024: under mux 1, A<{S1[2:0], h[31]}> <- #h[20:5] and p<S1[7:4]> <- 1 (R1 = seed, 0
+    // and -1 alike); the store still takes the old s.  Measured on one word only.
+    if ((s2 >> 1) & 7 == 1) {
+        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        if (dest_a != 0) state.setA(dest_a, imm);
+        const pd: u32 = (s1 >> 4) & 0xF;
+        if (pd != 0) state.p[pd] = 1;
+    }
+    const st_src: u32 = (s1 >> 24) & 0xF;
+    const st_val: u32 = state.s[st_src] & 0xFFFF;
+    if (st_src != 0) state.putY(gpa, y_addr, st_val) catch return RunError.OutOfMemory;
+    const r_dest: u32 = (s2 >> 5) & 0xF;
+    if (r_dest != 0) state.r[r_dest] = imm;
+    const e_dest: u32 = ((s2 & 1) << 3) | (s1 >> 29);
+    if (e_dest != 0) state.e[e_dest] = imm;
+    if (ld_dest != 0) state.s[ld_dest] = ld_val;
+    if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
+}
+
+/// (S1 class != 0, S2 class 011) (fact 275): the x17ld bundle becomes
+/// a Y store, Y:[e<S1[18:15]>] <- s<{S2[0], S1[31:29]}>, when S2[12:11] = 11.
+/// With S2[3:1] = 1 or 5 (439): R<S1[14:11]> <- X17LD_OP[h[10:5]](s<S2[28:25]>, S1[26:23]),
+/// S1[27] = 1 (0 wedges). Only row 0, a << n, is measured, and only with S2[12:11] = 10 (no Y
+/// store seen); the other rows and the store beside it are refused.
+fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const r_mode: u32 = (s2 >> 1) & 7;
+    if (r_mode == 5 and (s1 >> 27) & 1 == 0) return execX17StyE(gpa, state, bundle);
+    if (r_mode == 1 or r_mode == 5) {
+        if ((s1 >> 27) & 1 == 0) return RunError.UnknownForm;
+        const op: u32 = (bundle[0] >> 5) & 0x3F;
+        const n: u32 = (s1 >> 23) & 0xF;
+        // 1018: op 0xE at n = 0 passes a, beside the Y store Y:[e<S1[18:15]>] <- s<{S2[0],
+        // S1[31:29]}> (S2[12:11] = 11; s5 measured).  Its other n are unmeasured.
+        const op_e = op == 0xE and n == 0;
+        if (!(op == 0 or op_e)) return RunError.UnknownForm;
+        const st = (s2 >> 11) & 3;
+        if (!(st == 2 or (st == 3 and op_e))) return RunError.UnknownForm;
+        const a: u32 = state.s[(s2 >> 25) & 0xF];
+        if (st == 3) {
+            const src: u32 = ((s2 & 1) << 3) | (s1 >> 29);
+            state.putY(gpa, state.e[(s1 >> 15) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
+        }
+        const r_dest: u32 = (s1 >> 11) & 0xF;
+        if (r_dest != 0) state.r[r_dest] = (a << @intCast(n)) & 0xFFFF;
+        // 1335 (mk98): e<2 * S1[2:0] + h[31]> takes the same value, after the Y store's address
+        // read (800001d7 a8008800 62001a0a: e1 <- s1 = 0x123 / 0, beside R1).
+        const e_dest: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
+        if (e_dest != 0) state.e[e_dest] = (a << @intCast(n)) & 0xFFFF;
+        return;
+    }
+    if ((s2 >> 11) & 3 != 3) return RunError.UnknownForm;
+    // Mux 7 and 2 (781, own-x17stym2): R<S1[14:11]> <- AGU10[S1[10:7]](x = e<S1[18:15]>, the
+    // store's own address register, y = R<h[30:27]>, i = #h[26:11]) (fact 543, own-x17styr);
+    // mux 0: yd[15:0] (550).
+    const h = bundle[0];
+    const r_val: ?u32 = switch (r_mode) {
+        2, 7 => try agu10ImmEval((s1 >> 7) & 0xF, state.e[(s1 >> 15) & 0xF], state.r[(h >> 27) & 0xF], (h >> 11) & 0xFFFF),
+        0 => state.yd & 0xFFFF,
+        else => null,
+    };
+    // S1[28:27] = 00 with S1[5] = 0 is a stop form keyed by S1[2:0] (648, 667): k = 1 stops
+    // after the store iff p1, k = 3 runs away (refused), any other k stops.  A stop lands the
+    // store once and ends the run with no completion (bit 2 never rises): `stop_now`.
+    // 916: S2[22:18] picks the stop: 00000 stops (648, 667's shape), 11111 stores and runs on; other values are not decoded: refused.
+    const stop_sel: u32 = (s2 >> 18) & 0x1F;
+    const stop_shape = (s1 >> 27) & 3 == 0 and (s1 >> 5) & 1 == 0;
+    if (stop_shape and stop_sel != 0 and stop_sel != 0x1F) return RunError.UnknownForm;
+    const stop_form = stop_shape and stop_sel == 0;
+    if (stop_form and s1 & 7 == 3) return RunError.UnknownForm;
+    // 801's k = 1 under p1 "stores again" was measured as a stop, retracted by 916: refused
+    // under R mux 2.  968 ran one with R mux 0 (20003017 600105d1 61fe7800) under p1 = 1: it
+    // stores and runs on.
+    // 1283: S2[31:24] = 0x61 is the back-jump form (q + sx10(S2[23:14]) on p<S1[6:3]>, run in
+    // executeSlots): a k = 1 word of that form runs on under p1, as 968's did, and is not refused.
+    const jump_form = s2 >> 24 == 0x61;
+    if (!jump_form and stop_shape and !stop_form and s1 & 7 == 1 and state.p[1] != 0 and r_mode != 0) return RunError.UnknownForm;
+    const stops = !jump_form and stop_form and (s1 & 7 != 1 or state.p[1] != 0);
+    // e<2*S1[2:0] + h[31]> <- AGU10[S1[10:7]](x = e<k>), written after the store (fact 658,
+    // 429), measured with R mux 0 (fns x and x+1).  Under mux 2 it takes the R slot's AGU
+    // result instead (801, measured on the stop form); elsewhere under a nonzero mux: refused.
+    const ec_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
+    if (ec_dest != 0 and r_mode != 0 and !stops and !(r_mode == 2 and stop_shape)) return RunError.UnknownForm;
+    const k: u32 = (s1 >> 15) & 0xF;
+    // 968: fn 11 is y - i here (R4 - 6 = 0x2FFE).
+    const e_fn: u32 = (s1 >> 7) & 0xF;
+    const e_post: u32 = if (ec_dest == 0) 0 else if (e_fn == 11) (state.r[(h >> 27) & 0xF] -% ((h >> 11) & 0xFFFF)) & 0xFFFF else try agu10ImmEval(e_fn, state.e[k], state.r[(h >> 27) & 0xF], (h >> 11) & 0xFFFF);
+    const v: u32 = state.s[((s2 & 1) << 3) | (s1 >> 29)] & 0xFFFF;
+    state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
+    if (r_val) |r| {
+        const dest: u32 = (s1 >> 11) & 0xF;
+        if (dest != 0) state.r[dest] = r;
+    }
+    // Under mux 7 the e write lands elsewhere; after a stop nothing reads it.
+    if (ec_dest != 0 and r_mode == 0) state.e[ec_dest] = e_post;
+    if (ec_dest != 0 and r_mode == 2 and stop_shape) {
+        state.e[ec_dest] = r_val.?;
+        // A stop whose side write moves its own store's e stores again at the new address
+        // (801, measured with k = 1 under p1).
+        if (stops and ec_dest == k) state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
+    }
+    // 1259: under p1, k = 1 followed by bcc p4 #0x20, a nop, lde e2 #0x108e and bcc p12 #0 (00000010 a0062220
+    // 40000005 480211c6 00200030 64460800) stores four times with e<k> walking (fn x + 1), then runs on past
+    // those four words, whatever p12 holds; e2 ends at 28000004 00000586 .. and s1 at 1 (the bcc's s write).
+    // Other followers spin (1254).  Only that sequence.
+    if (stops and s1 & 7 == 1 and stopCycleEnds(state)) {
+        // The first store and e<k>'s step already ran above.
+        if (ec_dest != k or r_mode != 0) return RunError.UnknownForm;
+        var n: usize = 1;
+        while (n < 4) : (n += 1) {
+            state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
+            state.e[k] = (state.e[k] +% 1) & 0xFFFF;
+        }
+        state.e[2] = 0x108E;
+        state.s[1] = 1;
+        // 1324: the last follower (00200030 64460800) is 1021's pair: R1 <- Y:[e2] beside the
+        // s1 write.
+        state.r[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
+        // 1284: the cycle ends with p1 clear (p1 1 -> 0 across it on silicon).
+        state.p[1] = 0;
+        // 1272: the first follower steps e1 down (its effect alone, mk25).
+        state.e[1] = (state.e[1] -% 1) & 0xFFFF;
+        state.skip_after = stop_cycle_words.len;
+        return;
+    }
+    if (stops) state.stop_now = true;
+    // 1254: k = 1 under p1 spins rather than wedging (782 was another k).
+    if (stops and s1 & 7 == 1) state.spin_at = state.pc;
+}
+
+const stop_cycle_words = [_]u32{ 0x00000010, 0xA0062220, 0x40000005, 0x480211C6, 0x00200030, 0x64460800 };
+
+/// Whether the syllables after the current stop are 1259's measured followers.
+fn stopCycleEnds(state: *const State) bool {
+    for (stop_cycle_words, 0..) |w, j| {
+        const got = (state.syllableAt(state.cur_prog, state.bundle_end + 1 + j) catch return false) orelse return false;
+        if (got != w) return false;
+    }
+    return true;
+}
+
+/// x17sty stop form under S2[3:1] = 101 (fact 908): v = op S2[10:8] of s<S2[28:25]> goes to
+/// e<{S1[2:0], h[31]}>, R<S1[14:11]> and s<S1[22:19]>; Y:[old e<S1[18:15]>] <- s<{S2[0],
+/// S1[31:29]}> with S2[12:11] = 11.  Measured with k = S1[2:0] = 1.  p1 = 1 does not stop
+/// here (909): it branches to q + 8 after two delay bundles (910; offset field vs skip not
+/// split).  h[10] (kills e) and the other k are refused.
+fn execX17StyE(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const stop_form = (s1 >> 27) & 3 == 0 and (s1 >> 5) & 1 == 0;
+    if (!stop_form or s1 & 7 != 1 or (h >> 10) & 1 == 1 or (s2 >> 11) & 3 != 3) return RunError.UnknownForm;
+    const v = try walkOp((s2 >> 8) & 7, state.s[(s2 >> 25) & 0xF]);
+    const y_val: u32 = state.s[((s2 & 1) << 3) | (s1 >> 29)] & 0xFFFF;
+    state.putY(gpa, state.e[(s1 >> 15) & 0xF], y_val) catch return RunError.OutOfMemory;
+    const dest_r: u32 = (s1 >> 11) & 0xF;
+    const dest_s: u32 = (s1 >> 19) & 0xF;
+    if (dest_r != 0) state.r[dest_r] = v;
+    if (dest_s != 0) state.s[dest_s] = v;
+    state.e[((s1 & 7) << 1) | (h >> 31)] = v;
+    if (state.p[1] != 0) state.pending_jmp_offset = 8;
+}
+
+/// (S1 class 100, S2 class 100) with S2[3:0] = 10 (fact 273):
+/// s<head[24:21]> <- AGU10[S2[28:25]](x = e<S2[7:4]>, y = R<8 + S1[31:30]>).
+fn execX17Eagu(state: *State, bundle: []const u32) RunError!void {
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    if (s2 & 0xF != 10) return RunError.UnknownForm;
+    const v = try agu10Eval((s2 >> 25) & 0xF, state.e[(s2 >> 4) & 0xF], state.r[8 + ((s1 >> 30) & 3)]);
+    const dest: u32 = (bundle[0] >> 21) & 0xF;
+    if (dest != 0) state.s[dest] = v;
+}
+
+/// (S1 class 000, S2 class 000) (fact 274): s<S2[13:10]> <- Y:[e<S2[24:21]>].
+fn execX17Yld(state: *State, bundle: []const u32) RunError!void {
+    const s2 = bundle[2];
+    const dest: u32 = (s2 >> 10) & 0xF;
+    if (dest != 0) state.s[dest] = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF;
+}
+
+/// x17xld's head ALU slot (528): add (code 0x01) with m = 5, #12.
+pub const xld_alu_open = [_]AluTriple{.{ .op = .add, .m = 5, .s = 12 }};
+
+/// x17xld, S1 class 001 / 010 + S2 class 110, head[27] clear: s<S2[13:10]> <- X:[A<8*S2[1:0] +
+/// S1[31:29]>] (fact 141); and x17a05's head ALU slot, s<h[18:15]> <- alu_word(h,
+/// s<h[14:11]>, s<S2[28:25]>) (528, own-x17xla).  Both read before either writes; the pairs
+/// alu_word leaves OPEN, and one s for both writes, are refused.
+fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const s2 = bundle[2];
+    const ld_dest: u32 = (s2 >> 10) & 0xF;
+    const alu_dest: u32 = (h >> 15) & 0xF;
+    if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
+    if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
+    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse
+        return RunError.UnknownForm;
+    const a_idx: u32 = (8 * (s2 & 3) + (bundle[1] >> 29)) & 0x1F;
+    state.s[ld_dest] = state.readX(state.readA(a_idx)) orelse 0;
+    if (alu_v) |v| state.s[alu_dest] = v;
+}
+
+/// S1 class 100 / S2 class 110: s<S2[13:10]> <- X:[A<8*S2[1:0] + 4>].  985: with a p
+/// dest S1[7:4] (3282ad57 9802a076 c6044d01), A post-increments, e4 steps down (16-bit
+/// wrap) and p <- (new e4 > 0, signed): 2 -> 1 sets, 1 -> 0 and 0 -> 0xFFFF clear.
+/// head[24:21] does not pick the e (3 still counted e4); which field does is OPEN.
+fn execX17Xpm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const s2 = bundle[2];
+
+    const dest_s: u32 = (s2 >> 10) & 0xF;
+    const a_half: u32 = s2 & 0x3;
+    const a_idx: u32 = (8 * a_half + 4) & 0x1F;
+
+    const addr: u32 = state.readA(a_idx);
+    const loaded: u32 = state.readX(addr) orelse 0;
+    const pd: u32 = (bundle[1] >> 4) & 0xF;
+    if (pd != 0) {
+        const count: u32 = (state.e[4] -% 1) & 0xFFFF;
+        state.e[4] = count;
+        state.p[pd] = @intFromBool(count != 0 and count & 0x8000 == 0);
+        state.setA(a_idx, (addr + 1) & M24);
+    }
+    state.s[dest_s] = loaded;
+}
+
+fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+
+    const dest_s: u32 = (s1 >> 19) & 0xF;
+    const imm_b: u32 = (s1 >> 8) & 0xF;
+    const op: u32 = (s1 >> 12) & 0x7;
+    const a_src: u32 = (s2 >> 25) & 0xF;
+
+    // 872: op 0 with S1[3] = 0 writes A<{S1[2:0], head[31]}> <- #head[20:5], and (flipped on)
+    // s<S1[22:19]> <- 0 and R<S2[8:5]> <- #head[20:5].  Its Y side slot is OPEN.
+    if (op == 0) {
+        const h = bundle[0];
+        if ((s1 >> 3) & 1 == 1 or s2 >> 31 == 1) return RunError.UnknownForm;
+        const imm: u32 = (h >> 5) & 0xFFFF;
+        // 878: p<S1[7:4]> <- rCond(head[24:21], R<S2[4:1]>), R read before the R write;
+        // measured with head[25] = 1 (0 not split: refused).
+        const pd: u32 = (s1 >> 4) & 0xF;
+        if (pd != 0 and (h >> 25) & 1 == 0) return RunError.UnknownForm;
+        const p_val: u8 = @intFromBool(rCond((h >> 21) & 0xF, state.r[(s2 >> 1) & 0xF]));
+        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        if (dest_a != 0) state.setA(dest_a, imm);
+        if (pd != 0) state.p[pd] = p_val;
+        const r_dest: u32 = (s2 >> 5) & 0xF;
+        if (r_dest != 0) state.r[r_dest] = imm;
+        if (dest_s != 0) state.s[dest_s] = 0;
+        return;
+    }
+    // 1020: op 2 runs op 0's writes but p<S1[7:4]> <- 0 under cond 13 (p1 cleared from
+    // 1 with R2 = -1, 0 with R2 = 5 and 0).  Measured with S1[3] = 0, head[25] = 1, cond 13.
+    if (op == 2) {
+        const h = bundle[0];
+        if ((s1 >> 3) & 1 == 1 or s2 >> 31 == 1 or (h >> 25) & 1 == 0 or (h >> 21) & 0xF != 13) return RunError.UnknownForm;
+        const imm: u32 = (h >> 5) & 0xFFFF;
+        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        if (dest_a != 0) state.setA(dest_a, imm);
+        const pd: u32 = (s1 >> 4) & 0xF;
+        // 1366 (mk142-mk145): for aba00017 0310a812 26000104 the p is cond 13 ("ge") on
+        // R<S2[4:1]> - A10, 16-bit signed (R2 0x100 against A10 0xFF / 0x101: 1 / 0; 0x7FFF / 0x8000
+        // against 0: 1 / 0); 1020's zeros had seeded A10 = 0x2A0.  Which field names A10 is OPEN.
+        const waba00017 = h == 0xABA00017 and s1 == 0x0310A812 and s2 == 0x26000104;
+        const p1366: u8 = @intFromBool(sx16((state.r[(s2 >> 1) & 0xF] -% state.readA(10)) & 0xFFFF) >= 0);
+        if (pd != 0) state.p[pd] = if (waba00017) p1366 else 0;
+        const r_dest: u32 = (s2 >> 5) & 0xF;
+        // 1365 (mk136-mk138): aba00017 0310a812 26000104 writes s<S1[22:19]> <- s<S2[28:25]> << s1
+        // (s3 1 / 3 with s1 4 / 5 / 6 gave 0x10 / 0x20 / 0x40 / 0x60; s1 = 0x123 gave 0, 1020's frame
+        // too).  Which field names s1 is OPEN: only that word; the rest of op 2 keeps 1020's 0.
+        const shl: u32 = blk: {
+            if (!(h == 0xABA00017 and s1 == 0x0310A812 and s2 == 0x26000104)) break :blk 0;
+            const sh: u32 = state.s[1] & M24;
+            break :blk if (sh >= 24) 0 else (state.s[(s2 >> 25) & 0xF] << @intCast(sh)) & M24;
+        };
+        if (r_dest != 0) state.r[r_dest] = imm;
+        if (dest_s != 0) state.s[dest_s] = shl;
+        return;
+    }
+    // op 5 is b - a.  Other ops await a measurement.
+    if (op != 5) return RunError.UnknownForm;
+
+    const a_val: u32 = if (a_src == 0) 0 else state.s[a_src];
+    const b_signed: i64 = @intCast(imm_b);
+    const a_signed: i64 = sx24(a_val);
+    const diff: i32 = @truncate(b_signed - a_signed);
+    state.s[dest_s] = @as(u32, @bitCast(diff)) & M24;
+}
+
+fn execX17Mve(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const h = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+
+    const dest_e: u32 = (s1 >> 16) & 0xF;
+    const src_s: u32 = (s2 >> 25) & 0xF;
+    // 896: p<h[14:11]> <- cond h[25:22] of R<S2[4:1]> (the shared R table), read first.  The
+    // side slots seen on flips (A<h[18:15]>, e<S1[15:12]>, s<S1[20,22,23]>, R<S2[8:5]>) are
+    // OPEN: refused when set.
+    if ((h >> 15) & 0xF != 0 or (s1 >> 12) & 0xF != 0 or (s1 >> 20) & 0xD != 0 or (s2 >> 5) & 0xF != 0) return RunError.UnknownForm;
+    const pd: u32 = (h >> 11) & 0xF;
+    const pv: u8 = @intFromBool(rCond((h >> 22) & 0xF, state.r[(s2 >> 1) & 0xF]));
+
+    const src_val: u32 = if (src_s == 0) 0 else state.s[src_s];
+    // Plain s + 1, no saturation (960 supersedes 959: 0xFF8000 reads back 0x8001).
+    state.e[dest_e] = (src_val +% 1) & M24;
+    if (pd != 0) state.p[pd] = pv;
+}
+
+/// x17agu2's bare alu05 op (fact 629); index 0 reads 0 (s0 is 0 here).
+fn x17Agu2Alu(head: u32, a_raw: u32, b_raw: u32) RunError!u32 {
+    const a = a_raw & M24;
+    const b = b_raw & M24;
+    return switch (ALU05[(head >> 5) & 0x3F]) {
+        .add => (a +% b) & M24,
+        .sub => (a -% b) & M24,
+        .rsub => (b -% a) & M24,
+        .xor_op => a ^ b,
+        .mova => a,
+        .movb, .addi => b,
+        .clr => 0,
+        .asr => alu05Shift(a, b, .asr),
+        else => RunError.UnknownForm,
+    };
+}
+
+fn execX17Agu2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const head = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const fn_op: u32 = (s1 >> 7) & 0xF;
+    const y_r: u32 = (head >> 27) & 0xF;
+    const imm: u32 = (head >> 11) & 0xFFFF;
+    const dest_s: u32 = (s2 >> 10) & 0xF;
+    // 780: e<2*S1[2:0] + h[31]>.
+    const dest_e: u32 = (2 * (s1 & 0x7) + (head >> 31)) & 0xF;
+    const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
+    // v = AGU10[S1[10:7]](x = e<S2[24:21]>, y = R<h[30:27]>, i = h[26:11]) (631); fn 11 is
+    // y - i here (780, own-a2f11; still refused in x17ld, 443).
+    const x_e: u32 = (s2 >> 21) & 0xF;
+    const result = if (fn_op == 11) (y_val -% imm) & 0xFFFF else try agu10ImmEval(fn_op, if (x_e == 0) 0 else state.e[x_e], y_val, imm);
+    // 894: s<S2[13:10]>'s mux S2[9:6]: 6 is Y:[e<S2[24:21]>] zero-extended (e0 loads nothing,
+    // left as the AGU result: OPEN); 4 and 14 gave another sign-extended word (OPEN).
+    const s_mux: u32 = (s2 >> 6) & 0xF;
+    if (dest_s != 0 and (s_mux == 4 or s_mux == 14)) return RunError.UnknownForm;
+    if (dest_s != 0 and s_mux == 6 and x_e == 0) return RunError.UnknownForm;
+    const s_val: u32 = if (s_mux == 6) (state.getY(state.e[x_e]) orelse 0) & 0xFFFF else result;
+    // S2[5:2] = k != 0 (630): e<k> <- e<{S2[1:0], S1[31:30]}> - 1, read before the writes.
+    const dec_k: u32 = (s2 >> 2) & 0xF;
+    const dec_v: u32 = (state.e[((s2 & 3) << 2) | (s1 >> 30)] -% 1) & 0xFFFF;
+    if (dec_k != 0 and dec_k == dest_e) return RunError.UnknownForm;
+    // s<S1[22:19]> <- the bare alu05 op h[10:5] (629): no h[25:19] modifiers (they are the
+    // immediate).  Each class was measured on one code; the class's other codes are INFERRED.
+    const alu_d: u32 = (s1 >> 19) & 0xF;
+    const alu_v: u32 = if (alu_d == 0) 0 else try x17Agu2Alu(head, state.s[(s1 >> 15) & 0xF], state.s[(s2 >> 25) & 0xF]);
+    if (alu_d != 0 and alu_d == dest_s) return RunError.UnknownForm;
+    if (alu_d != 0) state.s[alu_d] = alu_v;
+    if (dest_s != 0) state.s[dest_s] = s_val;
+    if (dest_e != 0) state.e[dest_e] = result;
+    if (dec_k != 0) state.e[dec_k] = dec_v;
+    // R<S1[14:11]> takes it too, x17ld's R field (fact 540, own-x17a2r).
+    const dest_r: u32 = (s1 >> 11) & 0xF;
+    if (dest_r != 0) state.r[dest_r] = result;
+}
+
+fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const head = bundle[0];
+    const s2 = bundle[2];
+
+    const dest: u32 = (head >> 15) & 0xF;
+    const a_idx: u32 = (head >> 11) & 0xF;
+    const b_idx: u32 = (s2 >> 25) & 0xF;
+    const code: u32 = (head >> 5) & 0x3F;
+
+    const a_val: u32 = if (a_idx == 0) 0 else state.s[a_idx];
+    const b_val: u32 = if (b_idx == 0) 0 else state.s[b_idx];
+
+    const op = ALU05[code];
+    state.s[dest] = alu05Eval(op, sx24(a_val), sx24(b_val));
+}
+
+fn execX17Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+
+    // S1[27] = 0 (fact 443, 460): with S2[2], R<S1[14:11]> <- AGU10[S1[10:7]](y =
+    // R<h[30:27]>, i = #h[26:11]); without it no R write. Only fn 10 (y + i) is measured (fn 11
+    // wedges), and only with S1[22:15] and S1[2:0] zero, so whether the asr and Y slots still run
+    // beside it is unmeasured: anything else is refused.
+    if ((s1 >> 27) & 1 == 0) {
+        // facts 1007-1009: S1[22:15] = 5 with S1[2:0] = 1 (no R write) jumps q + sx10(S2[23:14])
+        // on p<S1[5:3]> (q - 0x1BB on p7 measured).  Only that shape is measured.
+        if ((s1 >> 15) & 0xFF == 5 and s1 & 7 == 1) {
+            if ((s1 >> 7) & 0xFF != 0 or (s2 >> 2) & 1 != 0) return RunError.UnknownForm;
+            const ps: u32 = (s1 >> 3) & 7;
+            if (ps == 0) return RunError.UnknownForm;
+            if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(((s2 >> 14) & 0x3FF) << 22)) >> 22;
+            return;
+        }
+        if ((s1 >> 15) & 0xFF != 0 or s1 & 7 != 0) return RunError.UnknownForm;
+        if ((s2 >> 2) & 1 == 0) return;
+        if ((s1 >> 7) & 0xF != 10) return RunError.UnknownForm;
+        const h = bundle[0];
+        const r_dest: u32 = (s1 >> 11) & 0xF;
+        if (r_dest != 0) state.r[r_dest] = try agu10ImmEval(10, 0, state.r[(h >> 27) & 0xF], (h >> 11) & 0xFFFF);
+        return;
+    }
+
+    const dest_s: u32 = (s1 >> 19) & 0xF;
+    const src_s: u32 = (s2 >> 25) & 0xF;
+    const shift: u32 = (s1 >> 23) & 0xF;
+    const src_e_mem: u32 = (s1 >> 15) & 0xF;
+    const dest_e_half: u32 = s1 & 0x7;
+
+    // Scalar asr first (reads pre-state s<src_s>, writes s<dest_s>).
+    const a_val: u32 = if (src_s == 0) 0 else state.s[src_s];
+    const shifted: u32 = @as(u32, @bitCast(sx24(a_val) >> @as(u5, @intCast(shift & 0x1F)))) & M24;
+    state.s[dest_s] = shifted;
+
+    // Y-memory load: fetch Y:[e<src_e_mem>] and land it in e<2*dest_e_half>.
+    const y_addr: u32 = if (src_e_mem == 0) 0 else state.e[src_e_mem];
+    const loaded: u32 = state.getY(y_addr) orelse 0;
+    state.e[2 * dest_e_half] = loaded;
+}
+
+fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const head = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+
+    // S1[23:20] != 0: of 17 silicon rows 9 run, 4 arm the halt deadline and 4 stop, and no
+    // field predicts which (fact 481): refused.  1026: on 00023a97 0086ca00
+    // 80030300, 1, 4 and 8 stop and 2 runs with the slots of 0; a longer run goes past its 8, so play's
+    // wait reading (as 986) runs it as 0.  What releases it, and its shadow, are unmeasured.
+    const sel_word = head & 0xFFFFFFE0 == 0x00023A80 and s1 & 0xFF0FFFFF == 0x0006CA00 and s2 == 0x80030300;
+    const sel: u32 = (s1 >> 20) & 0xF;
+    if (sel != 0 and !(sel_word and (sel == 2 or (sel == 8 and state.resume_after_wait)))) return RunError.UnknownForm;
+    const dest_s: u32 = (head >> 21) & 0xF;
+    const imm: u32 = (head >> 5) & 0xFFFF;
+    // S2[3:0] = 4 stops the program one bundle later and loads s<h[24:21]> from a counter that
+    // rises 9 a run (fact 448); its value is unmeasured, so a dest is refused.
+    if (s2 & 0xF == 4) {
+        if (dest_s != 0 or (s1 >> 17) & 3 != 0) return RunError.UnknownForm;
+        state.stop_pending = true;
+        return;
+    }
+    const dest_e_a: u32 = (s2 >> 8) & 0xF;
+    const dest_e_b: u32 = (s1 >> 13) & 0xF;
+    const src_e: u32 = (s2 >> 16) & 0xF;
+    const en1: bool = ((s1 >> 18) & 1) == 1;
+    const en2: bool = ((s1 >> 17) & 1) == 1;
+
+    // Reads must happen BEFORE writes: "old e<S2[19:16]>" is the pre-state.
+    const src_val: u32 = if (src_e == 0) 0 else state.e[src_e];
+
+    if (en1) {
+        state.e[dest_e_a] = imm;
+        state.s[dest_s] = imm;
+    }
+    if (en2) {
+        state.e[dest_e_b] = (src_val -% 1) & 0xFF_FFFF;
+    } else if ((s1 >> 15) & 1 == 1 and dest_e_b != 0) {
+        // 1531 (census t1, ck17): 00600057 00048000 8a040300 (S1[17] = 0, S1[15] = 1) steps e<S1[16:13]> = e4
+        // <- e<S2[19:16]> + 1 (both seed sets; route e4 0x13C9). INFERRED from that word: the S1[17] = S1[15]
+        // = 1 words count down.
+        state.e[dest_e_b] = (src_val +% 1) & 0xFFFF;
+    }
+}
+
+/// x17imm, S1 class 011 + S2 class 111 (fact 134, 537): s<S1[10:7]> <- #h[26:11]; and the
+/// ALU slot T = alu_word(code h[10:5], m = S1[13:11], #S1[23:20], a = s<S1[19:16]>, b =
+/// s<S2[28:25]>) into s<S1[27:24]> and R<S2[16:13]>, from pre-bundle operands.  Refused: the
+/// OPEN triples, the Y slot (S2[24:21] != 0), and two writes to one s.
+fn execX17Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const h = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    if ((s2 >> 21) & 0xF != 0) return RunError.UnknownForm;
+    const imm_dest: u32 = (s1 >> 7) & 0xF;
+    const t_dest: u32 = (s1 >> 24) & 0xF;
+    const r_dest: u32 = (s2 >> 13) & 0xF;
+    if (t_dest != 0 and t_dest == imm_dest) return RunError.UnknownForm;
+    const word: u32 = (h & (0x3F << 5)) | (((s1 >> 11) & 7) << 23) | (((s1 >> 20) & 0xF) << 19);
+    const t: ?u32 = if (t_dest == 0 and r_dest == 0) null else blk: {
+        // 537's OPEN triples (xori m3 #15, sel m1 #4) are outside alu_word's domain already.
+        break :blk try aluWord(word, sx24(state.s[(s1 >> 16) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse return RunError.UnknownForm;
+    };
+    state.s[imm_dest] = (h >> 11) & 0xFFFF;
+    if (t) |v| {
+        state.s[t_dest] = v;
+        if (r_dest != 0) state.r[r_dest] = v & 0xFFFF;
+    }
+}
+
+fn execX17Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const fn_op: u32 = (s1 >> 24) & 0xF;
+    const x_idx: u32 = (s1 >> 5) & 0xF;
+    const y_idx: u32 = (s2 >> 1) & 0xF;
+    const dest: u32 = (s2 >> 5) & 0xF;
+
+    // fact 70: index 0 reads zero.
+    const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
+    const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
+    const v = try agu10Eval(fn_op, x_val, y_val);
+    // s<S1[23:20]> takes the same value (609), measured for fn 0 (x) only.
+    const dest_s: u32 = (s1 >> 20) & 0xF;
+    if (dest_s != 0 and fn_op != 0) return RunError.UnknownForm;
+    if (dest != 0) state.r[dest] = v;
+    if (dest_s != 0) state.s[dest_s] = v;
+}
+
+/// Ported from the Python ISA model X17OP.
+/// Ops marked OPEN in the python table raise UnknownForm here.
+fn x17opEval(op: u32, a: i32, b: i32, n: u32) RunError!u32 {
+    const shift: u5 = @intCast(n & 0x1F);
+    const result_signed: i64 = switch (op) {
+        0 => (@as(i64, a) + @as(i64, b)) << shift, // (a + b) << n
+        1 => blk: { // round-half-up shift right: (a + b + (1 << n >> 1)) >> n
+            const half: i64 = if (shift == 0) 0 else (@as(i64, 1) << (shift - 1));
+            break :blk (@as(i64, a) + @as(i64, b) + half) >> shift;
+        },
+        3, 15 => @as(i64, a) + @as(i64, b),
+        4 => @as(i64, b) - @as(i64, a),
+        5 => -@as(i64, a) - @as(i64, b) - 2,
+        6 => blk: { // (a xor b) >> n
+            const xored: u32 = (@as(u32, @bitCast(a)) ^ @as(u32, @bitCast(b))) & M24;
+            break :blk @as(i64, xored >> shift);
+        },
+        8 => 0,
+        9 => @as(i64, b),
+        10 => @as(i64, @as(i32, @bitCast(n))),
+        11 => @as(i64, b) << shift,
+        12, 13, 14 => @as(i64, a),
+        else => return RunError.UnknownForm,
+    };
+    // All results wrap back into 24 bits.
+    const wrapped: u32 = @as(u32, @bitCast(@as(i32, @truncate(result_signed)))) & M24;
+    return wrapped;
+}
+
+fn execX17Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const head = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+
+    const op: u32 = (head >> 7) & 0xF;
+    const dest_s: u32 = (s1 >> 24) & 0xF;
+    const a_field: u32 = (s2 >> 25) & 0xF;
+    const b_field: u32 = (s1 >> 16) & 0xF;
+    const n: u32 = (s1 >> 20) & 0xF;
+
+    // fact 70: source 0 reads zero, regardless of the register bank.
+    const a_val: u32 = if (a_field == 0) 0 else state.s[a_field];
+    const b_val: u32 = if (b_field == 0) 0 else state.s[b_field];
+
+    const result = try x17opEval(op, sx24(a_val), sx24(b_val), n);
+    // S1 class 000 (554): S2[4:3] = 11 also stores Y:[e<S2[24:21]>] <- s<2*S2[2:0]>, the value
+    // before this bundle's write; S2[4:3] = 01 and a zero source index are OPEN.
+    if (s1 >> 29 == 0) switch ((s2 >> 3) & 3) {
+        3 => {
+            const src: u32 = 2 * (s2 & 7);
+            if (src == 0) return RunError.UnknownForm;
+            const addr = try yAddrE(state, (s2 >> 21) & 0xF);
+            state.putY(gpa, addr, state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
+        },
+        1 => return RunError.UnknownForm,
+        else => {},
+    };
+    state.s[dest_s] = result;
+}
+
+test "x17.imm loads the scalar via sub-form dispatch" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+
+    const b = try asm_mod.assembleOne("x17.imm s5, #0x0BEE");
+    try executeBundle(testing.allocator, &state, b.slice());
+    try testing.expectEqual(@as(u32, 0x0BEE), state.s[5]);
+}
+
+test "x17.halt executes as a noop" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x1234;
+
+    const b = try asm_mod.assembleOne("x17.halt");
+    try executeBundle(testing.allocator, &state, b.slice());
+    // halt must not scramble state.
+    try testing.expectEqual(@as(u32, 0x1234), state.s[3]);
+}
+
+test "x17.alu op=0 shl matches own-x17alu-shl silicon" {
+    // Pre-state: s8 = 0x246, s2 = 1.  Program: x17.alu s1, s8, s2, #0, #3.
+    //   op 0 = (a + b) << n = (0x246 + 1) << 3 = 0x247 * 8 = 0x1238.
+    // Silicon stored 0x1238 at Y:0x700 (own-x17alu-shl).
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[8] = 0x246;
+    state.s[2] = 1;
+
+    const b = try asm_mod.assembleOne("x17.alu s1, s8, s2, #0, #3");
+    try executeBundle(testing.allocator, &state, b.slice());
+    try testing.expectEqual(@as(u32, 0x1238), state.s[1]);
+}
+
+test "x17.alu op=4 b-a matches own-x17alu-rsub silicon" {
+    // Pre-state: s8 = 0x246, s4 = 0x701.  Program: x17.alu s1, s8, s4, #4, #3.
+    //   op 4 = b - a = 0x701 - 0x246 = 0x4BB.  Silicon: Y:0x700 = 0x4BB.
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[8] = 0x246;
+    state.s[4] = 0x701;
+
+    const b = try asm_mod.assembleOne("x17.alu s1, s8, s4, #4, #3");
+    try executeBundle(testing.allocator, &state, b.slice());
+    try testing.expectEqual(@as(u32, 0x4BB), state.s[1]);
+}
+
+test "x17.alu register 0 reads as zero (fact 70)" {
+    // Even if s0 holds a value, the a-field index 0 forces a = 0.
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[0] = 0xDEAD;
+    state.s[2] = 0x100;
+
+    // x17.alu s1, s0, s2, #3, #0 -> op 3 = a + b.  a-field=0 -> a=0, b=0x100.
+    const b = try asm_mod.assembleOne("x17.alu s1, s0, s2, #3, #0");
+    try executeBundle(testing.allocator, &state, b.slice());
+    try testing.expectEqual(@as(u32, 0x100), state.s[1]);
+}
+
+test "x17sty k = 1 under p1 stores and runs on; fn 11 is y - i (fact 968)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[1] = 1;
+    state.e[2] = 0x1020;
+    state.r[4] = 0x3004;
+    state.s[3] = 0x323;
+    try executeBundle(testing.allocator, &state, &.{ 0x20003017, 0x600105d1, 0x61fe7800 });
+    try testing.expectEqual(@as(?u32, 0x323), state.getY(0x1020));
+    try testing.expectEqual(@as(u32, 0x2FFE), state.e[2]);
+    try testing.expect(!state.stop_now);
+}
+
+test "x17 xpm counts e4 into p (fact 985)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    const b = [_]u32{ 0x3282ad57, 0x9802a076, 0xc6044d01 };
+    state.a[12] = 0x2C0;
+    for ([_][3]u32{ .{ 2, 1, 1 }, .{ 1, 0, 0 }, .{ 0, 0xFFFF, 0 } }) |row| {
+        state.e[4] = row[0];
+        state.p[7] = 1 - @as(u8, @intCast(row[2]));
+        try executeBundle(testing.allocator, &state, &b);
+        try testing.expectEqual(row[1], state.e[4]);
+        try testing.expectEqual(@as(u8, @intCast(row[2])), state.p[7]);
+    }
+    try testing.expectEqual(@as(u32, 0x2C3), state.a[12]);
+}
+
+test "x17ld S1[22:15] = 5 jumps back on p<S1[5:3]> (facts 1007-1009)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x00028039, 0x61915008 });
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[7] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x00028039, 0x61915008 });
+    try testing.expectEqual(@as(?i32, -0x1BB), state.pending_jmp_offset);
+}
+
+test "x17 a0200017 runs every syllable up to its landing q + 0xA (1016, 1350, mk119)" {
+    // The word, then seven one-syllable adds s3 += s5 (q + 3 .. q + 9): all seven run.
+    var prog: [0x10]u32 = undefined;
+    prog[0..3].* = .{ 0xA0200017, 0x60300002, 0x80202004 };
+    for (3..0x10) |k| prog[k] = 0x40000005;
+    for (3..0xA) |k| prog[k] = 0x540199C5;
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 1;
+    _ = try runFrom(testing.allocator, &state, &prog, 0, 64);
+    try testing.expectEqual(@as(u32, 7), state.s[3]);
+}
+
+test "x17sty op 0xE at n = 0 passes a beside its Y store (fact 1018)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0xFFF0F0;
+    state.s[5] = 0x523;
+    state.e[1] = 0x7A0;
+    try executeBundle(testing.allocator, &state, &.{ 0x800001d7, 0xa8008800, 0x62001a0a });
+    try testing.expectEqual(@as(u32, 0xF0F0), state.r[1]);
+    try testing.expectEqual(@as(?u32, 0x523), state.getY(0x7A0));
+}
+
+test "x17rsub op 2 clears its p beside op 0's writes (fact 1020)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.p[1] = 1;
+    state.r[2] = 0xFFFF;
+    state.s[2] = 7;
+    state.a[5] = 0x205;
+    state.r[8] = 0x3008;
+    try executeBundle(testing.allocator, &state, &.{ 0xaba00017, 0x0310a812, 0x26000104 });
+    try testing.expectEqual(@as(u8, 0), state.p[1]);
+    try testing.expectEqual(@as(u32, 0), state.s[2]);
+    try testing.expectEqual(@as(u32, 0), state.a[5]);
+    try testing.expectEqual(@as(u32, 0), state.r[8]);
+}
+
+test "x17ms mux 1 loads 0, writes its A and sets its p (fact 1024)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x123;
+    state.e[9] = 0x1090;
+    try state.putY(testing.allocator, 0x1090, 0xE209);
+    try executeBundle(testing.allocator, &state, &.{ 0x1c229617, 0x11048a93, 0xa0000002 });
+    try testing.expectEqual(@as(u32, 0), state.s[1]);
+    try testing.expectEqual(@as(?u32, 0x123), state.getY(0x1090));
+    try testing.expectEqual(@as(u32, 0x14B0), state.a[6]);
+    try testing.expectEqual(@as(u8, 1), state.p[9]);
+}
+
+test "x17e 00023a97 waits in play and writes e3 and e6 (fact 1026)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[3] = 0x1030;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 }));
+    state.resume_after_wait = true;
+    try executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 });
+    try testing.expectEqual(@as(u32, 0x11D4), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x102F), state.e[6]);
+}
+
+test "x17 1c000017 counts e5 down into p3 (fact 1046)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x8000, 0x7FFF, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.a[6] = 0x777;
+        state.a[7] = 0x777;
+        try state.putX(testing.allocator, 0x777, 0xEA8B);
+        try executeBundle(testing.allocator, &state, &.{ 0x1C000017, 0xD802A034, 0xC0056D40 });
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[3]);
+        try testing.expectEqual(@as(u32, 0xEA8B), state.s[11]);
+        try testing.expectEqual(@as(u32, 0x778), state.a[8]);
+    }
+}
+
+test "x17 c0960017 adds R8 into A12 and R8 (fact 1051)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[12] = 0x2C0;
+    state.r[8] = 0x3008;
+    try executeBundle(testing.allocator, &state, &.{ 0xC0960017, 0x100500A0, 0x40000110 });
+    try testing.expectEqual(@as(u32, 0x32C8), state.a[12]);
+    try testing.expectEqual(@as(u32, 0x32C8), state.r[8]);
+}
+
+test "x17 8c000017 4002a001 loads s2 from X:[A2] and steps A3 (fact 1057)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.a[2] = 0x220;
+    state.a[3] = 0x230;
+    try state.putX(testing.allocator, 0x220, 0x5A3C);
+    try executeBundle(testing.allocator, &state, &.{ 0x8C000017, 0x4002A001, 0xC0004800 });
+    try testing.expectEqual(@as(u32, 0x5A3C), state.s[2]);
+    try testing.expectEqual(@as(u32, 0x220), state.a[2]);
+    try testing.expectEqual(@as(u32, 0x231), state.a[3]);
+}
+
+test "8c000017 7802a021 loads s1 through A3 and counts e5 into p2 (fact 1067)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x8000, 0x7FFF, 1 }, .{ 0xFFFF, 0xFFFE, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = c[0];
+        state.a[3] = 0x777;
+        try state.putX(testing.allocator, 0x777, 0xFDA9);
+        try executeBundle(testing.allocator, &state, &.{ 0x8C000017, 0x7802A021, 0xC0054540 });
+        try testing.expectEqual(@as(u32, 0xFDA9), state.s[1]);
+        try testing.expectEqual(@as(u32, 0x778), state.a[3]);
+        try testing.expectEqual(c[1], state.e[5]);
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[2]);
+    }
+}

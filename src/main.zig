@@ -41,6 +41,7 @@ test {
     _ = @import("classify.zig");
     _ = @import("disasm.zig");
     _ = @import("doc.zig");
+    _ = @import("emu_sources.zig");
     _ = @import("fmt.zig");
     _ = @import("play.zig");
     _ = @import("export.zig");

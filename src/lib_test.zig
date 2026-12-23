@@ -3,6 +3,7 @@ const std = @import("std");
 const asm_mod = @import("asm");
 const emu = @import("emu");
 const image = @import("image");
+const emu_sources = @import("emu_sources.zig");
 
 const testing = std.testing;
 
@@ -4835,7 +4836,10 @@ test "0x10 heads under S classes 100 and 000 run their ALU word into s<h[18:15]>
 }
 
 test "no A index is masked to 4 bits (A has 32 registers)" {
-    const src = @embedFile("emu.zig");
+    for (emu_sources.files) |f| try noMaskedAIndex(f.text);
+}
+
+fn noMaskedAIndex(src: []const u8) !void {
     var i: usize = 0;
     while (std.mem.indexOfPos(u8, src, i, "state.a[")) |at| : (i = at + 1) {
         // The matching ']', past any nested index such as bundle[2].
@@ -6613,7 +6617,7 @@ test "x19agu: w2[24]'s immediate goes to e only, w2[30] inert, s mux 6 writes 0 
     try testing.expectEqual(@as(u32, 0), m.s[9]);
 }
 
-const ScanFile = struct { path: []const u8, text: []const u8 };
+const ScanFile = emu_sources.File;
 const libs_scan = blk: {
     var out: [libs.len]ScanFile = undefined;
     for (libs, 0..) |l, i| out[i] = .{ .path = l.path, .text = l.text };
@@ -6633,7 +6637,6 @@ test "the ISA sources quote no image provenance" {
         .{ .path = "src/isa.toml", .text = @embedFile("isa.toml") },
         .{ .path = "src/subforms.txt", .text = @embedFile("subforms.txt") },
         .{ .path = "src/operands.txt", .text = @embedFile("operands.txt") },
-        .{ .path = "src/emu.zig", .text = @embedFile("emu.zig") },
         .{ .path = "src/isa.zig", .text = @embedFile("isa.zig") },
         .{ .path = "src/lib_test.zig", .text = @embedFile("lib_test.zig") },
         .{ .path = "src/silicon_gates.zig", .text = @embedFile("silicon_gates.zig") },
@@ -6654,7 +6657,7 @@ test "the ISA sources quote no image provenance" {
         .{ .path = "src/expand.zig", .text = @embedFile("expand.zig") },
         .{ .path = "src/fmt.zig", .text = @embedFile("fmt.zig") },
         .{ .path = "src/main.zig", .text = @embedFile("main.zig") },
-    } ++ libs_scan;
+    } ++ emu_sources.files ++ libs_scan;
     // The README's one link to the project site is allowed (the owner's call, 2026-12-17).
     const site_link = "Part of [chik" ++ "uma](https://chik" ++ "uma.ringum.net/).";
     for (files) |f| for (banned) |b| {
