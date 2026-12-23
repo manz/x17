@@ -50,55 +50,7 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const w1_class: u32 = (bundle[1] >> 29) & 0x7;
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
-    // 1802 (kits 601, 609): d8954899 5f9c0001 .., 1047's of the scaled pass: X:[A7] <- s10 (as 1753's,
-    // INFERRED), s10 <- (s6 - s9) / 4, A7 += 1 and the jump back on p3.
-    if (wordsEq(bundle, &.{ 0xD8954899, 0x5F9C0001, 0x80CE0001, 0xC0038001 })) {
-        state.putX(gpa, state.readA(7), state.s[10] & M24) catch return RunError.OutOfMemory;
-        state.s[10] = quarter1802(sx24(state.s[6]) - sx24(state.s[9]));
-        state.setA(7, (state.a[7] +% 1) & 0xFFFF);
-        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
-        return;
-    }
-    // 1047, 1086: x19 9884b9f9 3f9c0002 80d40001 c0050001: s9 <- s6 - s7,
-    // A10 <- A10 + 1, and on p3 = 1 a jump to q - 0x19 (1046's e5 count sets p3) after
-    // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
-    if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
-        // 1753 (INFERRED): X:[A10] <- s9, 000001e2 20002000 ..'s difference.
-        state.putX(gpa, state.readA(10), state.s[9] & M24) catch return RunError.OutOfMemory;
-        state.s[9] = sub1613(state.s[6], state.s[7]);
-        state.setA(10, (state.a[10] +% 1) & 0xFFFF);
-        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
-        return;
-    }
-    // 1037: x19 80000019 28cc020e 000d0000 fa000001 with p1 = 0 runs e13 <- e13 - 1 and R13 <- the new e13.
-    // 1484 (mk326, mk327): with p1 = 1 (p1 alone of p1..p15) it jumps to q + w1[31:18] (+0xA33, 1245's
-    // field), 1037's "stop" being that jump out of the kit.  1545 (ck23, ck24): the writes run when taken too
-    // (80000019 28cc020e .. on the route: e13 0x30 -> 0x2F and R13 0xE0 -> 0x2F at 00028a38 66a40000 ..,
-    // nothing else between writes them).  Only that word is admitted.
-    if (bundle[0] == 0x80000019 and bundle[1] == 0x28CC020E and bundle[2] == 0x000D0000 and bundle[3] == 0xFA000001) {
-        if (state.p[1] != 0) state.pending_jmp_offset = @intCast(bundle[1] >> 18);
-        state.e[13] = (state.e[13] -% 1) & 0xFFFF;
-        state.r[13] = state.e[13];
-        return;
-    }
-    // 1027: x19 00000019 00100129 00000400 e4000403 loads s1 <- Y:[e2] (16 bits)
-    // and steps e2 + 1 after.  Its p effects and a hang after the dump are unattributed; a
-    // sibling differs in S1[31:20] (0xFFF) and S2[1:0] (3) and does the same (1028).  Only
-    // those two words are admitted.
-    if (bundle[0] == 0x00000019 and bundle[1] & 0x000FFFFF == 0x00000129 and (bundle[1] >> 20 == 0x001 or bundle[1] >> 20 == 0xFFF) and bundle[2] & 0xFFFFFFFC == 0x00000400 and (bundle[2] & 3 == 0 or bundle[2] & 3 == 3) and bundle[3] == 0xE4000403) {
-        state.s[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
-        state.e[2] = (state.e[2] +% 1) & 0xFFFF;
-        return;
-    }
-    // 1245: x19 00000019 5ad00000 04040000 a2000037 stores s6's low 16 bits at Y:[e1]
-    // whatever p14 holds, and on p14 jumps to q + w1[31:18] (+0x16B4, relative: bundle at q 0xA4,
-    // 0xE4, 0x1A5) whatever s, e, A, R hold.  Delay slots as every jump's (fact 94).  Which fields
-    // name s6, e1 and p14 is unsplit: only that word.
-    if (bundle[0] == 0x00000019 and bundle[1] == 0x5AD00000 and bundle[2] == 0x04040000 and bundle[3] == 0xA2000037) {
-        state.putY(gpa, state.e[1], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
-        if (state.p[14] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0x3FFF);
-        return;
-    }
+    if (try x19Words(gpa, state, bundle)) return;
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
         return execX19Ld(gpa, state, bundle);
     }
@@ -174,6 +126,60 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         return execX19Getb(state, bundle);
     }
     return RunError.UnknownForm;
+}
+
+/// The words whose fields are not split: only the exact words run.
+fn x19Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+    // 1802 (kits 601, 609): d8954899 5f9c0001 .., 1047's of the scaled pass: X:[A7] <- s10 (as 1753's,
+    // INFERRED), s10 <- (s6 - s9) / 4, A7 += 1 and the jump back on p3.
+    if (wordsEq(bundle, &.{ 0xD8954899, 0x5F9C0001, 0x80CE0001, 0xC0038001 })) {
+        state.putX(gpa, state.readA(7), state.s[10] & M24) catch return RunError.OutOfMemory;
+        state.s[10] = quarter1802(sx24(state.s[6]) - sx24(state.s[9]));
+        state.setA(7, (state.a[7] +% 1) & 0xFFFF);
+        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
+        return true;
+    }
+    // 1047, 1086: x19 9884b9f9 3f9c0002 80d40001 c0050001: s9 <- s6 - s7,
+    // A10 <- A10 + 1, and on p3 = 1 a jump to q - 0x19 (1046's e5 count sets p3) after
+    // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
+    if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
+        // 1753 (INFERRED): X:[A10] <- s9, 000001e2 20002000 ..'s difference.
+        state.putX(gpa, state.readA(10), state.s[9] & M24) catch return RunError.OutOfMemory;
+        state.s[9] = sub1613(state.s[6], state.s[7]);
+        state.setA(10, (state.a[10] +% 1) & 0xFFFF);
+        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
+        return true;
+    }
+    // 1037: x19 80000019 28cc020e 000d0000 fa000001 with p1 = 0 runs e13 <- e13 - 1 and R13 <- the new e13.
+    // 1484 (mk326, mk327): with p1 = 1 (p1 alone of p1..p15) it jumps to q + w1[31:18] (+0xA33, 1245's
+    // field), 1037's "stop" being that jump out of the kit.  1545 (ck23, ck24): the writes run when taken too
+    // (80000019 28cc020e .. on the route: e13 0x30 -> 0x2F and R13 0xE0 -> 0x2F at 00028a38 66a40000 ..,
+    // nothing else between writes them).  Only that word is admitted.
+    if (bundle[0] == 0x80000019 and bundle[1] == 0x28CC020E and bundle[2] == 0x000D0000 and bundle[3] == 0xFA000001) {
+        if (state.p[1] != 0) state.pending_jmp_offset = @intCast(bundle[1] >> 18);
+        state.e[13] = (state.e[13] -% 1) & 0xFFFF;
+        state.r[13] = state.e[13];
+        return true;
+    }
+    // 1027: x19 00000019 00100129 00000400 e4000403 loads s1 <- Y:[e2] (16 bits)
+    // and steps e2 + 1 after.  Its p effects and a hang after the dump are unattributed; a
+    // sibling differs in S1[31:20] (0xFFF) and S2[1:0] (3) and does the same (1028).  Only
+    // those two words are admitted.
+    if (bundle[0] == 0x00000019 and bundle[1] & 0x000FFFFF == 0x00000129 and (bundle[1] >> 20 == 0x001 or bundle[1] >> 20 == 0xFFF) and bundle[2] & 0xFFFFFFFC == 0x00000400 and (bundle[2] & 3 == 0 or bundle[2] & 3 == 3) and bundle[3] == 0xE4000403) {
+        state.s[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
+        state.e[2] = (state.e[2] +% 1) & 0xFFFF;
+        return true;
+    }
+    // 1245: x19 00000019 5ad00000 04040000 a2000037 stores s6's low 16 bits at Y:[e1]
+    // whatever p14 holds, and on p14 jumps to q + w1[31:18] (+0x16B4, relative: bundle at q 0xA4,
+    // 0xE4, 0x1A5) whatever s, e, A, R hold.  Delay slots as every jump's (fact 94).  Which fields
+    // name s6, e1 and p14 is unsplit: only that word.
+    if (bundle[0] == 0x00000019 and bundle[1] == 0x5AD00000 and bundle[2] == 0x04040000 and bundle[3] == 0xA2000037) {
+        state.putY(gpa, state.e[1], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
+        if (state.p[14] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0x3FFF);
+        return true;
+    }
+    return false;
 }
 
 /// 1014, 1015: x19 00000419 5kn04000 81008701 81E78000 reads the next w1[23:20] + 1

@@ -768,53 +768,7 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
         if (!move) return RunError.UnknownForm;
         return state.s[(s2 >> 25) & 0xF] & M24;
     }
-    // With S2 bits in 0x01FFFFF8 (580-588): b = s<S2[7:4]>, cell S2[3:0].  Cells 0-7 are
-    // X16_EXTRA[head[30]][head[29:27]][c], 8-15 X16_EXTRA_HI (refused where null); n =
-    // S1[31:29] != 0 only in 585's and 588's cells; S2[8] only alone at X16_S2B8_INERT.
-    if (s2 & 0x01FFFFF8 != 0) {
-        // The row is head[29:25] (590): X16_EXTRA was measured at head[26:25] = 3, a few cells at
-        // 2 (591).  The rest OPEN.
-        if (s2 & 0x01FFFE00 != 0) return RunError.UnknownForm;
-        const src: u32 = (s2 >> 4) & 0xF;
-        const b: u32 = if (src == 0) 0 else state.s[src] & M24;
-        const h30: u32 = (h >> 30) & 1;
-        const mx: u32 = (h >> 27) & 7;
-        const c: u32 = s2 & 0xF;
-        const a: u32 = state.s[(s2 >> 25) & 0xF] & M24;
-        const n: u32 = s1 >> 29;
-        if ((h >> 25) & 3 == 2) {
-            // head[26:25] = 2 (581, 591), n = 0: the move (head[30] = 1, mx 0, c 0 / 4),
-            // a << b (mx 1 c 5), a (mx 3 c 4, S2[8] inert there), 0 (head[30] = 1, mx 0 c 12).
-            if (n != 0) return RunError.UnknownForm;
-            const b8 = (s2 >> 8) & 1 == 1;
-            const op: X16Op = switch (h30 * 128 + mx * 16 + c) {
-                128, 128 + 4 => .b,
-                16 + 5 => .lsh,
-                3 * 16 + 4 => .a,
-                128 + 12 => .zero,
-                else => return RunError.UnknownForm,
-            };
-            if (b8 and op != .a) return RunError.UnknownForm;
-            return x16Extra(op, a, b);
-        }
-        if ((h >> 25) & 3 != 3) return RunError.UnknownForm;
-        if ((s2 >> 8) & 1 == 1) {
-            if (s2 & 0x01FFFFF8 != 0x100 or n != 0) return RunError.UnknownForm;
-            if (!x16S2b8Inert(h30, mx, c)) return RunError.UnknownForm;
-        }
-        if (c >= 8) {
-            if (n != 0) return RunError.UnknownForm;
-            return x16Extra(X16_EXTRA_HI[h30][mx][c - 8] orelse return RunError.UnknownForm, a, b);
-        }
-        if (n == 0) return x16Extra(X16_EXTRA[h30][mx][c], a, b);
-        if (h30 == 1) {
-            // 588: mx 0 c 2/4/6 with n in {2, 5, 6, 7} runs mx 2's cell, else the move.
-            if (mx != 0 or c & 1 == 1 or c == 0) return RunError.UnknownForm;
-            const alu = n == 2 or n >= 5;
-            return x16Extra(if (alu) X16_EXTRA[0][2][c] else .b, a, b);
-        }
-        return x16ExtraN(mx * 8 + c, a, b, n);
-    }
+    if (s2 & 0x01FFFFF8 != 0) return x16Agu100Extra(state, h, s1, s2);
     // The row is head[29:25] (590); the gate grid holds at head[26:25] = 0 and head[30] = 0
     // only (with head[30] = 1 its R feed read 0, 589).  591 measured two more cells giving a:
     // head[26:25] = 2 mx 3 c 4 n 0, and head[26:25] = 0 mx 4 c 4 n 7.
@@ -843,6 +797,57 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
         else => return RunError.UnknownForm,
     };
     return r & M24;
+}
+
+/// With S2 bits in 0x01FFFFF8 (580-588): b = s<S2[7:4]>, cell S2[3:0].  Cells 0-7 are
+/// X16_EXTRA[head[30]][head[29:27]][c], 8-15 X16_EXTRA_HI (refused where null); n =
+/// S1[31:29] != 0 only in 585's and 588's cells; S2[8] only alone at X16_S2B8_INERT.
+fn x16Agu100Extra(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
+    // The row is head[29:25] (590): X16_EXTRA was measured at head[26:25] = 3, a few cells at
+    // 2 (591).  The rest OPEN.
+    if (s2 & 0x01FFFE00 != 0) return RunError.UnknownForm;
+    const src: u32 = (s2 >> 4) & 0xF;
+    const b: u32 = if (src == 0) 0 else state.s[src] & M24;
+    const h30: u32 = (h >> 30) & 1;
+    const mx: u32 = (h >> 27) & 7;
+    const c: u32 = s2 & 0xF;
+    const a: u32 = state.s[(s2 >> 25) & 0xF] & M24;
+    const n: u32 = s1 >> 29;
+    if ((h >> 25) & 3 == 2) {
+        if (n != 0) return RunError.UnknownForm;
+        return x16Agu100Row2(h30 * 128 + mx * 16 + c, (s2 >> 8) & 1 == 1, a, b);
+    }
+    if ((h >> 25) & 3 != 3) return RunError.UnknownForm;
+    if ((s2 >> 8) & 1 == 1) {
+        if (s2 & 0x01FFFFF8 != 0x100 or n != 0) return RunError.UnknownForm;
+        if (!x16S2b8Inert(h30, mx, c)) return RunError.UnknownForm;
+    }
+    if (c >= 8) {
+        if (n != 0) return RunError.UnknownForm;
+        return x16Extra(X16_EXTRA_HI[h30][mx][c - 8] orelse return RunError.UnknownForm, a, b);
+    }
+    if (n == 0) return x16Extra(X16_EXTRA[h30][mx][c], a, b);
+    if (h30 == 1) {
+        // 588: mx 0 c 2/4/6 with n in {2, 5, 6, 7} runs mx 2's cell, else the move.
+        if (mx != 0 or c & 1 == 1 or c == 0) return RunError.UnknownForm;
+        const alu = n == 2 or n >= 5;
+        return x16Extra(if (alu) X16_EXTRA[0][2][c] else .b, a, b);
+    }
+    return x16ExtraN(mx * 8 + c, a, b, n);
+}
+
+/// head[26:25] = 2 (581, 591), n = 0: the move (head[30] = 1, mx 0, c 0 / 4),
+/// a << b (mx 1 c 5), a (mx 3 c 4, S2[8] inert there), 0 (head[30] = 1, mx 0 c 12).
+fn x16Agu100Row2(cell: u32, b8: bool, a: u32, b: u32) RunError!u32 {
+    const op: X16Op = switch (cell) {
+        128, 128 + 4 => .b,
+        16 + 5 => .lsh,
+        3 * 16 + 4 => .a,
+        128 + 12 => .zero,
+        else => return RunError.UnknownForm,
+    };
+    if (b8 and op != .a) return RunError.UnknownForm;
+    return x16Extra(op, a, b);
 }
 
 /// x16 b16 (fact 90, 778): S1 class 001 / S2 class 111, or any S1 class with S1[18] = 1 and

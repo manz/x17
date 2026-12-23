@@ -171,19 +171,19 @@ pub const ALU05: [64]AluOp = blk: {
 /// `aluShift`.  Returns the 24-bit wrapped result.
 pub fn alu05Eval(op: AluOp, a_s: i32, b_s: i32) u32 {
     const a24: u32 = @as(u32, @bitCast(a_s)) & M24;
-    const w1c007ff6: u32 = @as(u32, @bitCast(b_s)) & M24;
+    const b24: u32 = @as(u32, @bitCast(b_s)) & M24;
     return switch (op) {
         .add => @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) + @as(i64, b_s))))) & M24,
-        .addi => w1c007ff6, // immediate forms handled by callers that know `s`; raw base is b
+        .addi => b24, // immediate forms handled by callers that know `s`; raw base is b
         .sub => @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) - @as(i64, b_s))))) & M24,
         .rsub => @as(u32, @bitCast(@as(i32, @truncate(@as(i64, b_s) - @as(i64, a_s))))) & M24,
         .nadd => @as(u32, @bitCast(@as(i32, @truncate(-@as(i64, a_s) - @as(i64, b_s) - 2)))) & M24,
-        .xor_op => (a24 ^ w1c007ff6) & M24,
-        .xori, .shli => w1c007ff6, // immediate: result is the imm field; wraps through callers w/ `s`
+        .xor_op => (a24 ^ b24) & M24,
+        .xori, .shli => b24, // immediate: result is the imm field; wraps through callers w/ `s`
         .mova => a24,
-        .movb => w1c007ff6,
+        .movb => b24,
         .clr => 0,
-        .sel => if (@as(i64, a_s) + @as(i64, b_s) >= 0) a24 else w1c007ff6,
+        .sel => if (@as(i64, a_s) + @as(i64, b_s) >= 0) a24 else b24,
         .asr, .asrrs, .lsr => aluShift(op, a_s, b_s),
     };
 }
@@ -268,46 +268,15 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     const s_mod: u8 = @intCast((h >> 19) & 0xF);
     const op = ALU05[code];
     const a24: u32 = @as(u32, @bitCast(a_s)) & M24;
-    const w1c007ff6: u32 = @as(u32, @bitCast(b_s)) & M24;
+    const b24: u32 = @as(u32, @bitCast(b_s)) & M24;
 
     // m == 0 and s == 0: fall through to the base ALU05 eval.
     if (m == 0 and s_mod == 0) {
-        // 1241 (x0e kit, 24-bit operands, alu and x0e alike): add codes 0x01, 0x04, 0x0C, 0x0F,
-        // 0x3C saturate (0x7FFFFF + 1 = 0x7FFFFF) where the other add codes wrap; 0x12 (b - a)
-        // and 0x14 (~a + ~b) saturate, 0x11, 0x13 and 0x15 wrap.
-        if (alu_sat) {
-            const wide: ?i64 = switch (code) {
-                0x01, 0x04, 0x0C, 0x0F, 0x3C => @as(i64, a_s) + b_s,
-                0x12 => @as(i64, b_s) - a_s,
-                0x14 => -@as(i64, a_s) - b_s - 2,
-                else => null,
-            };
-            if (wide) |r| return @as(u32, @bitCast(@as(i32, @intCast(@max(-0x800000, @min(0x7FFFFF, r)))))) & M24;
-            if (code == 0x11) return @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) - b_s)))) & M24;
-        }
-        // 1241: with b < 0, 0x27 / 0x2B gave b (not a), 0x28 gave b and 0x2E -1 (not 0), one
-        // point each (a = 0x1234, b = -0x567): refused until the sign rule is measured.
-        if (b_s < 0 and (code == 0x27 or code == 0x2B or code == 0x28 or code == 0x2E)) return RunError.UnknownForm;
-        if (op == .sub) {
-            if (try subOverflow(code, m, @as(i64, a_s) - @as(i64, b_s), alu_sat)) |v| return v;
-        }
-        return alu05Eval(op, a_s, b_s);
+        return aluPlain(code, op, a_s, b_s, alu_sat);
     }
-    // 779: code 0x28 is a move, not a clear (0x29 INFERRED the same); a is inert, # is
-    // [22:19] zero-extended.  m 5/6: d <- s<b> (# when b's index is 0); m 1/4: d <- #
-    // (0 when b's index is 0); m 0/2/3/7: d <- #.
-    if (code == 0x28 or code == 0x29) {
-        const b_zero = (h >> 26) & 0xF == 0;
-        return switch (m) {
-            // 870, 871: code 0x28 m 5 is the signed max of # and b (# = 0: a clamp at 0).
-            5 => if (b_zero) s_mod else if (code == 0x28) @intCast(@max(@as(i32, s_mod), sx24(w1c007ff6)) & M24) else w1c007ff6,
-            6 => if (b_zero) s_mod else w1c007ff6,
-            1, 4 => if (b_zero) 0 else s_mod,
-            else => s_mod,
-        };
-    }
+    if (code == 0x28 or code == 0x29) return aluMove(h, code, m, s_mod, b24);
     // 870: code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b.
-    if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, w1c007ff6);
+    if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, b24);
     // clr with modifiers: 0x22 writes 0 for every m and # (775), 0x20 too (877: m 0, # 7, and
     // flips of m, # and b); the other clr codes are OPEN.
     if (op == .clr) return if (code == 0x22 or code == 0x20) 0 else null;
@@ -317,64 +286,89 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     }
     // adder family: add / addi / sub-with-s=0.
     if (op == .add or op == .addi or (op == .sub and s_mod == 0)) {
-        var x0: i64 = undefined;
-        var y0: i64 = undefined;
-        var c0: i64 = undefined;
-        switch (op) {
-            .add => {
-                x0 = a_s;
-                y0 = b_s;
-                c0 = 0;
-            },
-            .addi => {
-                x0 = @as(i32, s_mod);
-                y0 = b_s;
-                c0 = 0;
-            },
-            .sub => {
-                x0 = a_s;
-                // Python: sx24(y & M24) if y >= 0 else y. Here we feed ~b.
-                y0 = ~@as(i64, b_s);
-                c0 = 1;
-            },
-            else => unreachable,
-        }
-        // sub with m 7 fits neither |~b| nor the carry-kept form (measured after 594): OPEN.
-        if (op == .sub and m & 7 == 7) return RunError.UnknownForm;
-        const t = adderM(m, x0, y0, c0);
-        var r: i64 = t.x + t.y + t.c;
-        if (op == .sub) {
-            if (try subOverflow(code, m, r, alu_sat)) |v| return v;
-        }
-        if (op == .add and code <= 2) {
-            r = r << @as(u6, @intCast(s_mod & 0x3F));
-        } else if (op == .add and code <= 5) {
-            const lo: u32 = @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
-            var lo_s: i64 = sx24FromU32(lo);
-            if (code == 4 and s_mod != 0) lo_s += @as(i64, 1) << @as(u6, @intCast(s_mod - 1));
-            r = lo_s >> @as(u6, @intCast(s_mod & 0x3F));
-        }
-        return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
+        return aluAdd(code, op, m, s_mod, a_s, b_s, alu_sat);
     }
-    if (m == 0 and op == .xori) return (w1c007ff6 ^ s_mod) & M24;
+    if (m == 0 and op == .xori) return (b24 ^ s_mod) & M24;
     // 970: code 0x19 m5 # 0 is the leading-zero count of the 24-bit b (0x223 14, 0x100 15,
     // 0x4000 9, 8 20, -1 0); 971: b = 0 gives 24.
-    if (code == 0x19 and m == 5 and s_mod == 0) return if (w1c007ff6 == 0) 24 else @as(u32, @clz(w1c007ff6)) - 8;
+    if (code == 0x19 and m == 5 and s_mod == 0) return if (b24 == 0) 24 else @as(u32, @clz(b24)) - 8;
     // 970: code 6 m2 # 8 shifts b left by a (a = 4, 8 and 0x223 measured); 971: a < 0 shifts
     // b right by -a (a = -4: 0x1234 gives 0x123).
     if (code == 6 and m == 2 and s_mod == 8) {
-        if (a_s < 0) return if (a_s <= -24) 0 else w1c007ff6 >> @intCast(-a_s);
-        return if (a_s >= 24) 0 else (w1c007ff6 << @intCast(a_s)) & M24;
+        if (a_s < 0) return if (a_s <= -24) 0 else b24 >> @intCast(-a_s);
+        return if (a_s >= 24) 0 else (b24 << @intCast(a_s)) & M24;
     }
     // 966: xori m3 is b & # (s3 0x323, # 7 gave 3), 502's table; the other m are unmeasured here.
-    if (m == 3 and op == .xori) return w1c007ff6 & s_mod;
-    if (m == 0 and op == .shli) return (w1c007ff6 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
-    if (m == 0 and code == 0x30) return w1c007ff6;
+    if (m == 3 and op == .xori) return b24 & s_mod;
+    if (m == 0 and op == .shli) return (b24 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
+    if (m == 0 and code == 0x30) return b24;
     // xor at code 0x16 or 0x1F with the right m/s.
     if ((s_mod == 0 and code == 0x16) or (code == 0x1F and m == 2 and s_mod == 0)) {
-        return xorM(m, a24, w1c007ff6);
+        return xorM(m, a24, b24);
     }
     return RunError.UnknownForm;
+}
+
+/// The alu word with no modifier: m 0, # 0.
+fn aluPlain(code: u8, op: AluOp, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
+    // 1241 (x0e kit, 24-bit operands, alu and x0e alike): add codes 0x01, 0x04, 0x0C, 0x0F,
+    // 0x3C saturate (0x7FFFFF + 1 = 0x7FFFFF) where the other add codes wrap; 0x12 (b - a)
+    // and 0x14 (~a + ~b) saturate, 0x11, 0x13 and 0x15 wrap.
+    if (alu_sat) {
+        const wide: ?i64 = switch (code) {
+            0x01, 0x04, 0x0C, 0x0F, 0x3C => @as(i64, a_s) + b_s,
+            0x12 => @as(i64, b_s) - a_s,
+            0x14 => -@as(i64, a_s) - b_s - 2,
+            else => null,
+        };
+        if (wide) |r| return @as(u32, @bitCast(@as(i32, @intCast(@max(-0x800000, @min(0x7FFFFF, r)))))) & M24;
+        if (code == 0x11) return @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) - b_s)))) & M24;
+    }
+    // 1241: with b < 0, 0x27 / 0x2B gave b (not a), 0x28 gave b and 0x2E -1 (not 0), one
+    // point each (a = 0x1234, b = -0x567): refused until the sign rule is measured.
+    if (b_s < 0 and (code == 0x27 or code == 0x2B or code == 0x28 or code == 0x2E)) return RunError.UnknownForm;
+    if (op == .sub) {
+        if (try subOverflow(code, 0, @as(i64, a_s) - @as(i64, b_s), alu_sat)) |v| return v;
+    }
+    return alu05Eval(op, a_s, b_s);
+}
+
+/// 779: code 0x28 is a move, not a clear (0x29 INFERRED the same); a is inert, # is
+/// [22:19] zero-extended.  m 5/6: d <- s<b> (# when b's index is 0); m 1/4: d <- #
+/// (0 when b's index is 0); m 0/2/3/7: d <- #.
+fn aluMove(h: u32, code: u8, m: u8, s_mod: u8, b24: u32) u32 {
+    const b_zero = (h >> 26) & 0xF == 0;
+    return switch (m) {
+        // 870, 871: code 0x28 m 5 is the signed max of # and b (# = 0: a clamp at 0).
+        5 => if (b_zero) s_mod else if (code == 0x28) @intCast(@max(@as(i32, s_mod), sx24(b24)) & M24) else b24,
+        6 => if (b_zero) s_mod else b24,
+        1, 4 => if (b_zero) 0 else s_mod,
+        else => s_mod,
+    };
+}
+
+/// The adder family with a modifier, and the shifts by # of codes 0-5.
+fn aluAdd(code: u8, op: AluOp, m: u8, s_mod: u8, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
+    const x0: i64 = if (op == .addi) s_mod else a_s;
+    // Python: sx24(y & M24) if y >= 0 else y. Here we feed ~b.
+    const y0: i64 = if (op == .sub) ~@as(i64, b_s) else b_s;
+    const c0: i64 = @intFromBool(op == .sub);
+    // sub with m 7 fits neither |~b| nor the carry-kept form (measured after 594): OPEN.
+    if (op == .sub and m & 7 == 7) return RunError.UnknownForm;
+    const t = adderM(m, x0, y0, c0);
+    var r: i64 = t.x + t.y + t.c;
+    if (op == .sub) {
+        if (try subOverflow(code, m, r, alu_sat)) |v| return v;
+    }
+    if (op == .add and code <= 2) {
+        r = r << @as(u6, @intCast(s_mod & 0x3F));
+    } else if (op == .add and code <= 5) {
+        const lo: u32 = @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
+        var lo_s: i64 = sx24FromU32(lo);
+        if (code == 4 and s_mod != 0) lo_s += @as(i64, 1) << @as(u6, @intCast(s_mod - 1));
+        r = lo_s >> @as(u6, @intCast(s_mod & 0x3F));
+    }
+    return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
 }
 
 test "aluWord parity: m=0 s=0 matches alu05Eval" {

@@ -49,79 +49,7 @@ const rCond = x19_zig.rCond;
 /// Everything else is UnknownForm for now.
 pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 3) return RunError.UnknownForm;
-    // 1395 (mk167): 00000017 36030080 40002c06 writes e3 <- e4 + R3 (16 bits; 0x1040 + 0x3003, and 0x13AA +
-    // 0) and nothing else.  Only that word.
-    if (bundle[0] == 0x00000017 and bundle[1] == 0x36030080 and bundle[2] == 0x40002C06) {
-        state.e[3] = (state.e[4] +% state.r[3]) & 0xFFFF;
-        return;
-    }
-    // 1051: c0960017 100500a0 40000110, any p: A12 <- A12 + R8 and R8 <- the same sum,
-    // 16 bits.  Only that word.
-    if (bundle[0] == 0xC0960017 and bundle[1] == 0x100500A0 and bundle[2] == 0x40000110) {
-        const v: u32 = (state.readA(12) +% state.r[8]) & 0xFFFF;
-        state.setA(12, v);
-        state.r[8] = v;
-        return;
-    }
-    // 1762 (kit 588): 08406012 a0000001 and 40820017 40000000 .., the group loop of a radix-2 stage: on p2 clear (p all 0 against
-    // all 1; kit 603: each p alone, only p2 falls through) a jump after two delay bundles to q +
-    // sx11(w2[24:14]) (-0x3B: 01200019 0a028001 .. / 81400019 0a028001 .., 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6
-    // += R3 / A4 += R5) either way. 1049 / 1050 read the kit frames' jump out of the kit as a host wait.
-    if (bundle[1] == 0x40000000 and (bundle[0] == 0x60830017 and bundle[2] == 0x41F14406 or
-        bundle[0] == 0x40820017 and bundle[2] == 0x41F1440A))
-    {
-        const k: u5 = @intCast(bundle[0] >> 28);
-        state.setA(k, (state.readA(k) +% state.r[(bundle[2] >> 1) & 0xF]) & 0xFFFF);
-        if (state.p[2] == 0) {
-            const f: u32 = (bundle[2] >> 14) & 0x7FF;
-            state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
-        }
-        return;
-    }
-    // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1, p2 <- (new e5 > 0,
-    // signed 16 bits).  1800 (kit 609): 8e82ad57 7802a021 c2054540 does the same beside c682ad45's s5 <-
-    // max(s5, s1), s1 read before the load.  Only those words.
-    const scan = bundle[0] == 0x8E82AD57 and bundle[1] == 0x7802A021 and bundle[2] == 0xC2054540;
-    if (scan or (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540)) {
-        if (scan) state.s[5] = peak1800(state);
-        const x: u32 = (state.readX(state.readA(3)) orelse 0) & M24;
-        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
-        state.s[1] = x;
-        state.e[5] = e5;
-        state.p[2] = @intFromBool(sx16(e5) > 0);
-        return;
-    }
-    // 1057: 8c000017 4002a001 c0004800, any p: s2 <- X:[A2] (A2 kept), A3 += 1.
-    // Only that word.
-    if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
-        const x: u32 = (state.readX(state.readA(2)) orelse 0) & M24;
-        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
-        state.s[2] = x;
-        return;
-    }
-    // 1802 (kit 601): 2c000017 9802a034 .., 1046's of the scaled pass: s11 <- X:[A4], A8 <- A11 + 1, e5 and
-    // p3 the same.
-    if (wordsEq(bundle, &.{ 0x2C000017, 0x9802A034, 0xC0056D40 })) {
-        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.s[11] = (state.readX(state.readA(4)) orelse 0) & M24;
-        state.setA(8, (state.readA(11) +% 1) & 0xFFFF);
-        state.e[5] = e5;
-        state.p[3] = @intFromBool(sx16(e5) > 0);
-        return;
-    }
-    // 1046: 1c000017 d802a034 c0056d40, any p: s11 <- X:[A6], A8 <- A7 + 1,
-    // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
-    if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
-        const x: u32 = (state.readX(state.readA(6)) orelse 0) & M24;
-        const a8: u32 = (state.readA(7) +% 1) & 0xFFFF;
-        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.s[11] = x;
-        state.setA(8, a8);
-        state.e[5] = e5;
-        state.p[3] = @intFromBool(sx16(e5) > 0);
-        return;
-    }
+    if (try x17Words(state, bundle)) return;
     const s1 = bundle[1];
     const s2 = bundle[2];
     const s1_class: u32 = (s1 >> 29) & 0x7;
@@ -163,6 +91,84 @@ pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if ((s1_class == 0b001 or s1_class == 0b010) and s2_class == 0b110 and ((bundle[0] >> 27) & 1) == 0) return execX17Xld(state, bundle);
     if (bundle[0] & 0x3FFFFFFF == 0x20200017 and s1 & 0xFFFFFFF0 == 0x60300000 and bundle[2] & 0xFFFFFFF0 == 0x80202000) return x17Skip(state, bundle);
     return RunError.UnknownForm;
+}
+
+/// The words whose fields are not split: only the exact words run.
+fn x17Words(state: *State, bundle: []const u32) RunError!bool {
+    // 1395 (mk167): 00000017 36030080 40002c06 writes e3 <- e4 + R3 (16 bits; 0x1040 + 0x3003, and 0x13AA +
+    // 0) and nothing else.  Only that word.
+    if (bundle[0] == 0x00000017 and bundle[1] == 0x36030080 and bundle[2] == 0x40002C06) {
+        state.e[3] = (state.e[4] +% state.r[3]) & 0xFFFF;
+        return true;
+    }
+    // 1051: c0960017 100500a0 40000110, any p: A12 <- A12 + R8 and R8 <- the same sum,
+    // 16 bits.  Only that word.
+    if (bundle[0] == 0xC0960017 and bundle[1] == 0x100500A0 and bundle[2] == 0x40000110) {
+        const v: u32 = (state.readA(12) +% state.r[8]) & 0xFFFF;
+        state.setA(12, v);
+        state.r[8] = v;
+        return true;
+    }
+    // 1762 (kit 588): 08406012 a0000001 and 40820017 40000000 .., the group loop of a radix-2 stage: on p2 clear (p all 0 against
+    // all 1; kit 603: each p alone, only p2 falls through) a jump after two delay bundles to q +
+    // sx11(w2[24:14]) (-0x3B: 01200019 0a028001 .. / 81400019 0a028001 .., 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6
+    // += R3 / A4 += R5) either way. 1049 / 1050 read the kit frames' jump out of the kit as a host wait.
+    if (bundle[1] == 0x40000000 and (bundle[0] == 0x60830017 and bundle[2] == 0x41F14406 or
+        bundle[0] == 0x40820017 and bundle[2] == 0x41F1440A))
+    {
+        const k: u5 = @intCast(bundle[0] >> 28);
+        state.setA(k, (state.readA(k) +% state.r[(bundle[2] >> 1) & 0xF]) & 0xFFFF);
+        if (state.p[2] == 0) {
+            const f: u32 = (bundle[2] >> 14) & 0x7FF;
+            state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
+        }
+        return true;
+    }
+    // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1, p2 <- (new e5 > 0,
+    // signed 16 bits).  1800 (kit 609): 8e82ad57 7802a021 c2054540 does the same beside c682ad45's s5 <-
+    // max(s5, s1), s1 read before the load.  Only those words.
+    const scan = bundle[0] == 0x8E82AD57 and bundle[1] == 0x7802A021 and bundle[2] == 0xC2054540;
+    if (scan or (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540)) {
+        if (scan) state.s[5] = peak1800(state);
+        const x: u32 = (state.readX(state.readA(3)) orelse 0) & M24;
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
+        state.s[1] = x;
+        state.e[5] = e5;
+        state.p[2] = @intFromBool(sx16(e5) > 0);
+        return true;
+    }
+    // 1057: 8c000017 4002a001 c0004800, any p: s2 <- X:[A2] (A2 kept), A3 += 1.
+    // Only that word.
+    if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
+        const x: u32 = (state.readX(state.readA(2)) orelse 0) & M24;
+        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
+        state.s[2] = x;
+        return true;
+    }
+    // 1802 (kit 601): 2c000017 9802a034 .., 1046's of the scaled pass: s11 <- X:[A4], A8 <- A11 + 1, e5 and
+    // p3 the same.
+    if (wordsEq(bundle, &.{ 0x2C000017, 0x9802A034, 0xC0056D40 })) {
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.s[11] = (state.readX(state.readA(4)) orelse 0) & M24;
+        state.setA(8, (state.readA(11) +% 1) & 0xFFFF);
+        state.e[5] = e5;
+        state.p[3] = @intFromBool(sx16(e5) > 0);
+        return true;
+    }
+    // 1046: 1c000017 d802a034 c0056d40, any p: s11 <- X:[A6], A8 <- A7 + 1,
+    // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
+    if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
+        const x: u32 = (state.readX(state.readA(6)) orelse 0) & M24;
+        const a8: u32 = (state.readA(7) +% 1) & 0xFFFF;
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.s[11] = x;
+        state.setA(8, a8);
+        state.e[5] = e5;
+        state.p[3] = @intFromBool(sx16(e5) > 0);
+        return true;
+    }
+    return false;
 }
 
 /// 1016: x17 a0200017 60300002 80202004 lands q + 4 * S1[3:0] + head[31:30] whatever
@@ -287,27 +293,7 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const r_mode: u32 = (s2 >> 1) & 7;
     if (r_mode == 5 and (s1 >> 27) & 1 == 0) return execX17StyE(gpa, state, bundle);
     if (r_mode == 1 or r_mode == 5) {
-        if ((s1 >> 27) & 1 == 0) return RunError.UnknownForm;
-        const op: u32 = (bundle[0] >> 5) & 0x3F;
-        const n: u32 = (s1 >> 23) & 0xF;
-        // 1018: op 0xE at n = 0 passes a, beside the Y store Y:[e<S1[18:15]>] <- s<{S2[0],
-        // S1[31:29]}> (S2[12:11] = 11; s5 measured).  Its other n are unmeasured.
-        const op_e = op == 0xE and n == 0;
-        if (!(op == 0 or op_e)) return RunError.UnknownForm;
-        const st = (s2 >> 11) & 3;
-        if (!(st == 2 or (st == 3 and op_e))) return RunError.UnknownForm;
-        const a: u32 = state.s[(s2 >> 25) & 0xF];
-        if (st == 3) {
-            const src: u32 = ((s2 & 1) << 3) | (s1 >> 29);
-            state.putY(gpa, state.e[(s1 >> 15) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
-        }
-        const r_dest: u32 = (s1 >> 11) & 0xF;
-        if (r_dest != 0) state.r[r_dest] = (a << @intCast(n)) & 0xFFFF;
-        // 1335 (mk98): e<2 * S1[2:0] + h[31]> takes the same value, after the Y store's address
-        // read (800001d7 a8008800 62001a0a: e1 <- s1 = 0x123 / 0, beside R1).
-        const e_dest: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
-        if (e_dest != 0) state.e[e_dest] = (a << @intCast(n)) & 0xFFFF;
-        return;
+        return execX17StyR(gpa, state, bundle);
     }
     if ((s2 >> 11) & 3 != 3) return RunError.UnknownForm;
     // Mux 7 and 2 (781, own-x17stym2): R<S1[14:11]> <- AGU10[S1[10:7]](x = e<S1[18:15]>, the
@@ -359,29 +345,10 @@ fn execX17Sty(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // (801, measured with k = 1 under p1).
         if (stops and ec_dest == k) state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
     }
-    // 1259: under p1, k = 1 followed by bcc p4 #0x20, a nop, lde e2 #0x108e and bcc p12 #0 (00000010 a0062220
-    // 40000005 480211c6 00200030 64460800) stores four times with e<k> walking (fn x + 1), then runs on past
-    // those four words, whatever p12 holds; e2 ends at 28000004 00000586 .. and s1 at 1 (the bcc's s write).
-    // Other followers spin (1254).  Only that sequence.
     if (stops and s1 & 7 == 1 and stopCycleEnds(state)) {
         // The first store and e<k>'s step already ran above.
         if (ec_dest != k or r_mode != 0) return RunError.UnknownForm;
-        var n: usize = 1;
-        while (n < 4) : (n += 1) {
-            state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
-            state.e[k] = (state.e[k] +% 1) & 0xFFFF;
-        }
-        state.e[2] = 0x108E;
-        state.s[1] = 1;
-        // 1324: the last follower (00200030 64460800) is 1021's pair: R1 <- Y:[e2] beside the
-        // s1 write.
-        state.r[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
-        // 1284: the cycle ends with p1 clear (p1 1 -> 0 across it on silicon).
-        state.p[1] = 0;
-        // 1272: the first follower steps e1 down (its effect alone, mk25).
-        state.e[1] = (state.e[1] -% 1) & 0xFFFF;
-        state.skip_after = stop_cycle_words.len;
-        return;
+        return stopCycle(gpa, state, k, v);
     }
     if (stops) state.stop_now = true;
     // 1254: k = 1 under p1 spins rather than wedging (782 was another k).
@@ -397,6 +364,54 @@ fn stopCycleEnds(state: *const State) bool {
         if (got != w) return false;
     }
     return true;
+}
+
+/// The R slot of S2[3:1] = 1 or 5, and the store beside it.
+fn execX17StyR(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    if ((s1 >> 27) & 1 == 0) return RunError.UnknownForm;
+    const op: u32 = (bundle[0] >> 5) & 0x3F;
+    const n: u32 = (s1 >> 23) & 0xF;
+    // 1018: op 0xE at n = 0 passes a, beside the Y store Y:[e<S1[18:15]>] <- s<{S2[0],
+    // S1[31:29]}> (S2[12:11] = 11; s5 measured).  Its other n are unmeasured.
+    const op_e = op == 0xE and n == 0;
+    if (!(op == 0 or op_e)) return RunError.UnknownForm;
+    const st = (s2 >> 11) & 3;
+    if (!(st == 2 or (st == 3 and op_e))) return RunError.UnknownForm;
+    const a: u32 = state.s[(s2 >> 25) & 0xF];
+    if (st == 3) {
+        const src: u32 = ((s2 & 1) << 3) | (s1 >> 29);
+        state.putY(gpa, state.e[(s1 >> 15) & 0xF], state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
+    }
+    const r_dest: u32 = (s1 >> 11) & 0xF;
+    if (r_dest != 0) state.r[r_dest] = (a << @intCast(n)) & 0xFFFF;
+    // 1335 (mk98): e<2 * S1[2:0] + h[31]> takes the same value, after the Y store's address
+    // read (800001d7 a8008800 62001a0a: e1 <- s1 = 0x123 / 0, beside R1).
+    const e_dest: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
+    if (e_dest != 0) state.e[e_dest] = (a << @intCast(n)) & 0xFFFF;
+}
+
+/// 1259: under p1, k = 1 followed by bcc p4 #0x20, a nop, lde e2 #0x108e and bcc p12 #0 (00000010 a0062220
+/// 40000005 480211c6 00200030 64460800) stores four times with e<k> walking (fn x + 1), then runs on past
+/// those four words, whatever p12 holds; e2 ends at 28000004 00000586 .. and s1 at 1 (the bcc's s write).
+/// Other followers spin (1254).  Only that sequence.
+fn stopCycle(gpa: std.mem.Allocator, state: *State, k: u32, v: u32) RunError!void {
+    var n: usize = 1;
+    while (n < 4) : (n += 1) {
+        state.putY(gpa, state.e[k], v) catch return RunError.OutOfMemory;
+        state.e[k] = (state.e[k] +% 1) & 0xFFFF;
+    }
+    state.e[2] = 0x108E;
+    state.s[1] = 1;
+    // 1324: the last follower (00200030 64460800) is 1021's pair: R1 <- Y:[e2] beside the
+    // s1 write.
+    state.r[1] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
+    // 1284: the cycle ends with p1 clear (p1 1 -> 0 across it on silicon).
+    state.p[1] = 0;
+    // 1272: the first follower steps e1 down (its effect alone, mk25).
+    state.e[1] = (state.e[1] -% 1) & 0xFFFF;
+    state.skip_after = stop_cycle_words.len;
 }
 
 /// x17sty stop form under S2[3:1] = 101 (fact 908): v = op S2[10:8] of s<S2[28:25]> goes to

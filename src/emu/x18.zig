@@ -136,138 +136,178 @@ pub fn x18PWrite(state: *State, bundle: []const u32) RunError!void {
     state.p[dest] = v;
 }
 
-pub fn execX18Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
+pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     const w2 = bundle[2];
     const a_s: u32 = (w2 >> 1) & 0xF;
     const b_s: u32 = (w2 >> 5) & 0xF;
     const lo_dest: u32 = (w2 >> 24) & 0xF;
     const hi_dest: u32 = (w2 >> 9) & 0xF;
-    const av: u64 = state.s[a_s] & M24;
-    const bv: u64 = state.s[b_s] & M24;
-    const prod: u64 = av * bv;
+    const w3 = bundle[3];
+    const integer = (w3 >> 24) & 1 == 1;
     // Integer mode (w3[24] = 1): low half is P & 0xFFFF per fact 167;
     // the measured 0x4001 * 0x6003 = 0x18012003 shows low = 0x2003.  High
     // half is P >> 24.
     // w3[24] = 0 doubles the product first (fact 469: 0x123 * 0x123 gave lo 0x9592,
     // hi 0); only a hi of 0 is measured there.
-    const integer = (bundle[3] >> 24) & 1 == 1;
+    const prod: u64 = @as(u64, state.s[a_s] & M24) * (state.s[b_s] & M24);
     const pp: u64 = if (integer) prod else prod << 1;
-    // 24 bits, unmasked (fact 663, doubled mode: 2P = 0x2AC00 reads 0x02AC00); 167 and 469
-    // read [15:0] only. Integer mode taken as P mod 2^24 like x02's (655).
-    const lo: u32 = @truncate(pp & M24);
-    // Doubled mode (600): hi = P[39:24] of the signed product, w3[22] = 1 rounding half up,
-    // 0 flooring.  Integer mode (after 600): no rounding; w3[22] = 1 a signed product,
-    // 0 unsigned 24-bit (b measured negative, a only positive: a negative a refuses).
-    const hi: u32 = if (integer) blk: {
-        if ((bundle[3] >> 22) & 1 == 0) {
-            if (hi_dest != 0 and sx24(state.s[a_s]) < 0) return RunError.UnknownForm;
-            break :blk @truncate((pp >> 24) & M24);
-        }
-        const sp: i64 = @as(i64, sx24(state.s[a_s])) * sx24(state.s[b_s]);
-        break :blk @as(u32, @truncate(@as(u64, @bitCast(sp >> 24)))) & M24;
-    } else blk: {
-        const sp: i64 = (@as(i64, sx24(state.s[a_s])) * sx24(state.s[b_s])) << 1;
-        const half: i64 = if ((bundle[3] >> 22) & 1 == 1) 1 << 23 else 0;
-        break :blk @as(u32, @truncate(@as(u64, @bitCast((sp + half) >> 24)))) & M24;
-    };
     // The hi output follows the mode w3[20:18] (687, 689) over acc[47:24]: 0 zero, 1 a + X,
     // 2 a - X, 3 ~X (never rounded), 4 P, 5 P + X, 6 P - X, 7 X - P; 16 bits wide.  X is
     // picked by w3[21] and w3[13:10] below (711-714).
-    const mode: u32 = (bundle[3] >> 18) & 7;
-    const w21 = (bundle[3] >> 21) & 1 == 1;
-    const w23 = (bundle[3] >> 23) & 1 == 1;
+    const mode: u32 = (w3 >> 18) & 7;
+    const w21 = (w3 >> 21) & 1 == 1;
+    const w23 = (w3 >> 23) & 1 == 1;
     // The X terms (711-718).  Index X: s<{w2[0], w1[31:29]}> (599's store index, 715); field
     // X: s<w3[13:10]>.  Either one at 0 is s0, the incoming xd latch << 8 (709, 716, 717).
     // hi takes the index X under w3[21] = 1 and the field X under w3[21] = 0 (711), except
     // mode 3, which takes the index X either way (718; 712's field-blind 0x0001).  lo takes
     // the field X.  hi terms sit at acc[47:24] (a, X) beside P = 2ab; lo terms are 24-bit (b,
     // X) beside P mod 2^24.
-    const x_reg: u32 = (bundle[3] >> 10) & 0xF;
+    const x_reg: u32 = (w3 >> 10) & 0xF;
     const xs_idx: u32 = ((w2 & 1) << 3) | (bundle[1] >> 29);
     const p_only = mode == 4 and !w23;
     const uses_x = (hi_dest != 0 or lo_dest != 0) and !p_only;
     if (uses_x and (xs_idx == 0 or x_reg == 0) and state.xd > 0xFFFF) return RunError.UnknownForm;
-    const xs_val: u32 = if (xs_idx == 0) (state.xd << 8) & M24 else state.s[xs_idx];
-    const xf_val: u32 = if (x_reg == 0) (state.xd << 8) & M24 else state.s[x_reg];
-    // w3[23] = 1 is a second table (718, 719, 721), measured in every form and mode.
-    const lo_m: u32 = if (lo_dest == 0 or p_only) lo else blk: {
-        const b_lo: u32 = state.s[b_s] & M24;
-        const v: u32 = if (integer) (if (w23) switch (mode) {
+    const m: Mpy18 = .{
+        .integer = integer,
+        .w21 = w21,
+        .w22 = (w3 >> 22) & 1 == 1,
+        .w23 = w23,
+        .mode = mode,
+        .a = state.s[a_s],
+        .b = state.s[b_s],
+        // 24 bits, unmasked (fact 663, doubled mode: 2P = 0x2AC00 reads 0x02AC00); 167 and 469
+        // read [15:0] only. Integer mode taken as P mod 2^24 like x02's (655).
+        .p_lo = @truncate(pp & M24),
+        .xi = if (xs_idx == 0) (state.xd << 8) & M24 else state.s[xs_idx],
+        .xf = if (x_reg == 0) (state.xd << 8) & M24 else state.s[x_reg],
+        .field = x_reg != 0,
+    };
+    const lo: u32 = if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
+    const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else if (integer) try m.hiInteger(try m.product()) else m.hiFraction();
+    if (lo_dest != 0) state.s[lo_dest] = lo;
+    if (hi_dest != 0) state.s[hi_dest] = hi;
+}
+
+/// What the multiply's hi and lo outputs are made of, read before the writes.
+const Mpy18 = struct {
+    /// w3[24]: the product as it is, not doubled.
+    integer: bool,
+    w21: bool,
+    /// w3[22]: round, or in integer mode a signed product.
+    w22: bool,
+    /// w3[23] = 1 is a second table (718, 719, 721), measured in every form and mode.
+    w23: bool,
+    mode: u32,
+    a: u32,
+    b: u32,
+    /// P mod 2^24.
+    p_lo: u32,
+    /// The index X and the field X.
+    xi: u32,
+    xf: u32,
+    field: bool,
+
+    /// Doubled mode (600): hi = P[39:24] of the signed product, w3[22] = 1 rounding half up,
+    /// 0 flooring.  Integer mode (after 600): no rounding; w3[22] = 1 a signed product,
+    /// 0 unsigned 24-bit (b measured negative, a only positive: a negative a refuses).
+    fn product(m: Mpy18) RunError!u32 {
+        if (m.integer) {
+            if (!m.w22) {
+                if (sx24(m.a) < 0) return RunError.UnknownForm;
+                return @truncate(((@as(u64, m.a & M24) * (m.b & M24)) >> 24) & M24);
+            }
+            const sp: i64 = @as(i64, sx24(m.a)) * sx24(m.b);
+            return @as(u32, @truncate(@as(u64, @bitCast(sp >> 24)))) & M24;
+        }
+        const sp: i64 = (@as(i64, sx24(m.a)) * sx24(m.b)) << 1;
+        const half: i64 = if (m.w22) 1 << 23 else 0;
+        return @as(u32, @truncate(@as(u64, @bitCast((sp + half) >> 24)))) & M24;
+    }
+
+    /// The lo output, except where it is P alone (mode 4 with w3[23] = 0).
+    fn lo(m: Mpy18) RunError!u32 {
+        const p = m.p_lo;
+        const b = m.b & M24;
+        const v: u32 = if (m.integer) (if (m.w23) switch (m.mode) {
             // 719, 721: integer; w3[21] only moves mode 0, which is 2 * (P + Xf) under
             // w3[21] = 1 (721, 722).
-            0 => if (!w21) lo +% xf_val else (lo +% xf_val) << 1,
-            1, 2 => b_lo,
-            3 => b_lo +% xf_val,
-            4 => lo,
-            else => lo +% xf_val,
-        } else switch (mode) {
+            0 => if (!m.w21) p +% m.xf else (p +% m.xf) << 1,
+            1, 2 => b,
+            3 => b +% m.xf,
+            4 => p,
+            else => p +% m.xf,
+        } else switch (m.mode) {
             // 713, 717: P + X / P - X whatever w3[21]; other integer modes unmeasured.
-            5 => lo +% xf_val,
-            6 => lo -% xf_val,
+            5 => p +% m.xf,
+            6 => p -% m.xf,
             else => return RunError.UnknownForm,
-        }) else if (!w21) (if (w23) switch (mode) {
+        }) else if (!m.w21) (if (m.w23) switch (m.mode) {
             // 719: fractional, w3[21] = 0; modes 3, 6 and 7 add no X to lo.
-            0 => lo -% xf_val,
-            1, 2, 3 => b_lo,
-            4 => b_lo +% xf_val,
-            5 => b_lo -% xf_val,
-            else => lo,
-        } else switch (mode) {
+            0 => p -% m.xf,
+            1, 2, 3 => b,
+            4 => b +% m.xf,
+            5 => b -% m.xf,
+            else => p,
+        } else switch (m.mode) {
             // 713: the field went to hi and lo is P (modes 5, 6); mode 3 is +X (719).
-            3 => xf_val,
-            5, 6 => lo,
+            3 => m.xf,
+            5, 6 => p,
             else => return RunError.UnknownForm,
-        }) else if (w23) switch (mode) {
-            0 => xf_val -% lo,
-            1, 2 => b_lo,
-            3, 4 => b_lo +% xf_val,
-            5 => b_lo -% xf_val,
-            else => lo +% xf_val,
-        } else switch (mode) {
+        }) else if (m.w23) switch (m.mode) {
+            0 => m.xf -% p,
+            1, 2 => b,
+            3, 4 => b +% m.xf,
+            5 => b -% m.xf,
+            else => p +% m.xf,
+        } else switch (m.mode) {
             0 => 0,
-            1 => b_lo +% xf_val,
-            2 => b_lo -% xf_val,
-            3 => xf_val,
-            5 => lo +% xf_val,
-            6 => lo -% xf_val,
-            else => xf_val -% lo,
+            1 => b +% m.xf,
+            2 => b -% m.xf,
+            3 => m.xf,
+            5 => p +% m.xf,
+            6 => p -% m.xf,
+            else => m.xf -% p,
         };
-        break :blk v & M24;
-    };
-    const hi_m: u32 = if (p_only or hi_dest == 0) hi else blk: {
-        if (integer) {
-            if (w23) break :blk (if (w21) switch (mode) {
-                // 719, 721: integer, w3[21] = 1; mode 0 is 2P (Xi does not enter).
-                0 => hi << 1,
-                1, 2 => state.s[a_s],
-                3 => state.s[a_s] +% xs_val,
-                4 => hi,
-                else => hi +% xs_val,
-            } else switch (mode) {
-                // 721: integer, w3[21] = 0; hi drops Xi except in mode 5.
-                1, 2, 3 => state.s[a_s],
-                5 => hi +% xs_val,
-                else => hi,
-            }) & 0xFFFF;
-            // w3[21] = 0 with a field: no X term (712, 713); w3[21] = 1: hi +- the index X (714).
-            if (mode != 5 and mode != 6) return RunError.UnknownForm;
-            if (!w21) break :blk if (x_reg != 0) hi else return RunError.UnknownForm;
-            break :blk (if (mode == 5) hi +% xs_val else hi -% xs_val) & 0xFFFF;
-        }
-        const xi: i64 = @as(i64, sx24(xs_val)) << 24;
-        const xf: i64 = @as(i64, sx24(xf_val)) << 24;
-        const a_hi: i64 = @as(i64, state.s[a_s] & M24) << 24;
-        const sp: i64 = (@as(i64, sx24(state.s[a_s])) * sx24(state.s[b_s])) << 1;
+        return v & M24;
+    }
+
+    /// Integer hi; p is the product's own.
+    fn hiInteger(m: Mpy18, p: u32) RunError!u32 {
+        if (m.w23) return (if (m.w21) switch (m.mode) {
+            // 719, 721: integer, w3[21] = 1; mode 0 is 2P (Xi does not enter).
+            0 => p << 1,
+            1, 2 => m.a,
+            3 => m.a +% m.xi,
+            4 => p,
+            else => p +% m.xi,
+        } else switch (m.mode) {
+            // 721: integer, w3[21] = 0; hi drops Xi except in mode 5.
+            1, 2, 3 => m.a,
+            5 => p +% m.xi,
+            else => p,
+        }) & 0xFFFF;
+        // w3[21] = 0 with a field: no X term (712, 713); w3[21] = 1: hi +- the index X (714).
+        if (m.mode != 5 and m.mode != 6) return RunError.UnknownForm;
+        if (!m.w21) return if (m.field) p else RunError.UnknownForm;
+        return (if (m.mode == 5) p +% m.xi else p -% m.xi) & 0xFFFF;
+    }
+
+    /// Fractional hi: the terms sit at acc[47:24].
+    fn hiFraction(m: Mpy18) u32 {
+        const xi: i64 = @as(i64, sx24(m.xi)) << 24;
+        const xf: i64 = @as(i64, sx24(m.xf)) << 24;
+        const a_hi: i64 = @as(i64, m.a & M24) << 24;
+        const sp: i64 = (@as(i64, sx24(m.a)) * sx24(m.b)) << 1;
         // Mode 3 under w3[23] = 0 is +index X with any index, 0 included (719, 720; 689's ~
         // cell is withdrawn).
-        const acc: i64 = if (w23 and w21) switch (mode) {
+        const acc: i64 = if (m.w23 and m.w21) switch (m.mode) {
             0 => xi - sp,
             1, 2 => a_hi,
             3, 4 => a_hi + xi,
             5 => a_hi - xi,
             else => sp + xi,
-        } else if (w23) switch (mode) {
+        } else if (m.w23) switch (m.mode) {
             // 719: fractional, w3[21] = 0.  Mode 0 is P + ~Xi, with no rounding carry.
             0 => sp + ~xi,
             1, 2 => a_hi,
@@ -275,9 +315,9 @@ pub fn execX18Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
             4 => a_hi + xi,
             5 => a_hi - xi,
             else => sp + xf,
-        } else blk2: {
-            const x = if (w21 or mode == 3) xi else xf;
-            break :blk2 switch (mode) {
+        } else blk: {
+            const x = if (m.w21 or m.mode == 3) xi else xf;
+            break :blk switch (m.mode) {
                 0 => 0,
                 1 => a_hi + x,
                 2 => a_hi - x,
@@ -287,13 +327,11 @@ pub fn execX18Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
                 else => x - sp,
             };
         };
-        const no_round = mode == 3 or (w23 and !w21 and mode == 0);
-        const half: i64 = if ((bundle[3] >> 22) & 1 == 1 and !no_round) 1 << 23 else 0;
-        break :blk @as(u32, @truncate(@as(u64, @bitCast((acc + half) >> 24)))) & 0xFFFF;
-    };
-    if (lo_dest != 0) state.s[lo_dest] = lo_m;
-    if (hi_dest != 0) state.s[hi_dest] = hi_m;
-}
+        const no_round = m.mode == 3 or (m.w23 and !m.w21 and m.mode == 0);
+        const half: i64 = if (m.w22 and !no_round) 1 << 23 else 0;
+        return @as(u32, @truncate(@as(u64, @bitCast((acc + half) >> 24)))) & 0xFFFF;
+    }
+};
 
 fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
@@ -467,20 +505,9 @@ fn x18C3Unary644(code: u32, op: u32, n: u32, a: u32, b: u32, p3: bool) RunError!
     };
     if (n > 2 and !uses_s) return RunError.UnknownForm;
     const in_s = cond646(n, p3);
-    const imm = n;
-    const logic_imm: u32 = (switch (op) {
-        2 => a | imm,
-        3 => a & imm,
-        4 => ~imm,
-        else => imm,
-    }) & M24;
-    const logic_b: u32 = (switch (op) {
-        2 => a | b,
-        3 => a & b,
-        4 => ~b,
-        else => b,
-    }) & M24;
-    const pick_imm = if (op == 6) a & M24 else imm; // 0x29 / 0x2F: #n for ops 2/3/4, a for 6
+    const logic_imm = x18C3Logic(op, a, n);
+    const logic_b = x18C3Logic(op, a, b);
+    const pick_imm = if (op == 6) a & M24 else n; // 0x29 / 0x2F: #n for ops 2/3/4, a for 6
     return switch (code) {
         0x06 => try x18C3ShiftBy(.shr, try x18C3SlotAlu(op, a, b), b),
         0x07 => try x18C3ShiftBy(.rshr, try x18C3SlotAlu(op, a, b), b),
@@ -509,32 +536,48 @@ fn x18C3Unary644(code: u32, op: u32, n: u32, a: u32, b: u32, p3: bool) RunError!
         0x26 => if (op == 2 or op == 6) x18C3SignSel(op, a, b) else x18C3MinMax(op, a, b),
         0x2A => x18C3MinMax(op, a, b),
         0x27, 0x2B => if (op == 6) a & M24 else b & M24,
-        0x28 => x18C3MinMax(op, a, imm),
+        0x28 => x18C3MinMax(op, a, n),
         0x29 => pick_imm,
         0x2C => try x18C3Shl(x18C3MinMax(op, a, b), n),
         0x2D => if (n == 0) x18C3MinMax(op, a, b) else try x18C3Rnd(x18C3MinMax(op, a, b), n),
-        0x2E => try x18C3ShiftBy(.shr, x18C3MinMax(op, a, imm), b),
+        0x2E => try x18C3ShiftBy(.shr, x18C3MinMax(op, a, n), b),
         0x2F => try x18C3ShiftBy(.lsr, pick_imm, b),
         0x3B => if (op == 4) b & M24 else 0,
         0x3C => if (n <= 1) try x18C3SlotAlu(op, a, b) else if (n == 2) b & M24 else RunError.UnknownForm,
         0x3D, 0x3F => if (n <= 1) try x18C3SlotAlu(op, a, b) else RunError.UnknownForm,
         0x3E => if (op == 4) try x18C3Shr(a, n) else RunError.UnknownForm,
-        0x36...0x38 => switch (op) {
-            2 => try x18C3ShiftBy(X18C3_SHIFT_36[code - 0x36], a, b),
-            // 645: op 3 at n = 2 shifts left by b (0x37 rounding the reverse shift); n < 2 gives a.
-            3 => if (n < 2) a & M24 else try x18C3ShiftBy(if (code == 0x37) .rshr else .shr, a, (0 -% b) & M24),
-            4 => if (n < 2) a & M24 else try x18C3ShiftBy(X18C3_SHIFT_36[code - 0x36], a, b),
-            // 645: op 6 rotates the 24-bit value by b; 0x36 / 0x37 rotate a | (a < 0).
-            else => try x18C3Rot(if (code != 0x38 and sx24(a) < 0) a | 1 else a, b),
-        },
+        // 0x36...0x39.
+        else => try x18C3ByB(code, op, n, a, b),
+    };
+}
+
+/// a | b, a & b, ~b, or b for the other ops.
+fn x18C3Logic(op: u32, a: u32, b: u32) u32 {
+    return switch (op) {
+        2 => a | b,
+        3 => a & b,
+        4 => ~b,
+        else => b,
+    } & M24;
+}
+
+/// Codes 0x36-0x39: a shifted or rotated by b, or by its negative.
+fn x18C3ByB(code: u32, op: u32, n: u32, a: u32, b: u32) RunError!u32 {
+    if (code == 0x39) {
         // 645: 0x39, n < 2 shlz for every op; n = 2 asrz for op 3, lsrz for the others.
-        else => blk: {
-            const k = sx24(b);
-            if (k < -12 or k > 12) return RunError.UnknownForm;
-            if (n < 2) break :blk if (k < 0) 0 else try x18C3Shl(a, @intCast(k));
-            if (op == 3) break :blk if (k < 0) (if (sx24(a) < 0) M24 else 0) else try x18C3Shr(a, @intCast(k));
-            break :blk if (k < 0) 0 else (a & M24) >> @intCast(k);
-        },
+        const k = sx24(b);
+        if (k < -12 or k > 12) return RunError.UnknownForm;
+        if (n < 2) return if (k < 0) 0 else try x18C3Shl(a, @intCast(k));
+        if (op == 3) return if (k < 0) (if (sx24(a) < 0) M24 else 0) else try x18C3Shr(a, @intCast(k));
+        return if (k < 0) 0 else (a & M24) >> @intCast(k);
+    }
+    return switch (op) {
+        2 => try x18C3ShiftBy(X18C3_SHIFT_36[code - 0x36], a, b),
+        // 645: op 3 at n = 2 shifts left by b (0x37 rounding the reverse shift); n < 2 gives a.
+        3 => if (n < 2) a & M24 else try x18C3ShiftBy(if (code == 0x37) .rshr else .shr, a, (0 -% b) & M24),
+        4 => if (n < 2) a & M24 else try x18C3ShiftBy(X18C3_SHIFT_36[code - 0x36], a, b),
+        // 645: op 6 rotates the 24-bit value by b; 0x36 / 0x37 rotate a | (a < 0).
+        else => try x18C3Rot(if (code != 0x38 and sx24(a) < 0) a | 1 else a, b),
     };
 }
 
@@ -569,37 +612,11 @@ fn x18C3Rnd(a: u32, n: u32) RunError!u32 {
 fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
     const op = (w1 >> 15) & 7;
     const n = (w2 >> 6) & 0xF;
-    // 1227: op 7 with b = 0, whatever n (0, 1, 3, 7 measured): |a|, 0 or a by code.
-    // 1231: by sign and n (0, 1, 4, 9): |a| shifted, saturated |a|, min(a, 0), #n and the
-    // right shifts, measured at a = +-0x123456, 0x800000, 0x7FFFFF, +-1.
+    const code = (h >> 25) & 0x3F;
     if (op == 7 and b & M24 == 0) {
-        const sa: i64 = sx24(a);
-        const mag: i64 = @intCast(@abs(sa));
-        const sat_mag: i64 = @min(mag, (1 << 23) - 1);
-        const nn: u6 = @intCast(n);
-        const half: i64 = if (n == 0) 0 else @as(i64, 1) << @intCast(n - 1);
-        const v: ?i64 = switch ((h >> 25) & 0x3F) {
-            0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F => mag,
-            0x17, 0x19, 0x1E, 0x20, 0x21, 0x22, 0x26, 0x2A, 0x2C, 0x2D, 0x3B => 0,
-            0x36...0x39 => sa,
-            0x00, 0x02 => mag << nn,
-            0x01 => @min(mag << nn, (1 << 23) - 1),
-            0x03 => mag >> nn,
-            0x04 => (sat_mag + half) >> nn,
-            0x07, 0x0A, 0x0C, 0x0F, 0x3C => sat_mag,
-            0x1D, 0x1F, 0x27, 0x2B => @min(sa, 0),
-            0x28 => n,
-            0x33, 0x3A => sa >> nn,
-            0x34 => (sa + half) >> nn,
-            0x35 => @as(i64, a & M24) >> nn,
-            // 1228 / 1231: with a < 0 these disagree with 641-644 (0x10 at a = 0x800000, n = 9
-            // gave 0x7FFFFF) and fit no rule yet: refused.
-            0x05, 0x10, 0x11, 0x16, 0x18 => if (sa < 0) return RunError.UnknownForm else null,
-            else => null,
-        };
-        if (v) |x| return @truncate(@as(u64, @bitCast(x)) & M24);
+        if (try x18C3Abs(code, n, a)) |v| return v;
     }
-    return switch ((h >> 25) & 0x3F) {
+    return switch (code) {
         // 777: 0x0E op 0 is a + b at every n; n only picks 776's p write.
         0x0E => if (op == 0) x18C3SlotAlu(op, a, b) else if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b),
         // 644: 0x11 runs as 0x10.
@@ -607,32 +624,61 @@ fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
         0x23 => if (cond646(n, p3)) x18C3SlotAlu(op, a, b) else b & M24,
         // 710: 0 for every op (measured at n = 0 and 2).
         0x22 => if (n <= 2) 0 else RunError.UnknownForm,
-        else => |code| {
+        else => {
             const unary = op == 2 or op == 3 or op == 4 or op == 6 or op == 7;
-            if (unary) {
-                const logic: u32 = switch (op) {
-                    2 => a | b,
-                    3 => a & b,
-                    4 => ~b,
-                    else => b,
-                } & M24;
-                const shifting = op == 2 or op == 6 or op == 7; // 0x30-0x35: ops 3 / 4 give a
-                switch (code) {
-                    // 642: codes 0x00-0x02 shift the result left by n, 0x03-0x05 right (floor).
-                    0x00...0x02 => return x18C3Shl(try x18C3SlotAlu(op, a, b), n),
-                    0x03...0x05 => return x18C3Shr(try x18C3SlotAlu(op, a, b), n),
-                    // 643: the logic ops, shifted.
-                    0x16, 0x17 => return x18C3Shl(logic, n),
-                    0x18, 0x19 => return x18C3Shr(logic, n),
-                    0x30...0x32 => return if (shifting) x18C3Shl(a, n) else a & M24,
-                    0x33, 0x35 => return if (shifting) x18C3Shr(a, n) else a & M24,
-                    0x34 => return if (!shifting or n == 0) a & M24 else x18C3Rnd(a, n),
-                    0x3A => return if (op == 2 or op == 3) x18C3Shl(a, n) else x18C3Shr(a, n),
-                    else => if (try x18C3Unary644(code, op, n, a, b, p3)) |v| return v,
-                }
-            }
+            if (unary) if (try x18C3Unary(code, op, n, a, b, p3)) |v| return v;
             return if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b);
         },
+    };
+}
+
+/// 1227: op 7 with b = 0, whatever n (0, 1, 3, 7 measured): |a|, 0 or a by code.
+/// 1231: by sign and n (0, 1, 4, 9): |a| shifted, saturated |a|, min(a, 0), #n and the
+/// right shifts, measured at a = +-0x123456, 0x800000, 0x7FFFFF, +-1.
+fn x18C3Abs(code: u32, n: u32, a: u32) RunError!?u32 {
+    const sa: i64 = sx24(a);
+    const mag: i64 = @intCast(@abs(sa));
+    const sat_mag: i64 = @min(mag, (1 << 23) - 1);
+    const nn: u6 = @intCast(n);
+    const half: i64 = if (n == 0) 0 else @as(i64, 1) << @intCast(n - 1);
+    const v: ?i64 = switch (code) {
+        0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F => mag,
+        0x17, 0x19, 0x1E, 0x20, 0x21, 0x22, 0x26, 0x2A, 0x2C, 0x2D, 0x3B => 0,
+        0x36...0x39 => sa,
+        0x00, 0x02 => mag << nn,
+        0x01 => @min(mag << nn, (1 << 23) - 1),
+        0x03 => mag >> nn,
+        0x04 => (sat_mag + half) >> nn,
+        0x07, 0x0A, 0x0C, 0x0F, 0x3C => sat_mag,
+        0x1D, 0x1F, 0x27, 0x2B => @min(sa, 0),
+        0x28 => n,
+        0x33, 0x3A => sa >> nn,
+        0x34 => (sa + half) >> nn,
+        0x35 => @as(i64, a & M24) >> nn,
+        // 1228 / 1231: with a < 0 these disagree with 641-644 (0x10 at a = 0x800000, n = 9
+        // gave 0x7FFFFF) and fit no rule yet: refused.
+        0x05, 0x10, 0x11, 0x16, 0x18 => if (sa < 0) return RunError.UnknownForm else null,
+        else => null,
+    };
+    const x = v orelse return null;
+    return @truncate(@as(u64, @bitCast(x)) & M24);
+}
+
+/// The unary ops by head code; null where no table covers the code.
+fn x18C3Unary(code: u32, op: u32, n: u32, a: u32, b: u32, p3: bool) RunError!?u32 {
+    const shifting = op == 2 or op == 6 or op == 7; // 0x30-0x35: ops 3 / 4 give a
+    return switch (code) {
+        // 642: codes 0x00-0x02 shift the result left by n, 0x03-0x05 right (floor).
+        0x00...0x02 => try x18C3Shl(try x18C3SlotAlu(op, a, b), n),
+        0x03...0x05 => try x18C3Shr(try x18C3SlotAlu(op, a, b), n),
+        // 643: the logic ops, shifted.
+        0x16, 0x17 => try x18C3Shl(x18C3Logic(op, a, b), n),
+        0x18, 0x19 => try x18C3Shr(x18C3Logic(op, a, b), n),
+        0x30...0x32 => if (shifting) try x18C3Shl(a, n) else a & M24,
+        0x33, 0x35 => if (shifting) try x18C3Shr(a, n) else a & M24,
+        0x34 => if (!shifting or n == 0) a & M24 else try x18C3Rnd(a, n),
+        0x3A => if (op == 2 or op == 3) try x18C3Shl(a, n) else try x18C3Shr(a, n),
+        else => try x18C3Unary644(code, op, n, a, b, p3),
     };
 }
 
@@ -781,59 +827,13 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const a_val: u32 = if ((w2 >> 23) & 1 == 1) (h >> 5) & 0xFFFF else x18RSlot(state, w3);
     const x_lo_raw: u32 = state.s[w2 & 0xF] & 0xFFFF;
     const st_val: u32 = x_lo_raw;
-    // X slot s<head[24:21]>: muxes 1, 2 and 6 the immediate head[20:5] (175); 3, 4 and 5 lanes
-    // of Y:[e<w3[28:25]>] (486: Y[7:0] << 8, (Y << 7)[15:0], Y) when w2[22:21] = 01.  Other
-    // w2[22:21]: mux 3 takes yd[7:0] << 8 (597), muxes 4 / 5 are OPEN.
     const xs_dest: u32 = (h >> 21) & 0xF;
-    // The muxes 3-5 fresh read sets yd to the raw word (after 597); only yd[7:0] is measured,
-    // the rest follows x00.
     var yd_new: ?u32 = null;
-    const xs_val: u32 = if (xs_dest == 0) 0 else blk: {
-        const fresh = (w2 >> 21) & 3 == 1;
-        const lane = (w1 >> 12) & 7;
-        if (fresh and lane >= 3 and lane <= 5) yd_new = (state.getY(state.e[(w3 >> 25) & 0xF]) orelse 0) & 0xFFFF;
-        const y: u32 = if (fresh) (state.getY(state.e[(w3 >> 25) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF;
-        break :blk switch ((w1 >> 12) & 7) {
-            1, 2, 6 => (h >> 5) & 0xFFFF,
-            3 => (y & 0xFF) << 8,
-            4 => if (fresh) shl7(y) else return RunError.UnknownForm,
-            5 => if (fresh) y else return RunError.UnknownForm,
-            else => return RunError.UnknownForm,
-        };
-    };
-    var acc: i64 = 0;
+    const xs_val: u32 = if (xs_dest == 0) 0 else try x18C7X(state, h, w1, w2, w3, &yd_new);
+    const mac_on = hi_dest != 0 or lo_dest != 0;
     const mode: u32 = (w3 >> 4) & 7;
-    // 1213: s0 as the accumulator's hi or lo input is not 0 on silicon: a macf from s0, s0
-    // added W * (2^24 + 1) with W = (b << 8) mod 2^24 (163 of 169 rows; the source of the bus
-    // value is open). Refused for every mode that reads the accumulator input. With a register
-    // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
-    // and 1211's offsets were this).
-    if ((hi_dest != 0 or lo_dest != 0) and mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
-    // Mode 5: the 701 running MAC, 24-bit operands and a 48-bit acc, floored (w3[8] = 0) or
-    // rounded (w3[8] = 1, 1217: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands).
     const mac48_on = mode == 5;
-    if ((hi_dest != 0 or lo_dest != 0) and mac48_on) {
-        acc = mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
-    } else if (hi_dest != 0 or lo_dest != 0) {
-        // a and b are measured at 16-bit magnitudes only (665): wider values refused.
-        const a_v: i64 = sx24(state.s[(w2 >> 24) & 0xF]);
-        const b_v: i64 = sx24(state.s[(w2 >> 28) & 0xF]);
-        if (a_v < -0x8000 or a_v > 0x7FFF or b_v < -0x8000 or b_v > 0x7FFF) return RunError.UnknownForm;
-        const p: i64 = a_v * b_v * 2;
-        // Mode 5's X_lo is the 24-bit register unsigned, and its low output acc mod 2^24, so
-        // (hi, lo) fed back chain exactly with w3[8] = 0 (665, 668). The other modes keep 203's
-        // 16-bit readings: X_lo sign-extended from 16, taken unsigned at 24.
-        const x_lo: i64 = if (mode == 5) state.s[w2 & 0xF] & M24 else sx16To24(x_lo_raw);
-        const x: i64 = (@as(i64, state.s[(w1 >> 28) & 0xF] & 0xFFFF) << 24) + x_lo;
-        acc = switch (mode) {
-            3 => x,
-            4 => p,
-            5 => x + p,
-            6 => p - x,
-            7 => x - p,
-            else => return RunError.UnknownForm,
-        };
-    }
+    const acc: i64 = if (mac_on) try x18C7Acc(state, w1, w2, mode) else 0;
     // w3[8] rounds the high write half toward +inf on the final sum, every mode (601 and
     // after); the low write is the unrounded acc (665).
     // 1217: on the 48-bit acc the rounding saturates rather than wraps (7FFFFF FFFFFF stays).
@@ -858,10 +858,59 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (yd_new) |v| state.yd = v;
     if (dest_e != 0) state.e[dest_e] = (state.e[(w3 >> 25) & 0xF] +% 1) & 0xFFFF;
     if (hi_dest != 0) state.s[hi_dest] = @truncate((hi_u >> 24) & (if (mac48_on) M24 else 0xFFFF));
-    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & (if (mode == 5) M24 else 0xFFFF));
+    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & (if (mac48_on) M24 else 0xFFFF));
     if (alu_dest != 0) state.s[alu_dest] = alu_v;
     // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
     if (dest_a != 0) state.setA(dest_a, a_val);
+}
+
+/// X slot s<head[24:21]>: muxes 1, 2 and 6 the immediate head[20:5] (175); 3, 4 and 5 lanes
+/// of Y:[e<w3[28:25]>] (486: Y[7:0] << 8, (Y << 7)[15:0], Y) when w2[22:21] = 01.  Other
+/// w2[22:21]: mux 3 takes yd[7:0] << 8 (597), muxes 4 / 5 are OPEN.
+/// The muxes 3-5 fresh read sets yd to the raw word (after 597); only yd[7:0] is measured,
+/// the rest follows x00.
+fn x18C7X(state: *State, h: u32, w1: u32, w2: u32, w3: u32, yd_new: *?u32) RunError!u32 {
+    const fresh = (w2 >> 21) & 3 == 1;
+    const lane = (w1 >> 12) & 7;
+    if (fresh and lane >= 3 and lane <= 5) yd_new.* = (state.getY(state.e[(w3 >> 25) & 0xF]) orelse 0) & 0xFFFF;
+    const y: u32 = if (fresh) (state.getY(state.e[(w3 >> 25) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF;
+    return switch (lane) {
+        1, 2, 6 => (h >> 5) & 0xFFFF,
+        3 => (y & 0xFF) << 8,
+        4 => if (fresh) shl7(y) else return RunError.UnknownForm,
+        5 => if (fresh) y else return RunError.UnknownForm,
+        else => return RunError.UnknownForm,
+    };
+}
+
+/// The accumulator the class-111 MAC writes, by mode w3[6:4].
+fn x18C7Acc(state: *const State, w1: u32, w2: u32, mode: u32) RunError!i64 {
+    // 1213: s0 as the accumulator's hi or lo input is not 0 on silicon: a macf from s0, s0
+    // added W * (2^24 + 1) with W = (b << 8) mod 2^24 (163 of 169 rows; the source of the bus
+    // value is open). Refused for every mode that reads the accumulator input. With a register
+    // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
+    // and 1211's offsets were this).
+    if (mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
+    // Mode 5: the 701 running MAC, 24-bit operands and a 48-bit acc, floored (w3[8] = 0) or
+    // rounded (w3[8] = 1, 1217: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands).
+    if (mode == 5) return mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
+    // a and b are measured at 16-bit magnitudes only (665): wider values refused.
+    const a_v: i64 = sx24(state.s[(w2 >> 24) & 0xF]);
+    const b_v: i64 = sx24(state.s[(w2 >> 28) & 0xF]);
+    if (a_v < -0x8000 or a_v > 0x7FFF or b_v < -0x8000 or b_v > 0x7FFF) return RunError.UnknownForm;
+    const p: i64 = a_v * b_v * 2;
+    // Mode 5's X_lo is the 24-bit register unsigned, and its low output acc mod 2^24, so
+    // (hi, lo) fed back chain exactly with w3[8] = 0 (665, 668). The other modes keep 203's
+    // 16-bit readings: X_lo sign-extended from 16, taken unsigned at 24.
+    const x_lo: i64 = sx16To24(state.s[w2 & 0xF] & 0xFFFF);
+    const x: i64 = (@as(i64, state.s[(w1 >> 28) & 0xF] & 0xFFFF) << 24) + x_lo;
+    return switch (mode) {
+        3 => x,
+        4 => p,
+        6 => p - x,
+        7 => x - p,
+        else => return RunError.UnknownForm,
+    };
 }
 
 /// The class 010/101 R slot (fact 194, 195):

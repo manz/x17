@@ -295,7 +295,7 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         // (00000018 002c0000 30006000 c0000100, p3 for both: clear runs on and ends 1, set jumps).
         try execX18Br(gpa, state, bundle);
         try x18PWrite(state, bundle);
-        return execX18Mpy(gpa, state, bundle);
+        return execX18Mpy(state, bundle);
     }
     // The ALU2 slot reads before the bundle writes, and writes last (527).
     const alu2 = try x18Alu110(state, bundle);
@@ -305,11 +305,11 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         // The p write runs beside the X read too (706's word has w1 mode 5).
         try x18PWrite(state, bundle);
         // The multiply beside the X read reads xd before the read sets it (689).
-        if ((bundle[2] >> 9) & 0xF != 0 or (bundle[2] >> 24) & 0xF != 0) try execX18Mpy(gpa, state, bundle);
+        if ((bundle[2] >> 9) & 0xF != 0 or (bundle[2] >> 24) & 0xF != 0) try execX18Mpy(state, bundle);
         try execX18Xrd(gpa, state, bundle);
     } else if (bundle[2] != 0) {
         try x18PWrite(state, bundle);
-        try execX18Mpy(gpa, state, bundle);
+        try execX18Mpy(state, bundle);
     } else try execX18Imm(gpa, state, bundle);
     if (alu2) |w| state.s[w.dest] = w.value;
     if (st110) {
