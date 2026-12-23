@@ -1975,6 +1975,12 @@ fn ruleBundle(bundle: []const u32) bool {
         0x18952416_03304501,
         0x1F6009D7_00050400,
         0x00018410_00020000,
+        0x00823A96_01050105,
+        0x21510017_171000C0,
+        0x50860004_1FC8052B,
+        0x50A6A004_0002A503,
+        0x00000019_0002A370,
+        0x00000018_00040180,
         0x00000817_30004008,
         0x00040450_40174000,
         0x0C224850_44160000,
@@ -2500,6 +2506,23 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         if (state.p[4] != 0) state.pending_jmp_offset = 0;
         return;
     }
+    // 1825 (kit 620): AAC 0x1913's 21510017 171000c0 40000110: s1 <- e6 - R8, R8 <- A2 (0xFFE058 and
+    // 0xFFF738; the next group's first window less this one's).  No generic form.
+    if (full and wordsEq(bundle, &.{ 0x21510017, 0x171000C0, 0x40000110 })) {
+        state.s[1] = @truncate(@as(u64, @bitCast(sx16(state.e[6]) - sx16(state.r[8]))) & M24);
+        state.r[8] = state.readA(2) & 0xFFFF;
+        return;
+    }
+    // 1826 (kit 620): AAC 0x1918's e6 <- R10 + 0x10C0, the group lengths' cells; no jump, p all 0 or
+    // all 1, and nothing else in the 69 slots.
+    if (full and wordsEq(bundle, &.{ 0x50860004, 0x1FC8052B, 0x10000000, 0, 0, 0x01000000 })) {
+        state.e[6] = (state.r[10] +% 0x10C0) & 0xFFFF;
+        return;
+    }
+    // 1821: AAC 0x194F's 00000019 0002a370 42000082 d4000900 is 0x1960's word but for w2[30:29], and arms
+    // the halt deadline (kit 619's rows stop at their third store).  INFERRED: the same slots.
+    if (full and wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 }))
+        return executeSlotsImpl(full, gpa, state, &.{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 });
     // 1816 (kit 617, p1 to p8 one at a time, a sled after it): AAC 0x1FD4 jumps q + 7 with p1 clear (the
     // window joins the group before it), over 0x1FD9's store of a new group's first window.
     if (full and state.p[1] == 0 and wordsEq(bundle, &.{ 0x00000817, 0x30004008, 0x4001C400 })) {
@@ -9416,8 +9439,11 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // 1025: x19 20000019 49e803a9 00000000 e4000001 does e2 <- e2 - R4, 16-bit
     // wrap; R2 and the other e are untouched.  Which fields name e2 and R4 is unsplit: only that
     // word is admitted.
+    // 1823 (ck177, ck178, kit 620): with p5 set, a short-window packet, it also jumps to 0x1908 past 0x692 and 0x694, the routine that scales the band edges by each group's
+    // length.
     if (bundle.len == 4 and bundle[0] == 0x20000019 and bundle[1] == 0x49E803A9 and bundle[2] == 0 and bundle[3] == 0xE4000001) {
         state.e[2] = (state.e[2] -% state.r[4]) & 0xFFFF;
+        if (state.p[5] != 0) state.pending_jmp_offset = 0x1908 - 0x68E;
         return;
     }
     if (bundle[0] == 0x00000419 and bundle[1] & 0xF00FFFFF == 0x50004000 and bundle[2] & 0xFFFFF0FF == 0x81008001 and bundle[3] == 0x81E78000) {
@@ -10739,10 +10765,11 @@ fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const dest_e: u32 = ((s1 & 7) << 1) | (h >> 31);
     if (off != 0) {
         // 1680 (kit 556): fact 92's s<head[24:21]> slot runs beside the jump, fn 0 measured (AAC 0x808's
-        // 00600016 00b78008 81ffef00: s3 <- e15, q - 9 on p1); the other fns are refused.  Taken, the
-        // write is unmeasured.
+        // 00600016 00b78008 81ffef00: s3 <- e15, q - 9 on p1); 1819 (kit 619): fn 2 too (AAC 0x195D's
+        // 00800016 00b70158 81ffef00: s4 <- e14 + 1; p1 to p5 alone do not jump, S1[6:3] = 11).  The other
+        // fns are refused.  Taken, the write is unmeasured.
         const sd_j: u32 = (h >> 21) & 0xF;
-        if ((s1 >> 25) & 0xF != 0 or (sd_j != 0 and (s1 >> 7) & 0xF != 0)) return RunError.UnknownForm;
+        if ((s1 >> 25) & 0xF != 0 or (sd_j != 0 and (s1 >> 7) & 0xD != 0)) return RunError.UnknownForm;
         // 1551 (kits 399, 400): the predicate is p<S1[6:3]>, not S1[21:18]: AAC 0xE06's 0118000d
         // (S1[21:18] = 6, S1[6:3] = 1) jumps iff p1, whatever p6; 1007-1009's 01180032 has both
         // fields 6 (its bisect gave p6).  With 1550 it ends AAC's 0xD5F loop at e13 = 0.
@@ -10750,7 +10777,7 @@ fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         if (ps == 0) return RunError.UnknownForm;
         const rd_j: u32 = (s1 >> 11) & 0xF;
         if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
-        if (sd_j != 0) state.s[sd_j] = state.e[(s1 >> 15) & 0xF];
+        if (sd_j != 0) state.s[sd_j] = (state.e[(s1 >> 15) & 0xF] +% ((s1 >> 8) & 1)) & 0xFFFF;
         if (dest_e != 0) state.e[dest_e] = (h >> 5) & 0xFFFF;
         // 1583 (kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside the jump too (AAC
         // 0x1442's 00000036 01780838 80001000: R1 <- 1 not taken, q + 8 on p7).  Taken, the
@@ -11378,6 +11405,20 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
     } else if (wordsEq(bundle, &.{ 0x00040450, 0x40174000 })) {
         // 1817 (kits 616, 617): AAC 0x1FD9's store steps e2 by 1: the next group's first window.
         return .{ .e = 2, .ev = (state.e[2] +% 1) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x50A6A004, 0x0002A503, 0x000000C2, 0x00500000, 0x00000000, 0x41000000 })) {
+        // 1824 (kit 620): AAC 0x190C's e6 <- old R10 + 0x14D4, the group's length cell.
+        return .{ .e = 6, .ev = (state.r[10] +% 0x14D4) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x00823A96, 0x01050105, 0x80000100 })) {
+        // 1820 (kit 619, ck174): AAC 0x194C's e10 <- #head[20:5] = 0x11D4, the scaled band edges, beside
+        // the generic's s4.
+        return .{ .e = 10, .ev = 0x11D4 };
+    } else if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 })) {
+        // 1821 (kit 619): AAC 0x1960's e14 <- R1 + e10 (0x40A1, 0x1A51) beside its R2 <- s1 * s4.
+        return .{ .e = 14, .ev = (state.r[1] +% state.e[10]) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x00000018, 0x00040180, 0xD8F00774, 0x9C000000 })) {
+        // 1822 (kit 619): AAC 0x1954 sets p11, 0x195D's jump, from p all 0.  INFERRED: p11 <- (new e7 > 0),
+        // e7 being the band count the word steps down.
+        return .{ .p = 11, .pv = @intFromBool(sx16((state.e[7] -% 1) & 0xFFFF) > 0) };
     } else if (wordsEq(bundle, &.{ 0x9C000016, 0x00000800, 0x86000004 })) {
         // 1760: 10FC's e1 <- s3 beside its R1 <- s3.  INFERRED: silicon's Y:[0x14ED] holds the block's
         // headroom, which 10FF's s1 <- e1 carries there; kit 437's readout has no e1.
@@ -13360,6 +13401,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     // 1581 (kit 437): class 110's cc2c2107 does not arm (its kit halted 0x420 words later), so
     // only 479's class 100 does.
     if (bundle.len == 1 and low5 == 0x07 and bundle[0] >> 29 == 0b100) return true;
+    // 1821 (kit 619): AAC 0x194F; its w2[30:29] is 10 where 0x1960's 01 does not arm.  Only that word.
+    if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 })) return true;
     return false;
 }
 
@@ -18503,6 +18546,72 @@ test "AAC 0x55E reads a flag a pass and repeats on p4 (fact 1818)" {
         try executeBundle(gpa, &state, &.{ 0x00018410, 0x00020000 });
         try testing.expectEqual(bit, state.s[3]);
         try testing.expectEqual(@as(?i32, if (p == 1) 0 else null), state.pending_jmp_offset);
+    }
+}
+
+test "AAC's short-window band edges, 0x194C to 0x1960 (facts 1819 to 1822)" {
+    const gpa = testing.allocator;
+    for ([_][2]u32{ .{ 1, 0 }, .{ 2, 1 }, .{ 0, 0 }, .{ 0x0D, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.e[7] = c[0];
+        try executeBundle(gpa, &state, &.{ 0x00000018, 0x00040180, 0xD8F00774, 0x9C000000 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[11]);
+        state.e[14] = 0x10E0;
+        try executeBundle(gpa, &state, &.{ 0x00800016, 0x00B70158, 0x81FFEF00 });
+        try testing.expectEqual(@as(u32, 0x10E1), state.s[4]);
+        try testing.expectEqual(@as(?i32, if (c[1] == 1) -9 else null), state.pending_jmp_offset);
+    }
+    var state = State{};
+    defer state.deinit(gpa);
+    try executeBundle(gpa, &state, &.{ 0x00823A96, 0x01050105, 0x80000100 });
+    try testing.expectEqual(@as(u32, 0x11D4), state.e[10]);
+    for ([_][4]u32{ .{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 }, .{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 } }) |w| {
+        state.r[1] = 3;
+        state.s[1] = 8;
+        state.s[4] = 5;
+        state.e[14] = 0;
+        state.r[2] = 0;
+        try executeBundle(gpa, &state, &w);
+        try testing.expectEqual(@as(u32, 0x11D7), state.e[14]);
+        try testing.expectEqual(@as(u32, 40), state.r[2]);
+    }
+}
+
+test "AAC 0x68E leaves for the short windows' band edges on p5 (fact 1823)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.p[5] = p;
+        state.e[2] = 0x7F;
+        state.r[4] = 0x7F;
+        state.r[8] = 0xE;
+        try executeBundle(gpa, &state, &.{ 0x20000019, 0x49E803A9, 0x00000000, 0xE4000001 });
+        try testing.expectEqual(@as(u32, 0), state.e[2]);
+        try testing.expectEqual(@as(u32, 0xE), state.r[8]);
+        try testing.expectEqual(@as(?i32, if (p == 1) 0x1908 - 0x68E else null), state.pending_jmp_offset);
+    }
+}
+
+test "AAC's group lengths, 0x190C to 0x1918 (facts 1824 to 1826)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.r[10] = 2;
+    try executeBundle(gpa, &state, &.{ 0x50A6A004, 0x0002A503, 0x000000C2, 0x00500000, 0x00000000, 0x41000000 });
+    try testing.expectEqual(@as(u32, 0x14D6), state.e[6]);
+    state.r[10] = 2;
+    try executeBundle(gpa, &state, &.{ 0x50860004, 0x1FC8052B, 0x10000000, 0, 0, 0x01000000 });
+    try testing.expectEqual(@as(u32, 0x10C2), state.e[6]);
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    for ([_][3]u32{ .{ 8, 3, 5 }, .{ 0x1060, 0x3008, 0xFFE058 } }) |c| {
+        state.e[6] = c[0];
+        state.r[8] = c[1];
+        state.setA(2, 0x220);
+        try executeBundle(gpa, &state, &.{ 0x21510017, 0x171000C0, 0x40000110 });
+        try testing.expectEqual(c[2], state.s[1]);
+        try testing.expectEqual(@as(u32, 0x220), state.r[8]);
     }
 }
 
