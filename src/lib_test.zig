@@ -10741,7 +10741,7 @@ test "AAC's dequantiser: exponent sum, its store, |q| and the sign (1741, 1742)"
     try emu.executeBundle(gpa, &state, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 });
     try testing.expectEqual(@as(?u32, 14), state.getY(0x2A70));
     try testing.expectEqualSlices(u32, &.{ 3, 3 }, &.{ state.r[2], state.e[10] });
-    for ([_]u32{ 0xFFFFFD, 3 }, [_]u8{ 0, 1 }) |q, p2| {
+    for ([_]u32{ 0xFFFFFD, 3, 0 }, [_]u8{ 0, 1, 1 }) |q, p2| {
         state.s[1] = q;
         try emu.executeBundle(gpa, &state, &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 });
         try testing.expectEqual(p2, state.p[2]);

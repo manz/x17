@@ -202,10 +202,6 @@ pub const State = struct {
     jump_one_slot: bool = false,
     /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
     jump_no_slot: bool = false,
-    /// 1459: a repeat armed by the bundle just run: the next two bundles run this many times.
-    rep_arm: ?u32 = null,
-    /// 1459: the running repeat: body start, rounds left after this one, body bundles done.
-    rep: ?struct { start: usize, left: u32, done: u8 } = null,
     /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
     /// the c0400668 that closes its loop (which clears it).
     loop1379: bool = false,
@@ -2348,7 +2344,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         // 1741: the exponent goes to Y:[e10] first.  INFERRED: silicon's Y holds one for each
         // coefficient after packet 3, and this is the only word with both registers live.
         try state.putY(gpa, state.e[10], state.s[2] & 0xFFFF);
-        // 1742: the table index is |s1|, as 0xACA's (INFERRED: the kits' s1 is positive).
+        // 1742: the table index is |s1|, as 0xACA's (kit 597).
         state.r[2] = @abs(sx24(s1)) & 0xFFFF;
         state.e[10] = state.r[2];
         state.setA(3, state.readA(1));
@@ -2616,10 +2612,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     }
     // 1462 (mk271): AAC 0xB3E's 300000f6 17065380 6e002034 reads no p and writes s6 <- e8 - R6
-    // (R6 sign-extended: 0x1080 - 0 = 0x1080, 9 - -0x1C = 0x25) and s7 <- 0.  Only that word.
+    // (R6 sign-extended: 0x1080 - 0 = 0x1080, 9 - -0x1C = 0x25) and s7 <- 0.  1746: read as 0xB30's
+    // shift of the last line, s7 >> s6, which is 0 in those frames.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x300000F6, 0x17065380, 0x6E002034 }))) {
+        state.s[7] = shiftRound(state.s[7], sx24(state.s[6]));
         state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[8]) - sx16(state.r[6]))))) & M24;
-        state.s[7] = 0;
         return;
     }
     // 1460 (mk269, mk270): AAC 0xB36's 00c00019 66041006 02d80000 06543000 reads no p and stores
@@ -2641,25 +2638,18 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[7] = x & M24;
         return;
     }
-    // 1457 (mk258 - mk260): AAC 0xB30's 1d0330e3 00000018 b0008000 8a800000 00004002 00310010
-    // writes e3 <- Y[e1] (planted 0x6601 at e1 0x1010) and s6 <- 0, and on p4 (p_k alone else
-    // took the other arm) runs the next two bundles e5 + 1 times (1459, kit 268: the two markers
-    // after it read e5 + 1; kits 259 / 266's R1 / R2 "e5 add" was that), e5 <- 0xFFFF, p4 <- 0; with p4 clear e5 <- e5 - 1 and
-    // p4 <- (old e5 != 0) (e5 0: 0xFFFF, p4 kept 0).  No jump in the frames.  Only that word.
-    // 1458 (mk262 - mk264): s6 <- s7 when signed s6 <= 0xA (-1, 0 .. 0xA passed; 0xB .. 0xF, 0x10,
-    // 0x1F, 0x623, 0x10003 gave 0), else s6 <- 0.
+    // 1457 (mk258 - mk260), 1746 (kit 597): AAC 0xB30's 1d0330e3 00000018 b0008000 8a800000
+    // 00004002 00310010 writes e3 <- Y[e1], s6 <- s7 >> s6 (arithmetic, rounded to nearest),
+    // e5 <- e5 - 1 and p4 <- (old e5 != 0).  With p4 set and e5 not 0 it jumps to itself after the
+    // next two bundles (1459, kit 268: they run e5 + 1 times), so each round shifts its own line by
+    // its own exponent.  A shift below 0 passes s7 (1458, one reading).  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 }))) {
         state.e[3] = state.getY(state.e[1]) orelse return RunError.UnknownForm;
-        const s6: i32 = sx24(state.s[6]);
-        state.s[6] = if (s6 <= 0xA) state.s[7] & M24 else 0;
-        if (state.p[4] != 0) {
-            state.rep_arm = state.e[5] + 1;
-            state.e[5] = 0xFFFF;
-            state.p[4] = 0;
-        } else {
-            state.p[4] = @intFromBool(state.e[5] != 0);
-            state.e[5] = (state.e[5] -% 1) & 0xFFFF;
-        }
+        state.s[6] = shiftRound(state.s[7], sx24(state.s[6]));
+        const more = state.e[5] != 0;
+        if (state.p[4] != 0 and more) state.pending_jmp_offset = 0;
+        state.p[4] = @intFromBool(more);
+        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
         return;
     }
     // 1456 (mk258, the 0xB27 fingerprint): AAC 0xB24's 1c007ff6 10870606 4c000140 reads no p and
@@ -12296,23 +12286,6 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 }
             }
         }
-        if (state.rep_arm) |n| {
-            state.rep_arm = null;
-            if (state.jump_delay != 0 or state.rep != null) return RunError.UnknownForm;
-            if (n > 1) state.rep = .{ .start = i, .left = n - 1, .done = 0 };
-        } else if (state.rep) |*r| {
-            if (state.jump_delay != 0) return RunError.UnknownForm;
-            r.done += 1;
-            if (r.done == 2) {
-                if (r.left == 0) {
-                    state.rep = null;
-                } else {
-                    r.left -= 1;
-                    r.done = 0;
-                    i = r.start;
-                }
-            }
-        }
         if (state.zol) |lp| {
             if (i < lp.start or i > lp.end) {
                 state.zol = null;
@@ -12932,14 +12905,14 @@ const Pre1730 = struct {
             },
             8 => {
                 state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
-                // 1742: the sign 0xADD gives the product, here and in 0xAF6 (INFERRED, as above).
-                state.p[2] = @intFromBool(sx24(pre.s1) > 0);
+                // 1742: the sign 0xADD gives the product, here and in 0xAF6 (kit 597: 0 counts as positive).
+                state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
             4, 9, 10 => state.setA(9, (pre.r[2] +% pre.a[5] +% pre.a[8]) & 0xFFFF),
             11 => state.e[7] = pre.r[1] & 0xFFFF,
             12 => {
                 state.e[7] = pre.r[1] & 0xFFFF;
-                state.p[2] = @intFromBool(sx24(pre.s1) > 0);
+                state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
             13 => {
                 // 1741: the coefficient's exponent plus its band's.  In the kits' seeds that sum is
@@ -13416,6 +13389,14 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 
 /// ptst's h[18:15] relation x ? y (823): 1..11 cycle <=, >=, <, >, !=, == (6..11 repeat
 /// 0..5); 13 and 14 read >=; 15 is always true; 12 is x even (824).
+/// 1746: signed 24-bit v >> n, rounded to nearest; n <= 0 keeps v.
+fn shiftRound(v: u32, n: i32) u32 {
+    if (n <= 0) return v & M24;
+    if (n > 24) return 0;
+    const k: u5 = @intCast(n);
+    return @as(u32, @bitCast((sx24(v) + (@as(i32, 1) << (k - 1))) >> k)) & M24;
+}
+
 fn ptstRel(rel: u32, x: i32, y: i32) bool {
     if (rel == 15) return true;
     if (rel == 13 or rel == 14) return x >= y;
@@ -16283,12 +16264,13 @@ test "AAC 0xB67: e1 <- 0x2EC4, p3 <- !p8 (1464, mk272 - mk293)" {
     }
 }
 
-test "AAC 0xB3E: s6 <- e8 - R6, s7 <- 0 (1462, mk271)" {
+test "AAC 0xB3E: s6 <- e8 - R6, s7 <- s7 >> s6 (1462, 1746, mk271)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[8] = 9;
     state.r[6] = 0xFFE4;
     state.s[7] = 0x723;
+    state.s[6] = 0x623;
     try executeBundle(testing.allocator, &state, &.{ 0x300000F6, 0x17065380, 0x6E002034 });
     try testing.expectEqual(@as(u32, 0x25), state.s[6]);
     try testing.expectEqual(@as(u32, 0), state.s[7]);
@@ -16315,37 +16297,36 @@ test "AAC 0xB36 / 0xB3A: X[A12] <- s6, A12 <- A8; s7 <- X[A12] (1460, 1461, mk26
     try testing.expectEqual(@as(u32, 0x482), state.readA(8));
 }
 
-test "AAC 0xB30: e3 <- Y[e1]; on p4 a repeat of e5 + 1, else a countdown (1457, mk258 - mk260)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
+test "AAC 0xB30: s6 <- s7 >> s6 rounded, e3 <- Y[e1], a jump to itself on p4 (1457, 1746)" {
     const b30 = [_]u32{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 };
-    try state.putY(testing.allocator, 0x1010, 0x6601);
-    state.e[1] = 0x1010;
-    state.e[5] = 0x1050;
-    state.s[6] = 0x623;
-    state.s[7] = 0x5175;
-    state.p[4] = 1;
-    try executeBundle(testing.allocator, &state, &b30);
-    try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
-    try testing.expectEqual(@as(u32, 0), state.s[6]);
-    try testing.expectEqual(@as(?u32, 0x1051), state.rep_arm);
-    state.s[6] = 3;
-    state.p[4] = 1;
-    state.e[5] = 0x1050;
-    try executeBundle(testing.allocator, &state, &b30);
-    try testing.expectEqual(@as(u32, 0x5175), state.s[6]);
-    try testing.expectEqual(@as(?u32, 0x1051), state.rep_arm);
-    try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
-    try testing.expectEqual(@as(u8, 0), state.p[4]);
-    state.e[5] = 0x1050;
-    try executeBundle(testing.allocator, &state, &b30);
-    try testing.expectEqual(@as(u32, 0x104F), state.e[5]);
-    try testing.expectEqual(@as(u8, 1), state.p[4]);
-    state.p[4] = 0;
-    state.e[5] = 0;
-    try executeBundle(testing.allocator, &state, &b30);
-    try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
-    try testing.expectEqual(@as(u8, 0), state.p[4]);
+    for ([_][3]u32{
+        .{ 0x2929DC, 3, 0x05253C }, .{ 0x2929DC, 5, 0x01494F },   .{ 0xF9A680, 1, 0xFCD340 },
+        .{ 0xF9A680, 3, 0xFF34D0 }, .{ 0xF9A680, 0xB, 0xFFFF35 }, .{ 0x005175, 1, 0x0028BB },
+        .{ 0x005175, 0xA, 0x14 },   .{ 0x000123, 0xA, 0 },        .{ 0x005175, 0, 0x5175 },
+        .{ 0x005175, 0x623, 0 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try state.putY(testing.allocator, 0x1010, 0x6601);
+        state.e[1] = 0x1010;
+        state.e[5] = 0x1050;
+        state.s[7] = c[0];
+        state.s[6] = c[1];
+        try executeBundle(testing.allocator, &state, &b30);
+        try testing.expectEqual(c[2], state.s[6]);
+        try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
+        try testing.expectEqual(@as(u32, 0x104F), state.e[5]);
+        try testing.expectEqual(@as(u8, 1), state.p[4]);
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+        try executeBundle(testing.allocator, &state, &b30);
+        try testing.expectEqual(@as(?i32, 0), state.pending_jmp_offset);
+        state.pending_jmp_offset = null;
+        state.e[5] = 0;
+        try executeBundle(testing.allocator, &state, &b30);
+        try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
+        try testing.expectEqual(@as(u8, 0), state.p[4]);
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    }
 }
 
 test "AAC 0xB24: s6 <- -s6, A12 <- A8, e8 <- 0x3FF (1456, mk258)" {
