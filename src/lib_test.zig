@@ -10798,6 +10798,24 @@ test "AAC's count words set p5 on the stepped count > 0; bcc #0 falls through (1
     }
 }
 
+test "AAC 0xA13 to 0xA22 set p9 on the stepped count > 0 (1747)" {
+    const gpa = testing.allocator;
+    const words = [_][]const u32{
+        &.{ 0x0C054E17, 0x18069200, 0x80540300 },
+        &.{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 },
+        &.{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 },
+        &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 },
+    };
+    for (words) |w| for ([_]u32{ 0, 1, 2 }, [_]u8{ 0, 0, 1 }) |n, p9| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.e[3] = n;
+        state.e[4] = n;
+        try emu.executeBundle(gpa, &state, w);
+        try testing.expectEqual(p9, state.p[9]);
+    };
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
