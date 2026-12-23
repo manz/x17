@@ -44,13 +44,13 @@ def cell(v):
 
 
 def rows():
-    out = [("18f1_%s_%d" % (f, p), frame(W18, f == "B", p)) for f in "AB" for p in (0, 1)]
-    out += [("18f1_z%s" % g, frame(mk544.zero(g) + W18)) for g in ("s", "e", "R", "A", "seRA")]
-    out += [("1fbb_y%x" % v, called(cell(v))) for v in (0, 1, 0x0A00, 0x8001)]
-    out += [("1fbb_z%s" % g, called(mk544.zero(g))) for g in ("s", "e", "R", "A")]
-    out += [("54f_A%d" % k, frame(lda(k, 0) + [K.NOP] * 2 + W54, False, 1)) for k in range(1, 16)]
+    out = [("0005db3601080001_%s_%d" % (f, p), frame(W18, f == "B", p)) for f in "AB" for p in (0, 1)]
+    out += [("0005db3601080001_z%s" % g, frame(mk544.zero(g) + W18)) for g in ("s", "e", "R", "A", "seRA")]
+    out += [("000000000000000000004000_y%x" % v, called(cell(v))) for v in (0, 1, 0x0A00, 0x8001)]
+    out += [("000000000000000000004000_z%s" % g, called(mk544.zero(g))) for g in ("s", "e", "R", "A")]
+    out += [("4200001900060614_A%d" % k, frame(lda(k, 0) + [K.NOP] * 2 + W54, False, 1)) for k in range(1, 16)]
     zero = lambda n: [w for k in range(1, 16) if k != n for w in lda(k, 0)]  # noqa: E731
-    return out + [("54f_n%d" % k, frame(zero(k) + [K.NOP] * 2 + W54, False, 1)) for k in range(1, 16)]
+    return out + [("4200001900060614_n%d" % k, frame(zero(k) + [K.NOP] * 2 + W54, False, 1)) for k in range(1, 16)]
 
 
 def main(out):

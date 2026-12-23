@@ -32,11 +32,11 @@ def without(k):
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = (
-        ("b7f_no6", frame(B7F, ps=without(6))),
-        ("b7f_no5", frame(B7F, ps=without(5))),
-        ("w4b7_no6", frame(W4B7, ps=without(6))),
-        ("w4b7_v1", frame(W4B7, ps=(4, 6, 8, 9, 10, 12, 13, 14))),
-        ("w4b7_v2", frame(W4B7, ps=(4, 5, 7, 8, 9, 10, 12, 13, 14))),
+        ("618000eb_no6", frame(B7F, ps=without(6))),
+        ("618000eb_no5", frame(B7F, ps=without(5))),
+        ("w6040d9eb_no6", frame(W4B7, ps=without(6))),
+        ("w6040d9eb_v1", frame(W4B7, ps=(4, 6, 8, 9, 10, 12, 13, 14))),
+        ("w6040d9eb_v2", frame(W4B7, ps=(4, 5, 7, 8, 9, 10, 12, 13, 14))),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

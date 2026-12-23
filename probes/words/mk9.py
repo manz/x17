@@ -74,7 +74,7 @@ def main(out):
         for j in (0, 1):
             put("w20c_s%d" % j, regs(W20C, j, 1, i + 1, True))
         for p in (0, 1):
-            put("w735_p%d" % p, jmp(W45E000CB, p, i + 1))
+            put("w45e000cb_p%d" % p, jmp(W45E000CB, p, i + 1))
         put("w735m12_p0", jmp(W735_M12, 0, i + 1))
         for j, p in ((0, 0), (0, 1), (1, 1)):
             put("w158_r%d_p%d" % (j, p), regs(W158, j, p, i + 1, True))

@@ -48,9 +48,9 @@ def main(out):
         ("w0000001900040000_r3", frame(W0000001900040000, over=("rimm R3, #5",))),
         ("w1142a817b20ce19c_a1", frame(W1142A817B20CE19C, over=("lda A1, #0x300",))),
         ("w42ed60e7_e7", frame(W42ED60E7, over=("lde e7, #0x20",))),
-        ("m177d_10", frame(M000001C0CCF00318)),
-        ("m177d_10_p0", frame(M000001C0CCF00318, ps=())),
-        ("m177d_10_e3", frame(M000001C0CCF00318, over=("lde e3, #0x2000", "ldi s6, #0x55", "ldi s12, #0x66"))),
+        ("m000001c0ccf00318_10", frame(M000001C0CCF00318)),
+        ("m000001c0ccf00318_10_p0", frame(M000001C0CCF00318, ps=())),
+        ("m000001c0ccf00318_10_e3", frame(M000001C0CCF00318, over=("lde e3, #0x2000", "ldi s6, #0x55", "ldi s12, #0x66"))),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

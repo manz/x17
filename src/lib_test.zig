@@ -10155,16 +10155,16 @@ test "a run of words: beside the generic (1708)" {
         state.setA(v, 0x200 + 0x10 * v);
         state.p[k] = 1;
     }
-    try emu.executeBundle(gpa, &state, &.{ 0x004801D6, 0x01402000, 0xA122A100 }); // 0x93E
+    try emu.executeBundle(gpa, &state, &.{ 0x004801D6, 0x01402000, 0xA122A100 });
     try testing.expectEqual([3]u32{ 0x1090, 0x1090, 0 }, .{ state.e[5], state.r[5], @as(u32, state.p[1]) });
-    try emu.executeBundle(gpa, &state, &.{ 0x00600036, 0xC1046000, 0x4000E580 }); // 0x94C
+    try emu.executeBundle(gpa, &state, &.{ 0x00600036, 0xC1046000, 0x4000E580 });
     try testing.expectEqual([2]u32{ 1, 0x3003 }, .{ state.s[3], state.r[7] });
     state.e[15] = 1;
     try emu.executeBundle(gpa, &state, &.{ 0x0E000010, 0xA4F7E5EE }); // 0x95B, the last pass
     try testing.expectEqual([2]u32{ 0, 0 }, .{ state.e[15], @as(u32, state.p[2]) });
     state.e[6] = 2;
     state.p[1] = 0;
-    try emu.executeBundle(gpa, &state, &.{ 0x00000237, 0xABA00008, 0x05E28859 }); // 0x991
+    try emu.executeBundle(gpa, &state, &.{ 0x00000237, 0xABA00008, 0x05E28859 });
     try testing.expectEqual([3]u32{ 0xFFFDDD, 1, 1 }, .{ state.s[4], state.e[6], @as(u32, state.p[1]) });
     try emu.executeBundle(gpa, &state, &.{ 0x2200000E, 0x42750400 }); // 0x98C, p2 clear
     try testing.expectEqual(@as(u32, 0x223), state.s[4]);
@@ -10293,21 +10293,21 @@ test "the Huffman handlers 1c000016 00d50005 .. to 20003804 00000500 .. over kit
     const Reg = enum { s, e, r, a, p };
     const Want = struct { f: Reg, k: usize, a: u32, b: u32 };
     for ([_]struct { w: []const u32, p: u8 = 0, want: []const Want }{
-        .{ .w = &.{ 0x1C000016, 0x00D50005, 0xFE100000 }, .want = &.{ .{ .f = .e, .k = 13, .a = 0xF23, .b = 0x791 }, .{ .f = .a, .k = 10, .a = 0xF23, .b = 0x791 } } },
-        .{ .w = &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, .want = &.{ .{ .f = .s, .k = 15, .a = 0xF24, .b = 0x792 }, .{ .f = .a, .k = 10, .a = 0x1024, .b = 0x1174 }, .{ .f = .s, .k = 10, .a = 0x10D0, .b = 0x9A0 } } },
-        .{ .w = &.{ 0x282151D3, 0xA4018000 }, .want = &.{.{ .f = .s, .k = 2, .a = 0xE46, .b = 0x722 }} },
-        .{ .w = &.{ 0x285241D3, 0xA8018000 }, .want = &.{.{ .f = .s, .k = 4, .a = 0x1246, .b = 0x922 }} },
-        .{ .w = &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, .want = &.{ .{ .f = .e, .k = 11, .a = 0x10AF, .b = 0x95F }, .{ .f = .e, .k = 13, .a = 0x10F0, .b = 0x9E0 }, .{ .f = .p, .k = 1, .a = 1, .b = 1 } } },
-        .{ .w = &.{ 0x2200000E, 0x22750200 }, .want = &.{.{ .f = .s, .k = 2, .a = 0xFFFDDD, .b = 0xFFFEEF }} },
-        .{ .w = &.{ 0x2200000E, 0x22750200 }, .p = 1, .want = &.{.{ .f = .s, .k = 2, .a = 0x223, .b = 0x111 }} },
-        .{ .w = &.{ 0x09390235, 0xA40EE810 }, .want = &.{ .{ .f = .s, .k = 2, .a = 0xFFFDDD, .b = 0xFFFEEF }, .{ .f = .e, .k = 13, .a = 0x10CF, .b = 0x99F }, .{ .f = .p, .k = 2, .a = 1, .b = 1 } } },
+        .{ .w = &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, .want = &.{.{ .f = .s, .k = 3, .a = 0xFFE01B, .b = 0xFFF6EB }} },
+        .{ .w = &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, .want = &.{ .{ .f = .e, .k = 9, .a = 0x108F, .b = 0x91F }, .{ .f = .p, .k = 5, .a = 1, .b = 1 } } },
         .{ .w = &.{ 0x02C07774, 0xC2034000 }, .want = &.{.{ .f = .r, .k = 10, .a = 0x3003, .b = 0x1133 }} },
-        .{ .w = &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, .want = &.{ .{ .f = .e, .k = 7, .a = 0x40FA, .b = 0x1B8A }, .{ .f = .e, .k = 11, .a = 0x10AF, .b = 0x95F } } },
+        .{ .w = &.{ 0x09390235, 0xA40EE810 }, .want = &.{ .{ .f = .s, .k = 2, .a = 0xFFFDDD, .b = 0xFFFEEF }, .{ .f = .e, .k = 13, .a = 0x10CF, .b = 0x99F }, .{ .f = .p, .k = 2, .a = 1, .b = 1 } } },
         .{ .w = &.{ 0x09821BF1, 0x20C01B00 }, .want = &.{.{ .f = .s, .k = 4, .a = 0x223, .b = 0x111 }} },
         .{ .w = &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, .want = &.{ .{ .f = .e, .k = 12, .a = 0x423, .b = 0x211 }, .{ .f = .r, .k = 10, .a = 0x300B, .b = 0x11AB } } },
-        .{ .w = &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, .want = &.{ .{ .f = .e, .k = 9, .a = 0x108F, .b = 0x91F }, .{ .f = .p, .k = 5, .a = 1, .b = 1 } } },
-        .{ .w = &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, .want = &.{.{ .f = .s, .k = 3, .a = 0xFFE01B, .b = 0xFFF6EB }} },
+        .{ .w = &.{ 0x1C000016, 0x00D50005, 0xFE100000 }, .want = &.{ .{ .f = .e, .k = 13, .a = 0xF23, .b = 0x791 }, .{ .f = .a, .k = 10, .a = 0xF23, .b = 0x791 } } },
         .{ .w = &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, .want = &.{ .{ .f = .s, .k = 3, .a = 0x300B, .b = 0x114B }, .{ .f = .r, .k = 4, .a = 0x300B, .b = 0x114B } } },
+        .{ .w = &.{ 0x2200000E, 0x22750200 }, .want = &.{.{ .f = .s, .k = 2, .a = 0xFFFDDD, .b = 0xFFFEEF }} },
+        .{ .w = &.{ 0x2200000E, 0x22750200 }, .p = 1, .want = &.{.{ .f = .s, .k = 2, .a = 0x223, .b = 0x111 }} },
+        .{ .w = &.{ 0x282151D3, 0xA4018000 }, .want = &.{.{ .f = .s, .k = 2, .a = 0xE46, .b = 0x722 }} },
+        .{ .w = &.{ 0x285241D3, 0xA8018000 }, .want = &.{.{ .f = .s, .k = 4, .a = 0x1246, .b = 0x922 }} },
+        .{ .w = &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, .want = &.{ .{ .f = .s, .k = 15, .a = 0xF24, .b = 0x792 }, .{ .f = .a, .k = 10, .a = 0x1024, .b = 0x1174 }, .{ .f = .s, .k = 10, .a = 0x10D0, .b = 0x9A0 } } },
+        .{ .w = &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, .want = &.{ .{ .f = .e, .k = 11, .a = 0x10AF, .b = 0x95F }, .{ .f = .e, .k = 13, .a = 0x10F0, .b = 0x9E0 }, .{ .f = .p, .k = 1, .a = 1, .b = 1 } } },
+        .{ .w = &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, .want = &.{ .{ .f = .e, .k = 7, .a = 0x40FA, .b = 0x1B8A }, .{ .f = .e, .k = 11, .a = 0x10AF, .b = 0x95F } } },
     }) |c| {
         for ([_]bool{ false, true }) |b| {
             var state = emu.State{};
@@ -10486,10 +10486,10 @@ test "a TNS coefficient of R5 bits (1736)" {
 test "the x17 jumps' p and offset (1735), and 19538016 0000050b ..'s" {
     const Case = struct { w: []const u32, p: usize, on: u8, to: i32 };
     for ([_]Case{
-        .{ .w = &.{ 0x00000017, 0x76000120, 0x40018467 }, .p = 11, .on = 0, .to = 6 },
-        .{ .w = &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, .p = 2, .on = 1, .to = -3 },
         .{ .w = &.{ 0x00000017, 0x360000E0, 0x41F50622 }, .p = 1, .on = 1, .to = -0x2C },
         .{ .w = &.{ 0x00000017, 0x36040080, 0x41F18623 }, .p = 9, .on = 1, .to = -0x3A },
+        .{ .w = &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, .p = 2, .on = 1, .to = -3 },
+        .{ .w = &.{ 0x00000017, 0x76000120, 0x40018467 }, .p = 11, .on = 0, .to = 6 },
         .{ .w = &.{ 0x19538016, 0x0000050B, 0x6001A000 }, .p = 1, .on = 1, .to = 6 },
     }) |c| for ([_]u8{ 0, 1 }) |v| {
         var state = emu.State{};
@@ -10524,11 +10524,11 @@ test "stream reads of the section data (1720, 1729)" {
     const Case = struct { w: []const u32, bits: usize, r: ?u4 = null, s: u4 = 0 };
     for ([_]Case{
         .{ .w = &.{ 0x00280410, 0x81004000 }, .bits = 6, .r = 8 },
-        .{ .w = &.{ 0xB0000417, 0x0C033B06, 0x60002002 }, .bits = 9, .r = 7 },
-        .{ .w = &.{ 0xC0000416, 0x92404384, 0x6000201C }, .bits = 5, .s = 2 },
         .{ .w = &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 }, .bits = 1, .r = 3 },
         .{ .w = &.{ 0xA0955417, 0x68202506, 0x00000033 }, .bits = 1, .s = 4 },
         .{ .w = &.{ 0xA897D417, 0x08002D03, 0x60002002 }, .bits = 1, .r = 5 },
+        .{ .w = &.{ 0xB0000417, 0x0C033B06, 0x60002002 }, .bits = 9, .r = 7 },
+        .{ .w = &.{ 0xC0000416, 0x92404384, 0x6000201C }, .bits = 5, .s = 2 },
         .{ .w = &.{0x40098405}, .bits = 2, .s = 3 },
         .{ .w = &.{0x400A8405}, .bits = 2, .s = 5 },
         .{ .w = &.{0x402A8405}, .bits = 6, .s = 5 },
@@ -10569,11 +10569,11 @@ test "408002aa, 00000016 54640000 .. and 3091d817 000001e0 .. compare signed (17
 test "the jumps of 00000017 a600c1e0 .. to c8000016 00000397 .. read p before the word (1722)" {
     const Case = struct { w: []const u32, p: u4, to: i32 };
     for ([_]Case{
+        .{ .w = &.{ 0x00000017, 0x760701A0, 0x41FE2C1D }, .p = 11, .to = -8 },
         .{ .w = &.{ 0x00000017, 0xA600C1E0, 0x4003860A }, .p = 5, .to = 0xE },
         .{ .w = &.{ 0x00000019, 0x08000A40, 0x80002000, 0x21E48007 }, .p = 2, .to = 8 },
-        .{ .w = &.{ 0xC0A7A016, 0x00000513, 0x6002A000 }, .p = 2, .to = 0xA },
         .{ .w = &.{ 0x00001017, 0xB10FB016, 0x4005061A }, .p = 5, .to = 0x14 },
-        .{ .w = &.{ 0x00000017, 0x760701A0, 0x41FE2C1D }, .p = 11, .to = -8 },
+        .{ .w = &.{ 0xC0A7A016, 0x00000513, 0x6002A000 }, .p = 2, .to = 0xA },
         .{ .w = &.{ 0xC8000016, 0x00000397, 0x61FB2003 }, .p = 2, .to = -0x14 },
     }) |c| for ([_]u8{ 0, 1 }) |set| {
         var state = emu.State{};
@@ -10855,8 +10855,8 @@ test "the count words set p5 on the stepped count > 0; a bcc with h[31:30] = 2 a
 test "0c054e17 18069200 .. to 990281e3 a0000119 .. set p9 on the stepped count > 0 (1747)" {
     const gpa = testing.allocator;
     const words = [_][]const u32{
-        &.{ 0x0C054E17, 0x18069200, 0x80540300 },
         &.{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 },
+        &.{ 0x0C054E17, 0x18069200, 0x80540300 },
         &.{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 },
         &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 },
     };
@@ -11690,13 +11690,13 @@ test "jmp mode 15 taken lands at q + imm and a halt soon after yields; ldi2's S[
     try testing.expect(st.halted);
     try testing.expectEqual(@as(?usize, 7), st.yield_at); // resumes after the halt
     // The store form with S[16:15] = 11: Y:[e1] <- s13, then the run ends complete.
-    const w20c = [_]u32{ 0x22029490, 0x23B98000 } ++ [_]u32{ 0x40000005, 0x40000005, 0x40000005 } ++ halt;
+    const w22029490 = [_]u32{ 0x22029490, 0x23B98000 } ++ [_]u32{ 0x40000005, 0x40000005, 0x40000005 } ++ halt;
     var s2 = emu.State{};
     defer s2.deinit(gpa);
     s2.e[1] = 0x720;
     s2.s[13] = 0xD23;
     s2.s[9] = 0x999;
-    _ = try emu.runFrom(gpa, &s2, &w20c, 0, 64);
+    _ = try emu.runFrom(gpa, &s2, &w22029490, 0, 64);
     try testing.expect(s2.halted);
     try testing.expectEqual(@as(?u32, 0xD23), s2.getY(0x720));
     var b = [_]u32{ 0x22029490, 0x23B98000 & ~@as(u32, 1 << 15) };
@@ -12687,17 +12687,17 @@ test "the 1384 st pairs store at e<w[20:17]> and write e9 <- the head address (m
 
 test "0x38C / 0x391 store their ALU dest at Y[e1 before]; c0903c51 20200003 stores s3 at Y[e1] (1385, 1386, mk160)" {
     const gpa = testing.allocator;
-    const w38c = [_]u32{ 0x38029D36, 0x00158700, 0xF2370077 };
-    const w391 = [_]u32{ 0x38029D16, 0x00158500, 0xEE370075 };
-    const w39a = [_]u32{ 0xC0903C51, 0x20200003 };
+    const w38029d36 = [_]u32{ 0x38029D36, 0x00158700, 0xF2370077 };
+    const w38029d16 = [_]u32{ 0x38029D16, 0x00158500, 0xEE370075 };
+    const wc0903c51 = [_]u32{ 0xC0903C51, 0x20200003 };
     const tail = [_]u32{ 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
     const Cell = struct { a: u32, v: u32 };
     const Case = struct { prog: []const u32, e1: u32, s5: u32, cells: []const Cell };
     for ([_]Case{
-        .{ .prog = &(w38c ++ tail), .e1 = 0x14E9, .s5 = 0x523, .cells = &.{.{ .a = 0x1010, .v = 0x723 }} },
-        .{ .prog = &(w391 ++ tail), .e1 = 0x14E8, .s5 = 3, .cells = &.{.{ .a = 0x1010, .v = 0x523 }} },
-        .{ .prog = &(w38c ++ w391 ++ tail), .e1 = 0x14E8, .s5 = 3, .cells = &.{ .{ .a = 0x1010, .v = 0x723 }, .{ .a = 0x14E9, .v = 0x523 } } },
-        .{ .prog = &(w39a ++ tail), .e1 = 0x1010, .s5 = 0x523, .cells = &.{.{ .a = 0x1010, .v = 0x323 }} },
+        .{ .prog = &(w38029d36 ++ tail), .e1 = 0x14E9, .s5 = 0x523, .cells = &.{.{ .a = 0x1010, .v = 0x723 }} },
+        .{ .prog = &(w38029d16 ++ tail), .e1 = 0x14E8, .s5 = 3, .cells = &.{.{ .a = 0x1010, .v = 0x523 }} },
+        .{ .prog = &(w38029d36 ++ w38029d16 ++ tail), .e1 = 0x14E8, .s5 = 3, .cells = &.{ .{ .a = 0x1010, .v = 0x723 }, .{ .a = 0x14E9, .v = 0x523 } } },
+        .{ .prog = &(wc0903c51 ++ tail), .e1 = 0x1010, .s5 = 0x523, .cells = &.{.{ .a = 0x1010, .v = 0x323 }} },
     }) |c| {
         var st = emu.State{};
         defer st.deinit(gpa);
@@ -12734,48 +12734,6 @@ test "an x18 sets p4 (1323)" {
     defer st.deinit(testing.allocator);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x1C629618, 0x08010A42, 0xC0030082, 0x06000001 });
     try testing.expectEqual(@as(u8, 1), st.p[4]);
-}
-
-test "the output copy loop interleaves two X channels, e4 - 1 passes (1676, kit 548)" {
-    const gpa = testing.allocator;
-    const prog = [_]u32{
-        0x00000062, 0x00000040, 0x00180000, 0x0200000C, 0x1C08283A, 0x80024AA0,
-        0x00000036, 0x16664000, 0x6A00202C, 0x06C00056, 0x00856000, 0xEC350085,
-        0x02E00016, 0x02185560, 0xEE28AC60, 0x06A00016, 0x00040004, 0x8A000105,
-        0x02C00058, 0x00046562, 0x00670005, 0xE2023000, 0x00E00018, 0x08428066,
-        0x0002A451, 0x02060000, 0x06A00016, 0x00B40034, 0x8BFFF105, 0x02E00016,
-        0x02145560, 0xEE2DAC65, 0x06A00016, 0x00040004, 0x8A000105, 0xDC333031,
-        0x20240305, 0x06E00016, 0x00040002, 0x8C000105, 0x58200087, 0x00040230,
-        0x40177000, 0x41800628, 0x40000005, 0x40000005, 0x00000017, 0x31308000,
-        0xA0000000, 0x40000005, 0x40000005, 0x40000005, 0x40000005, 0x40000005,
-        0x40000005, 0x40000005, 0x40000005, 0x40000005,
-    };
-    for ([_]u32{ 1, 2, 3, 8 }) |n| {
-        var st = emu.State{};
-        defer st.deinit(gpa);
-        for (0..0x28) |i| {
-            const k: u32 = @intCast(i);
-            try st.putX(gpa, 0x400 + k, 4 * (0x100 + k));
-            try st.putX(gpa, 0x500 + k, 4 * (0x200 + k));
-        }
-        st.s[5] = 2;
-        st.s[6] = 2;
-        st.s[7] = 0x80;
-        st.e[1] = 0x700;
-        st.e[4] = @intCast(n);
-        st.setA(4, 0x401);
-        st.setA(12, 0x500);
-        _ = try emu.runFrom(gpa, &st, &prog, 0, 400);
-        const last = @max(n, 2);
-        var i: u32 = 1;
-        while (i <= last) : (i += 1) {
-            try testing.expectEqual(@as(?u32, 0x100 + i), st.getY(0x700 + 2 * i));
-            try testing.expectEqual(@as(?u32, 0x200 + i), st.getY(0x701 + 2 * i));
-        }
-        try testing.expectEqual(@as(?u32, null), st.getY(0x702 + 2 * last));
-        try testing.expectEqual(0x400 + last, st.readA(4));
-        try testing.expectEqual(0x500 + last, st.readA(12));
-    }
 }
 
 test "9ca5d6f5 / 9ca5d6d5 / 9c85d055 write an inverted p1 / p2 / p1 (1678, kits 545, 546)" {

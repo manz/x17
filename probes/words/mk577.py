@@ -59,8 +59,8 @@ def rows():
     for q in ("80000457e98b8006", "d0000457f9938303", "d00000d768128303"):
         out += [("l%s_z%s" % (q, g), kit(mk544.zero(g) + W[q]), PAT) for g in "seRA"]
         out += [("l%s_y" % q, kit(setup("lde e15, #0xE006") + W[q]), PAT)]
-    out += [("n1865_p%d" % k, kit(only(k) + W["09390235a40ee810"]), PAT) for k in range(1, 16)]
-    return out + [("l18b7_p%d" % k, kit(only(k) + W["00000017b730004001"]), PAT) for k in range(1, 16)]
+    out += [("n09390235a40ee810_p%d" % k, kit(only(k) + W["09390235a40ee810"]), PAT) for k in range(1, 16)]
+    return out + [("l00000017b730004001_p%d" % k, kit(only(k) + W["00000017b730004001"]), PAT) for k in range(1, 16)]
 
 
 def main(out):

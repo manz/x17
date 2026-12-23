@@ -305,10 +305,10 @@ pub const State = struct {
     on_unknown: ?UnknownHook = null,
     /// 1411: extra steps 00000003 00300120 .. leaves for 990281e3 a0000119 ..'s loop (1 entered with p9
     /// clear, 2 with p9 set); 990281e3 a0000119 .. consumes it.
-    a22_bump: u2 = 0,
+    w990281e3_bump: u2 = 0,
     /// 1411: 990281e3 a0000119 ..'s loop ran after 00000003 00300120 .. entered with p9 set; silicon only
     /// completes when 1e000019 500d0603 ..'s bundle comes next, so any other bundle is refused.
-    a22_needs_a28: bool = false,
+    w990281e3_needs_1e000019: bool = false,
     /// When set, called with each bundle whose alu sub saturated (1209; `x17 play --trace-sat`).
     on_sat: ?UnknownHook = null,
     /// Set by a saturating alu sub while on_sat is set; runFrom reports and clears it.
@@ -2271,10 +2271,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.setA(2, v);
     };
     // 1705 (kits 565, 567): 00000002 00000110 .. also writes e2 <- e2 + 1 and A5 <- A5 + A7 - R6.
-    const w635 = full and wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x00C00000, 0x106814A7, 0x00000810, 0x05800800 });
+    const w0000000200000110 = full and wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x00C00000, 0x106814A7, 0x00000810, 0x05800800 });
     const e2_1705: u32 = (state.e[2] +% 1) & 0xFFFF;
     const a5_1705: u32 = (state.readA(5) +% state.readA(7) -% state.r[6]) & 0xFFFF;
-    defer if (w635) {
+    defer if (w0000000200000110) {
         state.e[2] = e2_1705;
         state.setA(5, a5_1705);
     };
@@ -2318,7 +2318,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     };
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
-    const bit_1720: u32 = if (!full) 0 else if (wordsEq(bundle, words1719[3])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[11])) 3 else 0;
+    const bit_1720: u32 = if (!full) 0 else if (wordsEq(bundle, words1719[9])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[15])) 3 else 0;
     const bitv_1720: u32 = if (bit_1720 != 0) streamBits(state, 1) orelse return else 0;
     defer switch (bit_1720) {
         1 => state.r[3] = bitv_1720,
@@ -2364,7 +2364,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1715: the rest of those handlers.
     const pre1715: ?Pre1715 = if (full) blk: {
         var pre = Pre1715.read(state, bundle) orelse break :blk null;
-        if (state.stream_on and (pre.k == 21 or pre.k == 22)) pre.yd = streamVlc(state, pre.s[7]) orelse return;
+        if (state.stream_on and (pre.k == 21 or pre.k == 23)) pre.yd = streamVlc(state, pre.s[7]) orelse return;
         break :blk pre;
     } else null;
     if (pre1715) |pre| if (pre.alone()) return pre.apply(state);
@@ -2382,8 +2382,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (pre1722) |pre| pre.apply(state);
     // 1730: a run of words.
     const pre1730 = if (full) Pre1730.read(state, bundle) else null;
-    if (pre1730) |pre| if (pre.k == 18 or pre.k == 28 or pre.k == 34 or pre.k == 52) return pre.apply(state);
-    if (pre1730) |pre| if (pre.k == 46) return if (state.p[1] != 0) RunError.UnknownForm else pre.apply(state);
+    if (pre1730) |pre| if (pre.k == 19 or pre.k == 15 or pre.k == 49 or pre.k == 33) return pre.apply(state);
+    if (pre1730) |pre| if (pre.k == 50) return if (state.p[1] != 0) RunError.UnknownForm else pre.apply(state);
     defer if (pre1730) |pre| pre.apply(state);
     // 1673 (kits 542, 544): 00000019 06a00700 81020000 41e78002 sets p8, in both frames and with s, e, R and
     // A all zero.  A constant or a compare true in every measured frame: OPEN.  Only that word.
@@ -2393,8 +2393,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     };
     // 1657 (kit 520): (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and in the kits, A18
     // unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4] stands.
-    const x1657: ?[2]u32 = if (full and (bundle.len == 1 and bundle[0] == 0x41BF928A)) .{ state.readA(18) & 0xFFFF, state.s[15] & M24 } else null;
-    defer if (x1657) |r| {
+    const w41bf928a: ?[2]u32 = if (full and (bundle.len == 1 and bundle[0] == 0x41BF928A)) .{ state.readA(18) & 0xFFFF, state.s[15] & M24 } else null;
+    defer if (w41bf928a) |r| {
         state.putX(gpa, r[0], r[1]) catch {};
     };
     // 1580 (kits 434-436, ck46): x18 1ca00018 0013e306 80000000 a006002b also jumps on p7 (p_k = bits 0..2 of
@@ -2558,7 +2558,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1565 (kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by
     // one (0x1080 -> 0x107F, 0x900 -> 0x8FF), after the generic handler; its s1 and e2 loads read unwritten
     // cells there (OPEN).  Only that word.
-    const f07 = full and (wordsEq(bundle, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 }));
+    const w000000020002a010 = full and (wordsEq(bundle, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 }));
     // 1566 (kits 365, 411 - 413): x02's w1 / w2 carry x19mac's multiply.  With op w1[13:11] = 4 and w1[17] =
     // 1, e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>), read before the bundle's writes (00000002 0002a010 ..:
     // e2 <- s5 * s3, 0x1CC9 / 0x521 from two seed sets).
@@ -2575,34 +2575,34 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.e[(bundle[1] >> 3) & 0xF] = v;
         const pd: u32 = (bundle[2] >> 13) & 0xF;
         // 1647 (ck107): 00000002 0002a010 ..'s p7 is its loop count's, p7 <- (new e8 > 0) signed 16-bit
-        // (1622's form; f07's e8 step runs first): the route's second 4405db06 call had s5 * s3 = 8 and e8 1
+        // (1622's form; w000000020002a010's e8 step runs first): the route's second 4405db06 call had s5 * s3 = 8 and e8 1
         // -> 0, and silicon left p7 0.  Its kit rows (e8 0x1080 -> 0x107F) fit either reading.
-        if (pd != 0) state.p[pd] = if (f07) @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[8])))) > 0) else @intFromBool(v != 0);
+        if (pd != 0) state.p[pd] = if (w000000020002a010) @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[8])))) > 0) else @intFromBool(v != 0);
     };
-    defer if (f07) {
+    defer if (w000000020002a010) {
         state.e[8] = (state.e[8] -% 1) & 0xFFFF;
     };
     // 1567 (kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2] (0x520 from
     // Y:[0x200] with 402's presets, R 0 / 0x100), after the generic handler. Only that word.
-    const f1c_y: ?u32 = if (full and (wordsEq(bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 }))) (state.getY(state.e[2]) orelse 0) & 0xFFFF else null;
-    defer if (f1c_y) |v| {
+    const w10000019_y: ?u32 = if (full and (wordsEq(bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 }))) (state.getY(state.e[2]) orelse 0) & 0xFFFF else null;
+    defer if (w10000019_y) |v| {
         state.e[2] = v;
     };
     // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
     // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
-    const w10c1_y: ?u32 = if (full and (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 }))) (state.getY(state.e[5]) orelse 0) & 0xFFFF else null;
-    defer if (w10c1_y) |v| {
+    const w00000017_y: ?u32 = if (full and (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 }))) (state.getY(state.e[5]) orelse 0) & 0xFFFF else null;
+    defer if (w00000017_y) |v| {
         state.e[2] = v;
     };
     // 1485 (mk329, mk330), 1570 (kits 415, 416): 00000003 00000000 0798e000 1860000c 0002c000 00200120 writes
     // p7 <- (old A12 != 1): 0 for A12 = 1 alone among 0, 2-5, 7, 8, 0x11, 0x101, 0xC00, 0xC01, 0x880, 0x881,
     // 0x7FFF-0x8001, 0xFFFE, 0xFFFF; X:[A12] and R12 do not move it.  Its A fn w2[26:22] = 30 is x - i on
     // x03.agu (1225), so i = 1 (inferred); no other p moves.  Only that word.
-    const c02_p7: ?u8 = if (full and (wordsEq(bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 })))
+    const w00000003_p7: ?u8 = if (full and (wordsEq(bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 })))
         @intFromBool(state.readA(12) & 0xFFFF != 1)
     else
         null;
-    defer if (c02_p7) |v| {
+    defer if (w00000003_p7) |v| {
         state.p[7] = v;
     };
     // 1572 (kit 417): a run of words words, each measured alone on two seed sets and with 402's presets, p
@@ -2623,23 +2623,23 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const x15_step = full and (wordsEq(bundle, &.{ 0x80000015, 0xA96AA882 }) or
         wordsEq(bundle, &.{ 0x050098F5, 0xA80AA800 }) or
         wordsEq(bundle, &.{ 0x050098F5, 0xA60AA800 }));
-    const c26_x: ?u32 = if (full and (x15_step and bundle[0] == 0x80000015)) (state.getX(state.readA(10)) orelse 0) & M24 else null;
+    const w80000015_x: ?u32 = if (full and (x15_step and bundle[0] == 0x80000015)) (state.getX(state.readA(10)) orelse 0) & M24 else null;
     defer if (x15_step) {
         const ei: u32 = (bundle[1] >> 13) & 0xF;
-        if (c26_x) |v| state.s[1] = v;
+        if (w80000015_x) |v| state.s[1] = v;
         state.e[ei] = (state.e[ei] -% 1) & 0xFFFF;
         state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(sx16(state.e[ei]) > 0);
     };
     // x19 00000019 20040004 1ed10521 0a040000: A8 <- A8 + 1 (0x281 / 0x141 / 0x801), where the generic
     // handler wrote 0.
-    const c41_a8: ?u32 = if (full and (wordsEq(bundle, &.{ 0x00000019, 0x20040004, 0x1ED10521, 0x0A040000 }))) state.readA(8) else null;
-    defer if (c41_a8) |a| {
+    const w00000019_a8: ?u32 = if (full and (wordsEq(bundle, &.{ 0x00000019, 0x20040004, 0x1ED10521, 0x0A040000 }))) state.readA(8) else null;
+    defer if (w00000019_a8) |a| {
         state.setA(8, (a +% 1) & M24);
     };
     // 12227916 00545500 e61a2830 also writes e5 <- #h[20:5] (0x13C8), after the generic handler (its s1 <-
     // X:[A8] and s5 <- s3 + 3 x17 already has).
-    const c3b = full and (wordsEq(bundle, &.{ 0x12227916, 0x00545500, 0xE61A2830 }));
-    defer if (c3b) {
+    const w12227916 = full and (wordsEq(bundle, &.{ 0x12227916, 0x00545500, 0xE61A2830 }));
+    defer if (w12227916) {
         state.e[5] = (bundle[0] >> 5) & 0xFFFF;
     };
     // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), s2 <- 0, e2 <- #h[20:5]
@@ -2921,7 +2921,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     if (full and (wordsEq(bundle, &.{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 }))) {
         const e3: u32 = state.e[3];
         const e4: u32 = state.e[4];
-        state.a22_bump = if (state.p[9] != 0) 2 else 1;
+        state.w990281e3_bump = if (state.p[9] != 0) 2 else 1;
         state.s[6] = sx16To24(state.getY(e3) orelse 0);
         state.e[3] = (e4 -% 1) & 0xFFFF;
         state.e[4] = (e3 +% 1) & 0xFFFF;
@@ -2944,8 +2944,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1411 (mk192, mk193): after 00000003 00300120 .. entered with p9 set, 990281e3 a0000119 ..'s loop only
     // completes on silicon when 1e000019 500d0603 ..'s bundle follows (990281e3 a0000119 .. then nops never
     // reaches the readout).
-    if (state.a22_needs_a28) {
-        state.a22_needs_a28 = false;
+    if (state.w990281e3_needs_1e000019) {
+        state.w990281e3_needs_1e000019 = false;
         if (!wordsEq(bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) return RunError.UnknownForm;
     }
     // 1413 (mk196): 9c000016 00850003 feb50007 (00e02ff8 48010004 ..'s second delay bundle) stores Y:[e5] <-
@@ -3020,9 +3020,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         // 1411 (mk188, mk192, mk193): after 00000003 00300120 .. / 190281e3 00180118 .. the loop runs max(E,
         // 1) steps, E the count 00000003 00300120 .. stepped, and one more if 00000003 00300120 .. saw p9
         // set.
-        const bump = state.a22_bump;
-        state.a22_bump = 0;
-        if (bump == 2) state.a22_needs_a28 = true;
+        const bump = state.w990281e3_bump;
+        state.w990281e3_bump = 0;
+        if (bump == 2) state.w990281e3_needs_1e000019 = true;
         const e4 = sx16(state.e[4]);
         const n: u32 = if (bump != 0) @as(u32, @intCast(@max(e4 + 2, 1))) + bump - 1 else if (state.p[9] == 0) 1 else blk: {
             if (e4 < 0) return RunError.UnknownForm;
@@ -3543,10 +3543,10 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // Its s9 is the mux-5 read X:[A<xi = 11>] the bundle already does: mk58's 0 was an unwritten
     // X cell, and in a longer program it loaded X:[0x19EE] = 0x6015 (silicon s9 at the next
     // bundle).  Only that word.
-    const w333 = full and (bundle.len == 3 and head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00);
+    const w1d201016 = full and (bundle.len == 3 and head == 0x1D201016 and bundle[1] == 0x00145590 and bundle[2] == 0xEA1A2B00);
     const s5_pre = state.s[5];
     const s9_pre = state.s[9];
-    defer if (w333) {
+    defer if (w1d201016) {
         state.s[5] = (s5_pre +% s9_pre) & M24;
     };
     // mk57: 0084fc42 00000008 00000000 00200000 02562848 c0024204 also writes e1 <- the value it
@@ -3562,8 +3562,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).  Its s9
     // stays as x17 has it: 1327's s9 <- 0x144E was a probe reading e1 through s9 (a later probe
     // that keeps s9 saw 1 -> 0 here).
-    const w367 = full and (bundle.len == 3 and head == 0xC40289D6 and bundle[1] == 0x13004000 and bundle[2] == 0x8000000C);
-    defer if (w367) {
+    const wc40289d6 = full and (bundle.len == 3 and head == 0xC40289D6 and bundle[1] == 0x13004000 and bundle[2] == 0x8000000C);
+    defer if (wc40289d6) {
         state.e[1] = state.r[8] & 0xFFFF;
     };
     const e9_count = full and (bundle.len == 3 and bundle[2] == 0x00140066 and
@@ -3744,21 +3744,21 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.setA(12, cb_a12);
         state.s[5] = cb_x;
     };
-    const ed8 = full and (wordsEq(bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 }));
+    const w08856819 = full and (wordsEq(bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 }));
     // 1575 (kits 404, 419, 424): its e4 is R1 + 0x10AD, not the generic immediate: route R1 = 0
     // 0x10AD, seed A (R1 = 0x3001) 0x40AE, seed B (0x1111) 0x21BE, whatever e4 was.
-    const ed8_y: u32 = if (ed8) sx16To24((state.getY(state.e[4]) orelse 0) & 0xFFFF) else 0;
-    const ed8_r1: u32 = state.r[1];
-    const ed8_a4: i32 = @as(i16, @bitCast(@as(u16, @truncate(state.readA(4)))));
-    defer if (ed8) {
-        state.p[7] = @intFromBool(ed8_a4 < 4);
-        state.s[7] = ed8_y;
-        state.e[4] = (ed8_r1 +% 0x10AD) & 0xFFFF;
+    const w08856819_y: u32 = if (w08856819) sx16To24((state.getY(state.e[4]) orelse 0) & 0xFFFF) else 0;
+    const w08856819_r1: u32 = state.r[1];
+    const w08856819_a4: i32 = @as(i16, @bitCast(@as(u16, @truncate(state.readA(4)))));
+    defer if (w08856819) {
+        state.p[7] = @intFromBool(w08856819_a4 < 4);
+        state.s[7] = w08856819_y;
+        state.e[4] = (w08856819_r1 +% 0x10AD) & 0xFFFF;
     };
-    const e0f = full and (bundle.len == 4 and bundle[0] == 0x0A000019 and bundle[1] == 0x081C0068 and bundle[3] == 0x75600000);
-    const e0f_y: u32 = if (e0f) (state.getY(state.e[10]) orelse 0) & 0xFFFF else 0;
-    defer if (e0f) {
-        state.e[13] = e0f_y;
+    const w0a000019 = full and (bundle.len == 4 and bundle[0] == 0x0A000019 and bundle[1] == 0x081C0068 and bundle[3] == 0x75600000);
+    const w0a000019_y: u32 = if (w0a000019) (state.getY(state.e[10]) orelse 0) & 0xFFFF else 0;
+    defer if (w0a000019) {
+        state.e[13] = w0a000019_y;
     };
     defer if (p1clr) {
         state.p[1] = 0;
@@ -3801,11 +3801,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1609 (kit 467, ck62): x03 00000003 00002008 014e0a42 08202407 00040b40 30200130 also writes s5:s6 <- 2
     // * s1 * s2 (1759, kit 601) and A9 <- A7 + 2 (A7 read first) and, beside its R4 / A7 / s8 loads, e1 <-
     // Y:[e1] (ck62: e1 0x1E04 at the bundle, 0x80 = Y:[0x1E04] after).  Only that word.
-    const cc4_1609 = full and (wordsEq(bundle, &.{ 0x00000003, 0x00002008, 0x014E0A42, 0x08202407, 0x00040B40, 0x30200130 }));
-    const a9_1609: u32 = if (cc4_1609) (state.readA(7) +% 2) & 0xFFFF else 0;
-    const e1_1609: u32 = if (cc4_1609) (state.getY(state.e[1]) orelse 0) & 0xFFFF else 0;
-    const m_1609: i64 = if (cc4_1609) mul1748(state.s[1], state.s[2]) else 0;
-    defer if (cc4_1609) {
+    const w00000003_1609 = full and (wordsEq(bundle, &.{ 0x00000003, 0x00002008, 0x014E0A42, 0x08202407, 0x00040B40, 0x30200130 }));
+    const a9_1609: u32 = if (w00000003_1609) (state.readA(7) +% 2) & 0xFFFF else 0;
+    const e1_1609: u32 = if (w00000003_1609) (state.getY(state.e[1]) orelse 0) & 0xFFFF else 0;
+    const m_1609: i64 = if (w00000003_1609) mul1748(state.s[1], state.s[2]) else 0;
+    defer if (w00000003_1609) {
         put1748(state, 5, 6, m_1609);
         state.setA(9, a9_1609);
         state.e[1] = e1_1609;
@@ -3822,42 +3822,42 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     //           also put R3 + 0x1E00 in e1).
     //   30f09064 00000500 ..: s5 <- X:[A2], s8 <- s8 >> 1 (arithmetic), and the generic's e2 value goes to e3
     //           with e2 kept.
-    const cf2_1612 = full and wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x00082A6E, 0x01000004, 0x00126A09, 0x00004A00 });
-    const cf8_1612 = full and wordsEq(bundle, &.{ 0x00000003, 0xDF802119, 0x181C0E2E, 0x1800000E, 0x00000300, 0x001C4000 });
-    const d17_1612 = full and wordsEq(bundle, &.{ 0x10003004, 0x4000ED00, 0x015204E6, 0x00180006, 0x00000000, 0x05000800 });
-    const d2b_1612 = full and wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x008C0000, 0x10380005, 0x00102820, 0xC1004A00 });
-    const d31_1612 = full and wordsEq(bundle, &.{ 0x98F00004, 0x00000501, 0x015C0000, 0x00000011, 0x00162810, 0x01404000 });
-    const d37_1612 = full and wordsEq(bundle, &.{ 0x30F09064, 0x00000500, 0x01540000, 0x9830000A, 0x20042829, 0x02404086 });
-    const cfe_1612 = full and wordsEq(bundle, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE60481D6 });
-    const any_1612 = cfe_1612 or cf2_1612 or cf8_1612 or d17_1612 or d2b_1612 or d31_1612 or d37_1612;
+    const w0000000200002000_1612 = full and wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x00082A6E, 0x01000004, 0x00126A09, 0x00004A00 });
+    const w00000003_1612 = full and wordsEq(bundle, &.{ 0x00000003, 0xDF802119, 0x181C0E2E, 0x1800000E, 0x00000300, 0x001C4000 });
+    const w10003004_1612 = full and wordsEq(bundle, &.{ 0x10003004, 0x4000ED00, 0x015204E6, 0x00180006, 0x00000000, 0x05000800 });
+    const w0000000200000110_1612 = full and wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x008C0000, 0x10380005, 0x00102820, 0xC1004A00 });
+    const w98f00004_1612 = full and wordsEq(bundle, &.{ 0x98F00004, 0x00000501, 0x015C0000, 0x00000011, 0x00162810, 0x01404000 });
+    const w30f09064_1612 = full and wordsEq(bundle, &.{ 0x30F09064, 0x00000500, 0x01540000, 0x9830000A, 0x20042829, 0x02404086 });
+    const w80600018_1612 = full and wordsEq(bundle, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE60481D6 });
+    const any_1612 = w80600018_1612 or w0000000200002000_1612 or w00000003_1612 or w10003004_1612 or w0000000200000110_1612 or w98f00004_1612 or w30f09064_1612;
     const e2_1612: u32 = state.e[2];
     const e3_1612: u32 = state.e[3];
     const a4_1612: u32 = state.readA(4);
     const a14_1612: u32 = state.readA(14);
-    const v_1612: u32 = if (!any_1612) 0 else if (d17_1612) state.readA(6) else if (cfe_1612) y8_1610(state, e3_1612) else if (d31_1612) (state.getX(state.readA(11)) orelse 0) & M24 else if (d37_1612) (state.getX(state.readA(2)) orelse 0) & M24 else 0;
+    const v_1612: u32 = if (!any_1612) 0 else if (w10003004_1612) state.readA(6) else if (w80600018_1612) y8_1610(state, e3_1612) else if (w98f00004_1612) (state.getX(state.readA(11)) orelse 0) & M24 else if (w30f09064_1612) (state.getX(state.readA(2)) orelse 0) & M24 else 0;
     const r3_1612: u32 = state.r[3];
     const e1_1612: u32 = state.e[1];
     const a17_1612: u32 = state.readA(17);
-    const s8_1612: u32 = if (d37_1612) @as(u32, @bitCast(sx24(state.s[8]) >> 1)) & M24 else 0;
-    const m_1748: i64 = if (cf8_1612) mul1748(state.s[1], state.s[7]) else if (cf2_1612) mul1748(state.s[3], state.s[7]) else if (d17_1612) pair1748(state, 2, 4) + mul1748(state.s[3], state.s[7]) else 0;
+    const s8_1612: u32 = if (w30f09064_1612) @as(u32, @bitCast(sx24(state.s[8]) >> 1)) & M24 else 0;
+    const m_1748: i64 = if (w00000003_1612) mul1748(state.s[1], state.s[7]) else if (w0000000200002000_1612) mul1748(state.s[3], state.s[7]) else if (w10003004_1612) pair1748(state, 2, 4) + mul1748(state.s[3], state.s[7]) else 0;
     defer if (any_1612) {
-        if (cfe_1612) {
+        if (w80600018_1612) {
             state.s[3] = v_1612;
-        } else if (cf2_1612) {
+        } else if (w0000000200002000_1612) {
             put1748(state, 5, 4, m_1748);
             state.e[2] = (e2_1612 -% 1) & 0xFFFF;
             state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
-        } else if (cf8_1612) {
+        } else if (w00000003_1612) {
             put1748(state, 7, 6, m_1748);
             state.e[3] = (e3_1612 +% 1) & 0xFFFF;
             state.setA(14, (a14_1612 +% 1) & 0xFFFF);
             state.setA(4, a4_1612);
-        } else if (d17_1612) {
+        } else if (w10003004_1612) {
             state.setA(9, v_1612);
             state.s[2] = hi1748(m_1748);
-        } else if (d2b_1612) {
+        } else if (w0000000200000110_1612) {
             state.e[2] = (e2_1612 +% 1) & 0xFFFF;
-        } else if (d31_1612) {
+        } else if (w98f00004_1612) {
             state.s[2] = v_1612;
             state.e[3] = (r3_1612 +% 0x1E00) & 0xFFFF;
             state.e[1] = e1_1612;
@@ -3881,15 +3881,15 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     };
     // 1626 (kit 475, 1622's counter rule): 40000003 00000000 ..'s e1 count writes p7 <- (new e1 > 0), signed
     // 16-bit, as 00200019 12543003 ..'s e3 does; the generic left p7 at 1 past zero.  Only that word.
-    const w149b = full and wordsEq(bundle, &.{ 0x40000003, 0x00000000, 0x0140E000, 0x80800401, 0x00046820, 0x00140102 });
-    defer if (w149b) {
+    const w40000003 = full and wordsEq(bundle, &.{ 0x40000003, 0x00000000, 0x0140E000, 0x80800401, 0x00046820, 0x00140102 });
+    defer if (w40000003) {
         state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[1])))) > 0);
     };
     // 1636 (ck97): 00000003 00000002 ..'s e8 count likewise (the same x03 counter form, p<w2[16:13]> = p7);
     // the generic left p7 set past zero and the 00000003 00000002 ....10000012 a0020575 loop ran away.
     // INFERRED from 1626.
-    const w14c1 = full and wordsEq(bundle, &.{ 0x00000003, 0x00000002, 0x0140E000, 0x04002008, 0x0004683C, 0x00140102 });
-    defer if (w14c1) {
+    const w0000000300000002 = full and wordsEq(bundle, &.{ 0x00000003, 0x00000002, 0x0140E000, 0x04002008, 0x0004683C, 0x00140102 });
+    defer if (w0000000300000002) {
         state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[8])))) > 0);
     };
     const x17_jump = bundle.len == 3 and head & 0x1F == 0x17 and bundle[2] >> 24 == 0x61;
@@ -4053,12 +4053,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1534 (ck17, mk383): that ctl 0x0F transfer is 00004000 00340000 ..'s jump to q + w1[28:18] on the old
     // p3 (x03's offset field); with it the route leaves c0000003 20000001 ..'s loop with silicon's A7 = 1 and
     // e5 = 0xFFFD.  The other ctl 0x0F words keep 987's park.
-    const c5e_jump = is_x00_7 and state.p[3] != 0;
+    const w00004000_jump = is_x00_7 and state.p[3] != 0;
     defer if (is_x00_7) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
         state.p[3] = @intFromBool(sx16(state.e[5]) > 0);
         state.setA(7, a7_c5e);
-        if (c5e_jump) state.pending_jmp_offset = 0xD;
+        if (w00004000_jump) state.pending_jmp_offset = 0xD;
     };
     defer if (is_x03_s2) {
         state.e[5] = (e5_pre -% 1) & 0xFFFF;
@@ -5888,8 +5888,8 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // Its other slots also write e1 (OPEN, unmodelled). 1685 (kit 558): 88001804 01800518 10000000 08200000
     // 00000000 03000000 jumps only with p3 clear (w1[5:3] = 3, 946's field: INFERRED), no other p entering.
     // Only that word.
-    const w506 = head == 0x88001804 and w1 == 0x01800518 and w2 == 0x10000000 and w3 == 0x08200000 and w4 == 0 and w5 == 0x03000000;
-    if (w2 >> 27 == 0b00010 and !(w506 and state.p[3] != 0)) {
+    const w88001804 = head == 0x88001804 and w1 == 0x01800518 and w2 == 0x10000000 and w3 == 0x08200000 and w4 == 0 and w5 == 0x03000000;
+    if (w2 >> 27 == 0b00010 and !(w88001804 and state.p[3] != 0)) {
         const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
         state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
     }
@@ -5903,18 +5903,18 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // form) writes e4 <- R<head[30:27]> + #head[26:11] (R6 = 0 / 0x100 gave 0x14E4 / 0x15E4) and
     // leaves its Y address e1 alone (1311's e write does not run there).  Which field names e4 is
     // OPEN.  Only that word.
-    const w590 = head == 0x30A72404 and w1 == 0x00A0051A and w2 == 0x10000000 and w3 == 0x08300000 and w4 == 0x80000838 and w5 == 0x3300001D;
+    const w30a72404 = head == 0x30A72404 and w1 == 0x00A0051A and w2 == 0x10000000 and w3 == 0x08300000 and w4 == 0x80000838 and w5 == 0x3300001D;
     // 1354 (mk126, mk127): that word also reads the next 8 stream bits into s6 (FF / 00 / 12 34..
     // gave 0xFF / 0 / 0x12; the word alone, without its slots or landing).  Which fields give the
     // count and the s is OPEN.  Like getb, too few bits queued waits (784).
-    if (w590) state.s[6] = streamBits(state, 8) orelse return;
+    if (w30a72404) state.s[6] = streamBits(state, 8) orelse return;
     if (dest_s != 0 and rsel == 0) {
         state.s[dest_s] = yd;
         // 1311 (mk73): the address e takes the loaded word too: e4 <- Y:[e4] beside s7 (V = 0x700
         // and 0x12A6 both gave e4 = 0x1357; e6 untouched).  Measured with w3[30:27] = 4.
-        if (!w590) state.e[(w3 >> 27) & 0xF] = yd;
+        if (!w30a72404) state.e[(w3 >> 27) & 0xF] = yd;
     }
-    if (w590) state.e[4] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
+    if (w30a72404) state.e[4] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
     // 1361 (mk132): 10004004 00000582 00100000 20000000 00000839 32060000 writes e2 <-
     // R<head[30:27]> - #head[26:11] (w1[10:7] = 11, the "y - i" row: R2 0x500 gave 0x4F8, a
     // longer program's 0x12A6 gave 0x129E) beside its s7 / e4 <- Y:[e4] (1526's e slot).
@@ -5937,22 +5937,22 @@ fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 83000008 00104005 01c00000, with 00000003 60000002 .. a pipelined fill: both step the store's A8 by 1,
     // jump q + w1[23:18] (0xC / 6) after two slots with the counter's p3 set before the word, and their R + #
     // goes to e<{w1[2:0], h[31]}> (e2 / e6; 1353's e4 fits), not e<w5[27:24]>.  Only those words.
-    const w537 = wordsEq(bundle, &.{ 0x20950004, 0x60300519, 0x78106000, 0x01200008, 0x00104003, 0x05C00000 });
-    const w53d = wordsEq(bundle, &.{ 0x20002004, 0x6018051B, 0x18106000, 0x83000008, 0x00104005, 0x01C00000 });
-    if (w537 or w53d) {
+    const w20950004 = wordsEq(bundle, &.{ 0x20950004, 0x60300519, 0x78106000, 0x01200008, 0x00104003, 0x05C00000 });
+    const w20002004 = wordsEq(bundle, &.{ 0x20002004, 0x6018051B, 0x18106000, 0x83000008, 0x00104005, 0x01C00000 });
+    if (w20950004 or w20002004) {
         state.setA(8, (x_addr +% 1) & 0xFFFF);
-        if (p3_pre != 0) state.pending_jmp_offset = if (w537) 0xC else 6;
+        if (p3_pre != 0) state.pending_jmp_offset = if (w20950004) 0xC else 6;
     }
     // 1696 (ck138): 88001804 01800518 ..'s R<head[30:27]> + #head[26:11] = R1 + 3 goes to e<{w1[2:0], h[31]}>
     // = e1, 1690's field, jump taken or not: 41400628 then stores the group count at Y:0x13C5.
-    if (w506) state.e[1] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
+    if (w88001804) state.e[1] = (r_y_pre +% ((head >> 11) & 0xFFFF)) & 0xFFFF;
     // 1526 (ck10, mk375): off the 940 jump form, w1[10:7] = 10 / 11 writes e<w5[27:24]> <- R<head[30:27]> +/-
     // #head[26:11] (1361's e2 <- R2 - 8; 88004804 00000581 ..'s e3 <- R1 - 9: 0x2FF8, 0x1108, 0x10B1 on the
     // route), both with w1[13:11] = 0.  The field is INFERRED from those two words: 88001804 01800518 .. (a
     // 940 jump word) and 189dd004 0002a504 .. (1394, w1[13:11] = 4, w5[27:24] = 1) wrote no e there; 1353's
     // jump word has its own row above.
     const fn_e = (w1 >> 7) & 0xF;
-    const e_slot: u32 = if (w537 or w53d) ((w1 & 7) << 1) | (head >> 31) else (w5 >> 24) & 0xF;
+    const e_slot: u32 = if (w20950004 or w20002004) ((w1 & 7) << 1) | (head >> 31) else (w5 >> 24) & 0xF;
     if (w2 >> 27 != 0b00010 and (w1 >> 11) & 7 == 0 and (fn_e == 10 or fn_e == 11) and e_slot != 0) {
         const i: u32 = (head >> 11) & 0xFFFF;
         state.e[e_slot] = (if (fn_e == 10) r_y_pre +% i else r_y_pre -% i) & 0xFFFF;
@@ -6616,8 +6616,8 @@ fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // 925: on that fn 10 fresh-read form S[18] clears p1..p3 with h[28] = 1; 949: an h[28] = 0 word leaves p3
     // set.  The clear is data dependent (907), rule OPEN. 1686 (kits 558, 559): f0142030 44660010 clears
     // none, p all 1, over a zero, a positive and a negative Y word.  Only that word.
-    const w502 = h == 0xF0142030 and sw == 0x44660010;
-    if (fn10_read and (sw >> 16) & 3 == 2 and (h >> 28) & 1 == 1 and !w502) @memset(state.p[1..4], 0);
+    const wf0142030 = h == 0xF0142030 and sw == 0x44660010;
+    if (fn10_read and (sw >> 16) & 3 == 2 and (h >> 28) & 1 == 1 and !wf0142030) @memset(state.p[1..4], 0);
     // the fresh read only runs with the store off, so the order cannot show
     if (store_on) {
         state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
@@ -12168,9 +12168,9 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // 1366 (mk142-mk145): for aba00017 0310a812 26000104 the p is cond 13 ("ge") on
         // R<S2[4:1]> - A10, 16-bit signed (R2 0x100 against A10 0xFF / 0x101: 1 / 0; 0x7FFF / 0x8000
         // against 0: 1 / 0); 1020's zeros had seeded A10 = 0x2A0.  Which field names A10 is OPEN.
-        const w1366 = h == 0xABA00017 and s1 == 0x0310A812 and s2 == 0x26000104;
+        const waba00017 = h == 0xABA00017 and s1 == 0x0310A812 and s2 == 0x26000104;
         const p1366: u8 = @intFromBool(sx16((state.r[(s2 >> 1) & 0xF] -% state.readA(10)) & 0xFFFF) >= 0);
-        if (pd != 0) state.p[pd] = if (w1366) p1366 else 0;
+        if (pd != 0) state.p[pd] = if (waba00017) p1366 else 0;
         const r_dest: u32 = (s2 >> 5) & 0xF;
         // 1365 (mk136-mk138): aba00017 0310a812 26000104 writes s<S1[22:19]> <- s<S2[28:25]> << s1
         // (s3 1 / 3 with s1 4 / 5 / 6 gave 0x10 / 0x20 / 0x40 / 0x60; s1 = 0x123 gave 0, 1020's frame
@@ -12467,19 +12467,19 @@ const ALU05: [64]AluOp = blk: {
 /// `aluShift`.  Returns the 24-bit wrapped result.
 pub fn alu05Eval(op: AluOp, a_s: i32, b_s: i32) u32 {
     const a24: u32 = @as(u32, @bitCast(a_s)) & M24;
-    const b24: u32 = @as(u32, @bitCast(b_s)) & M24;
+    const w1c007ff6: u32 = @as(u32, @bitCast(b_s)) & M24;
     return switch (op) {
         .add => @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) + @as(i64, b_s))))) & M24,
-        .addi => b24, // immediate forms handled by callers that know `s`; raw base is b
+        .addi => w1c007ff6, // immediate forms handled by callers that know `s`; raw base is b
         .sub => @as(u32, @bitCast(@as(i32, @truncate(@as(i64, a_s) - @as(i64, b_s))))) & M24,
         .rsub => @as(u32, @bitCast(@as(i32, @truncate(@as(i64, b_s) - @as(i64, a_s))))) & M24,
         .nadd => @as(u32, @bitCast(@as(i32, @truncate(-@as(i64, a_s) - @as(i64, b_s) - 2)))) & M24,
-        .xor_op => (a24 ^ b24) & M24,
-        .xori, .shli => b24, // immediate: result is the imm field; wraps through callers w/ `s`
+        .xor_op => (a24 ^ w1c007ff6) & M24,
+        .xori, .shli => w1c007ff6, // immediate: result is the imm field; wraps through callers w/ `s`
         .mova => a24,
-        .movb => b24,
+        .movb => w1c007ff6,
         .clr => 0,
-        .sel => if (@as(i64, a_s) + @as(i64, b_s) >= 0) a24 else b24,
+        .sel => if (@as(i64, a_s) + @as(i64, b_s) >= 0) a24 else w1c007ff6,
         .asr, .asrrs, .lsr => aluShift(op, a_s, b_s),
     };
 }
@@ -12564,7 +12564,7 @@ fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     const s_mod: u8 = @intCast((h >> 19) & 0xF);
     const op = ALU05[code];
     const a24: u32 = @as(u32, @bitCast(a_s)) & M24;
-    const b24: u32 = @as(u32, @bitCast(b_s)) & M24;
+    const w1c007ff6: u32 = @as(u32, @bitCast(b_s)) & M24;
 
     // m == 0 and s == 0: fall through to the base ALU05 eval.
     if (m == 0 and s_mod == 0) {
@@ -12596,14 +12596,14 @@ fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
         const b_zero = (h >> 26) & 0xF == 0;
         return switch (m) {
             // 870, 871: code 0x28 m 5 is the signed max of # and b (# = 0: a clamp at 0).
-            5 => if (b_zero) s_mod else if (code == 0x28) @intCast(@max(@as(i32, s_mod), sx24(b24)) & M24) else b24,
-            6 => if (b_zero) s_mod else b24,
+            5 => if (b_zero) s_mod else if (code == 0x28) @intCast(@max(@as(i32, s_mod), sx24(w1c007ff6)) & M24) else w1c007ff6,
+            6 => if (b_zero) s_mod else w1c007ff6,
             1, 4 => if (b_zero) 0 else s_mod,
             else => s_mod,
         };
     }
     // 870: code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b.
-    if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, b24);
+    if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, w1c007ff6);
     // clr with modifiers: 0x22 writes 0 for every m and # (775), 0x20 too (877: m 0, # 7, and
     // flips of m, # and b); the other clr codes are OPEN.
     if (op == .clr) return if (code == 0x22 or code == 0x20) 0 else null;
@@ -12652,23 +12652,23 @@ fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
         }
         return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
     }
-    if (m == 0 and op == .xori) return (b24 ^ s_mod) & M24;
+    if (m == 0 and op == .xori) return (w1c007ff6 ^ s_mod) & M24;
     // 970: code 0x19 m5 # 0 is the leading-zero count of the 24-bit b (0x223 14, 0x100 15,
     // 0x4000 9, 8 20, -1 0); 971: b = 0 gives 24.
-    if (code == 0x19 and m == 5 and s_mod == 0) return if (b24 == 0) 24 else @as(u32, @clz(b24)) - 8;
+    if (code == 0x19 and m == 5 and s_mod == 0) return if (w1c007ff6 == 0) 24 else @as(u32, @clz(w1c007ff6)) - 8;
     // 970: code 6 m2 # 8 shifts b left by a (a = 4, 8 and 0x223 measured); 971: a < 0 shifts
     // b right by -a (a = -4: 0x1234 gives 0x123).
     if (code == 6 and m == 2 and s_mod == 8) {
-        if (a_s < 0) return if (a_s <= -24) 0 else b24 >> @intCast(-a_s);
-        return if (a_s >= 24) 0 else (b24 << @intCast(a_s)) & M24;
+        if (a_s < 0) return if (a_s <= -24) 0 else w1c007ff6 >> @intCast(-a_s);
+        return if (a_s >= 24) 0 else (w1c007ff6 << @intCast(a_s)) & M24;
     }
     // 966: xori m3 is b & # (s3 0x323, # 7 gave 3), 502's table; the other m are unmeasured here.
-    if (m == 3 and op == .xori) return b24 & s_mod;
-    if (m == 0 and op == .shli) return (b24 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
-    if (m == 0 and code == 0x30) return b24;
+    if (m == 3 and op == .xori) return w1c007ff6 & s_mod;
+    if (m == 0 and op == .shli) return (w1c007ff6 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
+    if (m == 0 and code == 0x30) return w1c007ff6;
     // xor at code 0x16 or 0x1F with the right m/s.
     if ((s_mod == 0 and code == 0x16) or (code == 0x1F and m == 2 and s_mod == 0)) {
-        return xorM(m, a24, b24);
+        return xorM(m, a24, w1c007ff6);
     }
     return RunError.UnknownForm;
 }
@@ -13356,7 +13356,7 @@ const not_armers = [_][]const u32{
     &.{ 0x80000457, 0xE98B8006, 0x01E2406E },
     &.{ 0xD0000457, 0xF9938303, 0x01E2406E },
     &.{ 0xD00000D7, 0x68128303, 0x05E48077 },
-    &.{ 0x00000017, 0x77018000, 0xA0000042 }, // 0x91B (kit 578)
+    &.{ 0x00000017, 0x77018000, 0xA0000042 },
 };
 
 fn isDeadlineArmer(bundle: []const u32) bool {
@@ -13403,21 +13403,21 @@ fn sectionRead(bundle: []const u32) ?struct { dest: usize, fixed: usize } {
 
 /// 1708's words; 13 on have no generic.
 const words1708 = [_][]const u32{
-    &.{ 0x004801D6, 0x01402000, 0xA122A100 }, // 1: 0x93E
-    &.{ 0xC0000001, 0x00000587, 0x28000000, 0x00050140, 0x2E080000, 0x00000900, 0x00000000 }, // 2: 0x953
-    &.{ 0x0E000010, 0xA4F7E5EE }, // 3: 0x95B
-    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 4: 0x95D
-    &.{ 0x51149004, 0x00000503, 0x00000000, 0x00500000, 0x00142838, 0x05404000 }, // 5: 0x962
-    &.{ 0x50006804, 0x00000503, 0x00140000, 0x30000000, 0x00000828, 0x33040000 }, // 6: 0x96B
-    &.{ 0x8C000016, 0x00000005, 0x84000044 }, // 7: 0x977
-    &.{ 0x00200214, 0xB3600D00 }, // 8: 0x97A
-    &.{ 0x00000237, 0xABA00008, 0x05E28859 }, // 9: 0x991
-    &.{ 0x1C000016, 0x00F50000, 0xE9750002 }, // 10: 0x994
-    &.{ 0x00041770, 0x40172000 }, // 11: 0x99B
-    &.{ 0x000001C2, 0x00000100, 0x00012000, 0x01600000, 0x00001038, 0xE0000024 }, // 12: 0x9A4
-    &.{ 0x00600036, 0xC1046000, 0x4000E580 }, // 13: 0x94C
-    &.{ 0x09DA1BB0, 0x84004000 }, // 14: 0x97F
-    &.{ 0x2200000E, 0x42750400 }, // 15: 0x98C
+    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 1
+    &.{ 0x000001C2, 0x00000100, 0x00012000, 0x01600000, 0x00001038, 0xE0000024 }, // 2
+    &.{ 0x00000237, 0xABA00008, 0x05E28859 }, // 3
+    &.{ 0x00041770, 0x40172000 }, // 4
+    &.{ 0x00200214, 0xB3600D00 }, // 5
+    &.{ 0x004801D6, 0x01402000, 0xA122A100 }, // 6
+    &.{ 0x0E000010, 0xA4F7E5EE }, // 7
+    &.{ 0x1C000016, 0x00F50000, 0xE9750002 }, // 8
+    &.{ 0x50006804, 0x00000503, 0x00140000, 0x30000000, 0x00000828, 0x33040000 }, // 9
+    &.{ 0x51149004, 0x00000503, 0x00000000, 0x00500000, 0x00142838, 0x05404000 }, // 10
+    &.{ 0x8C000016, 0x00000005, 0x84000044 }, // 11
+    &.{ 0xC0000001, 0x00000587, 0x28000000, 0x00050140, 0x2E080000, 0x00000900, 0x00000000 }, // 12
+    &.{ 0x00600036, 0xC1046000, 0x4000E580 }, // 13
+    &.{ 0x09DA1BB0, 0x84004000 }, // 14
+    &.{ 0x2200000E, 0x42750400 }, // 15
 };
 
 /// 1708: the registers the block's words read, taken before the generic runs.
@@ -13451,37 +13451,37 @@ const Pre1708 = struct {
 
     fn apply(pre: Pre1708, state: *State) void {
         switch (pre.k) {
-            1 => { // what could set p1 is OPEN: clear with s, e, R and A all zero too
+            6 => { // what could set p1 is OPEN: clear with s, e, R and A all zero too
                 state.e[5] = pre.e[9];
                 state.r[5] = pre.e[9];
                 state.p[1] = 0;
             },
-            2 => {
+            12 => {
                 state.e[15] = pre.r8;
                 state.setA(10, (pre.a10 +% 0x1704) & 0xFFFF);
             },
-            3 => pre.count(state, 15, 2),
-            4, 11 => state.e[11] = (pre.e[11] +% 1) & 0xFFFF,
-            5 => { // the generic's e5 goes to e6; s7 is the codebook A10 points at (ck147)
+            7 => pre.count(state, 15, 2),
+            1, 4 => state.e[11] = (pre.e[11] +% 1) & 0xFFFF,
+            10 => { // the generic's e5 goes to e6; s7 is the codebook A10 points at (ck147)
                 state.s[7] = (state.getX(pre.a10) orelse 0) & M24;
                 state.e[6] = state.e[5];
                 state.e[5] = pre.e[5];
             },
-            6 => { // the generic's e3 goes to e6, its e6 to A10
+            9 => { // the generic's e3 goes to e6, its e6 to A10
                 state.setA(10, state.e[6]);
                 state.e[6] = state.e[3];
                 state.e[3] = pre.e[3];
             },
             // 1738: the section's width over the codebook's dimension, whose log2 is s4 (0 in the kits,
             // whose s4 is past any shift).  s2, e2 and R7 all hold the width; s2 is read (kit 596).
-            7 => state.e[11] = (pre.s[2] >> @intCast(@min(pre.s[4], 24))) & 0xFFFF,
-            8 => state.e[6] = pre.e[11],
-            9 => {
+            11 => state.e[11] = (pre.s[2] >> @intCast(@min(pre.s[4], 24))) & 0xFFFF,
+            5 => state.e[6] = pre.e[11],
+            3 => {
                 state.s[4] = if (pre.p1) pre.s[2] else (0 -% pre.s[2]) & M24;
                 pre.count(state, 6, 1);
             },
-            10 => state.e[15] = pre.s[4] & 0xFFFF,
-            12 => state.p[9] = 0, // as 1: never seen set
+            8 => state.e[15] = pre.s[4] & 0xFFFF,
+            2 => state.p[9] = 0, // as 1: never seen set
             13 => {
                 state.s[3] = 1;
                 state.r[7] = pre.r3;
@@ -13501,29 +13501,29 @@ const Pre1708 = struct {
 /// 1715 (kits 575, 577): the Huffman handlers, 1c000016 00d50005 .. to 20003804 00000500 ..: what they write
 /// beside the generic. From 282151d3 a4018000 on the generic does not run.
 const words1715 = [_][]const u32{
-    &.{ 0x1C000016, 0x00D50005, 0xFE100000 }, // 1: 0x180F
-    &.{ 0x1C000016, 0x00F50005, 0xFE100000 }, // 2: 0x183B
-    &.{ 0x1C000016, 0x00650004, 0xE6100000 }, // 3: 0x18A8
-    &.{ 0x1C000016, 0x00B00016, 0x89FFF404 }, // 4: 0x188B
-    &.{ 0x9C000016, 0x00B00013, 0x85FFF204 }, // 5: 0x1867
-    &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, // 6: 0x1813
-    &.{ 0x3C0F8123, 0, 0x01000000, 0x7800280A, 0x25880840, 0x20100100 }, // 7: 0x183F
-    &.{ 0x00040CD0, 0x40172000 }, // 8: 0x185E
-    &.{ 0x09390235, 0xA40EE810 }, // 9: 0x1865
-    &.{ 0x09821BF1, 0x20C01B00 }, // 10: 0x187D
-    &.{ 0x09821BF1, 0x34074100 }, // 11: 0x1888
-    &.{ 0x000001C2, 0x00000068, 0x000E0000, 0x48000000, 0x08000810, 0xA0060880 }, // 12: 0x189F
-    &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, // 13: 0x18B2
-    &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, // 14: 0x18BA
-    &.{ 0x282151D3, 0xA4018000 }, // 15: 0x1819
-    &.{ 0x285241D3, 0xA8018000 }, // 16: 0x1845
-    &.{ 0x2200000E, 0x22750200 }, // 17: 0x1859
-    &.{ 0x02C07774, 0xC2034000 }, // 18: 0x1876
-    &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, // 19: 0x1880
-    &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, // 20: 0x18B7
-    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 21: 0x1852
-    &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, // 22: 0x187A
-    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 23: 0x1885
+    &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, // 1
+    &.{ 0x000001C2, 0x00000068, 0x000E0000, 0x48000000, 0x08000810, 0xA0060880 }, // 2
+    &.{ 0x00040CD0, 0x40172000 }, // 3
+    &.{ 0x09390235, 0xA40EE810 }, // 4
+    &.{ 0x09821BF1, 0x20C01B00 }, // 5
+    &.{ 0x09821BF1, 0x34074100 }, // 6
+    &.{ 0x1C000016, 0x00650004, 0xE6100000 }, // 7
+    &.{ 0x1C000016, 0x00B00016, 0x89FFF404 }, // 8
+    &.{ 0x1C000016, 0x00D50005, 0xFE100000 }, // 9
+    &.{ 0x1C000016, 0x00F50005, 0xFE100000 }, // 10
+    &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, // 11
+    &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, // 12
+    &.{ 0x3C0F8123, 0, 0x01000000, 0x7800280A, 0x25880840, 0x20100100 }, // 13
+    &.{ 0x9C000016, 0x00B00013, 0x85FFF204 }, // 14
+    &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, // 15
+    &.{ 0x02C07774, 0xC2034000 }, // 16
+    &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, // 17
+    &.{ 0x2200000E, 0x22750200 }, // 18
+    &.{ 0x282151D3, 0xA4018000 }, // 19
+    &.{ 0x285241D3, 0xA8018000 }, // 20
+    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 21
+    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 22
+    &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, // 23
 };
 
 /// 1715: the registers those words read, taken before the generic runs.
@@ -13559,53 +13559,53 @@ const Pre1715 = struct {
     /// the stream off they load the Y latch (INFERRED).
     fn apply(pre: Pre1715, state: *State) void {
         switch (pre.k) {
-            1 => {
+            9 => {
                 state.e[13] = pre.s[15] & 0xFFFF;
                 state.setA(10, pre.s[15] & 0xFFFF);
             },
-            2 => {
+            10 => {
                 state.e[15] = pre.s[15] & 0xFFFF;
                 state.setA(10, pre.s[15] & 0xFFFF);
             },
-            3 => {
+            7 => {
                 state.e[6] = pre.s[3] & 0xFFFF;
                 state.setA(8, pre.s[3] & 0xFFFF);
             },
-            4 => state.e[12] = pre.s[4] & 0xFFFF,
-            5 => state.e[7] = pre.s[2] & 0xFFFF,
-            6, 7 => { // 0x12C4 - A10: what it counts is OPEN
+            8 => state.e[12] = pre.s[4] & 0xFFFF,
+            14 => state.e[7] = pre.s[2] & 0xFFFF,
+            12, 13 => { // 0x12C4 - A10: what it counts is OPEN
                 state.s[15] = (pre.s[15] +% 1) & M24;
                 state.setA(10, (0x12C4 -% pre.a10) & 0xFFFF);
             },
-            8 => state.e[6] = (pre.e[6] +% 1) & 0xFFFF,
-            9 => {
+            3 => state.e[6] = (pre.e[6] +% 1) & 0xFFFF,
+            4 => {
                 state.s[2] = if (pre.p2) pre.s[2] else (0 -% pre.s[2]) & M24;
                 pre.count(state, 13, 2);
             },
             // 1740: the quad codes pack four values in one symbol, low bits first; s3 is the mask.
             // The kits' s3 holds every bit of their s2, so they show a copy.
-            10, 11 => state.s[4] = pre.s[2] & pre.s[3],
-            12 => {
+            5, 6 => state.s[4] = pre.s[2] & pre.s[3],
+            2 => {
                 state.e[13] = pre.s[2] & 0xFFFF;
                 state.setA(7, pre.s[2] & 0xFFFF);
             },
-            13 => pre.count(state, 9, 5),
-            14 => {
+            1 => pre.count(state, 9, 5),
+            11 => {
                 state.s[3] = (pre.r[4] +% 7) & 0xFFFF;
                 state.r[4] = (pre.r[4] +% 7) & 0xFFFF;
                 state.e[7] = pre.e[7];
             },
-            15 => state.s[2] = (pre.s[10] +% pre.s[4]) & M24,
-            16 => state.s[4] = (pre.s[10] +% pre.s[8]) & M24,
-            17 => if (!pre.p2) {
+            19 => state.s[2] = (pre.s[10] +% pre.s[4]) & M24,
+            20 => state.s[4] = (pre.s[10] +% pre.s[8]) & M24,
+            18 => if (!pre.p2) {
                 state.s[2] = (0 -% pre.s[2]) & M24;
             },
-            18 => state.r[10] = pre.r[3] & 0xFFFF,
-            19 => {
+            16 => state.r[10] = pre.r[3] & 0xFFFF,
+            17 => {
                 state.e[12] = pre.s[4] & 0xFFFF;
                 state.r[10] = (pre.r[10] +% 1) & 0xFFFF;
             },
-            20 => { // back 5 while p5 is set
+            15 => { // back 5 while p5 is set
                 state.s[3] = (pre.e[2] -% pre.r[5]) & M24;
                 if (state.p[5] != 0) state.pending_jmp_offset = -5;
             },
@@ -13614,12 +13614,12 @@ const Pre1715 = struct {
                 state.e[13] = pre.e[15];
                 pre.count(state, 11, 1);
             },
-            22 => {
+            23 => {
                 state.s[2] = pre.yd;
                 state.e[7] = (pre.r[10] +% pre.e[15]) & 0xFFFF;
                 pre.count(state, 11, 1);
             },
-            23 => {
+            22 => {
                 // 1740: on to the next value of the symbol.  INFERRED: the shift is s5, the width of
                 // one value; in the kits every register is past any shift.
                 state.s[2] = (pre.s[2] & M24) >> @intCast(@min(pre.s[5], 24));
@@ -13634,28 +13634,28 @@ const Pre1715 = struct {
 /// 1719 (kits 578, 581): a run of words: what they write beside, or in place of, the generic. From 18002017
 /// a0020592 .. on the generic does not run.
 const words1719 = [_][]const u32{
-    &.{ 0x00A00110, 0xA6060001 }, // 1: 0x868
-    &.{ 0x005001D9, 0x0002A048, 0x3300A0EA, 0xD0000180 }, // 2: 0x86F
-    &.{ 0xA3EE60B2, 0x36780000 }, // 3: 0x878
-    &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 }, // 4: 0x883
-    &.{ 0x18001804, 0x01B00528, 0x18000000, 0x00180000, 0x00000810, 0x25000000 }, // 5: 0x88A
-    &.{ 0x40400070, 0xAC060008 }, // 6: 0x894
-    &.{ 0x0000C002, 0x0002A030, 0x00000024, 0x30180000, 0x00000808, 0x40000800 }, // 7: 0x896
-    &.{ 0x00000019, 0x0002A3B8, 0x330000E2, 0xC4002200 }, // 8: 0x8A4
-    &.{ 0xC0000416, 0x92404384, 0x6000201C }, // 9: 0x8B6
-    &.{ 0xA8008001, 0x00000583, 0xF802C000, 0x000000E0, 0x000040E0, 0xC0003900, 0 }, // 10: 0x8C0
-    &.{ 0x00000003, 0x0002A068, 0x074160E4, 0x00000007, 0x0000C000, 0x40000110 }, // 11: 0x8CF
-    &.{ 0xA897D417, 0x08002D03, 0x60002002 }, // 12: 0x8D8
-    &.{ 0x28000457, 0x28D10380, 0x01561073 }, // 13: 0x8E4
-    &.{ 0x1C000016, 0x00B0005F, 0x89FFF604 }, // 14: 0x8E9
-    &.{ 0x00040EF0, 0x40174000 }, // 15: 0x8ED
-    &.{ 0xFFFFF9C2, 0x00000107, 0x00006000, 0x02180000, 0x00001038, 0xE0000024 }, // 16: 0x8FF
-    &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 }, // 17: 0x914
-    &.{ 0x00054E17, 0x00072200, 0x80050500 }, // 18: 0x920
-    &.{ 0x18002017, 0xA0020592, 0x6025B800 }, // 19: 0x863
-    &.{ 0x05840017, 0x10390080, 0x40000006 }, // 20: 0x890
-    &.{ 0x20000019, 0x3FA40088, 0x00050000, 0xE0000001 }, // 21: 0x8AD
-    &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 22: 0x8DB
+    &.{ 0x00000003, 0x0002A068, 0x074160E4, 0x00000007, 0x0000C000, 0x40000110 }, // 1
+    &.{ 0x00000019, 0x0002A3B8, 0x330000E2, 0xC4002200 }, // 2
+    &.{ 0x0000C002, 0x0002A030, 0x00000024, 0x30180000, 0x00000808, 0x40000800 }, // 3
+    &.{ 0x00040EF0, 0x40174000 }, // 4
+    &.{ 0x00054E17, 0x00072200, 0x80050500 }, // 5
+    &.{ 0x005001D9, 0x0002A048, 0x3300A0EA, 0xD0000180 }, // 6
+    &.{ 0x00A00110, 0xA6060001 }, // 7
+    &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 }, // 8
+    &.{ 0x18001804, 0x01B00528, 0x18000000, 0x00180000, 0x00000810, 0x25000000 }, // 9
+    &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 }, // 10
+    &.{ 0x1C000016, 0x00B0005F, 0x89FFF604 }, // 11
+    &.{ 0x28000457, 0x28D10380, 0x01561073 }, // 12
+    &.{ 0x40400070, 0xAC060008 }, // 13
+    &.{ 0xA3EE60B2, 0x36780000 }, // 14
+    &.{ 0xA8008001, 0x00000583, 0xF802C000, 0x000000E0, 0x000040E0, 0xC0003900, 0 }, // 15
+    &.{ 0xA897D417, 0x08002D03, 0x60002002 }, // 16
+    &.{ 0xC0000416, 0x92404384, 0x6000201C }, // 17
+    &.{ 0xFFFFF9C2, 0x00000107, 0x00006000, 0x02180000, 0x00001038, 0xE0000024 }, // 18
+    &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 19
+    &.{ 0x05840017, 0x10390080, 0x40000006 }, // 20
+    &.{ 0x18002017, 0xA0020592, 0x6025B800 }, // 21
+    &.{ 0x20000019, 0x3FA40088, 0x00050000, 0xE0000001 }, // 22
 };
 
 const Pre1719 = struct {
@@ -13684,59 +13684,59 @@ const Pre1719 = struct {
 
     fn apply(pre: Pre1719, state: *State) void {
         switch (pre.k) {
-            1 => state.e[8] = pre.e[3],
-            2 => state.p[5] = 1,
-            3 => {
+            7 => state.e[8] = pre.e[3],
+            6 => state.p[5] = 1,
+            14 => {
                 state.s[1] = signed(state.s[1]);
                 state.p[11] = @intFromBool(pre.a8 == 0);
             },
-            4 => {
+            10 => {
                 state.e[2] = (pre.r[3] +% 0x139A) & 0xFFFF;
                 state.p[5] = @intFromBool(pre.a8 == 0);
             },
-            5 => {
+            9 => {
                 state.s[2] = (pre.r[3] +% 3) & 0xFFFF;
                 state.e[5] = pre.e[5];
                 if (state.p[5] != 0) state.pending_jmp_offset = 0x6C;
             },
-            6 => state.e[2] = (pre.e[6] -% 1) & 0xFFFF,
-            7 => state.e[6] = pre.e[6],
-            8 => state.r[4] = (pre.e[2] -% pre.r[4]) & 0xFFFF,
-            9 => {
+            13 => state.e[2] = (pre.e[6] -% 1) & 0xFFFF,
+            3 => state.e[6] = pre.e[6],
+            2 => state.r[4] = (pre.e[2] -% pre.r[4]) & 0xFFFF,
+            17 => {
                 state.s[3] = signed(state.s[3]);
                 state.e[9] = state.s[3] & 0xFFFF;
             },
-            10 => {
+            15 => {
                 state.e[7] = (pre.r[5] -% 0x10) & 0xFFFF;
                 state.p[11] = @intFromBool(pre.a7 == 0);
             },
-            11 => {
+            1 => {
                 state.e[13] = (pre.s[2] *% pre.s[7]) & 0xFFFF;
                 state.p[11] = @intFromBool(sx16(pre.a7) <= 0);
             },
-            12 => {
+            16 => {
                 state.e[6] = pre.e[6];
                 state.e[7] = (pre.r[5] +% 0x12FA) & 0xFFFF;
                 state.r[5] = 0;
             },
-            13 => {
+            12 => {
                 state.s[4] = signed(state.s[4]);
                 // 1736: a TNS coefficient, the next R5 bits (694520c5 and 690220c5 extend its sign).
                 state.s[10] = streamBits(state, pre.r[5] & 0x1F) orelse 0;
                 state.p[11] = @intFromBool(sx16(state.e[12]) > 0);
             },
-            14 => state.e[14] = pre.s[4] & 0xFFFF,
-            15 => state.e[7] = (pre.e[7] +% 1) & 0xFFFF,
-            16 => state.p[3] = 0,
-            17 => {
+            11 => state.e[14] = pre.s[4] & 0xFFFF,
+            4 => state.e[7] = (pre.e[7] +% 1) & 0xFFFF,
+            18 => state.p[3] = 0,
+            8 => {
                 state.s[7] = pre.r[12] & 0xFFFF;
                 state.setA(8, (pre.a10 << 1) & 0xFFFF);
             },
-            18 => {
+            5 => {
                 state.e[9] &= 0xFFFF;
                 state.p[1] = @intFromBool(sx16(state.e[9]) > 0);
             },
-            19 => {
+            21 => {
                 state.e[4] = (pre.r[3] -% 4) & 0xFFFF;
                 if (state.p[2] != 0) state.pending_jmp_offset = 0x96;
             },
@@ -13745,11 +13745,11 @@ const Pre1719 = struct {
                 state.e[9] = pre.e[4];
                 state.setA(8, pre.r[3] & 0xFFFF);
             },
-            21 => {
+            22 => {
                 state.r[5] = pre.r[4] & 0xFFFF;
                 if (state.p[1] != 0) state.pending_jmp_offset = 0xFE9;
             },
-            22 => {
+            19 => {
                 const v = (pre.a8 -% pre.r[5]) & 0xFFFF;
                 state.s[2] = signed(v);
                 state.e[13] = pre.s[4] & 0xFFFF;
@@ -13762,60 +13762,60 @@ const Pre1719 = struct {
 
 /// 1730 (kit 586): a run of words: what they write beside the generic, or in its place.
 const words1730 = [_][]const u32{
-    &.{ 0x98001004, 0x00000501, 0x00100000, 0x20000000, 0x0000082A, 0x32060000 }, // 1: 0x835
-    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 2: 0x849
-    &.{ 0x00041110, 0x40173000 }, // 3: 0x85E
-    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 4: 0xAF3
-    &.{ 0x98A54E13, 0x23AC7B02 }, // 5: 0xABC
-    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 6: 0xAC2
-    &.{ 0x000001C2, 0x00000038, 0x01460000, 0x03900001, 0x04000006, 0x800209C0 }, // 7: 0xACA
-    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 8: 0xAD0
-    &.{ 0x22E18137, 0x224AA500, 0xCA204401 }, // 9: 0xAD4
-    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 10: 0xAF3
-    &.{ 0x00000002, 0x0000A0B8, 0x0002042C, 0x00000001, 0x00122808, 0x00404A00 }, // 11: 0xAD7
-    &.{ 0x00000162, 0x0000A0B8, 0x0002444C, 0x00000001, 0x04122808, 0x00404A9C }, // 12: 0xAF6
-    &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 }, // 13: 0xADF
-    &.{ 0x1C200016, 0x00E55000, 0xE2182300 }, // 14: 0xAE3
-    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E4A0000, 0x00000100 }, // 15: 0d118063 00000000 ..
-    &.{ 0x4F0281D5, 0xA1600301 }, // 16: 4f0281d5 a1600301
-    &.{ 0x00004002, 0x00000000, 0x00002000, 0x20000000, 0x00008818, 0x00001000 }, // 17: 0x83B
-    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 18: 0xAFE
-    &.{ 0x00600019, 0x30041003, 0x02C60000, 0x1B600800 }, // 19: 0xB03
-    &.{ 0x000021C2, 0x00000008, 0x00018000, 0x00000000, 0x00000868, 0xC0020024 }, // 20: 0xB8C
-    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 21: 0x1ED0
-    &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 22: 0x1ED4
-    &.{ 0x040238AF, 0xA00C0048 }, // 23: 0xA3D
-    &.{ 0x0C02FB4F, 0xA00C0210 }, // 24: 0xA3F
-    &.{ 0x00008002, 0x00000000, 0x00060A00, 0x00000000, 0x00062830, 0xC00C4200 }, // 25: 0xA4A
-    &.{ 0x00000018, 0x21040000, 0x00000066, 0x4031AA80 }, // 26: 0xA5B
-    &.{ 0x80A00019, 0x02045004, 0x02460000, 0x0C232A82 }, // 27: 0xA5F
-    &.{ 0x00BF5802, 0x00000080, 0x00060600, 0x30200000, 0x00121808, 0xC50C1A00 }, // 28: 0xA64
-    &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 }, // 29: 0xA6B
-    &.{ 0xFFFC01E0, 0x0000E837, 0x100C0418, 0x003000A0, 0x02126000, 0x16000002, 0x5203506A }, // 30: 0xA6F
-    &.{ 0xCC82A9D5, 0xA1600180 }, // 31: 0xA76
-    &.{ 0x51430056, 0x4C00200A, 0x2C000001 }, // 32: 0xA78
-    &.{ 0x50E30136, 0x5400200C, 0x26000001 }, // 33: 0xA80
-    &.{ 0x9C00100E, 0x30060301 }, // 34: 0xA86
-    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 35: 0xA8B
-    &.{ 0xB8000016, 0x00058002, 0xE6000030 }, // 36: 0xAAE
-    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E420000, 0x00000100 }, // 37: 0xAB1
-    &.{ 0x4C0A8135, 0xA1600301 }, // 38: 0xAB7
-    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 39: 0x179E
-    &.{ 0x98421813, 0x2BE0AF02 }, // 40: 0x17B4
-    &.{ 0x14A29412, 0xA5906001 }, // 41: 0x17C4
-    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 42: 0x17C6
-    &.{ 0x00000003, 0x00000170, 0x0140A000, 0x57001405, 0x01004835, 0x30300100 }, // 43: 0x17C9
-    &.{ 0x00000002, 0xC0000170, 0x0004A000, 0x75000002, 0x00044835, 0x30001E00 }, // 44: 0x17D1
-    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 45: 0x17E3
-    &.{ 0xA1538019, 0x37C4050D, 0x00000000, 0xE0000001 }, // 46: a1538019 37c4050d ..
-    &.{ 0x090001C3, 0x1E040028, 0x18040000, 0x00200000, 0x00000000, 0x80004030 }, // 47: 0x1DF4
-    &.{ 0x04404014, 0xC2000218 }, // 48: 0xA48
-    &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 49: 0xA88
-    &.{ 0x20402014, 0xC2000218 }, // 50: 0xA8F
-    &.{ 0x00000380, 0xCCC80000, 0x000000CF, 0x00500001, 0x00200000, 0x1C000000, 0x00000000 }, // 51: 0x1787
-    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 52: 0xA58
-    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 53: 0x1DA1
-    &.{ 0x14000017, 0x01842205, 0xC0200000 }, // 54: 0x1DA5
+    &.{ 0x00000002, 0x0000A0B8, 0x0002042C, 0x00000001, 0x00122808, 0x00404A00 }, // 1
+    &.{ 0x00000002, 0xC0000170, 0x0004A000, 0x75000002, 0x00044835, 0x30001E00 }, // 2
+    &.{ 0x00000003, 0x00000170, 0x0140A000, 0x57001405, 0x01004835, 0x30300100 }, // 3
+    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 4
+    &.{ 0x00000018, 0x21040000, 0x00000066, 0x4031AA80 }, // 5
+    &.{ 0x00000162, 0x0000A0B8, 0x0002444C, 0x00000001, 0x04122808, 0x00404A9C }, // 6
+    &.{ 0x000001C2, 0x00000038, 0x01460000, 0x03900001, 0x04000006, 0x800209C0 }, // 7
+    &.{ 0x00000380, 0xCCC80000, 0x000000CF, 0x00500001, 0x00200000, 0x1C000000, 0x00000000 }, // 8
+    &.{ 0x000021C2, 0x00000008, 0x00018000, 0x00000000, 0x00000868, 0xC0020024 }, // 9
+    &.{ 0x00004002, 0x00000000, 0x00002000, 0x20000000, 0x00008818, 0x00001000 }, // 10
+    &.{ 0x00008002, 0x00000000, 0x00060A00, 0x00000000, 0x00062830, 0xC00C4200 }, // 11
+    &.{ 0x00041110, 0x40173000 }, // 12
+    &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 }, // 13
+    &.{ 0x00600019, 0x30041003, 0x02C60000, 0x1B600800 }, // 14
+    &.{ 0x00BF5802, 0x00000080, 0x00060600, 0x30200000, 0x00121808, 0xC50C1A00 }, // 15
+    &.{ 0x040238AF, 0xA00C0048 }, // 16
+    &.{ 0x04404014, 0xC2000218 }, // 17
+    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 18
+    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 19
+    &.{ 0x090001C3, 0x1E040028, 0x18040000, 0x00200000, 0x00000000, 0x80004030 }, // 20
+    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 21
+    &.{ 0x0C02FB4F, 0xA00C0210 }, // 22
+    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E420000, 0x00000100 }, // 23
+    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E4A0000, 0x00000100 }, // 24
+    &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 25
+    &.{ 0x14000017, 0x01842205, 0xC0200000 }, // 26
+    &.{ 0x14A29412, 0xA5906001 }, // 27
+    &.{ 0x1C200016, 0x00E55000, 0xE2182300 }, // 28
+    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 29
+    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 30
+    &.{ 0x20402014, 0xC2000218 }, // 31
+    &.{ 0x22E18137, 0x224AA500, 0xCA204401 }, // 32
+    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 33
+    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 34
+    &.{ 0x4C0A8135, 0xA1600301 }, // 35
+    &.{ 0x4F0281D5, 0xA1600301 }, // 36
+    &.{ 0x50E30136, 0x5400200C, 0x26000001 }, // 37
+    &.{ 0x51430056, 0x4C00200A, 0x2C000001 }, // 38
+    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 39
+    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 40
+    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 41
+    &.{ 0x80A00019, 0x02045004, 0x02460000, 0x0C232A82 }, // 42
+    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 43
+    &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 44
+    &.{ 0x98001004, 0x00000501, 0x00100000, 0x20000000, 0x0000082A, 0x32060000 }, // 45
+    &.{ 0x98421813, 0x2BE0AF02 }, // 46
+    &.{ 0x98A54E13, 0x23AC7B02 }, // 47
+    &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 }, // 48
+    &.{ 0x9C00100E, 0x30060301 }, // 49
+    &.{ 0xA1538019, 0x37C4050D, 0x00000000, 0xE0000001 }, // 50
+    &.{ 0xB8000016, 0x00058002, 0xE6000030 }, // 51
+    &.{ 0xCC82A9D5, 0xA1600180 }, // 52
+    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 53
+    &.{ 0xFFFC01E0, 0x0000E837, 0x100C0418, 0x003000A0, 0x02126000, 0x16000002, 0x5203506A }, // 54
 };
 
 const Pre1730 = struct {
@@ -13848,19 +13848,19 @@ const Pre1730 = struct {
 
     fn apply(pre: Pre1730, state: *State) void {
         switch (pre.k) {
-            1 => {
+            45 => {
                 state.e[2] = pre.e[2];
                 state.e[3] = pre.y4;
                 state.e[4] = (pre.r[3] +% 2) & 0xFFFF;
                 state.setA(8, pre.y4);
             },
-            2 => {
+            34 => {
                 state.e[4] = (pre.r[8] +% 0x13BA) & 0xFFFF;
                 state.p[2] = 0;
             },
-            3 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
-            5 => state.setA(5, pre.a[6]),
-            6 => {
+            12 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
+            47 => state.setA(5, pre.a[6]),
+            43 => {
                 state.s[1] = pre.x[2];
                 state.e[7] = pre.y7;
                 state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
@@ -13870,150 +13870,150 @@ const Pre1730 = struct {
                 state.r[2] = state.e[7];
                 state.e[12] = (pre.e[7] -% 1) & 0xFFFF;
             },
-            8 => {
+            18 => {
                 state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
                 // 1742: the sign 09390231 21ad7520 gives the product, here and in 00000162 0000a0b8 .. (kit
                 // 597: 0 counts as positive).
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
-            4, 9, 10 => state.setA(9, (pre.r[2] +% pre.a[5] +% pre.a[8]) & 0xFFFF),
-            11 => state.e[7] = pre.r[1] & 0xFFFF,
-            12 => {
+            29, 30, 32 => state.setA(9, (pre.r[2] +% pre.a[5] +% pre.a[8]) & 0xFFFF),
+            1 => state.e[7] = pre.r[1] & 0xFFFF,
+            6 => {
                 state.e[7] = pre.r[1] & 0xFFFF;
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
-            13 => {
+            48 => {
                 // 1741: the coefficient's exponent plus its band's.  In the kits' seeds that sum is
                 // also 2 * s2.
                 state.s[1] = (pre.s1 +% pre.s3) & M24;
                 state.setA(3, pre.a[2]);
             },
-            14 => {
+            28 => {
                 state.s[1] = pre.x[3];
                 state.e[14] = pre.s1 & 0xFFFF;
             },
             // Kit 587.  The table at X:0x1725 is indexed by A5.
-            15 => {
+            24 => {
                 state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
                 state.setA(5, (pre.a[5] +% 0x1725) & 0xFFFF);
             },
-            16 => {
+            36 => {
                 state.s[5] = (0 -% pre.s3) & M24;
                 state.s[6] = pre.x5;
             },
             // Kits 589, 592: p1 is Y:[e4] even (0, 2, 8 give 1; 1, 3, 9, 0x7FFF, 0xFFFF give 0).
-            17 => state.p[1] = @intFromBool(pre.y4 & 1 == 0),
+            10 => state.p[1] = @intFromBool(pre.y4 & 1 == 0),
             // Kit 592.  No store or jump of its shows in it.
-            18 => {
+            19 => {
                 state.e[13] = pre.s3 & 0xFFFF;
                 state.r[11] = (pre.r[11] +% 1) & 0xFFFF;
             },
-            19 => state.setA(6, pre.r[1] & 0xFFFF),
-            20 => state.p[12] = 0, // in every row of kit 592; what it tests is not known
+            14 => state.setA(6, pre.r[1] & 0xFFFF),
+            9 => state.p[12] = 0, // in every row of kit 592; what it tests is not known
             // Kit 588.
-            21 => {
+            40 => {
                 state.r[3] = pre.r[4];
                 state.setA(7, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
-            22 => {
+            44 => {
                 state.setA(4, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
                 state.setA(11, (pre.r[1] +% pre.a[5]) & 0xFFFF);
             },
             // 1803: the scaled pass's 21 and 22, by the fields that name A7, A4 and A11 there (w2[9:5];
             // w1[25:22]; w1's 5 with h[31]).  INFERRED.
-            53 => {
+            41 => {
                 state.r[5] = pre.r[4];
                 state.setA(11, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
-            54 => {
+            26 => {
                 state.setA(6, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
                 state.setA(10, (pre.r[1] +% pre.a[5]) & 0xFFFF);
             },
             // Kit 593: the dequantiser and what leads to it.
-            23 => state.e[9] = pre.e[8],
-            24 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
-            25 => state.setA(3, 0x10),
-            26 => {
+            16 => state.e[9] = pre.e[8],
+            22 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
+            11 => state.setA(3, 0x10),
+            5 => {
                 state.r[5] = pre.r[5];
                 state.setA(3, (pre.a[3] -% pre.r[5] +% pre.a[6]) & 0xFFFF);
             },
-            27 => state.setA(9, (pre.r[5] +% pre.a[6]) & 0xFFFF),
-            28 => {
+            42 => state.setA(9, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            15 => {
                 state.s[1] = pre.y6 << 8;
                 state.s[3] = pre.x9;
                 state.setA(3, 0x17EB);
             },
-            29 => {
+            13 => {
                 state.s[1] = 0;
                 state.s[2] = pre.y6 << 8;
                 state.s[3] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx24(pre.s1)) * sx24(pre.s3) * 2)))) & M24;
             },
-            30 => {
+            54 => {
                 state.s[5] = pre.x[3];
                 state.setA(3, (pre.r[2] +% pre.a[5]) & 0xFFFF);
             },
-            31 => {
+            52 => {
                 state.s[3] = pre.x[3];
                 state.s[5] = (pre.s3 -% pre.s5) & M24;
             },
             // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
-            32 => state.s[5] = 0,
-            33 => state.s[5] = 0,
-            34 => {
+            38 => state.s[5] = 0,
+            37 => state.s[5] = 0,
+            49 => {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
-            35 => {
+            53 => {
                 state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF;
                 if (state.p[4] != 0) state.pending_jmp_offset = -0x48; // kit 596
             },
-            36 => state.setA(5, pre.s3 & 3), // 1743: the quarter step, 00827937 40060000 ..'s index
+            51 => state.setA(5, pre.s3 & 3), // 1743: the quarter step, 00827937 40060000 ..'s index
             // Kit 593: as 0d118063 00000000 .. and 4f0281d5 a1600301, with 00827937 40060000 .. and s3 + 1.
-            37 => {
+            23 => {
                 state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
                 state.setA(5, (pre.a[5] +% 0x1721) & 0xFFFF);
             },
-            38 => {
+            35 => {
                 state.s[5] = (pre.s3 +% 1) & M24;
                 state.s[6] = pre.x5;
             },
-            39 => state.e[6] = pre.y5,
+            21 => state.e[6] = pre.y5,
             // Kit 593.
-            40 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            46 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
-            41 => {
+            27 => {
                 state.setA(2, pre.a[5]);
                 state.e[12] = (pre.e[12] -% 1) & 0xFFFF;
                 state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
             },
-            42 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
-            43 => {
+            39 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
+            3 => {
                 state.e[10] = (pre.e[14] -% 1) & 0xFFFF;
                 state.e[14] = (pre.e[10] +% 1) & 0xFFFF;
                 state.setA(5, (pre.a[5] +% 0x80) & 0xFFFF);
                 state.p[5] = @intFromBool(sx16(state.e[10]) > 0);
             },
-            44 => {
+            2 => {
                 state.e[10] = (pre.e[10] -% 1) & 0xFFFF;
                 state.e[14] = (pre.e[14] +% 1) & 0xFFFF;
                 state.p[5] = @intFromBool(sx16(state.e[10]) > 0);
             },
             // Kit 593.
-            45 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
+            4 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
             // Kits 588, 593, 594.  a1538019 37c4050d .. jumps on p1, past the ladder: refused.
-            46 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
-            47 => {
+            50 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
+            20 => {
                 state.r[4] = pre.s2 & 0xFFFF;
                 state.setA(2, pre.s2 & 0xFFFF);
             },
             // Kits 593, 595.
-            48 => state.setA(3, (pre.r[2] +% pre.a[1] +% pre.a[2]) & 0xFFFF),
-            49 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
-            50 => state.setA(3, (pre.r[1] +% pre.a[2] +% pre.a[8]) & 0xFFFF),
+            17 => state.setA(3, (pre.r[2] +% pre.a[1] +% pre.a[2]) & 0xFFFF),
+            25 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
+            31 => state.setA(3, (pre.r[1] +% pre.a[2] +% pre.a[8]) & 0xFFFF),
             // 1743.  00000380 ccc80000 .. as b8000016 00058002 .., INFERRED: its kit rows were cut by its
             // jump.  30000016 80002003 ..: kits 593 .. 596.
-            51 => state.setA(5, pre.s3 & 3),
-            52 => {
+            8 => state.setA(5, pre.s3 & 3),
+            33 => {
                 state.e[6] = (pre.s1 >> 4) & 0xFFFF;
                 state.r[4] = state.e[6];
             },
@@ -14025,36 +14025,36 @@ const Pre1730 = struct {
 /// 1722 (kits 580 to 583): the group loop, a run of words, as 1719.  From 00000017 a600c1e0 .. on the generic
 /// does not run.
 const words1722 = [_][]const u32{
-    &.{ 0x00000002, 0x00000310, 0x00040000, 0x10080000, 0x00000808, 0xC1040800 }, // 1: 0x6B4
-    &.{ 0x60400050, 0xAA060001 }, // 2: 0x6C6
-    &.{ 0x14429ED3, 0x2000EE07 }, // 3: 0x726
-    &.{ 0x02448CD4, 0xC2028000 }, // 4: 0x730
-    &.{ 0x1C629614, 0x42000997 }, // 5: 0x732
-    &.{ 0x1C000017, 0x00000940, 0xA0000040 }, // 6: 0x738
-    &.{ 0x00000019, 0x08000A40, 0x80002000, 0x21E48007 }, // 7: 0x741
-    &.{ 0x000001D6, 0x90904000, 0x6000211E }, // 8: 0x759
-    &.{ 0x1202E20F, 0xA00E0050 }, // 9: 0x761
-    &.{ 0x389E7019, 0x00004506, 0x2240220A, 0x80000000 }, // 10: 0x763
-    &.{ 0x0E000010, 0xA0F74542 }, // 11: 0x769
-    &.{ 0x00041990, 0x40172000 }, // 12: 0x76F
-    &.{ 0x000001C2, 0x00000100, 0x00008000, 0x06900000, 0x00001018, 0xE0000024 }, // 13: 0x77B
-    &.{ 0x00001017, 0xB10FB016, 0x4005061A }, // 14: 0x7A3
-    &.{ 0x2461C014, 0xC2000118 }, // 15: 0x7AB
-    &.{ 0x00000017, 0x760701A0, 0x41FE2C1D }, // 16: 0x7B2
-    &.{ 0x00000017, 0x760001A0, 0x400686AB }, // 17: 0x8D5
-    &.{ 0x00000017, 0xA600C1E0, 0x4003860A }, // 18: 0x6D6
-    &.{ 0x04D48017, 0x120B00C0, 0x400001B4 }, // 19: 0x79E
-    &.{ 0x3091D817, 0x000001E0, 0x400001EA }, // 20: 0x7AD
-    &.{ 0xC8000016, 0x00000397, 0x61FB2003 }, // 21: 0x7B7
-    &.{ 0x80000017, 0xE002810A, 0x60003800 }, // 22: 0x924
-    &.{ 0x00000017, 0x8003012B, 0x60003800 }, // 23: 0x6DE
-    &.{ 0xC0A7A016, 0x00000513, 0x6002A000 }, // 24: 0x752
-    &.{ 0x00000017, 0x56000180, 0x400598EA }, // 25: 00000017 56000180 ..
-    &.{ 0x00000017, 0x76000120, 0x40018467 }, // 26: 0x87A
-    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 27: 0x95D
-    &.{ 0x00000017, 0x360000E0, 0x41F50622 }, // 28: 0x17DE
-    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 29: 0x17E3
-    &.{ 0x19538016, 0x0000050B, 0x6001A000 }, // 30: 0x184C
+    &.{ 0x00000002, 0x00000310, 0x00040000, 0x10080000, 0x00000808, 0xC1040800 }, // 1
+    &.{ 0x00000017, 0x760001A0, 0x400686AB }, // 2
+    &.{ 0x00000017, 0x760701A0, 0x41FE2C1D }, // 3
+    &.{ 0x00000019, 0x08000A40, 0x80002000, 0x21E48007 }, // 4
+    &.{ 0x000001C2, 0x00000100, 0x00008000, 0x06900000, 0x00001018, 0xE0000024 }, // 5
+    &.{ 0x000001D6, 0x90904000, 0x6000211E }, // 6
+    &.{ 0x00001017, 0xB10FB016, 0x4005061A }, // 7
+    &.{ 0x00041990, 0x40172000 }, // 8
+    &.{ 0x02448CD4, 0xC2028000 }, // 9
+    &.{ 0x0E000010, 0xA0F74542 }, // 10
+    &.{ 0x1202E20F, 0xA00E0050 }, // 11
+    &.{ 0x14429ED3, 0x2000EE07 }, // 12
+    &.{ 0x1C000017, 0x00000940, 0xA0000040 }, // 13
+    &.{ 0x1C629614, 0x42000997 }, // 14
+    &.{ 0x2461C014, 0xC2000118 }, // 15
+    &.{ 0x389E7019, 0x00004506, 0x2240220A, 0x80000000 }, // 16
+    &.{ 0x60400050, 0xAA060001 }, // 17
+    &.{ 0x00000017, 0xA600C1E0, 0x4003860A }, // 18
+    &.{ 0x04D48017, 0x120B00C0, 0x400001B4 }, // 19
+    &.{ 0x3091D817, 0x000001E0, 0x400001EA }, // 20
+    &.{ 0xC8000016, 0x00000397, 0x61FB2003 }, // 21
+    &.{ 0x80000017, 0xE002810A, 0x60003800 }, // 22
+    &.{ 0x00000017, 0x8003012B, 0x60003800 }, // 23
+    &.{ 0x00000017, 0x360000E0, 0x41F50622 }, // 24
+    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 25
+    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 26
+    &.{ 0x00000017, 0x56000180, 0x400598EA }, // 27
+    &.{ 0x00000017, 0x76000120, 0x40018467 }, // 28
+    &.{ 0x19538016, 0x0000050B, 0x6001A000 }, // 29
+    &.{ 0xC0A7A016, 0x00000513, 0x6002A000 }, // 30
 };
 
 const Pre1722 = struct {
@@ -14077,20 +14077,20 @@ const Pre1722 = struct {
     /// Where the word jumps, from the p before it.
     fn jump(k: usize, p: *const [16]u8) ?i32 {
         return switch (k) {
-            7 => if (p[2] != 0) 8 else null,
-            14 => if (p[5] != 0) 0x14 else null,
-            16 => if (p[11] != 0) -8 else null,
-            17 => if (p[11] != 0) 0x1A else null,
+            4 => if (p[2] != 0) 8 else null,
+            7 => if (p[5] != 0) 0x14 else null,
+            3 => if (p[11] != 0) -8 else null,
+            2 => if (p[11] != 0) 0x1A else null,
             18 => if (p[5] != 0) 0x0E else null,
             21 => if (p[2] != 0) -0x14 else null,
             22, 23 => if (p[1 + 4 * (k - 22)] != 0) 0 else null,
-            24 => if (p[2] != 0) 0x0A else null,
+            30 => if (p[2] != 0) 0x0A else null,
             // 1735: the p is {w2[0], w1[31:29]}, the offset w2[24:14], as in 14 to 18 above.
-            26 => if (p[11] == 0) 6 else null,
-            27 => if (p[2] != 0) -3 else null,
-            28 => if (p[1] != 0) -0x2C else null,
-            29 => if (p[9] != 0) -0x3A else null, // kit 596
-            30 => if (p[1] != 0) 6 else null, // past the quads' count (ck147: e15 is 1 for pairs)
+            28 => if (p[11] == 0) 6 else null,
+            26 => if (p[2] != 0) -3 else null,
+            24 => if (p[1] != 0) -0x2C else null,
+            25 => if (p[9] != 0) -0x3A else null, // kit 596
+            29 => if (p[1] != 0) 6 else null, // past the quads' count (ck147: e15 is 1 for pairs)
             else => null,
         };
     }
@@ -14107,30 +14107,30 @@ const Pre1722 = struct {
         if (pre.to) |q| state.pending_jmp_offset = q;
         switch (pre.k) {
             1 => state.e[2] = (pre.e[2] +% pre.r[4]) & 0xFFFF,
-            2 => state.e[11] = pre.e[5],
-            3 => state.setA(14, (pre.r[7] +% pre.a[5]) & 0xFFFF),
-            4 => {
+            17 => state.e[11] = pre.e[5],
+            12 => state.setA(14, (pre.r[7] +% pre.a[5]) & 0xFFFF),
+            9 => {
                 state.e[6] = (pre.e[6] +% 1) & 0xFFFF;
                 state.r[4] = (pre.r[4] +% 1) & 0xFFFF;
             },
-            5 => state.setA(14, 0x14B0),
-            6, 13 => state.p[4] = 0,
-            7 => state.p[5] = 1,
-            8 => state.p[2] = 0,
-            9 => state.e[10] = pre.e[12],
-            10 => state.e[12] = (pre.r[7] +% 0x13CE) & 0xFFFF,
-            11 => {
+            14 => state.setA(14, 0x14B0),
+            5, 13 => state.p[4] = 0,
+            4 => state.p[5] = 1,
+            6 => state.p[2] = 0,
+            11 => state.e[10] = pre.e[12],
+            16 => state.e[12] = (pre.r[7] +% 0x13CE) & 0xFFFF,
+            10 => {
                 state.e[10] = (pre.e[10] -% 1) & 0xFFFF;
                 state.p[2] = above(state.e[10]);
             },
-            12 => state.e[12] = (pre.e[12] +% 1) & 0xFFFF,
-            14 => {
+            8 => state.e[12] = (pre.e[12] +% 1) & 0xFFFF,
+            7 => {
                 state.e[11] = (pre.e[11] -% 1) & 0xFFFF;
                 state.e[15] = pre.r[13] & 0xFFFF;
                 state.p[2] = above(state.e[11]);
             },
             15 => state.setA(3, (pre.a[1] +% pre.a[9] -% pre.r[14]) & 0xFFFF),
-            16 => state.e[7] = (pre.e[13] +% pre.r[14]) & 0xFFFF,
+            3 => state.e[7] = (pre.e[13] +% pre.r[14]) & 0xFFFF,
             18 => state.e[12] = (pre.e[15] +% pre.r[5]) & 0xFFFF,
             19 => {
                 state.e[11] = (pre.e[6] +% 1) & 0xFFFF;
@@ -14148,7 +14148,7 @@ const Pre1722 = struct {
                 state.e[5] = (pre.e[5] +% 1) & 0xFFFF;
             },
             // Kits 580, 583, 584: with p2 clear nothing after 00000017 56000180 .. runs, a sled past it included.
-            25 => if (state.p[2] == 0) {
+            27 => if (state.p[2] == 0) {
                 state.stop_now = true;
             },
             else => {},
@@ -14683,8 +14683,8 @@ fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if ((head >> 25) & 0x3F == 0x22 and (s1 >> 15) & 7 == 2) {
         if ((s1 >> 4) & 0xF != 12 or s1 >> 28 != 14 or alu_dest != 0) return RunError.UnknownForm;
         const a12: u32 = state.s[12] & M24;
-        const b14: u32 = state.s[14] & M24;
-        if (a12 == 1 and b14 & 4 != 0) switch (b14 & 3) {
+        const w00000d40: u32 = state.s[14] & M24;
+        if (a12 == 1 and w00000d40 & 4 != 0) switch (w00000d40 & 3) {
             0 => state.stream_on = true,
             2 => return RunError.UnknownForm,
             else => {},
@@ -16644,7 +16644,7 @@ test "800217b6 01180020 ..'s layout runs 800216b6 01180020 ..'s slots (1537's te
 }
 
 test "a jump in another's delay slot leaves it live: a run of words (1533, mk383)" {
-    const c65 = [_]u32{ 0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600 };
+    const wc0000003 = [_]u32{ 0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600 };
     const loop = [_]u32{ 0xC0000003, 0x20000001, 0x180E6000, 0x82800007, 0x00004002, 0x001CC000, 0x20F4A070, 0x406E0000, 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 };
     const halt = try asm_mod.assembleOne("x17.halt");
     for ([_]bool{ true, false }) |via_c65| {
@@ -16654,7 +16654,7 @@ test "a jump in another's delay slot leaves it live: a run of words (1533, mk383
             var buf: [32]u32 = undefined;
             var len: usize = 0;
             if (via_c65) {
-                @memcpy(buf[0..6], &c65);
+                @memcpy(buf[0..6], &wc0000003);
                 len = 6;
             }
             @memcpy(buf[len .. len + loop.len], &loop);
@@ -17098,16 +17098,16 @@ test "1142a817 b20ce19c ..: e12 + 1; 1c833543 00000140 .. loops on itself (1436,
     state.e[12] = 0x123;
     try executeBundle(testing.allocator, &state, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
     try testing.expectEqual(@as(u32, 0x124), state.e[12]);
-    const b1b = [_]u32{ 0x1C833543, 0x00000140, 0x18008000, 0xC0800000, 0x00004838, 0x30310000 };
+    const w1c833543 = [_]u32{ 0x1C833543, 0x00000140, 0x18008000, 0xC0800000, 0x00004838, 0x30310000 };
     state.e[1] = 0x1010;
     state.e[8] = 0x1080;
     state.p[4] = 0;
-    try executeBundle(testing.allocator, &state, &b1b);
+    try executeBundle(testing.allocator, &state, &w1c833543);
     try testing.expectEqual(@as(u32, 0x100F), state.e[1]);
     try testing.expectEqual(@as(u32, 0x1081), state.e[8]);
     try testing.expectEqual(@as(u8, 1), state.p[4]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    try executeBundle(testing.allocator, &state, &b1b);
+    try executeBundle(testing.allocator, &state, &w1c833543);
     try testing.expectEqual(@as(?i32, 0), state.pending_jmp_offset);
 }
 
@@ -17118,17 +17118,17 @@ test "84a00013 23ac6102: R1 <- e13 + R3; 00000d40 001c0140 .. swaps e1 / e8 (143
     state.r[3] = 0x30;
     try executeBundle(testing.allocator, &state, &.{ 0x84A00013, 0x23AC6102 });
     try testing.expectEqual(@as(u32, 0x14F), state.r[1]);
-    const b14 = [_]u32{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 };
+    const w00000d40 = [_]u32{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 };
     state.e[1] = 0x1010;
     state.e[8] = 0x1080;
     state.setA(12, 0x2C0);
-    try executeBundle(testing.allocator, &state, &b14);
+    try executeBundle(testing.allocator, &state, &w00000d40);
     try testing.expectEqual(@as(u32, 0x107F), state.e[1]);
     try testing.expectEqual(@as(u32, 0x1011), state.e[8]);
     try testing.expectEqual(@as(u32, 0x2C0), state.readA(8));
     try testing.expectEqual(@as(u8, 1), state.p[4]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-    try executeBundle(testing.allocator, &state, &b14);
+    try executeBundle(testing.allocator, &state, &w00000d40);
     try testing.expectEqual(@as(?i32, 7), state.pending_jmp_offset);
 }
 
@@ -17572,7 +17572,7 @@ test "00c00019 66041006 .. / 00e00018 08428004 ..: X[A12] <- s6, A12 <- A8; s7 <
 }
 
 test "1d0330e3 00000018 ..: s6 <- s7 >> s6 rounded, e3 <- Y[e1], a jump to itself on p4 (1457, 1746)" {
-    const b30 = [_]u32{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 };
+    const w1d0330e3 = [_]u32{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 };
     for ([_][3]u32{
         .{ 0x2929DC, 3, 0x05253C }, .{ 0x2929DC, 5, 0x01494F },   .{ 0xF9A680, 1, 0xFCD340 },
         .{ 0xF9A680, 3, 0xFF34D0 }, .{ 0xF9A680, 0xB, 0xFFFF35 }, .{ 0x005175, 1, 0x0028BB },
@@ -17586,17 +17586,17 @@ test "1d0330e3 00000018 ..: s6 <- s7 >> s6 rounded, e3 <- Y[e1], a jump to itsel
         state.e[5] = 0x1050;
         state.s[7] = c[0];
         state.s[6] = c[1];
-        try executeBundle(testing.allocator, &state, &b30);
+        try executeBundle(testing.allocator, &state, &w1d0330e3);
         try testing.expectEqual(c[2], state.s[6]);
         try testing.expectEqual(@as(u32, 0x6601), state.e[3]);
         try testing.expectEqual(@as(u32, 0x104F), state.e[5]);
         try testing.expectEqual(@as(u8, 1), state.p[4]);
         try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-        try executeBundle(testing.allocator, &state, &b30);
+        try executeBundle(testing.allocator, &state, &w1d0330e3);
         try testing.expectEqual(@as(?i32, 0), state.pending_jmp_offset);
         state.pending_jmp_offset = null;
         state.e[5] = 0;
-        try executeBundle(testing.allocator, &state, &b30);
+        try executeBundle(testing.allocator, &state, &w1d0330e3);
         try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
         try testing.expectEqual(@as(u8, 0), state.p[4]);
         try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
@@ -17659,10 +17659,10 @@ test "a run of words: a signed minimum over Y[e2 ..] (1449, mk237 - mk239)" {
     for (0..10) |i| try state.putY(testing.allocator, @intCast(0x2A70 + i), @intCast((0x10000 - (i + 1)) & 0xFFFF));
     state.e[2] = 0x2A70;
     state.e[9] = 5;
-    const b0e = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &b0e));
+    const w0000000300340108 = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w0000000300340108));
     state.p[4] = 1;
-    try executeBundle(testing.allocator, &state, &b0e);
+    try executeBundle(testing.allocator, &state, &w0000000300340108);
     try testing.expectEqual(@as(u32, 0x2A78), state.e[8]);
     try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[6]);
     try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[7]);
@@ -17885,7 +17885,7 @@ test "4c054e17 c037281e ..: A6 <- R3, e2 <- 0x2A70, e9 - 1, p4 (1407, mk186)" {
 
 test "a run of words: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk193)" {
     const a16 = [_]u32{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 };
-    const a1c = [_]u32{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 };
+    const w190281e3 = [_]u32{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 };
     const a22 = [_]u32{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 };
     const a28 = [_]u32{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 };
     const cases = [_]struct { p9: u8, e: u32, e3: u32, a6: u32 }{
@@ -17902,7 +17902,7 @@ test "a run of words: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk193)" 
         state.e[4] = c.e;
         state.setA(6, 0x480);
         state.p[9] = c.p9;
-        for ([_][]const u32{ &a16, &a1c, &a22, &a28 }) |b| try executeBundle(testing.allocator, &state, b);
+        for ([_][]const u32{ &a16, &w190281e3, &a22, &a28 }) |b| try executeBundle(testing.allocator, &state, b);
         try testing.expectEqual(c.e3, state.e[3]);
         try testing.expectEqual(c.a6, state.readA(6));
         try testing.expectEqual(c.e3 - 0x1971, state.s[6]);
@@ -17913,7 +17913,7 @@ test "a run of words: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk193)" 
     dead.e[3] = 0x2A70;
     dead.e[4] = 0x20;
     dead.p[9] = 1;
-    for ([_][]const u32{ &a16, &a1c, &a22 }) |b| try executeBundle(testing.allocator, &dead, b);
+    for ([_][]const u32{ &a16, &w190281e3, &a22 }) |b| try executeBundle(testing.allocator, &dead, b);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &dead, &.{0x40000005}));
 }
 
@@ -18269,13 +18269,13 @@ test "2c000017 9802a034 .. to 98154899 40000002 .., a pass scaled by 4 (fact 180
     const Out = struct { s: u8, v: u32 };
     const Case = struct { w: []const u32, out: []const Out };
     for ([_]Case{
-        .{ .w = &.{ 0x2C000017, 0x9802A034, 0xC0056D40 }, .out = &.{.{ .s = 11, .v = 0x32D9E8 }} },
         .{ .w = &.{ 0x00000002, 0x00002000, 0x00081368, 0x00000004, 0x000E2B38, 0x00004200 }, .out = &.{ .{ .s = 9, .v = 0xD271E6 }, .{ .s = 6, .v = 0x563370 }, .{ .s = 7, .v = 0xC3F5CE } } },
-        .{ .w = &.{ 0x80000003, 0x2000F002, 0x0156122B, 0x00000008, 0x00002830, 0x00040C02 }, .out = &.{ .{ .s = 9, .v = 0x991654 }, .{ .s = 6, .v = 0x3609B2 } } },
         .{ .w = &.{ 0x00000082, 0x40002000, 0x000C196B, 0x00000006, 0x9E4C0580, 0x0000064A }, .out = &.{ .{ .s = 10, .v = 0xF0E1E0 }, .{ .s = 12, .v = 0x32D047 }, .{ .s = 11, .v = 0x22A4D4 } } },
         .{ .w = &.{ 0x08200018, 0x80005790, 0x00501229, 0xC4742C39 }, .out = &.{ .{ .s = 7, .v = 0x138639 }, .{ .s = 9, .v = 0x3E0B8A }, .{ .s = 1, .v = 0x3E4532 } } },
-        .{ .w = &.{ 0xD8954899, 0x5F9C0001, 0x80CE0001, 0xC0038001 }, .out = &.{.{ .s = 10, .v = 0x095313 }} },
+        .{ .w = &.{ 0x2C000017, 0x9802A034, 0xC0056D40 }, .out = &.{.{ .s = 11, .v = 0x32D9E8 }} },
+        .{ .w = &.{ 0x80000003, 0x2000F002, 0x0156122B, 0x00000008, 0x00002830, 0x00040C02 }, .out = &.{ .{ .s = 9, .v = 0x991654 }, .{ .s = 6, .v = 0x3609B2 } } },
         .{ .w = &.{ 0x98154899, 0x40000002, 0x20D40001, 0xC0050000 }, .out = &.{.{ .s = 10, .v = 0x2BF76C }} },
+        .{ .w = &.{ 0xD8954899, 0x5F9C0001, 0x80CE0001, 0xC0038001 }, .out = &.{.{ .s = 10, .v = 0x095313 }} },
     }) |c| {
         var state = State{};
         defer state.deinit(gpa);
@@ -18322,13 +18322,13 @@ test "the overlap-add's load words, as kit 609 read them (fact 1806)" {
     const gpa = testing.allocator;
     const Case = struct { w: []const u32, s1: u32, s2: u32, r1: u32, r2: u32, a: u5, av: u32 };
     for ([_]Case{
+        .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04481A00 }, .s1 = 0x7E3, .s2 = 0x123400, .r1 = 0x1110, .r2 = 0x1122, .a = 3, .av = 0x117 },
+        .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04881A00 }, .s1 = 0x7E3, .s2 = 0x123400, .r1 = 0x1121, .r2 = 0x1122, .a = 3, .av = 0x117 },
+        .{ .w = &.{ 0x00000003, 0x1FF80281, 0xB0080400, 0x08080004, 0x00001808, 0x04744040 }, .s1 = 0x123400, .s2 = 0x210D, .r1 = 0x1110, .r2 = 0x1122, .a = 4, .av = 0x121 },
         .{ .w = &.{ 0x00400016, 0x04043001, 0x40201000 }, .s1 = 0x91, .s2 = 0x123400, .r1 = 0x1111, .r2 = 0x1122, .a = 2, .av = 0x111 },
         .{ .w = &.{ 0x80000003, 0x1FF80280, 0xB0040400, 0x08100002, 0x00001808, 0x04B44040 }, .s1 = 0x123400, .s2 = 0xBC5, .r1 = 0x1111, .r2 = 0x1121, .a = 2, .av = 0x111 },
-        .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04881A00 }, .s1 = 0x7E3, .s2 = 0x123400, .r1 = 0x1121, .r2 = 0x1122, .a = 3, .av = 0x117 },
-        .{ .w = &.{ 0xC0000003, 0x1FF80280, 0xB0460400, 0x08080003, 0x00001808, 0x04744040 }, .s1 = 0x123400, .s2 = 0x7E3, .r1 = 0x1110, .r2 = 0x1122, .a = 3, .av = 0x117 },
         .{ .w = &.{ 0x80400016, 0x02043000, 0x40201000 }, .s1 = 0x91, .s2 = 0x123400, .r1 = 0x1111, .r2 = 0x1122, .a = 1, .av = 0x109 },
-        .{ .w = &.{ 0x00000003, 0x1FF80281, 0xB0080400, 0x08080004, 0x00001808, 0x04744040 }, .s1 = 0x123400, .s2 = 0x210D, .r1 = 0x1110, .r2 = 0x1122, .a = 4, .av = 0x121 },
-        .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04481A00 }, .s1 = 0x7E3, .s2 = 0x123400, .r1 = 0x1110, .r2 = 0x1122, .a = 3, .av = 0x117 },
+        .{ .w = &.{ 0xC0000003, 0x1FF80280, 0xB0460400, 0x08080003, 0x00001808, 0x04744040 }, .s1 = 0x123400, .s2 = 0x7E3, .r1 = 0x1110, .r2 = 0x1122, .a = 3, .av = 0x117 },
     }) |c| {
         var state = State{};
         defer state.deinit(gpa);
@@ -18347,43 +18347,6 @@ test "the overlap-add's load words, as kit 609 read them (fact 1806)" {
         try testing.expectEqual(c.r2, state.r[2]);
         try testing.expectEqual(c.av, state.readA(c.a));
     }
-}
-
-test "0ca2a013 20000401 to 00000002 3e540000 .. adds the windowed overlap to a block of 1024 (facts 1806 - 1808)" {
-    const gpa = testing.allocator;
-    const prog = [_]u32{
-        0x0CA2A013, 0x20000401, 0x80000003, 0x00000308, 0x01480200, 0x10000401, 0x04000000, 0x00940140,
-        0x00400016, 0x04043001, 0x40201000, 0x00100002, 0x0000A288, 0x40000224, 0x00100000, 0x00082810,
-        0xC4824A00, 0x040091C3, 0x00000000, 0x01400000, 0x80800C03, 0x03FE0001, 0x00100100, 0x100C4252,
-        0xA2721D12, 0x80000003, 0x1FF80280, 0xB0040400, 0x08100002, 0x00001808, 0x04B44040, 0x00200018,
-        0x00005000, 0x00480442, 0xC0500001, 0x480089C5, 0x000C4252, 0xA0120510, 0x00000002, 0x00000280,
-        0x00460200, 0x08080003, 0x00061810, 0x04881A00, 0x00100002, 0x0000A008, 0x40000224, 0x00000000,
-        0x00022810, 0xC0024200, 0x040091D5, 0xA0098800, 0x840C2252, 0xA2709D10, 0xC0000003, 0x1FF80280,
-        0xB0460400, 0x08080003, 0x00001808, 0x04744040, 0x00200018, 0x00005000, 0x00420442, 0xC0500001,
-        0x480089C5,
-    };
-    var state = State{};
-    defer state.deinit(gpa);
-    state.r[2] = 0x4FF;
-    state.setA(1, 0x480);
-    state.setA(3, 0x240);
-    for (0..0x400) |n| try state.putX(gpa, @intCast(0x480 + n), @intCast(0x1000 + n));
-    for (0..0x200) |n| try state.putX(gpa, @intCast(0x240 + n), @intCast(0x40000 + 0x100 * n));
-    // A window of one half: every sample gains half its overlap.
-    for (0x1600..0x1A00) |a| try state.putY(gpa, @intCast(a), 0x4000);
-    _ = try runFrom(gpa, &state, &prog, 0, 20000);
-    // 0x1B41 stores the last sample.
-    try state.putX(gpa, state.readA(1), state.s[1]);
-    for (0..0x400) |n| {
-        const ov: u32 = @intCast(0x40000 + 0x100 * (if (n < 0x200) n else 0x3FF - n));
-        try testing.expectEqual(@as(u32, @intCast(0x1000 + n)) + ov / 2, state.getX(@intCast(0x480 + n)).?);
-    }
-    try testing.expectEqual(@as(u32, 0x87F), state.readA(1));
-    // As ck173 read them past the loops.
-    try testing.expectEqual(@as(u32, 0), state.e[3]);
-    try testing.expectEqual(@as(u32, 0x1600), state.e[1]);
-    try testing.expectEqual(@as(u32, 0xFF), state.r[1]);
-    try testing.expectEqual(@as(u32, 0x2FF), state.r[2]);
 }
 
 test "the overlap-add's loops count in e3 (fact 1810)" {

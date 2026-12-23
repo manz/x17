@@ -26,7 +26,7 @@ def main(out):
     files = [("0007f80036400000_e1", frame(W0007F80036400000, over=("lde e1, #0x77",))),
              ("0007f80036400000_e1b", frame(W0007F80036400000, over=("lde e1, #0x77", "lde e2, #0x66")))]
     for k in (5, 7, 9, 11, 15):
-        files.append(("a06_p%d" % k, frame(W0007F80036400000, ps=tuple(sorted(set(PROG_P) | {k})))))
+        files.append(("0007f80036400000_p%d" % k, frame(W0007F80036400000, ps=tuple(sorted(set(PROG_P) | {k})))))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):
             K.write(out, name, words)

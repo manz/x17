@@ -36,7 +36,7 @@ def main(out):
     pre6c = tuple(x for x in ST if not x.startswith("lde e10")) + ("lde e10, #0x2a6c",)
     files = [
         ("c7073_70", run(W026003F74283CA00 + W["w0000001900040000"], PRESET, 0x2A70)),
-        ("s1773_73", run(W["w0000001900040000"], s73, 0x2A73)),
+        ("s0000001900040000_73", run(W["w0000001900040000"], s73, 0x2A73)),
         ("ac_pre_6c", run(W["w1142a817b20ce19c"] + W["w840c3592a0128510"] + W["w40c00748"] + marks, pre6c, 0x2A6C, p5)),
         ("c7077_70", run(W026003F74283CA00 + W["w1142a817b20ce19c"] + marks, PRESET, 0x2A70, p5)),
     ]
