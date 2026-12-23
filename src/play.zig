@@ -148,8 +148,6 @@ fn writeState(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, s
 fn writeFlow(w: *std.Io.Writer, st: *const emu.State) !void {
     try w.print(",\"flow\":{{\"call4_base\":{d},\"call_base\":{d},\"call_pending\":{},\"link\":", .{ st.call4_base, st.call_base, st.call_pending });
     if (st.link) |l| try w.print("{d}", .{l}) else try w.writeAll("null");
-    try w.writeAll(",\"zol\":");
-    if (st.zol) |z| try w.print("[{d},{d}]", .{ z.start, z.end }) else try w.writeAll("null");
     try w.print(",\"loop1379\":{},\"loop1379_count\":{d},\"e11_dec_run\":{d}}}", .{ st.loop1379, st.loop1379_count, st.e11_dec_run });
 }
 

@@ -218,9 +218,6 @@ pub const State = struct {
     pending_jmp_offset: ?i32 = null,
     /// A loop word without delay slots: syllables from its end back to the next bundle (1777).
     skip_back: usize = 0,
-    /// 1072: a zero-overhead loop (078081d5 c40aa800): reaching `end` goes back to `start`; a jump that
-    /// lands outside [start, end) leaves it.  No count is known: frames never exit (unmeasured).
-    zol: ?struct { start: usize, end: usize } = null,
     /// 1320: how many bundles in a row just before this one counted e11 down (the agu10r
     /// 00400010 a0076560 and the 0c000101 x18s); the repeating x18 reads it.
     e11_dec_run: u8 = 0,
@@ -1610,6 +1607,7 @@ fn ruleBundle(bundle: []const u32) bool {
         0x0C02FB4F_A00C0210,
         0x040238AF_A00C0048,
         0x94000017_01042205,
+        0x14000017_01842205,
         0x80000018_A1040001,
         0x000021C2_00000008,
         0x080001D7_130D0400,
@@ -1849,6 +1847,10 @@ fn ruleBundle(bundle: []const u32) bool {
         0x9E000019_B00487A3,
         0xC0000003_4000F002,
         0x000001E2_20002000,
+        0x80000003_2000F002,
+        0x00000082_40002000,
+        0x98154899_40000002,
+        0x14B20970_84004000,
         0x9E000019_90040975,
         0x80600018_72343004,
         0x1C400018_52373502,
@@ -4032,13 +4034,12 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // returns the first match.  Discriminate by the S class before falling
     // through to the generic classifier.
     const low5: u32 = head & 0x1F;
-    // 1064: 449a416d changes no register and leaves p1 = 1, from p1 = 0 too.
-    // 1070: c682ad45 changes no register in any frame.  Only those words.
-    if (bundle.len == 1 and head == 0x449A416D) {
-        state.p[1] = 1;
+    // 1800 (1070): AAC 0x1D8C's c682ad45 is s5 <- max(s5, |s1|), the peak of the scan before a
+    // scaled pass (1070's frames had |s1| < s5).  Max against OR is INFERRED.  Only that word.
+    if (bundle.len == 1 and head == 0xC682AD45) {
+        state.s[5] = peak1800(state);
         return;
     }
-    if (bundle.len == 1 and head == 0xC682AD45) return;
     // 1125, 1126: c0400668 changes no register, p or Y word and falls through (to
     // the next word).  1379 (mk151, mk153): after the e6 count of 00000018 88c00050 800380d9
     // 06000000 it jumps back 8 syllables (to that count) while the count left e6 > 0 (signed 16),
@@ -4290,11 +4291,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.setA(11, (head >> 5) & 0xFFFF);
         return;
     }
-    // 1072: 078081d5 c40aa800 starts a zero-overhead loop over q + 2 .. q + 0x14 (sled:
-    // the last body word is always W + 0x14; S2[15:11] = 0x15 may be the end field).  It never
-    // exits in a frame, whatever s/e/A/R/p hold.  Only that word.
+    // 1801 (1072, ck167): 078081d5 c40aa800 is s1 <- |s1|, e5 <- e5 - 1, p2 <- (new e5 > 0), the scan
+    // loop's count one ahead of its loads (silicon leaves with e5 = -1 after 0x400 of them).  1072
+    // read it as an endless hardware loop: its sleds never came back, which this does not explain
+    // (kit 614).  INFERRED.  Only that word.
     if (bundle.len == 2 and head == 0x078081D5 and bundle[1] == 0xC40AA800) {
-        state.zol = .{ .start = state.pc + 2, .end = state.pc + 0x15 };
+        state.s[1] = @abs(sx24(state.s[1])) & M24;
+        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
+        state.p[2] = @intFromBool(sx16(state.e[5]) > 0);
         return;
     }
     if (low5 == 0x10 and bundle.len >= 2) {
@@ -4638,6 +4642,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             state.setA(3, a5);
             return;
         }
+        // 1802 (kit 601): AAC 0x1DD9, 1075's of the scaled pass: s9 <- s12:s11 + 2 * s1 * s4, s7 <- (s7 + s9) / 4.
+        if (wordsEq(bundle, &.{ 0x08200018, 0x80005790, 0x00501229, 0xC4742C39 })) {
+            const acc: u32 = hi1748(pair1748(state, 12, 11) + mul1748(state.s[1], state.s[4]));
+            state.s[7] = quarter1802(sx24(state.s[7]) + sx24(state.s[9]));
+            state.s[9] = acc;
+            state.s[1] = (state.readX(state.readA(8)) orelse 0) & M24;
+            return;
+        }
         // 1075: 1e200018 80005aa0 00500e2b c0742c39, any p: s7 <- s12:s11 + 2 * s1 * s5 (1752), s10 <- s7 + s10 (1750),
         // s1 <- X:[A8] (A8 kept), operands read first.  Only that word.
         if (head == 0x1E200018 and bundle[1] == 0x80005AA0 and bundle[2] == 0x00500E2B and bundle[3] == 0xC0742C39) {
@@ -4953,6 +4965,16 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         // 1044: a0000004 00000582 00060000 00280003 00102828 09404000, any p:
         // s5 <- X:[A8] (A8 kept), e5 <- R4, A3 <- A3 + 1, R5 <- the new A3, operands read
         // first.  Only that word is admitted.
+        // 1802 (kit 609): AAC 0x1DBA, the scaled pass's: s4 for s5 and R3 for R5.
+        if (wordsEq(bundle, &.{ 0xA0000004, 0x00000582, 0x00060000, 0x00180003, 0x00102820, 0x09404000 })) {
+            const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
+            const a3: u32 = (state.readA(3) +% 1) & 0xFFFF;
+            state.s[4] = x;
+            state.e[5] = state.r[4];
+            state.setA(3, a3);
+            state.r[3] = a3;
+            return;
+        }
         if (head == 0xA0000004 and bundle[1] == 0x00000582 and bundle[2] == 0x00060000 and bundle[3] == 0x00280003 and bundle[4] == 0x00102828 and bundle[5] == 0x09404000) {
             const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
             const r4: u32 = state.r[4];
@@ -9221,6 +9243,15 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     const w1_class: u32 = (bundle[1] >> 29) & 0x7;
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
+    // 1802 (kits 601, 609): AAC 0x1DDD, 1047's of the scaled pass: X:[A7] <- s10 (as 1753's, INFERRED),
+    // s10 <- (s6 - s9) / 4, A7 += 1 and the jump back on p3.
+    if (wordsEq(bundle, &.{ 0xD8954899, 0x5F9C0001, 0x80CE0001, 0xC0038001 })) {
+        state.putX(gpa, state.readA(7), state.s[10] & M24) catch return RunError.OutOfMemory;
+        state.s[10] = quarter1802(sx24(state.s[6]) - sx24(state.s[9]));
+        state.setA(7, (state.a[7] +% 1) & 0xFFFF);
+        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
+        return;
+    }
     // 1047, 1086: x19 9884b9f9 3f9c0002 80d40001 c0050001: s9 <- s6 - s7,
     // A10 <- A10 + 1, and on p3 = 1 a jump to q - 0x19 (1046's e5 count sets p3) after
     // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
@@ -10255,8 +10286,11 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         return;
     }
     // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1,
-    // p2 <- (new e5 > 0, signed 16 bits).  Only that word.
-    if (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540) {
+    // p2 <- (new e5 > 0, signed 16 bits).  1800 (kit 609): AAC 0x1D87's 8e82ad57 7802a021 c2054540
+    // does the same beside c682ad45's s5 <- max(s5, |s1|), s1 read before the load.  Only those words.
+    const scan = bundle[0] == 0x8E82AD57 and bundle[1] == 0x7802A021 and bundle[2] == 0xC2054540;
+    if (scan or (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540)) {
+        if (scan) state.s[5] = peak1800(state);
         const x: u32 = (state.readX(state.readA(3)) orelse 0) & M24;
         const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
         state.setA(3, (state.a[3] +% 1) & 0xFFFF);
@@ -10271,6 +10305,15 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const x: u32 = (state.readX(state.readA(2)) orelse 0) & M24;
         state.setA(3, (state.a[3] +% 1) & 0xFFFF);
         state.s[2] = x;
+        return;
+    }
+    // 1802 (kit 601): AAC 0x1DC4, 1046's of the scaled pass: s11 <- X:[A4], A8 <- A11 + 1, e5 and p3 the same.
+    if (wordsEq(bundle, &.{ 0x2C000017, 0x9802A034, 0xC0056D40 })) {
+        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
+        state.s[11] = (state.readX(state.readA(4)) orelse 0) & M24;
+        state.setA(8, (state.readA(11) +% 1) & 0xFFFF);
+        state.e[5] = e5;
+        state.p[3] = @intFromBool(sx16(e5) > 0);
         return;
     }
     // 1046: 1c000017 d802a034 c0056d40, any p: s11 <- X:[A6], A8 <- A7 + 1,
@@ -11254,7 +11297,9 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002310, 0x00000248, 0x10000000, 0x000A2B18, 0x01C04A00 })) {
         // 1759 (kit 601): 1E08's s1:s6 <- 2 * s2 * s4.
         const w: u64 = @bitCast(sat48(mul1748(s[2], s[4])));
-        return .{ .s = 1, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24) };
+        // 1804 (ck166): e2 += R7, the passes scaled so far off the block's shift (s3 is 0xF - 2 at
+        // 0x1E42 after one; R7 was 0 in the kit).  INFERRED: R7 from w5[25:22].
+        return .{ .s = 1, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .e = 2, .ev = (state.e[2] +% state.r[7]) & 0xFFFF };
     } else if (wordsEq(bundle, &.{ 0x80829DF8, 0x50243007, 0x0600018D, 0x4CC78000 })) {
         // 1758 (kit 601): 1E00's A12 <- A13 + rev(A15 + 1).
         return .{ .a = 12, .av = (state.readA(13) +% rev1758((state.readA(15) +% 1) & 0xFFFF, state.r[6])) & 0xFFFF };
@@ -11274,6 +11319,25 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
         // 1752 (kit 598): 1EF6's s10:s6 <- 2 * s5 * s11 (1748), s7 <- X:[A10].
         const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
         return .{ .s = 10, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .s3 = 7, .s3v = x.ld(state, 10) };
+    } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x00081368, 0x00000004, 0x000E2B38, 0x00004200 })) {
+        // 1802 (kit 601): 0x1DC7 .. 0x1DE1, the pass scaled by 4, are 0x1EF6 .. 0x1F10 with other registers
+        // and each sum and difference a rounded quarter.  1DC7's s9:s6 <- 2 * s4 * s11, s7 <- X:[A7].
+        const w: u64 = @bitCast(sat48(mul1748(s[4], s[11])));
+        return .{ .s = 9, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .s3 = 7, .s3v = x.ld(state, 7) };
+    } else if (wordsEq(bundle, &.{ 0x80000003, 0x2000F002, 0x0156122B, 0x00000008, 0x00002830, 0x00040C02 })) {
+        // 1DCD's s9 <- 2 * s1 * s5 - s9:s6, s6 <- X:[A10].
+        return .{ .s = 9, .sv = hi1748(mul1748(s[1], s[5]) - pair1748(state, 9, 6)), .s2 = 6, .s2v = x.ld(state, 10) };
+    } else if (wordsEq(bundle, &.{ 0x00000082, 0x40002000, 0x000C196B, 0x00000006, 0x9E4C0580, 0x0000064A })) {
+        // 1DD3's s10 <- (s7 - s9) / 4, s12:s11 <- 2 * s5 * s11.
+        const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
+        return .{ .s = 10, .sv = quarter1802(sx24(s[7]) - sx24(s[9])), .s2 = 12, .s2v = @truncate((w >> 24) & M24), .s3 = 11, .s3v = @truncate(w & M24) };
+    } else if (wordsEq(bundle, &.{ 0x98154899, 0x40000002, 0x20D40001, 0xC0050000 })) {
+        // 1DE1's s10 <- (s6 + s9) / 4, A10 += 1.
+        return .{ .s = 10, .sv = quarter1802(sx24(s[6]) + sx24(s[9])), .a = 10, .av = x.inc(state, 10) };
+    } else if (wordsEq(bundle, &.{ 0x14B20970, 0x84004000 })) {
+        // 1801: 0x1D96, s4 <- s5 - s1, sets p2 when no scaling is due (s4 <= 0), so 0x1D98 skips the
+        // count in R7 (silicon's R7 at packet 4's 0x1E42 is -2, one scaled pass; INFERRED).
+        return .{ .p = 2, .pv = @intFromBool(sx24(s[5]) - sx24(s[1]) <= 0) };
     } else if (wordsEq(bundle, &.{ 0xC0000003, 0x4000F002, 0x014E1429, 0x00000008, 0x00002830, 0x00040C02 })) {
         // 1752: 1EFC's s10 <- 2 * s1 * s4 - s10:s6, s6 <- X:[A11].
         return .{ .s = 10, .sv = hi1748(mul1748(s[1], s[4]) - pair1748(state, 10, 6)), .s2 = 6, .s2v = x.ld(state, 11) };
@@ -13031,13 +13095,6 @@ pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, st
                 }
             }
         }
-        if (state.zol) |lp| {
-            if (i < lp.start or i > lp.end) {
-                state.zol = null;
-            } else if (i == lp.end and state.jump_delay == 0) {
-                i = lp.start;
-            }
-        }
     }
     return bundles_run;
 }
@@ -13594,6 +13651,8 @@ const words1730 = [_][]const u32{
     &.{ 0x20402014, 0xC2000218 }, // 50: 0xA8F
     &.{ 0x00000380, 0xCCC80000, 0x000000CF, 0x00500001, 0x00200000, 0x1C000000, 0x00000000 }, // 51: 0x1787
     &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 52: 0xA58
+    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 53: 0x1DA1
+    &.{ 0x14000017, 0x01842205, 0xC0200000 }, // 54: 0x1DA5
 };
 
 const Pre1730 = struct {
@@ -13695,6 +13754,16 @@ const Pre1730 = struct {
             22 => {
                 state.setA(4, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
                 state.setA(11, (pre.r[1] +% pre.a[5]) & 0xFFFF);
+            },
+            // 1803: the scaled pass's 21 and 22, by the fields that name A7, A4 and A11 there (w2[9:5];
+            // w1[25:22]; w1's 5 with h[31]).  INFERRED.
+            53 => {
+                state.r[5] = pre.r[4];
+                state.setA(11, (pre.a[5] +% pre.a[2]) & 0xFFFF);
+            },
+            54 => {
+                state.setA(6, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
+                state.setA(10, (pre.r[1] +% pre.a[5]) & 0xFFFF);
             },
             // Kit 593: the dequantiser and what leads to it.
             23 => state.e[9] = pre.e[8],
@@ -14043,9 +14112,10 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 1412 (mk194), 1420 (mk209 - mk211): 549a096d (AAC 0x1761) is p5 <- (s1 != s3), not a
     // compare with s0: s3 0x64 against s1 0x64 left p5 0, 0x63 / 0x65 / 0x100 / -0x64 set it, and
     // s1 -0x64 against 0x64 set it (kit 194's p5 1 had s3 at its seed).  p5 clear or set before.
-    // Only that word.
-    if (head == 0x549A096D) {
-        state.p[5] = @intFromBool(state.s[1] & M24 != state.s[3] & M24);
+    // 1799 (1064, ck167): AAC 0x1D75's 449a416d is p1 <- (s8 != s3) by the same fields: 1064's frames
+    // had them apart, and the transform's every second pass has them equal.  Only those words.
+    if (head == 0x549A096D or head == 0x449A416D) {
+        state.p[(head >> 26) & 0xF] = @intFromBool((state.s[(head >> 11) & 0xF] ^ state.s[(head >> 19) & 0xF]) & M24 != 0);
         return;
     }
     // 1783 (kits 609, 610): AAC 0x1A2E is p8 <- (s7 != s6) over all 24 bits, row 001's operands as
@@ -14142,6 +14212,17 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 
 /// ptst's h[18:15] relation x ? y (823): 1..11 cycle <=, >=, <, >, !=, == (6..11 repeat
 /// 0..5); 13 and 14 read >=; 15 is always true; 12 is x even (824).
+/// 1802: v / 4 rounded to nearest, halves up.
+fn quarter1802(v: i32) u32 {
+    return @as(u32, @bitCast((v + 2) >> 2)) & M24;
+}
+
+/// 1800: the larger of s5 and |s1|.
+fn peak1800(state: *const State) u32 {
+    const mag: u32 = @abs(sx24(state.s[1]));
+    return @min(@max(state.s[5] & M24, mag), 0x7FFFFF);
+}
+
 /// 1746: signed 24-bit v >> n, rounded to nearest; n <= 0 keeps v.
 fn shiftRound(v: u32, n: i32) u32 {
     if (n <= 0) return v & M24;
@@ -17880,16 +17961,6 @@ test "00000002 00002098 sets e3 to R1 and clears s4 (fact 1106)" {
     try testing.expectEqual(@as(u32, 0), state.s[4]);
 }
 
-test "449a416d sets p1 and c682ad45 changes nothing (facts 1064, 1070)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.s[3] = 0x323;
-    try executeBundle(testing.allocator, &state, &.{0x449A416D});
-    try testing.expectEqual(@as(u8, 1), state.p[1]);
-    try executeBundle(testing.allocator, &state, &.{0xC682AD45});
-    try testing.expectEqual(@as(u32, 0x323), state.s[3]);
-}
-
 test "00000396 copies e5 into s2, flips s3 bit 0 and jumps on p1 (facts 1065, 1084)" {
     var state = State{};
     defer state.deinit(testing.allocator);
@@ -17969,24 +18040,107 @@ test "0xB30 on p4 runs the next two bundles e5 + 1 times (1459, kit 268)" {
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
 }
 
-test "078081d5's loop repeats q + 2 .. q + 0x14 until a jump leaves (fact 1072)" {
-    // q 0: 078081d5 c40aa800, then one-word nops: the body q 2 .. 0x14 and three past it.
-    var prog: [0x18]u32 = undefined;
-    prog[0] = 0x078081D5;
-    prog[1] = 0xC40AA800;
-    for (2..0x15) |k| prog[k] = 0x40000005;
-    for (0x15..0x18) |k| prog[k] = 0x40000005;
+test "AAC's headroom scan keeps the peak, and 0x1D75 tells which pass scans (facts 1799 - 1801)" {
+    const gpa = testing.allocator;
     var state = State{};
-    defer state.deinit(testing.allocator);
-    try testing.expectError(RunError.RunawayProgram, runFrom(testing.allocator, &state, &prog, 0, 200));
-    try testing.expectEqual(@as(usize, 2), state.zol.?.start);
-    try testing.expectEqual(@as(usize, 0x15), state.zol.?.end);
-    // Without the loop word the same body runs once to the end.
-    prog[0] = 0x40000005;
-    prog[1] = 0x40000005;
-    var plain = State{};
-    defer plain.deinit(testing.allocator);
-    _ = try runFrom(testing.allocator, &plain, &prog, 0, 200);
+    defer state.deinit(gpa);
+    state.s[1] = 0xFFFD00;
+    state.e[5] = 2;
+    try executeBundle(gpa, &state, &.{ 0x078081D5, 0xC40AA800 });
+    try testing.expectEqual(@as(u32, 0x300), state.s[1]);
+    try testing.expectEqual(@as(u32, 1), state.e[5]);
+    try testing.expectEqual(@as(u8, 1), state.p[2]);
+    state.s[5] = 0x200;
+    state.setA(3, 0x100);
+    try state.putX(gpa, 0x100, 0x123);
+    try executeBundle(gpa, &state, &.{ 0x8E82AD57, 0x7802A021, 0xC2054540 });
+    try testing.expectEqual(@as(u32, 0x300), state.s[5]);
+    try testing.expectEqual(@as(u32, 0x123), state.s[1]);
+    try testing.expectEqual(@as(u8, 0), state.p[2]);
+    try executeBundle(gpa, &state, &.{0xC682AD45});
+    try testing.expectEqual(@as(u32, 0x300), state.s[5]);
+    state.s[8] = 1;
+    for ([_]u32{ 0, 1 }) |s3| {
+        state.s[3] = s3;
+        try executeBundle(gpa, &state, &.{0x449A416D});
+        try testing.expectEqual(@as(u8, @intCast(1 - s3)), state.p[1]);
+    }
+}
+
+test "AAC 0x1D96 sets p2 when no scaling is due (fact 1801)" {
+    const gpa = testing.allocator;
+    for ([_][2]u32{ .{ 1, 0 }, .{ 2, 1 }, .{ 3, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.s[5] = 2;
+        state.s[1] = c[0];
+        try executeBundle(gpa, &state, &.{ 0x14B20970, 0x84004000 });
+        try testing.expectEqual((2 -% c[0]) & M24, state.s[4]);
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[2]);
+    }
+}
+
+/// Kit 601's frame for the words of the pass scaled by 4.
+fn scaledPassFrame(gpa: std.mem.Allocator, state: *State) !void {
+    const s = [_]u32{ 0, 0x538E22, 0xF1A5FC, 0x8FE2BA, 0x2E2F78, 0xCC7BBA, 0x6A94FC, 0x08D032, 0xA71C40, 0x4548B2, 0xE36BFD, 0x81BF39, 0x1FE579 };
+    for (s, 0..) |v, i| state.s[i] = v;
+    for ([_][3]u32{ .{ 4, 0x6C0, 0x32D9E8 }, .{ 7, 0x4C0, 0xC3F5CE }, .{ 8, 0x77F, 0x3E4532 }, .{ 10, 0x480, 0x3609B2 }, .{ 11, 0x680, 0xA515D3 } }) |a| {
+        state.setA(a[0], a[1]);
+        try state.putX(gpa, a[1], a[2]);
+    }
+}
+
+test "AAC 0x1DC4 to 0x1DE1, a pass scaled by 4 (fact 1802, kit 601)" {
+    const gpa = testing.allocator;
+    const Out = struct { s: u8, v: u32 };
+    const Case = struct { w: []const u32, out: []const Out };
+    for ([_]Case{
+        .{ .w = &.{ 0x2C000017, 0x9802A034, 0xC0056D40 }, .out = &.{.{ .s = 11, .v = 0x32D9E8 }} },
+        .{ .w = &.{ 0x00000002, 0x00002000, 0x00081368, 0x00000004, 0x000E2B38, 0x00004200 }, .out = &.{ .{ .s = 9, .v = 0xD271E6 }, .{ .s = 6, .v = 0x563370 }, .{ .s = 7, .v = 0xC3F5CE } } },
+        .{ .w = &.{ 0x80000003, 0x2000F002, 0x0156122B, 0x00000008, 0x00002830, 0x00040C02 }, .out = &.{ .{ .s = 9, .v = 0x991654 }, .{ .s = 6, .v = 0x3609B2 } } },
+        .{ .w = &.{ 0x00000082, 0x40002000, 0x000C196B, 0x00000006, 0x9E4C0580, 0x0000064A }, .out = &.{ .{ .s = 10, .v = 0xF0E1E0 }, .{ .s = 12, .v = 0x32D047 }, .{ .s = 11, .v = 0x22A4D4 } } },
+        .{ .w = &.{ 0x08200018, 0x80005790, 0x00501229, 0xC4742C39 }, .out = &.{ .{ .s = 7, .v = 0x138639 }, .{ .s = 9, .v = 0x3E0B8A }, .{ .s = 1, .v = 0x3E4532 } } },
+        .{ .w = &.{ 0xD8954899, 0x5F9C0001, 0x80CE0001, 0xC0038001 }, .out = &.{.{ .s = 10, .v = 0x095313 }} },
+        .{ .w = &.{ 0x98154899, 0x40000002, 0x20D40001, 0xC0050000 }, .out = &.{.{ .s = 10, .v = 0x2BF76C }} },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        try scaledPassFrame(gpa, &state);
+        try executeBundle(gpa, &state, c.w);
+        for (c.out) |o| try testing.expectEqual(o.v, state.s[o.s]);
+    }
+}
+
+test "AAC 0x1DA1, 0x1DA5 and 0x1DBA set a scaled pass up (facts 1802, 1803)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.r[1] = 0x200;
+    state.r[4] = 2;
+    state.setA(2, 2);
+    state.setA(5, 0x880);
+    try executeBundle(gpa, &state, &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 });
+    try testing.expectEqual(@as(u32, 2), state.r[5]);
+    try testing.expectEqual(@as(u32, 0x882), state.readA(11));
+    try executeBundle(gpa, &state, &.{ 0x14000017, 0x01842205, 0xC0200000 });
+    try testing.expectEqual(@as(u32, 0xA82), state.readA(6));
+    try testing.expectEqual(@as(u32, 0xA80), state.readA(10));
+    state.setA(8, 0x1504);
+    try state.putX(gpa, 0x1504, 0x1234);
+    try executeBundle(gpa, &state, &.{ 0xA0000004, 0x00000582, 0x00060000, 0x00180003, 0x00102820, 0x09404000 });
+    try testing.expectEqual(@as(u32, 0x1234), state.s[4]);
+    try testing.expectEqual(@as(u32, 2), state.e[5]);
+    try testing.expectEqual(state.readA(3), state.r[3]);
+}
+
+test "AAC 0x1E08 takes the scaled passes off the block's shift (fact 1804)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.e[2] = 0xF;
+    state.r[7] = 0xFFFE;
+    try executeBundle(gpa, &state, &.{ 0x00000002, 0x00002310, 0x00000248, 0x10000000, 0x000A2B18, 0x01C04A00 });
+    try testing.expectEqual(@as(u32, 0xD), state.e[2]);
 }
 
 test "c923016d sets p2 to s4 <= 0, signed 16 (facts 1074, 1107)" {
