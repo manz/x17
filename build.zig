@@ -117,6 +117,12 @@ pub fn build(b: *std.Build) void {
     if (b.graph.environ_map.get("X17_COMPAT_PROG") != null or b.graph.environ_map.get("X17_COMPAT_IMAGE") != null)
         cli_run.has_side_effects = true;
     test_step.dependOn(&cli_run.step);
+
+    // Comments and test names give a rule by its word and fact, never by a decoder's address.
+    const names = b.addSystemCommand(&.{"sh"});
+    names.addFileArg(b.path("probes/check_names.sh"));
+    names.has_side_effects = true;
+    test_step.dependOn(&names.step);
     b.step("test-lib", "Only the CLI-root tests (pair with -Dtest-filter)").dependOn(&cli_run.step);
 
     // zig build regress: plays the decoder regression set (regress/: packets, configure args,
