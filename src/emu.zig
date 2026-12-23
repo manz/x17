@@ -1794,6 +1794,23 @@ fn ruleBundle(bundle: []const u32) bool {
         0x0884C804_20000501,
         0x40000003_00000000,
         0x00000003_3FE8A119,
+        0x00400016_04043001,
+        0x80000003_00000308,
+        0x00000002_3E540000,
+        0x0CA2A013_20000401,
+        0x00100002_0000A288,
+        0x040091C3_00000000,
+        0x040091D5_A0098800,
+        0x048091D5_A0098800,
+        0x04AC2252_A2711D11,
+        0x100C4252_A2721D12,
+        0x840C2252_A2709D10,
+        0x00000019_B1000220,
+        0x80000003_1FF80280,
+        0x00000002_00000280,
+        0xC0000003_1FF80280,
+        0x80400016_02043000,
+        0x00000003_1FF80281,
         0x40000003_1FC80001,
         0x8021A016_02185000,
         0xB0A80001_0000A500,
@@ -2458,6 +2475,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         const off: u14 = @truncate(bundle[2] >> 9);
         state.pending_jmp_offset = @as(i14, @bitCast(off));
         return;
+    }
+    if (full and wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 }) and state.p[1] != 0) {
+        state.pending_jmp_offset = 0x1AF2 - 0x1AC0; // 1805
     }
     if (full and (bundle.len == 3 and bundle[0] == 0x80029E76 and bundle[1] == 0x01200000 and bundle[2] == 0x80332600)) {
         state.e[1] = (bundle[0] >> 5) & 0xFFFF;
@@ -11355,7 +11375,29 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
         return .{ .e = 3, .ev = state.e[3], .e2 = 2, .e2v = (state.r[1] +% 0x1099) & 0xFFFF, .a = 1, .av = ey.y(state, 2) };
     } else if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 })) {
         // 1629: 1AC0's R1 + #0x14E7 lands in e1 (e3 kept), and A2 <- Y:[old e1].
+        // 1805: on p1 it jumps q + w1[28:18] = 0x1AF2, the windowed overlap-add, which returns to
+        // 0x1AD6 (kit 488's chain and kit 489's p-all-1 row never reached their dumps; packet 4's
+        // samples hold the overlap).
         return .{ .e = 3, .ev = state.e[3], .e2 = 1, .e2v = (state.r[1] +% 0x14E7) & 0xFFFF, .a = 2, .av = ey.y(state, 1) };
+    } else if (wordsEq(bundle, &.{ 0x00100002, 0x0000A288, 0x40000224, 0x00100000, 0x00082810, 0xC4824A00 })) {
+        // 1810: 1B0B's e1 <- #head[20:11], the pass's length (0x200), as the generic does for 1B2C.
+        // INFERRED: 0x1B11 makes it e3's 0x1FF, the rounds silicon ran (ck173's 1b24).
+        return .{ .e = 1, .ev = (bundle[0] >> 11) & 0x3FF };
+    } else if (wordsEq(bundle, &.{ 0x100C4252, 0xA2721D12 }) or wordsEq(bundle, &.{ 0x840C2252, 0xA2709D10 }) or
+        wordsEq(bundle, &.{ 0x04AC2252, 0xA2711D11 }))
+    {
+        // 1810 (kit 615): the overlap-add's loops count in e3: 1B17, 1B34, 1B72 and 1B91 do e3 -= 1,
+        // p1 <- the new e3 != 0 (0x1A00 ran 0x1A00 rounds).
+        const n = (state.e[3] -% 1) & 0xFFFF;
+        return .{ .e = 3, .ev = n, .p = 1, .pv = @intFromBool(n != 0) };
+    } else if (wordsEq(bundle, &.{ 0x040091D5, 0xA0098800 }) or wordsEq(bundle, &.{ 0x048091D5, 0xA0098800 })) {
+        // 1810 (kit 615): 1B32, 1B70 and 1B8F set the count, e3 <- e1 - 1.
+        return .{ .e = 3, .ev = (state.e[1] -% 1) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x0CA2A013, 0x20000401 })) {
+        return .{ .a = 2, .av = state.readA(3) }; // 1808: 1B00's A2 <- A3
+    } else if (wordsEq(bundle, &.{ 0x040091C3, 0x00000000, 0x01400000, 0x80800C03, 0x03FE0001, 0x00100100 })) {
+        // 1808: 1B11's A3 += w4[31:17]; 1810 (kit 615): e3 <- e1 - 1, the first loop's count.
+        return .{ .a = 3, .av = (state.readA(3) +% 0x1FF) & 0xFFFF, .e = 3, .ev = (state.e[1] -% 1) & 0xFFFF };
     } else if (wordsEq(bundle, &.{ 0x30003004, 0x00000502, 0x00180000, 0x0000000C, 0x00082828, 0x01404000 })) {
         // 1653 (kit 513): 1350's R6 + 6 goes to e4, not e1 (e1 kept); s5 <- X:[A4], A12 += 1.
         return .{ .e = 4, .ev = (state.r[6] +% 6) & 0xFFFF, .e2 = 1, .e2v = state.e[1], .s = 5, .sv = x.ld(state, 4), .a = 12, .av = x.inc(state, 12) };
@@ -11570,7 +11612,7 @@ fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         const a10 = state.readA(10);
         try state.putX(gpa, a10, state.s[7] & M24);
         state.setA(4, (a10 +% 1) & 0xFFFF);
-        jump1619(state, bundle);
+        jump1619(state, bundle, 7);
     } else if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
         // 1632 (kit 490), 1633 (ck94), 1798: 14D1 leaves whatever p holds, not by a return, for
         // 0x1308, whose jump on p6 skips 0x130C .. 0x1311 (packets 0 to 3: ck101, ck102 and mk90 miss
@@ -11649,7 +11691,7 @@ fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         // p7 alone, jumps q + sx11(w1[28:18]) = -14 (0x1479), as 1607's word reads.
         s[2] = (state.getX(state.readA(5)) orelse 0) & M24;
         state.setA(5, (state.readA(5) -% 2) & 0xFFFF);
-        jump1619(state, bundle);
+        jump1619(state, bundle, 7);
     } else if (wordsEq(bundle, &.{ 0x00000003, 0x3FE8A119, 0xB0080284, 0x18000004, 0x00001810, 0x003DC000 })) {
         // 1619 (kits 475, 478): 0x14A1 writes s1 <- 2 * s2 * s4 rounded (1754, kit 598), s2 <-
         // y8(e3), e3 += 1, A4 += 1 and, on p7 alone, jumps q + sx11(w1[28:18]) = -6 (0x149B).  The taken path's writes and the
@@ -11660,7 +11702,31 @@ fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         s[2] = y8_1610(state, state.e[3]);
         state.e[3] = (state.e[3] +% 1) & 0xFFFF;
         incA1613(state, 4);
-        jump1619(state, bundle);
+        jump1619(state, bundle, 7);
+    } else if (wordsEq(bundle, &.{ 0x00000019, 0xB1000220, 0x00002000, 0x21A10001 })) {
+        // 1807 (kits 609, 615): 1AF3's p1 <- A2 > 1, whatever R2.
+        state.p[1] = @intFromBool(state.readA(2) > 1);
+    } else if (wordsEq(bundle, &.{ 0x80000003, 0x00000308, 0x01480200, 0x10000401, 0x04000000, 0x00940140 })) {
+        // 1808 (ck173): 1B02 s1 <- X:[A2], e1 <- R2 + e2 (the window), A4 <- A1, A1 += 0x200.
+        const a1 = state.readA(1);
+        s[1] = (state.getX(state.readA(2)) orelse 0) & M24;
+        state.e[1] = (state.r[2] +% state.e[2]) & 0xFFFF;
+        state.setA(4, a1);
+        state.setA(1, (a1 +% 0x200) & 0xFFFF);
+    } else if (wordsEq(bundle, &.{ 0x00000002, 0x3E540000, 0x08000000, 0x00000000, 0x00020000, 0x00000600 })) {
+        // 1808: 1B41 X:[A1] <- s1 and the jump q + sx11(w1[28:18]) = 0x1AD6.  INFERRED.
+        try state.putX(gpa, state.readA(1), s[1] & M24);
+        state.pending_jmp_offset = 0x1AD6 - 0x1B41;
+    } else if (adder1806(bundle)) |w| {
+        // 1806 (kit 609): the overlap-add's x02, x03 and x16 words load the window and the overlap.
+        const a = state.readA(w.a);
+        if (w.y != 0) s[w.y] = y8_1610(state, state.e[1]);
+        if (w.x != 0) s[w.x] = (state.getX(a) orelse 0) & M24;
+        state.setA(w.a, if (w.down) (a -% 1) & 0xFFFF else (a +% 1) & 0xFFFF);
+        if (w.jumps) jump1619(state, bundle, 1);
+        if (w.r != 0) {
+            state.r[w.r] = (state.r[if (w.from != 0) w.from else w.r] -% 1) & 0xFFFF;
+        }
     } else if (wordsEq(bundle, &.{ 0x8021A016, 0x02185000, 0xE02AA700 })) {
         // 1617 (kit 475): 0x1492 likewise: s1 <- X:[A7], then END.
         s[1] = (state.getX(state.readA(7)) orelse 0) & M24;
@@ -11673,10 +11739,29 @@ fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
     return true;
 }
 
-/// 1619 (kit 478): AAC 0x1487 / 0x14A1 jump q + sx11(w1[28:18]) on p7 alone.
-fn jump1619(state: *State, bundle: []const u32) void {
-    state.shadow_jr = if (state.p[7] == 0) .not_taken else .taken;
-    if (state.p[7] == 0) return;
+const Adder1806 = struct { w: []const u32, y: u4 = 0, x: u4 = 0, a: u5, down: bool = false, r: u4 = 0, from: u4 = 0, jumps: bool = false };
+
+/// Fact 1806's words, AAC 0x1B08 to 0x1B83: s<y> <- the window at e1, s<x> <- X:[A<a>], A<a> +/- 1,
+/// R<r> -= 1.
+const adder_words = [_]Adder1806{
+    .{ .w = &.{ 0x00400016, 0x04043001, 0x40201000 }, .y = 2, .a = 2 },
+    .{ .w = &.{ 0x80000003, 0x1FF80280, 0xB0040400, 0x08100002, 0x00001808, 0x04B44040 }, .y = 1, .x = 2, .a = 2, .r = 2, .jumps = true },
+    .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04881A00 }, .y = 2, .x = 1, .a = 3, .down = true, .r = 1, .from = 2 },
+    .{ .w = &.{ 0xC0000003, 0x1FF80280, 0xB0460400, 0x08080003, 0x00001808, 0x04744040 }, .y = 1, .x = 2, .a = 3, .down = true, .r = 1, .jumps = true },
+    .{ .w = &.{ 0x80400016, 0x02043000, 0x40201000 }, .y = 2, .a = 1 },
+    .{ .w = &.{ 0x00000003, 0x1FF80281, 0xB0080400, 0x08080004, 0x00001808, 0x04744040 }, .y = 1, .x = 2, .a = 4, .r = 1, .jumps = true },
+    .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04481A00 }, .y = 2, .x = 1, .a = 3, .down = true, .r = 1 },
+};
+
+fn adder1806(bundle: []const u32) ?Adder1806 {
+    for (adder_words) |w| if (std.mem.eql(u32, bundle, w.w)) return w;
+    return null;
+}
+
+/// 1619 (kit 478): AAC 0x1487 / 0x14A1 jump q + sx11(w1[28:18]) on p7 alone; 1806's words on p1.
+fn jump1619(state: *State, bundle: []const u32, p: u4) void {
+    state.shadow_jr = if (state.p[p] == 0) .not_taken else .taken;
+    if (state.p[p] == 0) return;
     const f: u32 = (bundle[1] >> 18) & 0x7FF;
     state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
 }
@@ -18132,6 +18217,131 @@ test "AAC 0x1DA1, 0x1DA5 and 0x1DBA set a scaled pass up (facts 1802, 1803)" {
     try testing.expectEqual(@as(u32, 0x1234), state.s[4]);
     try testing.expectEqual(@as(u32, 2), state.e[5]);
     try testing.expectEqual(state.readA(3), state.r[3]);
+}
+
+test "AAC 0x1AC0 jumps to the overlap-add on p1 (fact 1805)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.p[1] = p;
+        try executeBundle(gpa, &state, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 });
+        try testing.expectEqual(@as(?i32, if (p == 1) 0x32 else null), state.pending_jmp_offset);
+    }
+}
+
+test "the overlap-add's load words, as kit 609 read them (fact 1806)" {
+    const gpa = testing.allocator;
+    const Case = struct { w: []const u32, s1: u32, s2: u32, r1: u32, r2: u32, a: u5, av: u32 };
+    for ([_]Case{
+        .{ .w = &.{ 0x00400016, 0x04043001, 0x40201000 }, .s1 = 0x91, .s2 = 0x123400, .r1 = 0x1111, .r2 = 0x1122, .a = 2, .av = 0x111 },
+        .{ .w = &.{ 0x80000003, 0x1FF80280, 0xB0040400, 0x08100002, 0x00001808, 0x04B44040 }, .s1 = 0x123400, .s2 = 0xBC5, .r1 = 0x1111, .r2 = 0x1121, .a = 2, .av = 0x111 },
+        .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04881A00 }, .s1 = 0x7E3, .s2 = 0x123400, .r1 = 0x1121, .r2 = 0x1122, .a = 3, .av = 0x117 },
+        .{ .w = &.{ 0xC0000003, 0x1FF80280, 0xB0460400, 0x08080003, 0x00001808, 0x04744040 }, .s1 = 0x123400, .s2 = 0x7E3, .r1 = 0x1110, .r2 = 0x1122, .a = 3, .av = 0x117 },
+        .{ .w = &.{ 0x80400016, 0x02043000, 0x40201000 }, .s1 = 0x91, .s2 = 0x123400, .r1 = 0x1111, .r2 = 0x1122, .a = 1, .av = 0x109 },
+        .{ .w = &.{ 0x00000003, 0x1FF80281, 0xB0080400, 0x08080004, 0x00001808, 0x04744040 }, .s1 = 0x123400, .s2 = 0x210D, .r1 = 0x1110, .r2 = 0x1122, .a = 4, .av = 0x121 },
+        .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04481A00 }, .s1 = 0x7E3, .s2 = 0x123400, .r1 = 0x1110, .r2 = 0x1122, .a = 3, .av = 0x117 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.s[1] = 0x91;
+        state.s[2] = 0x111;
+        state.r[1] = 0x1111;
+        state.r[2] = 0x1122;
+        for ([_][2]u32{ .{ 1, 0x108 }, .{ 2, 0x110 }, .{ 3, 0x118 }, .{ 4, 0x120 } }) |a| state.setA(a[0], a[1]);
+        for ([_][2]u32{ .{ 0x110, 0xBC5 }, .{ 0x118, 0x7E3 }, .{ 0x120, 0x210D } }) |x| try state.putX(gpa, x[0], x[1]);
+        state.e[1] = 0x820;
+        try state.putY(gpa, 0x820, 0x1234);
+        try executeBundle(gpa, &state, c.w);
+        try testing.expectEqual(c.s1, state.s[1]);
+        try testing.expectEqual(c.s2, state.s[2]);
+        try testing.expectEqual(c.r1, state.r[1]);
+        try testing.expectEqual(c.r2, state.r[2]);
+        try testing.expectEqual(c.av, state.readA(c.a));
+    }
+}
+
+test "AAC 0x1B00 to 0x1B41 adds the windowed overlap to a block of 1024 (facts 1806 - 1808)" {
+    const gpa = testing.allocator;
+    const prog = [_]u32{
+        0x0CA2A013, 0x20000401, 0x80000003, 0x00000308, 0x01480200, 0x10000401, 0x04000000, 0x00940140,
+        0x00400016, 0x04043001, 0x40201000, 0x00100002, 0x0000A288, 0x40000224, 0x00100000, 0x00082810,
+        0xC4824A00, 0x040091C3, 0x00000000, 0x01400000, 0x80800C03, 0x03FE0001, 0x00100100, 0x100C4252,
+        0xA2721D12, 0x80000003, 0x1FF80280, 0xB0040400, 0x08100002, 0x00001808, 0x04B44040, 0x00200018,
+        0x00005000, 0x00480442, 0xC0500001, 0x480089C5, 0x000C4252, 0xA0120510, 0x00000002, 0x00000280,
+        0x00460200, 0x08080003, 0x00061810, 0x04881A00, 0x00100002, 0x0000A008, 0x40000224, 0x00000000,
+        0x00022810, 0xC0024200, 0x040091D5, 0xA0098800, 0x840C2252, 0xA2709D10, 0xC0000003, 0x1FF80280,
+        0xB0460400, 0x08080003, 0x00001808, 0x04744040, 0x00200018, 0x00005000, 0x00420442, 0xC0500001,
+        0x480089C5,
+    };
+    var state = State{};
+    defer state.deinit(gpa);
+    state.r[2] = 0x4FF;
+    state.setA(1, 0x480);
+    state.setA(3, 0x240);
+    for (0..0x400) |n| try state.putX(gpa, @intCast(0x480 + n), @intCast(0x1000 + n));
+    for (0..0x200) |n| try state.putX(gpa, @intCast(0x240 + n), @intCast(0x40000 + 0x100 * n));
+    // A window of one half: every sample gains half its overlap.
+    for (0x1600..0x1A00) |a| try state.putY(gpa, @intCast(a), 0x4000);
+    _ = try runFrom(gpa, &state, &prog, 0, 20000);
+    // 0x1B41 stores the last sample.
+    try state.putX(gpa, state.readA(1), state.s[1]);
+    for (0..0x400) |n| {
+        const ov: u32 = @intCast(0x40000 + 0x100 * (if (n < 0x200) n else 0x3FF - n));
+        try testing.expectEqual(@as(u32, @intCast(0x1000 + n)) + ov / 2, state.getX(@intCast(0x480 + n)).?);
+    }
+    try testing.expectEqual(@as(u32, 0x87F), state.readA(1));
+    // As ck173 read them past the loops.
+    try testing.expectEqual(@as(u32, 0), state.e[3]);
+    try testing.expectEqual(@as(u32, 0x1600), state.e[1]);
+    try testing.expectEqual(@as(u32, 0xFF), state.r[1]);
+    try testing.expectEqual(@as(u32, 0x2FF), state.r[2]);
+}
+
+test "the overlap-add's loops count in e3 (fact 1810)" {
+    const gpa = testing.allocator;
+    for ([_][2]u32{ .{ 0x1A00, 1 }, .{ 2, 1 }, .{ 1, 0 } }) |c| {
+        for ([_][]const u32{ &.{ 0x100C4252, 0xA2721D12 }, &.{ 0x840C2252, 0xA2709D10 }, &.{ 0x04AC2252, 0xA2711D11 } }) |w| {
+            var state = State{};
+            defer state.deinit(gpa);
+            state.e[3] = c[0];
+            state.p[1] = @intCast(1 - c[1]);
+            try executeBundle(gpa, &state, w);
+            try testing.expectEqual(c[0] - 1, state.e[3]);
+            try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[1]);
+        }
+    }
+    for ([_][]const u32{ &.{ 0x040091D5, 0xA0098800 }, &.{ 0x048091D5, 0xA0098800 }, &.{ 0x040091C3, 0x00000000, 0x01400000, 0x80800C03, 0x03FE0001, 0x00100100 } }) |w| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.e[1] = 0x14E8;
+        state.e[3] = 0x1A00;
+        try executeBundle(gpa, &state, w);
+        try testing.expectEqual(@as(u32, 0x14E7), state.e[3]);
+    }
+}
+
+test "AAC 0x1AF3 sets p1 to A2 > 1 (fact 1807)" {
+    const gpa = testing.allocator;
+    for ([_][3]u32{ .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0x8000, 0, 0 }, .{ 0, 2, 1 }, .{ 0x3002, 5, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.r[2] = c[0];
+        state.setA(2, c[1]);
+        try executeBundle(gpa, &state, &.{ 0x00000019, 0xB1000220, 0x00002000, 0x21A10001 });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[1]);
+    }
+}
+
+test "AAC 0x1B41 stores the last sample and leaves for 0x1AD6 (fact 1808)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.s[1] = 0x123456;
+    state.setA(1, 0x87F);
+    try executeBundle(gpa, &state, &.{ 0x00000002, 0x3E540000, 0x08000000, 0x00000000, 0x00020000, 0x00000600 });
+    try testing.expectEqual(@as(?u32, 0x123456), state.getX(0x87F));
+    try testing.expectEqual(@as(?i32, -0x6B), state.pending_jmp_offset);
 }
 
 test "AAC 0x1E08 takes the scaled passes off the block's shift (fact 1804)" {
