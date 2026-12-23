@@ -13946,3 +13946,29 @@ test "a not-taken AAC 0x1487 inside an END's shadow cancels the stop (fact 1623,
     _ = emu.runFrom(gpa, &st, &prog, 0, 200) catch {};
     try testing.expectEqual(@as(u32, 30), st.e[1]);
 }
+
+test "a pair writes one value to its e and R, by S[19:15] (1836, kit 626)" {
+    const head = 0x10 | 0x1234 << 5 | 3 << 21;
+    for ([_]struct { sel: u32, want: ?u32 }{
+        .{ .sel = 0b01001, .want = 0x1234 },
+        .{ .sel = 0b01011, .want = 0x1234 },
+        .{ .sel = 0b01101, .want = 0x1234 },
+        .{ .sel = 0b01111, .want = 0x1234 },
+        .{ .sel = 0b11101, .want = 0x1234 },
+        .{ .sel = 0b01000, .want = 0 },
+        .{ .sel = 0b01100, .want = 0x0A03 },
+        .{ .sel = 0b00001, .want = null }, // S[18] = 0: another form
+        .{ .sel = 0b10101, .want = null },
+    }) |c| {
+        var st = emu.State{};
+        defer st.deinit(testing.allocator);
+        st.e[3] = 0x1030;
+        st.r[10] = 0x300A;
+        try st.putY(testing.allocator, 0x1030, 0x0A03);
+        const w = [_]u32{ head, 0x60400030 & ~@as(u32, 1 << 18) | 3 << 25 | 10 << 11 | c.sel << 15 };
+        if (c.want) |v| {
+            try emu.executeBundle(testing.allocator, &st, &w);
+            try testing.expectEqual([3]u32{ v, v, 0x1234 }, [3]u32{ st.e[6], st.r[10], st.s[3] });
+        } else try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &w));
+    }
+}
