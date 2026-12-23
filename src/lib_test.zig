@@ -10375,6 +10375,36 @@ test "the alu's variable-length decode takes any s for its symbol and its table 
     }
 }
 
+test "the alu moves the stream and reads its position (1829)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &@as([256]u8, @splat(0)));
+    const skip_bits = 0x40084445; // s8
+    const skip_bytes = 0x40104C45; // s9
+    const position = 0x43038445; // s7
+    const align_down = 0x43880445;
+    state.s[8] = 5;
+    state.s[9] = 25;
+    for ([_]u32{ skip_bytes, skip_bits, position }) |w| try emu.executeBundle(gpa, &state, &.{w});
+    try testing.expectEqual(@as(usize, 205), state.stream_bit);
+    // Skipped bytes are left out of the position.
+    try testing.expectEqual(@as(u32, 5), state.s[7]);
+    // Counts over 16 and negative ones move nothing.
+    for ([_]u32{ 17, 1000, 0xFFFFFB }) |n| {
+        state.s[8] = n;
+        try emu.executeBundle(gpa, &state, &.{skip_bits});
+        try testing.expectEqual(@as(usize, 205), state.stream_bit);
+    }
+    for ([_]u32{ align_down, position }) |w| try emu.executeBundle(gpa, &state, &.{w});
+    try testing.expectEqual(@as(usize, 200), state.stream_bit);
+    try testing.expectEqual(@as(u32, 0), state.s[7]);
+    state.s[9] = 0xFFFFFF;
+    try emu.executeBundle(gpa, &state, &.{skip_bytes});
+    try testing.expect(state.stream_starved);
+}
+
 test "a variable-length code's entries count from the high half of the table (1828)" {
     const gpa = testing.allocator;
     var state = emu.State{};

@@ -852,13 +852,17 @@ Offsets are from the sm1 block's MMIO base.
 
 ### Bit reads and Huffman codes in the ALU
 
-Two ALU functions take their operand from the stream instead of a register. Like `x16.getb`, they
+ALU functions 0x20 and 0x22 can work on the stream instead of a register. Like `x16.getb`, they
 need the stream enabled, take bits MSB first, and wait when the packet runs out.
 
 | Form | Does | Evidence |
 |---|---|---|
 | `alu.m sD, s0, s0, #0x20, #0x0, #n` | sD <- the next n + 1 bits, right-aligned | §1729 |
 | `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
+| `alu.m s0, sA, s0, #0x22, #0x0, #0x1` | skips sA bits, 0 to 16 | §1829 |
+| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes | §1829 |
+| `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte | §1829 |
+| `alu.m sD, s0, s0, #0x22, #0x6, #0x0` | sD <- the bits taken so far, without the bytes skipped | §1829 |
 
 For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bundle. Decodes can
 follow each other with no gap, and sT keeps its value unless it is sD too (§1828). s0 on either side
@@ -866,6 +870,11 @@ is unmeasured, and x17 refuses it.
 
 The three-syllable x17 class carries the decode too, with an e count-down beside it, which makes a
 loop over a run of symbols (§1737), and a read whose length is in an R register (§1736).
+
+**No way back** (§1829) past the current byte's first bit: a bit skip of 100, 1000 or any negative
+count moves nothing, and a negative byte skip waits like a read past the packet. Counts of 17 to 99
+are unmeasured; x17 moves nothing for them. How the position counts after going back from past the
+first byte's bits is unmeasured too.
 
 **The code table** (§1727, §1828) holds two 12-bit entries per X word. Entries count from the
 table's start, high half [23:12] first: entry 0 is word 0's high half, entry 1 its low half, entry 2
@@ -883,8 +892,8 @@ costs one step, and a node's fan-out (2, 4 or 8) can differ per node.
   a real table before the first decode (§1727).
 - Signs and escapes are not part of the decode: read them after it.
 
-Open: how many cycles a decode takes, and the other function 0x22 variants (peek, skip and
-position are guesses until measured).
+Open: how many cycles a decode takes, and the other function 0x22 variants, among them what looks
+like a read without moving.
 
 ### Fixed by the engine, chosen by the host
 

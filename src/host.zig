@@ -150,6 +150,7 @@ pub const Host = struct {
         self.state.stream_on = false;
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
+        self.state.stream_skipped = 0;
         self.state.stream_starved = false;
         try self.writeParams();
     }
@@ -201,12 +202,14 @@ pub const Host = struct {
         if (self.restart_each) {
             self.state.stream.clearRetainingCapacity();
             self.state.stream_bit = 0;
+            self.state.stream_skipped = 0;
         }
         // 1173: the reader serves the packet just armed from its byte 0; the last packet's
         // unread bits go with it, also under a read left waiting past its end (784), which
         // reads the new packet from its start.
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
+        self.state.stream_skipped = 0;
         try self.state.queueStream(self.gpa, packet);
         // 1254: a spinning engine takes neither the packet nor the arm.
         if (self.state.spin_at) |q| return .{ .bundles = 0, .units = 0, .spin_at = q };

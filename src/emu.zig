@@ -369,6 +369,8 @@ pub const State = struct {
     stream: std.ArrayList(u8) = .empty,
     /// Bits of `stream` already read.
     stream_bit: usize = 0,
+    /// Of those, the bits passed by byte skips, which the position word leaves out (1829).
+    stream_skipped: usize = 0,
     /// Set by the ld0e enable word (783); reads give 0 before it.
     stream_on: bool = false,
     /// Set when a read found too few bits queued: the run stops at that read, which runs
@@ -1565,9 +1567,6 @@ fn ruleBundle(bundle: []const u32) bool {
         0xC0C006E8,
         0x40091445,
         0x400A2445,
-        0x43010445,
-        0x43020445,
-        0x43050445,
         => return true,
         else => {},
     }
@@ -2356,10 +2355,6 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     if (full and bundle.len == 1 and state.stream_on) {
         const d: usize = (bundle[0] >> 15) & 0xF;
         switch (bundle[0]) {
-            0x43010445, 0x43020445, 0x43050445 => {
-                state.s[d] = @intCast(state.stream_bit & 0xFFFF);
-                return;
-            },
             0x40091445, 0x400A2445 => {
                 const n = state.s[(bundle[0] >> 11) & 0xF] & M24;
                 state.s[d] = if (n == 0 or n > 16) 0 else streamBits(state, n) orelse return;
@@ -9476,6 +9471,36 @@ fn streamBits(state: *State, count: usize) ?u32 {
     return v;
 }
 
+/// 1829 (kits 590, 623): op 0x22 moves the stream.  m 0 # 1 skips s<a> bits, up to 16 (100, 1000 and
+/// every negative count move nothing); m 0 # 2 and m 1 # 2 skip s<a> bytes, and a negative count
+/// waits; m 7 # 1, and # 13 with any b, go back to the byte's first bit.  m 6 # 0 is s<dest> <- the bits taken so far,
+/// skipped bytes left out.  True when `head` is one of them.
+fn streamMove(state: *State, head: u32) bool {
+    const n = state.s[(head >> 11) & 0xF] & M24;
+    const dest = (head >> 15) & 0xF;
+    switch (head & 0x7FFF87FF) {
+        0x40080445 => if (n <= 16) {
+            state.stream_bit += n;
+        },
+        0x40100445, 0x40900445 => if (n >> 23 == 1) {
+            state.stream_starved = true;
+        } else {
+            state.stream_bit += 8 * n;
+            state.stream_skipped += 8 * n;
+        },
+        0x43880445 => state.stream_bit &= ~@as(usize, 7),
+        else => {
+            if (head & 0x43FFFFFF == 0x43E80445) {
+                state.stream_bit &= ~@as(usize, 7);
+                return true;
+            }
+            if (head & 0x7FF87FFF != 0x43000445 or dest == 0) return false;
+            state.s[dest] = @intCast((state.stream_bit -| state.stream_skipped) & M24);
+        },
+    }
+    return true;
+}
+
 /// 1727, 1828 (kit 622): the variable-length decode.  The table is in X at `table`, two 12-bit
 /// entries a word, counted from the first word's high half (even: high, odd: low); entry 0 is the
 /// root.  An entry with its low two bits clear is a leaf, the symbol above them; else those bits are
@@ -12734,6 +12759,8 @@ fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         state.s[dest] = streamBits(state, ((head >> 19) & 0xF) + 1) orelse return;
         return;
     }
+
+    if (state.stream_on and streamMove(state, head)) return;
 
     // 1727, 1828 (kit 622): op 0x22 at m 1, # 3 is the variable-length decode, s<dest> <- one symbol by
     // the table at X:[s<a>].  With s0 on either side it is unmeasured.
