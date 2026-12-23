@@ -957,6 +957,10 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // INFERRED: without R7 the second channel comes out wrong (correlation 0.72, with it 0.996).
     if (bundle.len == 2 and (bundle[0] == 0x04406014 or bundle[0] == 0x04418014) and bundle[1] & ~@as(u32, 0x78) == 0xC2000500)
         state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF] +% state.r[7]) & 0xFFFF);
+    // 1774 (kit 563, ck154, ck155): AAC 0x5D9 sets p9 (0 at 0x5D6 and 1 at 0x196E for the second
+    // channel, 0 -> 1 with p all clear in the kit).  The loaded Y:[e4] was nonzero every time: a test
+    // on it is OPEN (kit 605).
+    if (wordsEq(bundle, &.{ 0x100031C1, 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 })) state.p[9] = 1;
     // 1515 (mk365): AAC 0xEC8's 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 -
     // 410): p6 <- (R2 >= 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1,
     // 0x8000 / 0xFFFF -> 0; R12, Y:[e4], X and e4 leave it alone.  Which fields name R2 and the
@@ -9676,9 +9680,9 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         return;
     }
     // 1762 (kit 588): AAC 0x1F1C and 0x1DED, the group loop of a radix-2 stage: on p2 clear (p all 0
-    // against all 1) a jump after two delay bundles to q + sx11(w2[24:14]) (-0x3B: 0x1EE1 / 0x1DB2,
-    // 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6 += R3 / A4 += R5) either way.  Which p is
-    // INFERRED from 1768.  1049 / 1050 read the kit frames' jump out of the kit as a host wait.
+    // against all 1; kit 603: each p alone, only p2 falls through) a jump after two delay bundles to q + sx11(w2[24:14]) (-0x3B: 0x1EE1 / 0x1DB2,
+    // 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6 += R3 / A4 += R5) either way.
+    // 1049 / 1050 read the kit frames' jump out of the kit as a host wait.
     if (bundle[1] == 0x40000000 and (bundle[0] == 0x60830017 and bundle[2] == 0x41F14406 or
         bundle[0] == 0x40820017 and bundle[2] == 0x41F1440A))
     {
@@ -10682,7 +10686,8 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
         wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x10560000, 0x01D61803 }))
     {
         // 1768 (kit 588): 1EEF sets p2 (R5 0x1010, A12 0x2C0 and 0x160): R<w3[14:11]> >= A<w3[19:15]>,
-        // the group just begun against the stage's count.  The compare is INFERRED, 1DC0 (R3) too.
+        // signed, the group just begun against the stage's count (kit 603: 0x2BF 0, 0x2C0 1, 0x2C1 1,
+        // 0x8000 0 against A12 0x2C0; 1DC0, R3, the same).
         return .{ .p = 2, .pv = @intFromBool(sx16(state.r[(bundle[3] >> 11) & 0xF]) >= sx16(state.readA((bundle[3] >> 15) & 0x1F))) };
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002310, 0x00000248, 0x10000000, 0x000A2B18, 0x01C04A00 })) {
         // 1759 (kit 601): 1E08's s1:s6 <- 2 * s2 * s4.
@@ -16440,6 +16445,15 @@ test "AAC's mid / side pass turns (M, S) into (M + S, M - S) (1770 - 1772)" {
     try testing.expectEqual(@as(?u32, 0xC00), state.getX(0x480));
     try testing.expectEqual(@as(u32, 0xFFFE00), state.s[1]);
     try testing.expectEqual(@as(u32, 0x481), state.readA(3));
+}
+
+test "AAC 0x5D9 sets p9 (1774)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[4] = 0x12A6;
+    try state.putY(testing.allocator, 0x12A6, 1);
+    try executeBundle(testing.allocator, &state, &.{ 0x100031C1, 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 });
+    try testing.expectEqual(@as(u8, 1), state.p[9]);
 }
 
 test "AAC 0xC22 stores the channels' common exponent at e6 (1769)" {
