@@ -961,6 +961,14 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // channel, 0 -> 1 with p all clear in the kit).  The loaded Y:[e4] was nonzero every time: a test
     // on it is OPEN (kit 605).
     if (wordsEq(bundle, &.{ 0x100031C1, 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 })) state.p[9] = 1;
+    // 1775 (kit 606, ck160): AAC 0xF28 also loads e6 <- Y:[e6 - 1] (8 on the route, Y:[0x12A5], twice
+    // the sample-rate index; other memory in both kit frames).  The address is INFERRED: e5 + 3 is
+    // the same cell there.
+    if (wordsEq(bundle, &.{ 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143, 0x00000000, 0xC2000110, 0x21000000 }))
+        state.e[6] = (state.getY((state.e[6] -% 1) & 0xFFFF) orelse 0) & 0xFFFF;
+    // 1776 (kit 606, ck160): AAC 0xF47 sets p3 (both frames, p all 0 or 1, and the route), and 0xF66
+    // then goes on into the noise-shaping block.  What it compares, if anything, is OPEN.
+    if (wordsEq(bundle, &.{ 0x005001D9, 0x0002A038, 0x330060A6, 0xDA000280 })) state.p[3] = 1;
     // 1515 (mk365): AAC 0xEC8's 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 -
     // 410): p6 <- (R2 >= 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1,
     // 0x8000 / 0xFFFF -> 0; R12, Y:[e4], X and e4 leave it alone.  Which fields name R2 and the
@@ -16445,6 +16453,17 @@ test "AAC's mid / side pass turns (M, S) into (M + S, M - S) (1770 - 1772)" {
     try testing.expectEqual(@as(?u32, 0xC00), state.getX(0x480));
     try testing.expectEqual(@as(u32, 0xFFFE00), state.s[1]);
     try testing.expectEqual(@as(u32, 0x481), state.readA(3));
+}
+
+test "AAC's noise-shaping gate: 0xF28 loads the rate index, 0xF47 sets p3 (1775, 1776)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[6] = 0x12A6;
+    try state.putY(testing.allocator, 0x12A5, 8);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143, 0x00000000, 0xC2000110, 0x21000000 });
+    try testing.expectEqual(@as(u32, 8), state.e[6]);
+    try executeBundle(testing.allocator, &state, &.{ 0x005001D9, 0x0002A038, 0x330060A6, 0xDA000280 });
+    try testing.expectEqual(@as(u8, 1), state.p[3]);
 }
 
 test "AAC 0x5D9 sets p9 (1774)" {
