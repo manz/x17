@@ -1,8 +1,8 @@
-"""Five-hundred-and-seventy-second round: the stream bits AAC's group loop reads, and its jumps' landings.
+"""Five-hundred-and-seventy-second round: the stream bits the group loop reads, and its jumps' landings.
 
-The loop at 0x5F7 reads as section data: a 4-bit codebook, then a 5-bit length that repeats while it
+The loop at 1c000016 14050400 .. reads as section data: a 4-bit codebook, then a 5-bit length that repeats while it
 is 31.  x17 reads zeros there.  mk126's stream-on:
-  r<nn>_<s>: silicon's registers at 0x5F7 (kit 565), the first nn words from there, stream s, then
+  r<nn>_<s>: silicon's registers at 1c000016 14050400 .. (kit 565), the first nn words from there, stream s, then
   mk312's getb8 probe into A15 and kit 463's dump.  Streams: pat 12 34 56 78 9A BC DE F0; ff; esc
   0000 11111 10010 (book 0, 31 + 18), then 1s; one 0000 00001, then 1s.
   l<qqq>_p<k>_<f>: frame A, only p<k> set (0: none), e1 at Y:0x700, the word, two nops, then from
@@ -26,7 +26,7 @@ from mk565 import WORDS, route  # noqa: E402
 from mk569 import W  # noqa: E402
 
 STREAMS = {"pat": PAT, "ff": b"\xff" * 256, "esc": b"\x0f\xcb" + b"\xff" * 254, "one": b"\x00\xff" + b"\xff" * 254}
-JUMPS = [("626", 1), ("60b", 1), ("60b", 0), ("94f", 0), ("95d", 2), ("997", 1), ("987", 0), ("985", 0), ("974", 1), ("983", 1)]
+JUMPS = [("45e0014b", 1), ("00000017320601a0", 1), ("00000017320601a0", 0), ("6a000019000a0215", 0), ("00000017520b0160", 2), ("0000001690000008", 1), ("0080041082024000", 0), ("0080041084044000", 0), ("cd41a8d0800203b4", 1), ("09d91bb0820203a6", 1)]
 
 
 def landing(q, p, f):

@@ -1,13 +1,13 @@
-"""Three-hundred-and-fifty-seventh round: do AAC 0x18E3 or 0x8F9 + 0x8FA store through e8.
+"""Three-hundred-and-fifty-seventh round: do 80000010 30f87c05 or 4400040d + 0x8FA store through e8.
 
-Silicon's packet 0 writes Y:0x13BA <- 1 (and nothing else in Y:0x13A9 .. 0x13CA) between 0x18C9
-and 0x90A, with every checked register as x17 has it; the loop copy (kit 356) never stored
-through e8, but it replaced 0x18E3's jump.  Frame: Y:0x900 .. 0x907 <- 0xA0 .. 0xA7, gen.py
+Silicon's packet 0 writes Y:0x13BA <- 1 (and nothing else in Y:0x13A9 .. 0x13CA) between 00000003 00680000 ..
+and 00000003 09380020 .., with every checked register as x17 has it; the loop copy (kit 356) never stored
+through e8, but it replaced 80000010 30f87c05's jump.  Frame: Y:0x900 .. 0x907 <- 0xA0 .. 0xA7, gen.py
 seeds but e8 = 0x904 (s / R / A nonzero, so a stored value names its source), p all P, then
 the words at W; the landing L and the fall-through both run the out with a path tag.
-  e_P       0x18E3 (80000010 30f87c05) at W 0x1300; 1396 lands it at W - 0xFEA = L 0x316.
-  f_P       0x8F9 (4400040d, ptst) alone at W 0x1300: it never jumps (L unused).
-  g_0       0x8FA (45e001eb, jmp mode 15 on p1) alone with p all 0: falls through.  Taken, a mode-15
+  e_P       80000010 30f87c05 80000010 30f87c05 at W 0x1300; 1396 lands it at W - 0xFEA = L 0x316.
+  f_P       4400040d (4400040d, ptst) alone at W 0x1300: it never jumps (L unused).
+  g_0       45e001eb (45e001eb, jmp mode 15 on p1) alone with p all 0: falls through.  Taken, a mode-15
             jump arms the halt deadline (1247), which the long out would hit: not run taken.
 Out: Y:0x900 .. 0x907 (slots 0 .. 7), e8 (8), tag (9: 1 landed at L, 2 fell through).  Read
 40 bytes.  Wipe first.

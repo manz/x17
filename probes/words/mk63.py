@@ -5,10 +5,10 @@ carry S2[22:16] = 0x7C / 0x7E / 0x7F: -4 / -2 / -1 read as signed, which lands t
 wf and wh below.  As a back-jump with two delay slots (wb, wc), three passes give silicon's
 e1 + 3 and R4 = s5 = 0x18; mk61 / mk62 hung because the landing bundles were missing.  mk62's
 layout, now with the landing bundles placed too:
-  ata     wf 30150450 40171008 at q 0x37D, wg 20170450 40175009 at q 0x37F, then mk61's wa, wb, wc
-          at q 0x381, 0x384, 0x386; readout at q 0x389
+  ata     wf 30150450 40171008 at q 30150450 40171008, wg 20170450 40175009 at q 20170450 40175009, then mk61's wa, wb, wc
+          at q 28200017 60012d50 .., 04040230 50177000, 20004017 28002500 ..; readout at q b8029cf6 f3000000 ..
   ata_p0  p10 clear
-  atb     wh 90168450 40173000 at q 0x327, then mk61's wd, we at q 0x329, 0x32C; readout at q 0x32E
+  atb     wh 90168450 40173000 at q 90168450 40173000, then mk61's wd, we at q 20003017 600105d1 .., 04040230 48173000; readout at q 40c00648
   atb_p0  p10 clear
 Entry is the first placed bundle.  Read 32 bytes (mk61's slots; e2 is not read).
 

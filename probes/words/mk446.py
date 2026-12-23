@@ -1,7 +1,7 @@
 """Four-hundred-and-forty-sixth round: a taken br in a taken br's first or second delay slot.
 
-AAC 0x1F42 (br p3 +7) has 0x1F43 (br p3 +3) in its first slot; x17 cancels the first jump (1537,
-measured with the second jump in the second slot) and runs 0x1F44 / 0x1F45, where ck52's s8 says
+0c003808 (br p3 +7) has 0c001808 (br p3 +3) in its first slot; x17 cancels the first jump (1537,
+measured with the second jump in the second slot) and runs 44025506 / cb00006b, where ck52's s8 says
 silicon did not.  Markers (ldi sK, #K) show which bundles ran, from p all 1 and gen.py's seeds:
   q0       br #1 -> q10
   q1 / q2  br #1 -> q4 (slot1: at q1, q2 a marker; slot2: q1 a marker, at q2)

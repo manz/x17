@@ -1,12 +1,12 @@
-"""Four-hundred-and-thirty-fourth round: AAC 0x10D8 and 0x10DC from the route's registers.
+"""Four-hundred-and-thirty-fourth round: 1ca00018 0013e306 .. and 3282ad57 9802a076 .. from the route's registers.
 
-ck44 matched x17 at 0x10D8; at 0x10DF (ck46) silicon has e4 0x3FC, A12 0x483 and e1 = s9 0x2ECE
-where x17 has 0x3FD, 0x482 and 0x10A2: one more e4 / A12 step and an e1 write.  Kit 433 ran both
-words from seeds with no such effects.  Every register here is x17's route value at 0x10D8;
+ck44 matched x17 at 1ca00018 0013e306 ..; at 0x10DF (ck46) silicon has e4 0x3FC, A12 0x483 and e1 = s9 0x2ECE
+where x17 has 0x3FD, 0x482 and c0000003 20006800 ..: one more e4 / A12 step and an e1 write.  Kit 433 ran both
+words from seeds with no such effects.  Every register here is x17's route value at 1ca00018 0013e306 ..;
 X:[0x480 ..] hold 0 as on silicon.  census.py's _a frame:
-  d8         0x10D8 alone
-  dc         0x10DC alone (A12 = 0x481, as after 0x10D8)
-  d8dc       0x10D8 then 0x10DC
+  d8         1ca00018 0013e306 .. alone
+  dc         3282ad57 9802a076 .. alone (A12 = 0x481, as after 1ca00018 0013e306 ..)
+  d8dc       1ca00018 0013e306 .. then 3282ad57 9802a076 ..
 Read 292 bytes.  Wipe first.
 
     python3 -I mk434.py [OUTDIR]

@@ -1,9 +1,9 @@
-"""Four-hundred-and-twenty-eighth round: AAC 0x10C4 and 0x10C6, and A12.
+"""Four-hundred-and-twenty-eighth round: 42ed6047 and 00007ff6 01180032 .., and A12.
 
-With 1576 the route matches silicon's checkpoints to 0x10C4 (ck38), but at 0x10C9's arrival
-(ck40) silicon has A12 = 1 and x17 0.  Between them: 0x10C4 (rop), 0x10C5 (nop) and 0x10C6, an
+With 1576 the route matches silicon's checkpoints to 42ed6047 (ck38), but at 10a00012 ae902006's arrival
+(ck40) silicon has A12 = 1 and x17 0.  Between them: 42ed6047 (rop), 40000005 (nop) and 00007ff6 01180032 .., an
 x16 x17 reads as e4 <- 0x3FF and a jump.  Each word alone, census.py's _a frame, gen.py (A) and
-shifted (B) seeds, p all 0 (0) and all 1 (1); 0x10C6's jump leaves to the dump only if not taken.
+shifted (B) seeds, p all 0 (0) and all 1 (1); 00007ff6 01180032 ..'s jump leaves to the dump only if not taken.
   QQQQ_S_P
 Read 292 bytes.  Wipe first.
 
@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 import mk411  # noqa: E402
 
-WORDS = [(0x10C4, [0x42ED6047]), (0x10C6, [0x00007FF6, 0x01180032, 0x80002400])]
+WORDS = [(0x42ED6047, [0x42ED6047]), (0x00007FF601180032, [0x00007FF6, 0x01180032, 0x80002400])]
 
 
 def main(out):

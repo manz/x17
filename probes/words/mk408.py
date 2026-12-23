@@ -1,4 +1,4 @@
-"""Four-hundred-and-eighth round: which part of kit 405's setup clears AAC 0xEC8's p6.
+"""Four-hundred-and-eighth round: which part of kit 405's setup clears 04000019 00058c00 ..'s p6.
 
 Kit 405 (EC8 alone, p all 1) cleared p6; kits 404 / 406 / 407 did not, R12 / Y:[e4] and X words
 included (e4 = 0x400 in 405 too: e_k = 0x100k).  Here 405's setup with one group left out per
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-EC8 = [0x04000019, 0x00058C00, 0x00000008, 0x29D20000]
+W0400001900058C00 = [0x04000019, 0x00058C00, 0x00000008, 0x29D20000]
 ALL = ("y", "x", "e", "a", "r")
 
 
@@ -35,7 +35,7 @@ def kit(groups, e4=0x400):
     setup += ["lde e4, #%#x" % e4]
     setup += ["lda A%d, #%#x" % (k, 0x100 * k) for k in range(1, 16) if "a" in groups]
     setup += ["rimm R%d, #0" % k for k in range(1, 16) if "r" in groups]
-    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(1)) + [K.NOP] + EC8 + [K.NOP] * 3
+    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(1)) + [K.NOP] + W0400001900058C00 + [K.NOP] * 3
     body, _ = C.dump_a()
     return w + body + K.asm("x17.halt") * 0x200
 

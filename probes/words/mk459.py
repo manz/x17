@@ -1,6 +1,6 @@
-"""Four-hundred-and-fifty-ninth round: is AAC 0x1C84's s3 an X load at A3?
+"""Four-hundred-and-fifty-ninth round: is 06600019 08088d00 ..'s s3 an X load at A3?
 
-Kit 458: 0x1C84 writes R1 <- R2 + 5, A3 <- A3 - 1 and s3 <- 0x000364 (A seeds, A3 = 0x230) /
+Kit 458: 06600019 08088d00 .. writes R1 <- R2 + 5, A3 <- A3 - 1 and s3 <- 0x000364 (A seeds, A3 = 0x230) /
 0xFFCD24 (B seeds, A3 = 0x118), no fit over the seed registers; 24 bits, so perhaps X:[A3].
 Each file plants X cells with stx (A20, s9) before kit 458's A frame (p all 0):
   plant    X:[0x22F] = 0x0ABCDE, X:[0x230] = 0x123456, X:[0x231] = 0x0FEDCB

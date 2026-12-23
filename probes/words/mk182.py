@@ -1,4 +1,4 @@
-"""Hundred-and-eighty-second round: 0xA16's e3 / e4 rule, and which p gates its p-clearing part (1402).
+"""Hundred-and-eighty-second round: 00000003 00300120 ..'s e3 / e4 rule, and which p gates its p-clearing part (1402).
 
 Kit 181 on silicon (seeds e3 0x1030, e4 0x1040): e3 -> 0x103F, e4 -> 0x1031, s6 <- 0, p9 <- 1, no jump.
 That is e3 += 0xF / e4 -= 0xF or a cross (e3 <- e4 - 1, e4 <- e3 + 1).  With p all 1 it also cleared
@@ -8,7 +8,7 @@ Each file: kit 177's frame (kitlib's seeds, then the overrides below, p, the wor
   e_prog    e3 0x2A70, e4 0x3FD (the program's), p prog
   e_far     e3 0x5000, e4 0x1234, p prog
   g5, g7, g11, g15   p prog plus that one p
-prog: x17's p at 0xA16 (p0..p4, p6, p8, p10, p12..p14).
+prog: x17's p at 00000003 00300120 .. (p0..p4, p6, p8, p10, p12..p14).
 
     python3 -I mk182.py [OUTDIR]
 """

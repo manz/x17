@@ -17,8 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-WORDS = {"w573": [0x62A5DAEF, 0x20000202], "w575": [0x66A5DACF, 0x20A78202],
-         "w577": [0x78A5DA8F, 0x20A78202], "w579": [0x76A5DA6F, 0x20A78202]}
+WORDS = {"w62a5daef20000202": [0x62A5DAEF, 0x20000202], "w66a5dacf20a78202": [0x66A5DACF, 0x20A78202],
+         "w78a5da8f20a78202": [0x78A5DA8F, 0x20A78202], "w76a5da6f20a78202": [0x76A5DA6F, 0x20A78202]}
 
 
 def copy_e(k, d):

@@ -1,6 +1,6 @@
 """Hundred-and-sixty-second round: what 1356's 40600034 4a000010 does with its stream bit (1389).
 
-x17 (1356, mk128 on an FF stream) reads one bit into s3 and sets p1.  In the AAC program at 0x1F8A
+x17 (1356, mk128 on an FF stream) reads one bit into s3 and sets p1.  In the program at 0x1F8A
 silicon set p1 but left s3 = 1 where the bit at the cursor (18) was 0.
 Each file: mk128's stream enable, seeds (s1 0x123, s3 0x323, e1 0x1010, e2 0x1020), p all 0 then
 p1 = P; the word right after the enable (cursor 0); two nops; x03.tap0 s11, #13 (mk128's cursor

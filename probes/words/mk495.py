@@ -1,5 +1,5 @@
-"""Four-hundred-and-ninety-fifth round: AAC 0x132B (1c000015 2ce383b8), where x17 stops after 0x14D1's
-branch to 0x130F.  Kit 463's A / B frames, p all 0 / 1, then kit 476's s9 <- e1 copy:
+"""Four-hundred-and-ninety-fifth round: 1c000015 2ce383b8, where x17 stops after c0000010 28b87f8d's
+branch to 0005da4f ae700021.  Kit 463's A / B frames, p all 0 / 1, then kit 476's s9 <- e1 copy:
   132b_<f>_<p>: the word alone.
 Read 292 bytes.  Wipe first.
 
@@ -15,7 +15,7 @@ import kitlib as K  # noqa: E402
 import mk463  # noqa: E402
 import mk476  # noqa: E402
 
-W132B = [0x1C000015, 0x2CE383B8]
+W1C0000152CE383B8 = [0x1C000015, 0x2CE383B8]
 
 
 def main(out):
@@ -23,7 +23,7 @@ def main(out):
     rows = [("132b_%s_%d" % (f, p), f == "B", p) for f in "AB" for p in (0, 1)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, b, p) in enumerate(rows, 1):
-            K.write(out, name, mk463.kit(W132B + [K.NOP] + mk476.E1S9, b, p))
+            K.write(out, name, mk463.kit(W1C0000152CE383B8 + [K.NOP] + mk476.E1S9, b, p))
             f.write("%d %s one 292\n" % (i, name))
 
 

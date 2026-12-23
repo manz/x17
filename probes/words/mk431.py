@@ -1,12 +1,12 @@
-"""Four-hundred-and-thirty-first round: AAC 0x10CB, the second slot of 0x10C6's jump.
+"""Four-hundred-and-thirty-first round: 005001d7 8002a060 .., the second slot of 00007ff6 01180032 ..'s jump.
 
-Kit 430: the jump runs two delay bundles and 0x10C9's x12 steps e4 and sets p7 (1577).  Yet at
-0x10D8 (ck44) silicon has e4 = 0x3FE and A12 = 0x480: no trace of 0x10CB (x17: e4 -= 1, A12 += 1,
-X:[A12] read), and 0x10CB's checkpoint never arrived.  census.py's _a frame:
-  route      kit 429's route frame (R11 = 0x400): 0x10C6, 0x10C9, 0x10CB, nops, marker
+Kit 430: the jump runs two delay bundles and 10a00012 ae902006's x12 steps e4 and sets p7 (1577).  Yet at
+1ca00018 0013e306 .. (ck44) silicon has e4 = 0x3FE and A12 = 0x480: no trace of 005001d7 8002a060 .. (x17: e4 -= 1, A12 += 1,
+X:[A12] read), and 005001d7 8002a060 ..'s checkpoint never arrived.  census.py's _a frame:
+  route      kit 429's route frame (R11 = 0x400): 00007ff6 01180032 .., 10a00012 ae902006, 005001d7 8002a060 .., nops, marker
              s9 <- 0x99 at J + 0x11, dump at J + 0x12 (mk430's layout)
-  route_n    the same with 0x10CB a nop
-  cb_S_P     0x10CB alone, seeds S, p all P
+  route_n    the same with 005001d7 8002a060 .. a nop
+  cb_S_P     005001d7 8002a060 .. alone, seeds S, p all P
 Read 292 bytes.  Wipe first.
 
     python3 -I mk431.py [OUTDIR]

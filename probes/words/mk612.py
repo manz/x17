@@ -1,6 +1,6 @@
-"""Six-hundred-and-twelfth round: the window code's flags, AAC 0x1C23 to 0x1C52.
+"""Six-hundred-and-twelfth round: the window code's flags, a run of words.
 
-On a long-start window (A1 = 6) x17 jumps at 0x1C4A and picks a short transform; silicon does not.
+On a long-start window (A1 = 6) x17 jumps at 00000003 0bb80000 .. and picks a short transform; silicon does not.
   seq_<k>_<n>     A1 = k, the image's words from 0x1C23, the first n of the logic words after the
                   four tests (n 0 .. 5: 1C2C, 1C34, 1C3C, 1C43, 1C52's p2).
   <w>_c<k>, <w>_s<k>   word w alone, only p<k> clear, only p<k> set (k 0: none).
@@ -22,11 +22,11 @@ from mk574 import DELAY  # noqa: E402
 
 TESTS = [0x07C00012, 0x24080000, 0x07C00012, 0x28080018, 0x07C00012, 0x22080030, 0x07C00012, 0x26080008]
 LOGIC = [
-    ("1c2c", [0x9C05D455, 0x2BE39990]),
-    ("1c34", [0x9C05D4B5, 0x29E3A190]),
-    ("1c3c", [0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004]),
-    ("1c43", [0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004]),
-    ("1c52", [0x9C600018, 0x00001007, 0x40004000, 0xC6008001]),
+    ("9c05d4552be39990", [0x9C05D455, 0x2BE39990]),
+    ("9c05d4b529e3a190", [0x9C05D4B5, 0x29E3A190]),
+    ("017469c000000008", [0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004]),
+    ("017519c000000088", [0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004]),
+    ("9c60001800001007", [0x9C600018, 0x00001007, 0x40004000, 0xC6008001]),
 ]
 
 

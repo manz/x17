@@ -1,8 +1,8 @@
-"""Five-hundred-and-ninth round: which register AAC 0x144A's p7 reads.
+"""Five-hundred-and-ninth round: which register 00000003 00000000 ..'s p7 reads.
 
 Kit 508: p7 = 1 for every Y:[e1] (0 included) in kit 463's A frame, where every register is planted
 nonzero; the route's two passes leave it 0 (ck76, ck110), with R1 = R3 = A12 = 0 among others.
-Kit 463's A frame, p all 0, one register zeroed, 0x144A, kit 476's s9 <- e1 copy:
+Kit 463's A frame, p all 0, one register zeroed, 00000003 00000000 .., kit 476's s9 <- e1 copy:
   z_<reg> for s1 .. s15, e2 .. e15, R1 .. R15, A1 .. A15.
 Read 292 bytes.  Wipe first.
 

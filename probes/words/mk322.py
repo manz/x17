@@ -1,12 +1,12 @@
-"""Three-hundred-and-twenty-second round: 0x1A88 with its delay slots, then 0x13BD .. 0x13BF.
+"""Three-hundred-and-twenty-second round: 00010000 e4d40000 .. with its delay slots, then 4405d9c6 .. 81ac0d2c.
 
-Kit 321: 0x1A88 jumps to q - 0x6CB and writes s12, R6 <- 0x20, as x17.  On silicon every packet
-still passes 0x13BD and never 0x13D6, and Y:0x2ECE stays 0 at packet ends, so x17's chain
-(0x1A8F's st.y copies R6 to Y:0x2ECE in the delay slot, 0x13BE reloads it, 0x13BF p13 <- R6 != 0,
-0x13C0 br on p13 to 0x13D6) breaks somewhere.  Words at q 0x800: 0x1A88, 0x1A8F (2d25d9cf
-20000202), 0x1A91 (42400628); landing at q 0x135.  Y:0x2ECE seeded 0x77 first.
+Kit 321: 00010000 e4d40000 .. jumps to q - 0x6CB and writes s12, R6 <- 0x20, as x17.  On silicon every packet
+still passes 4405d9c6 and never 41a29486, and Y:0x2ECE stays 0 at packet ends, so x17's chain
+(2d25d9cf 20000202's st.y copies R6 to Y:0x2ECE in the delay slot, 4180022a reloads it, 81ac0d2c p13 <- R6 != 0,
+3400b008 br on p13 to 41a29486) breaks somewhere.  Words at q 0x800: 0x1A88, 2d25d9cf 20000202 (2d25d9cf
+20000202), 42400628; landing at q 0x135.  Y:0x2ECE seeded 0x77 first.
   d     landing: readout only.
-  t     landing: 0x13BD (4405d9c6), 0x13BE (4180022a), 0x13BF (81ac0d2c), then the readout.
+  t     landing: 4405d9c6, 4180022a, 81ac0d2c, then the readout.
 Out: R6, s9, s12, Y:0x2ECE, p13 (slots 0 .. 4).  Read 20 bytes.
 
     python3 -I mk322.py [OUTDIR]

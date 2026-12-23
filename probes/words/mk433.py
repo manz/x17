@@ -1,7 +1,7 @@
-"""Four-hundred-and-thirty-third round: AAC 0x10D8 .. 0x10E3, the X scan loop.
+"""Four-hundred-and-thirty-third round: a run of words, the X scan loop.
 
-With 1577 / 1578 x17 matches silicon at 0x10D8 (ck44) and then spins in 0x10DC .. 0x10E3:
-0x10E1 (a bcc in 0x10DF's delay slots) writes e4 <- 0x2ED8 in x17 each pass, so 0x10DC's e4
+With 1577 / 1578 x17 matches silicon at 1ca00018 0013e306 .. (ck44) and then spins in 3282ad57 9802a076 .. to 5d1d016d:
+0x10E1 (a bcc in 4f8181d0 000381ff's delay slots) writes e4 <- 0x2ED8 in x17 each pass, so 3282ad57 9802a076 ..'s e4
 count never ends.  Each word alone, census.py's _a frame, gen.py (A) and shifted (B) seeds,
 p all 0 (0) and all 1 (1); jumps leave partial dumps.
   QQQQ_S_P
@@ -19,10 +19,10 @@ import kitlib as K  # noqa: E402
 import mk411  # noqa: E402
 
 WORDS = [
-    (0x10D8, [0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B]),
-    (0x10DC, [0x3282AD57, 0x9802A076, 0xC6044D01]),
-    (0x10E1, [0x5405DB10, 0xE00C5A9A]),
-    (0x10E3, [0x5D1D016D]),
+    (0x1CA000180013E306, [0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B]),
+    (0x3282AD579802A076, [0x3282AD57, 0x9802A076, 0xC6044D01]),
+    (0x5405DB10E00C5A9A, [0x5405DB10, 0xE00C5A9A]),
+    (0x5D1D016D, [0x5D1D016D]),
 ]
 
 

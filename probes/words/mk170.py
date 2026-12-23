@@ -1,9 +1,9 @@
-"""Hundred-and-seventieth round: 0x794 / 0x795 with the AAC program's pass-2 inputs (0x79E split).
+"""Hundred-and-seventieth round: 81d4a16b / 80580dac with the program's pass-2 inputs (04d48017 120b00c0 .. split).
 
-In packet 0 x17's 0x6E8..0x70A loop enters 0x791 twice.  Pass 2: 0x794 81d4a16b reads Y:[e11 =
-0x288E] = 0x1F into R7 / A9, then 0x795 80580dac (pcond p2, R12, A0, cond 27: R12 == 0) sets p2 with
-R12 = 0, so 0x796's jmp (mode 2, on p2 clear) falls through to 0x799 and the 0x79E trap.  Silicon
-never reaches 0x799: its pass-2 p2 is 0.
+In packet 0 x17's 0x6E8..04043808 loop enters 100b89cb twice.  Pass 2: 81d4a16b reads Y:[e11 =
+0x288E] = 0x1F into R7 / A9, then 80580dac (pcond p2, R12, A0, cond 27: R12 == 0) sets p2 with
+R12 = 0, so 484004cb's jmp (mode 2, on p2 clear) falls through to 42641327 and the 04d48017 120b00c0 .. trap.  Silicon
+never reaches 42641327: its pass-2 p2 is 0.
 Each file: seeds; p as x17 has it at both arrivals (PROG_P, p2 clear); e11 = 0x288E,
 Y:[0x288E] = 0x1F (st.wr of s11), R12 = R; the two words; three nops; slots 0..3 = p2, R7, R12, A9.
 Read 16 bytes.
@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
 WORDS = [0x81D4A16B, 0x80580DAC]
-PROG_P = (1, 3, 4, 6, 8, 9, 10, 12, 13, 14)  # x17's p at both 0x794 arrivals (p2 clear)
+PROG_P = (1, 3, 4, 6, 8, 9, 10, 12, 13, 14)  # x17's p at both 81d4a16b arrivals (p2 clear)
 CASES = (("r12_0", 0), ("r12_1", 1), ("r12_m", 0xFFFF))
 
 

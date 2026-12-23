@@ -1,4 +1,4 @@
-"""Three-hundred-and-seventeenth round: which 6 of AAC 0x1F87's 10 stream bits land in s2.
+"""Three-hundred-and-seventeenth round: which 6 of 889dfc17 28280501 ..'s 10 stream bits land in s2.
 
 1355: 10a6a416 02504501 60002000 consumes 10 bits and leaves s2 = 0x3F from an FF stream;
 which 6 is OPEN (x17 takes the first 6).  Streams that tell first, last and middle apart:

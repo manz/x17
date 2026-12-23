@@ -3,7 +3,7 @@
 mk4: 0x3b3's x19 (p14) jumps relative: from the bundle's q, +0x16B4 = w1[31:18] with seed set 0
 at three q's, +0x16B5 with set 1, and set 2 overshot the sled.  So something from a register adds
 to w1[31:18]: 0 under set 0, 1 under set 1.  Set 0's e and A seeds are multiples of 0x10.
-  w3b3_GRP_K   set 0 seeds, then every register of group GRP (s, e, A, R) plus K (1, 2, 5),
+  wjp14_GRP_K   set 0 seeds, then every register of group GRP (s, e, A, R) plus K (1, 2, 5),
                p14 alone, the bundle at q 0xA4: landed at 0x4100 - s14 as mk3.  The group whose
                +K moves the landing by K (or a multiple) holds the source; later rounds narrow it.
 
@@ -46,10 +46,10 @@ def bump(grp, k):
     return K.asm(*lines)
 
 
-def w3b3(grp, k, index):
+def wjp14(grp, k, index):
     w = SW.mark(SW.INDEX, index) + SW.mark(SW.MARK, 0xBAD) + list(FL.seed_set(0)) + bump(grp, k)
     w += K.asm(*K.p_all(0)) + K.asm("x18.pset p14", "ldi s12, #0x111", "ldi s13, #1", "ldi s14, #0")
-    w += [K.NOP, K.NOP] + MK.WORDS["w3b3"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777")
+    w += [K.NOP, K.NOP] + MK.WORDS["wjp14"] + [K.NOP, K.NOP] + K.asm("ldi s12, #0x777")
     tail = list(FL.dump()) + MK.readback() + K.asm("x17.halt")
     w += tail
     q = dict(enumerate(w))
@@ -72,11 +72,11 @@ def main(out):
         for grp in ("s", "e", "A", "R"):
             for k in (1, 2, 5):
                 i += 1
-                with open(os.path.join(out, "w3b3_%s_%d.bin" % (grp, k)), "wb") as g:
-                    g.write(w3b3(grp, k, i))
-                f.write("%d w3b3_%s_%d one 312\n" % (i, grp, k))
-        for name, v in (("w1cf", 0x8123), ("w1cf_s5", 0x8123), ("w1cf_k3", 0x8123), ("w13e", 0x8123),
-                        ("w13e_lo", 0x0123)):
+                with open(os.path.join(out, "wjp14_%s_%d.bin" % (grp, k)), "wb") as g:
+                    g.write(wjp14(grp, k, i))
+                f.write("%d wjp14_%s_%d one 312\n" % (i, grp, k))
+        for name, v in (("w40000228", 0x8123), ("w40000228_s5", 0x8123), ("w40000228_k3", 0x8123), ("wb416a02b", 0x8123),
+                        ("wb416a02b_lo", 0x0123)):
             for j in (0, 1):
                 i += 1
                 K.write(out, "%s_s%d" % (name, j), ywords(MK.WORDS[name.replace("_lo", "")], v, j, i))

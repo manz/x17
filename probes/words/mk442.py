@@ -1,9 +1,9 @@
-"""Four-hundred-and-forty-second round: what AAC 0x10E3's ptst p7 reads.
+"""Four-hundred-and-forty-second round: what 5d1d016d's ptst p7 reads.
 
-Kit 441: from the route's registers 0x10E3 (ptst 5d1d016d: row 010, h[18:15] = 10, p7) gives
+Kit 441: from the route's registers 5d1d016d (ptst 5d1d016d: row 010, h[18:15] = 10, p7) gives
 p7 = 0; kit 433 and 981's 7975016d gave 1 from seeds whatever s0 / s12.  The route frame has s3,
 s5, s6 and s9 .. s15 = 0, the seeds none.  Guess: rel 10 is != against an s the head names (its
-h[10:5] = 0xB, s11?).  0x10E3 alone, census.py's _a frame, gen.py seeds A, p all 0:
+h[10:5] = 0xB, s11?).  5d1d016d alone, census.py's _a frame, gen.py seeds A, p all 0:
   ctl        seeds
   z_K        s_K <- 0 (K = 3, 5, 6, 9 .. 15)
 Read 292 bytes.  Wipe first.

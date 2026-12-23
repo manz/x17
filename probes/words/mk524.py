@@ -1,10 +1,10 @@
-"""Five-hundred-and-twenty-fourth round: which register AAC 0x1377's jump compares.
+"""Five-hundred-and-twenty-fourth round: which register 06a00016 00b40034 ..'s jump compares.
 
-Kit 523 is the route inverted: in kit 463's frame the real 0x136C + 0x136F and mk98's readout
-keep 0x1377 from jumping and mk98's marker (s9 <- 0x5A5) makes it jump; on the route (s9 = 0)
-the opposite.  Kit 523's frame (p6 set, 0x1373, 0x1377, kit 476's s9 <- e1 copy, kit 463's dump)
-with one register set just before 0x1373:
-  <pre>_<reg>: pre none (nothing) or real (0x136C + 0x136F first); reg s9 0 / 0x5A5 / 0x800000 /
+Kit 523 is the route inverted: in kit 463's frame the real 06a00016 00040004 .. + 0x136F and mk98's readout
+keep 06a00016 00b40034 .. from jumping and mk98's marker (s9 <- 0x5A5) makes it jump; on the route (s9 = 0)
+the opposite.  Kit 523's frame (p6 set, 00e00018 08428066 .., 06a00016 00b40034 .., kit 476's s9 <- e1 copy, kit 463's dump)
+with one register set just before 00e00018 08428066 ..:
+  <pre>_<reg>: pre none (nothing) or real (06a00016 00040004 .. + 0x136F first); reg s9 0 / 0x5A5 / 0x800000 /
   0x7FFFFF, A13 0x14A2, e1 0x3E00, or nothing (keep).
 A taken jump leaves the dump (kit 523: 9 halfwords unwritten, then registers).  Read 292 bytes.
 Wipe first.
@@ -35,10 +35,10 @@ REGS = [
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("%s_%s" % (p, n), pw + w) for p, pw in (("none", []), ("real", mk523.W136C)) for n, w in REGS]
+    rows = [("%s_%s" % (p, n), pw + w) for p, pw in (("none", []), ("real", mk523.W06A0001600040004)) for n, w in REGS]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, w) in enumerate(rows, 1):
-            body = K.asm("x18.pset p6") + [K.NOP] + w + [K.NOP] * 3 + mk523.W1373 + mk523.W1377
+            body = K.asm("x18.pset p6") + [K.NOP] + w + [K.NOP] * 3 + mk523.W00E0001808428066 + mk523.W06A0001600B40034
             K.write(out, name, mk463.kit(body + [K.NOP] + mk476.E1S9, False, 0))
             f.write("%d %s one 292\n" % (i, name))
 

@@ -1,11 +1,11 @@
-"""Six-hundred-and-fourth round: AAC's mid / side loops and the exponent its channels share.
+"""Six-hundred-and-fourth round: the mid / side loops and the exponent its channels share.
 
-0x1671 .. 0x167B, 0x16D7 .. 0x16E1 and 0x173D .. 0x1747 turn (M, S) into (M + S, M - S) a band at a
-time; the x14 pairs before them set the two pointers.  0xC22 / 0xC41 store the common exponent.
+80000015 a36ee900 .. 94000012 a0028512, c0000015 a56d5100 .. 08000012 a0010511 and c0000015 a36d5100 .. 08000012 a0010511 turn (M, S) into (M + S, M - S) a band at a
+time; the x14 pairs before them set the two pointers.  00007ff9 00540005 .. / 00000019 20040004 .. store the common exponent.
   w<qqqq>_<f><p>: the word, frame f, p all p.
   o<qqqq>_<r>: the x14 word with register OPERANDS[r] one bit away from the frame's: what it adds.
-  m<k>: X and s after 0x16D2's block, one pass, k words of it (no branch).
-  y<qqqq>: 0xC22 / 0xC41, then Y at the e5 / e6 they had.
+  m<k>: X and s after 04406014 c2000518's block, one pass, k words of it (no branch).
+  y<qqqq>: 00007ff9 00540005 .. / 00000019 20040004 .., then Y at the e5 / e6 they had.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk604.py [OUTDIR]
@@ -25,24 +25,24 @@ from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 
 POINTERS = [
-    ("166e", [0x04418014, 0xC2000528]),
-    ("16d2", [0x04406014, 0xC2000518]),
-    ("16d4", [0x04418014, 0xC2000510]),
+    ("04418014c2000528", [0x04418014, 0xC2000528]),
+    ("04406014c2000518", [0x04406014, 0xC2000518]),
+    ("04418014c2000510", [0x04418014, 0xC2000510]),
 ]
 PASS = [
-    ("16d7", [0xC0000015, 0xA56D5100]),
-    ("16d9", [0x80800010, 0x61640000]),
-    ("16dd", [0x9C000019, 0x10048141, 0x00C60000, 0x00018010]),
-    ("16e1", [0x08000012, 0xA0010511]),
+    ("c0000015a56d5100", [0xC0000015, 0xA56D5100]),
+    ("8080001061640000", [0x80800010, 0x61640000]),
+    ("9c00001910048141", [0x9C000019, 0x10048141, 0x00C60000, 0x00018010]),
+    ("08000012a0010511", [0x08000012, 0xA0010511]),
 ]
 WORDS = POINTERS + PASS + [
-    ("1671", [0x80000015, 0xA36EE900]),
-    ("1673", [0x40800010, 0x61640001]),
-    ("1677", [0x1C000019, 0x10048141, 0x00C40000, 0x00010010]),
-    ("167b", [0x94000012, 0xA0028512]),
-    ("173d", [0xC0000015, 0xA36D5100]),
-    ("0c22", [0x00007FF9, 0x00540005, 0x05010001, 0x0C560000]),
-    ("0c41", [0x00000019, 0x20040004, 0x1ED10521, 0x0A040000]),
+    ("80000015a36ee900", [0x80000015, 0xA36EE900]),
+    ("4080001061640001", [0x40800010, 0x61640001]),
+    ("1c00001910048141", [0x1C000019, 0x10048141, 0x00C40000, 0x00010010]),
+    ("94000012a0028512", [0x94000012, 0xA0028512]),
+    ("c0000015a36d5100", [0xC0000015, 0xA36D5100]),
+    ("00007ff900540005", [0x00007FF9, 0x00540005, 0x05010001, 0x0C560000]),
+    ("0000001920040004", [0x00000019, 0x20040004, 0x1ED10521, 0x0A040000]),
 ]
 OPERANDS = ["lda A1, #0x611", "lda A3, #0x631", "lda A2, #0x621", "rimm R3, #0x3403", "rimm R12, #0x340c",
             "rimm R7, #0x3407", "rimm R8, #0x3408", "rimm R1, #0x3401", "lde e1, #0x1411", "ldi s1, #0x123"]
@@ -85,7 +85,7 @@ def rows():
     out += [("o%s_%d" % (q, i), frame(K.asm(op) + [K.NOP] + w, False, 0))
             for q, w in POINTERS for i, op in enumerate(OPERANDS)]
     out += [("m%d" % k, memory(k)) for k in (0, 4, 6)]
-    return out + [("y%s" % q, exponent(w)) for q, w in WORDS if q.startswith("0c")]
+    return out + [("y%s" % q, exponent(w)) for q, w in WORDS[-2:]]
 
 
 def main(out):

@@ -1,4 +1,4 @@
-"""Two-hundred-and-second round: AAC 0xA93's A1 write (kit 201: A1 0x210 -> 0x2C0, e9 <- 0x3FE).
+"""Two-hundred-and-second round: b0a07fd3 20001200's A1 write (kit 201: A1 0x210 -> 0x2C0, e9 <- 0x3FE).
 
 Constant 0x2C0, or A1 + 0xB0?  Both frames are p all 0.
   a500     the 69-slot readout, A1 0x500.  276 bytes.

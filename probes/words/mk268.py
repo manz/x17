@@ -1,7 +1,7 @@
-"""Two-hundred-and-sixty-eighth round: does 0xB27 (or 0xB24) return to a caller?
+"""Two-hundred-and-sixty-eighth round: does 00000122 00000108 .. (or 1c007ff6 10870606 ..) return to a caller?
 
-In the program 0xB27 runs and 0xB2D never does, and the band routine runs once per round of
-the caller loop 0x18C5 .. 0x18E3 (whose 0x18E3 jump to 0x8F9 may be a call): after 0xB27 the
+In the program 00000122 00000108 .. runs and 10c00137 9006a800 .. never does, and the band routine runs once per round of
+the caller loop 23a00032 22780000 .. 80000010 30f87c05 (whose 80000010 30f87c05 jump to 4400040d may be a call): after 00000122 00000108 .. the
 next round starts.  Kits never had a link set.  Here main calls SUB (jmp mode-4 call
 0x4080000B | SUB << 5, kit 14's) with two nop slots, then markers R1 .. R7 (the return landing)
 and a jump to the readout; SUB holds the words, then markers R8 .. R15 and a jump to the readout.
@@ -25,9 +25,9 @@ from mk175 import jmp17  # noqa: E402
 from mk177 import readout  # noqa: E402
 from mk212 import PROG_P  # noqa: E402
 from mk214 import inc  # noqa: E402
-from mk251 import B27  # noqa: E402
-from mk256 import B2D  # noqa: E402
-from mk258 import B24, B30  # noqa: E402
+from mk251 import W0000012200000108  # noqa: E402
+from mk256 import W10C001379006A800  # noqa: E402
+from mk258 import W1C007FF610870606, W1D0330E300000018  # noqa: E402
 
 SUB, OUT = 0x100, 0x180
 
@@ -52,8 +52,8 @@ def kit(sub_words, use_call=True):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    files = (("c_b27", kit(B27 + B2D + B30)), ("c_b24", kit(B24 + B27 + B2D + B30)),
-             ("j_b27", kit(B27 + B2D + B30, use_call=False)))
+    files = (("c_b27", kit(W0000012200000108 + W10C001379006A800 + W1D0330E300000018)), ("c_b24", kit(W1C007FF610870606 + W0000012200000108 + W10C001379006A800 + W1D0330E300000018)),
+             ("j_b27", kit(W0000012200000108 + W10C001379006A800 + W1D0330E300000018, use_call=False)))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, data) in enumerate(files, 1):
             with open(os.path.join(out, name + ".bin"), "wb") as g:

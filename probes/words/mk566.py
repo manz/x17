@@ -1,13 +1,13 @@
-"""Five-hundred-and-sixty-sixth round: the conditions in AAC's group loop (0x5F7, 0x605, 0x608, 0x60B).
+"""Five-hundred-and-sixty-sixth round: the conditions in the group loop (1c000016 14050400 .., 2fa011d7 00060400 .., 002001d6 0000a440 .., 00000017 320601a0 ..).
 
-Kit 565: 0x5F7 sets p1 in both frames and not on the route; 0x605 sets p2; 0x608 sets p1 on the route
-and not in the frames; 0x60B is cut with every p set.  0x5FA is cut in both frames and runs on the
+Kit 565: 1c000016 14050400 .. sets p1 in both frames and not on the route; 2fa011d7 00060400 .. sets p2; 002001d6 0000a440 .. sets p1 on the route
+and not in the frames; 00000017 320601a0 .. is cut with every p set.  d0869416 02304507 .. is cut in both frames and runs on the
 route.  mk126's stream-on, then kit 463's frame and dump, p all clear unless named:
-  a_<g><k>: 0x5F7 (p1) and 0x605 (p2), register k of s, e, R, A zero; a_z<g>: the whole group zero.
-  b_<g><k>, b_z<g>: 0x608 the same way.
-  f_z<g>, f_<g><k>: 0x5FA the same way (which register cuts it).
-  j_<k>: 0x60B, only p<k> set (0: none).  A cut row jumped.
-  l_<k>: 0x60B, only p<k> set, halts up to q + 0x26F and the dump from there: full if it landed.
+  a_<g><k>: 1c000016 14050400 .. (p1) and 2fa011d7 00060400 .. (p2), register k of s, e, R, A zero; a_z<g>: the whole group zero.
+  b_<g><k>, b_z<g>: 002001d6 0000a440 .. the same way.
+  f_z<g>, f_<g><k>: d0869416 02304507 .. the same way (which register cuts it).
+  j_<k>: 00000017 320601a0 .., only p<k> set (0: none).  A cut row jumped.
+  l_<k>: 00000017 320601a0 .., only p<k> set, halts up to q + 0x26F and the dump from there: full if it landed.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk566.py [OUTDIR]
@@ -37,17 +37,17 @@ def pset(k):
 
 
 def landing(k):
-    w = one(pset(k) + W["60b"])
-    at = [i for i in range(len(w)) if w[i:i + 3] == W["60b"]][0]
+    w = one(pset(k) + W["00000017320601a0"])
+    at = [i for i in range(len(w)) if w[i:i + 3] == W["00000017320601a0"]][0]
     return w[:at + 3] + NOP2 + K.asm("x17.halt") * (HOP - 5) + w[at + 3:]
 
 
 def rows():
     out = []
-    for tag, w in (("a", W["5f7"] + NOP2 + W["605"]), ("b", W["608"]), ("f", W["5fa"])):
+    for tag, w in (("a", W["1c00001614050400"] + NOP2 + W["2fa011d700060400"]), ("b", W["002001d60000a440"]), ("f", W["d086941602304507"])):
         out += [("%s_z%s" % (tag, g), one(zero(g) + w)) for g in ("s", "e", "R", "A", "seRA")]
         out += [("%s_%s%d" % (tag, g, k), one(K.asm(ZERO[g] % k) + NOP2 + w)) for g in "seRA" for k in range(1, 16)]
-    out += [("j_%d" % k, one(pset(k) + W["60b"])) for k in range(16)]
+    out += [("j_%d" % k, one(pset(k) + W["00000017320601a0"])) for k in range(16)]
     return out + [("l_%d" % k, landing(k)) for k in (0, 1, 2)]
 
 

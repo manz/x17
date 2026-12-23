@@ -1,12 +1,12 @@
-"""Five-hundred-and-sixty-fourth round: does AAC 0x5F2 jump over the group loop at 0x5F7?
+"""Five-hundred-and-sixty-fourth round: does 0a0001d0 80a20017 jump over the group loop at 1c000016 14050400 ..?
 
-ck138: at 0x679 silicon's R13 is the group count, so it ran 0x5F7's loop; x17 jumps 0x5F2 -> 0x64E
+ck138: at 1c229617 11048a93 .. silicon's R13 is the group count, so it ran 1c000016 14050400 ..'s loop; x17 jumps 0x5F2 -> 0x64E
 whatever p holds (948).  mk126's stream-on, then kit 463's frame and dump:
-  r<n>_<c>: the route's registers at 0x5EA with Y:0x13C5 = c, the first n words of 0x5EA .. 0x5F5
+  r<n>_<c>: the route's registers at 00200017 50010003 .. with Y:0x13C5 = c, the first n words of 00200017 50010003 .. to 00600010 6044d030
   (n < 5: the jump word is not in; n = 5 or 6: cut if it jumped).
-  j_<k>: 0x5F2 alone, only p<k> set (0: none).
-  jn_<k>: 0x5F2 alone, every p but p<k>.
-  jz<g>: 0x5F2 alone, group g of s, e, R, A zero.
+  j_<k>: 0a0001d0 80a20017 alone, only p<k> set (0: none).
+  jn_<k>: 0a0001d0 80a20017 alone, every p but p<k>.
+  jz<g>: 0a0001d0 80a20017 alone, group g of s, e, R, A zero.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk564.py [OUTDIR]

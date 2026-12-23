@@ -1,8 +1,8 @@
-"""Five-hundred-and-sixty-second round: AAC 0x18F1, 0x1FBB's p1, 0x54F's p3.
+"""Five-hundred-and-sixty-second round: 0005db36 01080001 .., 00000000 00000000 ..'s p1, 42000019 00060614 ..'s p3.
 
-0x18F1 (0005db36 01080001 81de5200) is the first word packet 3 reaches that x17 cannot run.
-0x1FBB (00000000 00000000 00004000 00000005 00000020 80000010 00000000) returns under a call and
-cleared p1 (938); ck137 has p1 set after it in packet 3.  0x54F's p3 is 1 with every A zero (kit
+0005db36 01080001 81de5200 is the first word packet 3 reaches that x17 cannot run.
+00000000 00000000 00004000 00000005 00000020 80000010 00000000 returns under a call and
+cleared p1 (938); ck137 has p1 set after it in packet 3.  42000019 00060614 ..'s p3 is 1 with every A zero (kit
 561).  mk126's stream-on (A5 repeated), then kit 463's frame and dump:
   18f1_<f>_<p>, 18f1_z<g>: frame f / the g seeds all 0.
   1fbb_y<V>: a jmp mode 4 call to it over Y:0x1010 (frame A's Y:[e1]) = V, p all 1; 1fbb_z<g>.

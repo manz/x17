@@ -1,8 +1,8 @@
-"""Three-hundred-and-twenty-eighth round: what AAC 0x177D writes to p2.
+"""Three-hundred-and-twenty-eighth round: what 000001c0 ccf00318 .. writes to p2.
 
-Silicon, packet 0, at 0xCAC: e11 0x30 (one 0xAA4 step from 0x31); x17 counts e11 down the
-0xAA4 .. 0x177D .. 0xAB9 .. 0xB08 loop to 0xFFFF.  x17 runs 0x177D (000001c0 ccf00318 00008243
-20000001 02000060 00200008 00000000, jumping q - 0xCC4) generically, with p2 1 -> 0, so 0xAB9
+Silicon, packet 0, at 0bcd20b2 23b80068: e11 0x30 (one a2000010 be07636d step from 0x31); x17 counts e11 down the
+a2000010 be07636d .. 000001c0 ccf00318 .. to 484009eb .. 043cd808 loop to 0xFFFF.  x17 runs 000001c0 ccf00318 .. (000001c0 ccf00318 00008243
+20000001 02000060 00200008 00000000, jumping q - 0xCC4) generically, with p2 1 -> 0, so 484009eb
 (jmp on !p2) takes the loop.  The word sits at q 0xD00 with two delay nops; the readout sits
 at its landing, q 0xD00 - 0xCC4 = 0x3C.  A fall-through halts with no readout.
   p_P   p1 .. p15 all P (0 or 1) first.
@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-W177D = [0x000001C0, 0xCCF00318, 0x00008243, 0x20000001, 0x02000060, 0x00200008, 0x00000000]
+W000001C0CCF00318 = [0x000001C0, 0xCCF00318, 0x00008243, 0x20000001, 0x02000060, 0x00200008, 0x00000000]
 AT = 0xD00
 LAND = AT - 0xCC4
 
@@ -31,7 +31,7 @@ def kit(p):
     w += K.seeds() + K.asm(*K.p_all(p)) + [K.NOP]
     w += [0x4020000B | ((AT - len(w)) & 0xFFFF) << 5, K.NOP, K.NOP]
     w += [K.NOP] * (AT - len(w))
-    return w + W177D + [K.NOP, K.NOP] + K.asm("x17.halt")
+    return w + W000001C0CCF00318 + [K.NOP, K.NOP] + K.asm("x17.halt")
 
 
 def main(out):

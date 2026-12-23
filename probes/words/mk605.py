@@ -1,9 +1,9 @@
-"""Six-hundred-and-fifth round: what 0x5D9 tests to set p9, what 0x58C tests to clear p3.
+"""Six-hundred-and-fifth round: what 100031c1 4e54058a .. tests to set p9, what 2c000019 00060614 .. tests to clear p3.
 
-Kit 563's 0x5D9 set p9 from p all clear with a nonzero word at Y:[e4]; kit 603's 0x58C cleared p3 in
+Kit 563's 100031c1 4e54058a .. set p9 from p all clear with a nonzero word at Y:[e4]; kit 603's 2c000019 00060614 .. cleared p3 in
 both seed frames, where the route (ck154) keeps it set.
-  d<v>: 0x5D9 in kit 563's route state, p1 and p9 clear, Y:[0x12A6] v.
-  k_base: 0x58C in the route's state, p3 set.  k_<reg>: with one register 0x300C.
+  d<v>: 100031c1 4e54058a .. in kit 563's route state, p1 and p9 clear, Y:[0x12A6] v.
+  k_base: 2c000019 00060614 .. in the route's state, p3 set.  k_<reg>: with one register 0x300C.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk605.py [OUTDIR]
@@ -22,8 +22,8 @@ from mk191 import half  # noqa: E402
 from mk312 import PAT  # noqa: E402
 from mk550 import lda  # noqa: E402
 
-W5D9 = dict(mk563.WORDS)["5d9"]
-W58C = [0x2C000019, 0x00060614, 0x0858A000, 0x21F20000]
+W5D9 = dict(mk563.WORDS)["100031c14e54058a"]
+W2C00001900060614 = [0x2C000019, 0x00060614, 0x0858A000, 0x21F20000]
 STATE = {
     "e": {1: 0x2ED7, 9: 0x3FD, 10: 0x2E6F, 12: 0x3FF, 13: 0x11F, 14: 0xFFFF, 15: 0x13CE},
     "R": {1: 0x880, 2: 0x60, 3: 0x31, 6: 1, 7: 0x38, 8: 0x30, 9: 3, 11: 1, 12: 1, 13: 0xC},
@@ -56,7 +56,7 @@ def test_58c(reg=None):
     state = {f: dict(v) for f, v in STATE.items()}
     if reg:
         state[reg[0]][int(reg[1:])] = BIG
-    return ENABLE + mk463.kit(half(BIG, 0) + seeded(state, (3, 6, 8)) + W58C, False, 0)
+    return ENABLE + mk463.kit(half(BIG, 0) + seeded(state, (3, 6, 8)) + W2C00001900060614, False, 0)
 
 
 def rows():

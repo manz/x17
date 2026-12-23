@@ -1,8 +1,8 @@
-"""Four-hundred-and-fifty-fifth round: what AAC 0x1C63's p1 clear reads.
+"""Four-hundred-and-fifty-fifth round: what 07c00012 22084000's p1 clear reads.
 
-ck58: p1 is 1 at 0x1C63's arrival and 0 at 0x1C65's (silicon); kit 454's p all 0 / 1 frames
-left p1 as it was.  Each file is 0x1C63 (x12 07c00012 22084000) from the route's registers there
-(kit 453's frame after 0x1C60: e1 = R2 = 9, A1 = 0x800; p2, p4, p5, p7, p9, p14 clear):
+ck58: p1 is 1 at 07c00012 22084000's arrival and 0 at 00029dd6 0178000b ..'s (silicon); kit 454's p all 0 / 1 frames
+left p1 as it was.  Each file is 07c00012 22084000 (x12 07c00012 22084000) from the route's registers there
+(kit 453's frame after 80000136 82140000 ..: e1 = R2 = 9, A1 = 0x800; p2, p4, p5, p7, p9, p14 clear):
 "one" as is, p_K with one of those p set to 1, "e1" with e1 = 0x12A9.  Read 292 bytes.  Wipe first.
 
     python3 -I mk455.py [OUTDIR]

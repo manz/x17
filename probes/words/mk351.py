@@ -1,8 +1,8 @@
-"""Three-hundred-and-fifty-first round: does AAC 0x18D0 or 0x18D6 store through e8.
+"""Three-hundred-and-fifty-first round: does 189dd004 0002a504 .. or 80a00010 a80a0000 store through e8.
 
-Silicon's packet 0 reaches 0x18CF (e8 0x13BC, Y:0x13BA 0) but neither 0x18D8 nor 0x910, and
-Y:0x13BA is 1 by 0x9C0: the route leaves the block at 0x18D0 (189dd004 0002a504 0000006a
-00180000 00000000 41000000; x17 steps e8 by - 2 and reads) or 0x18D6 (80a00010 a80a0000).
+Silicon's packet 0 reaches caa0010b (e8 0x13BC, Y:0x13BA 0) but neither 00027557 0006a200 .. nor 6005d926, and
+Y:0x13BA is 1 by 0x9C0: the route leaves the block at 189dd004 0002a504 .. (189dd004 0002a504 0000006a
+00180000 00000000 41000000; x17 steps e8 by - 2 and reads) or 80a00010 a80a0000 80a00010 a80a0000.
   m_Q_P     zero seeds but e8 = 0x904 and s5 = 8; Y:0x900 .. 0x907 <- 0xA0 .. 0xA7 first; p all P;
             the word; then Y:0x900 .. 0x907 and e8 out (slots 0 .. 8).  Read 36 bytes.
 A slot that moved off 0xA0 + i names the store.  Wipe first.
@@ -18,8 +18,8 @@ sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
 from mk330 import zero_seeds  # noqa: E402
 
-WORDS = {0x18D0: [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0, 0x41000000],
-         0x18D6: [0x80A00010, 0xA80A0000]}
+WORDS = {0x189DD0040002A504: [0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0, 0x41000000],
+         0x80A00010A80A0000: [0x80A00010, 0xA80A0000]}
 BASE = 0x900
 
 

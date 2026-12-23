@@ -1,9 +1,9 @@
-"""Three-hundred-and-eighty-second round: 0xC15's delay-slot words alone.
+"""Three-hundred-and-eighty-second round: 0c01b808's delay-slot words alone.
 
-ck15: on the 0xC15-jump path silicon has R2 = 0 at 0xC4C where x17's 0xC16 (a4000010 aa46000c, in
-0xC15's delay slots) writes R2 <- e5.  0xC16 and 0xC18 alone, census.py's _a frame: gen.py (A) seeds
+ck15: on the 0c01b808-jump path silicon has R2 = 0 at 8014206b where x17's a4000010 aa46000c (a4000010 aa46000c, in
+0c01b808's delay slots) writes R2 <- e5.  a4000010 aa46000c and 410002aa alone, census.py's _a frame: gen.py (A) seeds
 with p all 0 and all 1, shifted (B) seeds with p all 0.  PRED.txt alongside holds x17's rows.
-  QQQQ_S_P  word at AAC q 0xQQQQ, seeds S, p all P.
+  QQQQ_S_P  word at 0xQQQQ, seeds S, p all P.
 Read 292 bytes.  Wipe first.
 
     python3 -I mk375.py [OUTDIR]
@@ -17,8 +17,8 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0xC16, [0xA4000010, 0xAA46000C], 1),
-    (0xC18, [0x410002AA], 1),
+    (0xA4000010AA46000C, [0xA4000010, 0xAA46000C], 1),
+    (0x410002AA, [0x410002AA], 1),
 ]
 
 

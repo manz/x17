@@ -1,10 +1,10 @@
-"""Three-hundred-and-fifty-sixth round: AAC 0x18CF .. 0x18E6 run whole, with markers around e8.
+"""Three-hundred-and-fifty-sixth round: a run of words run whole, with markers around e8.
 
-Silicon's packet 0 has Y:0x13BA = 1 by 0x90A (x17: 0); no single word of 0x18D8, 0x18DB, 0x18DE,
-0x909 stores through e8 (kit 355), so the loop that 0x18D6 opens is run whole here: the words
-0x18CF .. 0x18E6 copied to q 0x4CF (the same address mod 0x400), 0x18E3's jump replaced by a
+Silicon's packet 0 has Y:0x13BA = 1 by 00000003 09380020 .. (x17: 0); no single word of 00027557 0006a200 .., 00000017 36030080 .., 00000018 00040180 ..,
+d005d8e6 stores through e8 (kit 355), so the loop that 80a00010 a80a0000 opens is run whole here: the words
+caa0010b .. 40000005 copied to q 0x4CF (the same address mod 0x400), 80000010 30f87c05's jump replaced by a
 plain jmp (and a nop) to the out.  Before it: Y:0x13A8 .. 0x13C3 <- 0xA0 + i, zero seeds, p all P.
-  w_P       P = 0 or 1; R3 = 0 (the route's), so 0x18D0 gives e8 = 0x13BA.
+  w_P       P = 0 or 1; R3 = 0 (the route's), so 189dd004 0002a504 .. gives e8 = 0x13BA.
   x_P       the same with R3 = 2 (e8 = 0x13BC).
 Out: Y:0x13A8 .. 0x13C3 (slots 0 .. 27), then e8, e3, e4, e5, R3 (slots 28 .. 32).  An
 unwritten out means the copy never reached it.  Read 132 bytes.  Wipe first.

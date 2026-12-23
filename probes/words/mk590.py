@@ -1,12 +1,12 @@
 """Five-hundred-and-ninetieth round: the alu's stream ops, 0x20 to 0x23, by m [25:23] and # [22:19].
 
-The three decoders use thirteen variants of op 0x22.  Around AAC 0x204A one takes a bit position >> 3
+The three decoders use thirteen variants of op 0x22.  Around 40900c45 one takes a bit position >> 3
 and the next the same & 7, so some move the stream pointer.  The stream has no 16-bit window twice in
 its first 4096 bits: the two getb8 after each word (A15, then A13) name the position it left.
   v<word>_<n>_<v>: n bits read first, every source of the word = v.
   g<word>_<n>: a word with no source, n bits read first.
   u<word>_<b><n>: the same at a run of n bits b ended by its opposite.
-  seek_<v>: 0x204A's three words together on bit position v.
+  seek_<v>: 40900c45's three words together on bit position v.
   base_<n>: n bits read and no word.
 Kit 463's dump.  Read 292 bytes, .stream files beside.  Wipe first; the canary matters here.
 

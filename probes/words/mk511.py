@@ -1,8 +1,8 @@
-"""Five-hundred-and-eleventh round: AAC 0x1329's st.y (20e5d8af 20e98024) and p7.
+"""Five-hundred-and-eleventh round: 20e5d8af 20e98024's st.y (20e5d8af 20e98024) and p7.
 
-ck111: the route's second pass reaches 0x132B with R6 = s6 = s7 = 2 and p7 = 1; 0x1325 gives p7 0
-for R6 = 2 (kits 505, 506, 510), so 0x1329 between them is the candidate.  Kit 463's frames, p
-all 0 / 1, then 0x1329, kit 476's s9 <- e1 copy:
+ck111: the route's second pass reaches 1c000015 2ce383b8 with R6 = s6 = s7 = 2 and p7 = 1; 00e5db19 01442000 .. gives p7 0
+for R6 = 2 (kits 505, 506, 510), so 20e5d8af 20e98024 between them is the candidate.  Kit 463's frames, p
+all 0 / 1, then 20e5d8af 20e98024, kit 476's s9 <- e1 copy:
   1329_<f>_<p>; and A frame, p 0, s6 = s7 = R6 = v first: 1329_v<v>.
 Read 292 bytes.  Wipe first.
 
@@ -18,7 +18,7 @@ import kitlib as K  # noqa: E402
 import mk463  # noqa: E402
 import mk476  # noqa: E402
 
-W1329 = [0x20E5D8AF, 0x20E98024]
+W20E5D8AF20E98024 = [0x20E5D8AF, 0x20E98024]
 
 
 def rows():
@@ -34,7 +34,7 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, pre, b, p) in enumerate(rows(), 1):
-            K.write(out, name, mk463.kit(pre + [K.NOP] + W1329 + [K.NOP] + mk476.E1S9, b, p))
+            K.write(out, name, mk463.kit(pre + [K.NOP] + W20E5D8AF20E98024 + [K.NOP] + mk476.E1S9, b, p))
             f.write("%d %s one 292\n" % (i, name))
 
 

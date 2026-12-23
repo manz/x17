@@ -1,4 +1,4 @@
-"""Three-hundred-and-fifty-second round: where AAC 0x18D6 (80a00010 a80a0000) goes.
+"""Three-hundred-and-fifty-second round: where 80a00010 a80a0000 goes.
 
 Kit 351 (alone): it left every frame in every p and seed state, landing nowhere the near frame
 counts and on the backward frame's fall-through path: a return-like rule.  Here a caller at q
@@ -7,7 +7,7 @@ to the out at 0x3F00: s9 = 0x3D00 - landing for a landing in 0x103 .. 0x3D00.  A
 two nops and s9 <- -1, out (0xFFFF: it fell through).
   c_M       caller: the kits' jmp with mode M (1 plain, 3 on p1 with p1 set, 4 call), imm 0x3E00
             for mode 4 (its base is OPEN: 0x3E00 - 0x100 relative for the others).
-  d_M       the same with a second caller first: q 0xC0 jumps mode M to q 0x100's caller.
+  d_M       the same with a second caller first: q 0xC0 jumps mode M to the caller at q 0x100.
 Read 4 bytes.  Wipe first.
 
     python3 -I mk352.py [OUTDIR]

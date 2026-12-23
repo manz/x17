@@ -1,4 +1,4 @@
-"""Four-hundred-and-tenth round: AAC 0xEC8's p6 compare on R2.
+"""Four-hundred-and-tenth round: 04000019 00058c00 ..'s p6 compare on R2.
 
 Kit 409: p6 tests R2 alone, signed (0x8000 / 0xFFFF -> 0), with 0x200 -> 0 and 0x1000 -> 1 at
 e4 = 0x400.  Not R2 > R12 (kit 404 B: R2 0x1122, R12 0x176C -> 1).  e4 (0x880 there) or a
@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-EC8 = [0x04000019, 0x00058C00, 0x00000008, 0x29D20000]
+W0400001900058C00 = [0x04000019, 0x00058C00, 0x00000008, 0x29D20000]
 
 
 def kit(e4, r2):
@@ -28,7 +28,7 @@ def kit(e4, r2):
     setup = ["lde e%d, #%#x" % (k, 0x100 * k) for k in range(1, 16) if k != 4] + ["lde e4, #%#x" % e4]
     setup += ["lda A%d, #%#x" % (k, 0x100 * k) for k in range(1, 16)]
     setup += ["rimm R%d, #%#x" % (k, r2 if k == 2 else 0) for k in range(1, 16)]
-    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(1)) + [K.NOP] + EC8 + [K.NOP] * 3
+    w = pre + C.seeds(False) + K.asm(*setup, *K.p_all(1)) + [K.NOP] + W0400001900058C00 + [K.NOP] * 3
     body, _ = C.dump_a()
     return w + body + K.asm("x17.halt") * 0x200
 

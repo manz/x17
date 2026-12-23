@@ -1,11 +1,11 @@
-"""Four-hundred-and-forty-ninth round: AAC 0x1C43 and 0x1C4A from the route's registers.
+"""Four-hundred-and-forty-ninth round: 017519c0 00000088 .. and 00000003 0bb80000 .. from the route's registers.
 
-ck52: at 0x1C43's arrival silicon has p3 = 1, as x17; ck53: silicon never takes 0x1C4A's jump,
-which kit 448 shows is on p3 (falling through it sets p3).  So 0x1C43 (x01 017519c0 00000088
+ck52: at 017519c0 00000088 ..'s arrival silicon has p3 = 1, as x17; ck53: silicon never takes 00000003 0bb80000 ..'s jump,
+which kit 448 shows is on p3 (falling through it sets p3).  So 017519c0 00000088 .. (x01 017519c0 00000088
 0180c0c0 00000000 5511e020 07000038 0000f004) may clear p3 from the route's values.  Every
-register is x17's route value at 0x1C43 (mk443's frame), then the words, then census.py's _a dump:
-  one        0x1C43 alone
-  both       0x1C43, 0x1C4A
+register is x17's route value at 017519c0 00000088 .. (mk443's frame), then the words, then census.py's _a dump:
+  one        017519c0 00000088 .. alone
+  both       017519c0 00000088 .., 00000003 0bb80000 ..
   r5         one with R5 = 0
   s15        one with s15 = 0
   e1         one with e1 = 0x2E9D

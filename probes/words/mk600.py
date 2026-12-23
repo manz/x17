@@ -1,9 +1,9 @@
-"""Six-hundredth round: what AAC's inverse transform stores in X.
+"""Six-hundredth round: what the inverse transform stores in X.
 
 Kit 598 read the registers after each word; this one reads X.  The same nine loops and frames, run
 for one round and for two, then X read back beside every pointer the loop steps.
   <loop>1 / <loop>2: one round, two rounds.  <loop>0: no round (the plants, a check).
-Slot k is X:[cells(loop)[k]], 24 bits.  0x1E1E's loop also plants and reads 0x480 + the bit-reversed
+Slot k is X:[cells(loop)[k]], 24 bits.  000000e2 00000110 ..'s loop also plants and reads 0x480 + the bit-reversed
 index (0x500, 0x580, 0x700, 0x780).  Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk600.py [OUTDIR]

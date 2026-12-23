@@ -1,12 +1,12 @@
-"""Three-hundred-and-sixty-fourth round: where AAC 0x1675's branch (100091d0 000081ff) lands.
+"""Three-hundred-and-sixty-fourth round: where 100091d0 000081ff's branch (100091d0 000081ff) lands.
 
 x17 lands it at q - 2 (S[8:0] = -1: -4, + 2 for its 4-syllable first slot, 1278); silicon's
-e13 drops 0x22 between 0xE06 and 0xEB5, as if the loop re-ran 0x1671 (q - 4) each pass.  Frame:
+e13 drops 0x22 between 0004e956 0118000d .. and 40002a69, as if the loop re-ran 80000015 a36ee900 (q - 4) each pass.  Frame:
 seeds, p1 set; a jmp straight to the branch at Q 0x300; before it, q - 7 .. q - 2 each step
 their own counter (s3 .. s8 += 1) and q - 1 clears p1 (plog fn 9), so one taken branch runs [landing, q - 1]
 once, then the branch falls through.  Out s3 .. s8 (slots 0 .. 5): the first 1 marks the
 landing (s3 = q - 7 .. s8 = q - 2); all 0 = no jump or a landing outside.
-  r         the route's slots: 0x1677 (1c000019 10048141 00c40000 00010010) and 0x167B
+  r         the route's slots: 1c000019 10048141 00c40000 00010010 and 94000012 a0028512
             (94000012 a0028512).
   n         two nops as the slots.
 Read 24 bytes.  Wipe first.

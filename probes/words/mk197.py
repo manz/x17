@@ -1,7 +1,7 @@
-"""Hundred-and-ninety-seventh round: AAC 0xAA4 a2000010 be07636d (x17: bcc #0xe, #0x16d).
+"""Hundred-and-ninety-seventh round: a2000010 be07636d a2000010 be07636d (x17: bcc #0xe, #0x16d).
 
-Silicon: e11 0x31 -> 0x30 and e13 0x11F -> 0x13CE (e15's value) between 0xAA4 and 0xAA6.
-  lad_sil    the ladder, p as silicon has it at 0xAA6 (p0..p4, p7, p8, p10, p12..p14).  20 bytes.
+Silicon: e11 0x31 -> 0x30 and e13 0x11F -> 0x13CE (e15's value) between a2000010 be07636d and 404003aa.
+  lad_sil    the ladder, p as silicon has it at 404003aa (p0..p4, p7, p8, p10, p12..p14).  20 bytes.
   lad_x17    the ladder, x17's p there (p0..p4, p6, p8, p10, p12..p14).  20 bytes.
   full_sil   e11 0x31, e13 0x11F, e15 0x13CE, p silicon's; the word, a 0x70-nop sled, the 69-slot
              readout, then slots 69 e13, 70 e15.  284 bytes.

@@ -1,8 +1,8 @@
-"""Five-hundred-and-sixty-seventh round: which registers AAC 0x635 sums into A5.
+"""Five-hundred-and-sixty-seventh round: which registers 00000002 00000110 .. sums into A5.
 
 Kit 565: A5 <- A<j> + A<k> - R6 in both frames, with j + k = 12: the frames cannot tell the pairs
 apart.  mk126's stream-on, then kit 463's frame and dump:
-  A<k>: A<k> zero before 0x635;  R6: R6 zero;  n: nothing zero.
+  A<k>: A<k> zero before 00000002 00000110 ..;  R6: R6 zero;  n: nothing zero.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk567.py [OUTDIR]
@@ -21,7 +21,7 @@ from mk565 import WORDS  # noqa: E402
 
 
 def rows():
-    word = dict(WORDS)["635"]
+    word = dict(WORDS)["000000020000011000c00000"]
     zeros = [("n", [])] + [("A%d" % k, [ZERO["A"] % k]) for k in range(1, 12)] + [("R6", [ZERO["R"] % 6])]
     return [(n, ENABLE + mk463.kit((K.asm(*z) if z else []) + [K.NOP] * 2 + word, False, 0)) for n, z in zeros]
 

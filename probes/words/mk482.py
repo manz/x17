@@ -1,12 +1,12 @@
-"""Four-hundred-and-eighty-second round: jumps inside an END's shadow, and 0x1479's p7 source.
+"""Four-hundred-and-eighty-second round: jumps inside an END's shadow, and 00200019 12543003 ..'s p7 source.
 
-Kit 481: 0x1479 sets p7 whatever Y:[e5] holds.  On the route silicon still falls through 0x1487
-(its p7 jump, -14) inside 0x146E's END shadow.  Either jumps do not fire in a shadow, or p7
+Kit 481: 00200019 12543003 .. sets p7 whatever Y:[e5] holds.  On the route silicon still falls through 40000003 1fc80001 ..
+(its p7 jump, -14) inside b0a80001 0000a500 ..'s END shadow.  Either jumps do not fire in a shadow, or p7
 comes from elsewhere.
-  sh_p7 / sh_np: s14 <- 0x5A5A, p7 set / clear, 0x146E's END, 2 marker pairs, 0x1487, then
-          kit 477's sled.  No jump: 8 cells either way.  If 0x1487 jumps on p7 in the shadow,
+  sh_p7 / sh_np: s14 <- 0x5A5A, p7 set / clear, b0a80001 0000a500 ..'s END, 2 marker pairs, 40000003 1fc80001 .., then
+          kit 477's sled.  No jump: 8 cells either way.  If 40000003 1fc80001 .. jumps on p7 in the shadow,
           -14 lands on the nop before the END and sh_p7 writes fewer / repeated cells.
-  e3_<v>: 0x1479 alone in kit 463's A frame, p all 0, with e3 <- v after the seeds (0x1479 does
+  e3_<v>: 00200019 12543003 .. alone in kit 463's A frame, p all 0, with e3 <- v after the seeds (00200019 12543003 .. does
           e3 -= 1): v = 1, 0, 0x8001, 0x8000.  p7 per row: an e3 count would give 0 / 0 or 1 /
           ... (e3_new > 0 as 915's counted jr).
   e5_<v>: likewise with e5 <- v (e5 += 1): v = 0xFFFF, 0x7FFF, 0.
@@ -44,7 +44,7 @@ def shadow(p7):
 
 def counter(reg, v):
     w = mk463.xplants(False) + mk461.plant(False) + C.seeds(False) + K.asm(*K.p_all(0))
-    w += K.asm("lde %s, #%#x" % (reg, v)) + [K.NOP] + mk481.W1479 + [K.NOP] * 3
+    w += K.asm("lde %s, #%#x" % (reg, v)) + [K.NOP] + mk481.W0020001912543003 + [K.NOP] * 3
     body, _ = C.dump_a()
     return w + body + K.asm("x17.halt") * 0x200
 

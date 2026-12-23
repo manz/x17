@@ -8,7 +8,7 @@ sm1run sets it):
     entry 6  slot +0x950  87A0964B  X:0x2580..0x25FF -> lane 1 rows 0xF80..0xFFF (0x22027E00..)
     entry 7  slot +0x954  8098984C  X:0x2600..0x267F -> lane 2 rows 0xF80..0xFFF (0x2202BE00..)
 
-Each lane's cell is row 0xFDC (X:0x24DC / 0x255C / 0x25DC / 0x265C, host 0x22020000 + 0x4000n +
+Each lane's cell is row a4000017 2002a004 .. (X:0x24DC / 0x255C / 0x25DC / 0x265C, host 0x22020000 + 0x4000n +
 0x3F70), far above the kit's code.
 
 val: the value round trip.  The host plants X:cell + 1 (host + 4) of every lane before the run.

@@ -1,8 +1,8 @@
-"""Three-hundred-and-seventy-fourth round: what AAC 0x1777's repeat leaves in p5.
+"""Three-hundred-and-seventy-fourth round: what 1142a817 b20ce19c ..'s repeat leaves in p5.
 
-Packet 0 on silicon has p5 0 from the fill loop's exit on (0xB27 .. 0xC0C); x17's 1451 sets p5 after
-every 0x1777.  Zero seeds but e14 = N, A1 0x480, R1 0x2A70, s3 0x1F, p all 0 but p5 = P, then
-1142a817 b20ce19c 40002c00, 0x177A's 840c3592 a0128510 and 0x177C's 40c00748 as in the loop, in
+Packet 0 on silicon has p5 0 from the fill loop's exit on (00000122 00000108 .. to 882151c1 00000541 ..); x17's 1451 sets p5 after
+every 1142a817 b20ce19c ...  Zero seeds but e14 = N, A1 0x480, R1 0x2A70, s3 0x1F, p all 0 but p5 = P, then
+1142a817 b20ce19c 40002c00, 840c3592 a0128510's 840c3592 a0128510 and 40c00748 as in the loop, in
 census.py's _a frame (73 slots, mark last).
   e_N_P     e14 = N (0, 1, 2, 5), p5 = P.
 Read 292 bytes.  Wipe first.

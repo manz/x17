@@ -1,8 +1,8 @@
-"""Four-hundred-and-sixtieth round: where AAC 0x1C84's s3 comes from.
+"""Four-hundred-and-sixtieth round: where 06600019 08088d00 ..'s s3 comes from.
 
 Kit 459: s3 is not X:[A3] (plants there and a moved A3 change nothing).  B's 0xFFCD24 is
 sx16(0xCD24), so s3 may be a sign-extended Y load (head[24:21] = 3 is the usual load dest).
-Each file plants Y (K.store via s9) before kit 458's A frame (p all 0), then runs 0x1C84:
+Each file plants Y (K.store via s9) before kit 458's A frame (p all 0), then runs 06600019 08088d00 ..:
   ye     Y:[e_k seed] = 0x0A00 + k, k = 1..15
   yr     Y:[R_k seed] = 0x0B00 + k
   ya     Y:[A_k seed] = 0x0C00 + k

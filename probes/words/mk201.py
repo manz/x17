@@ -1,7 +1,7 @@
-"""Two-hundred-and-first round: AAC 0xA93's b0a07fd3 20001200, which x17 reads as e9 <- 0x3FE.
+"""Two-hundred-and-first round: b0a07fd3 20001200's b0a07fd3 20001200, which x17 reads as e9 <- 0x3FE.
 
-On silicon the routine at 0x8F9 never reaches 0xA99 in packet 0: it leaves at or right after
-0xA93 / 0xA95.  Does this word jump or return?  prog is x17's p at 0xA93: p0..p4, p6, p8,
+On silicon the routine at 4400040d never reaches 40002cc9 in packet 0: it leaves at or right after
+b0a07fd3 20001200 / 4c054e17 c037281e ...  Does this word jump or return?  prog is x17's p at b0a07fd3 20001200: p0..p4, p6, p8,
 p10, p12..p14.
   lad       the ladder, p prog.  20 bytes.
   lad_none  the ladder, p all 0.  20 bytes.

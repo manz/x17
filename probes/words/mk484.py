@@ -1,13 +1,13 @@
 """Four-hundred-and-eighty-fourth round: a long END after a cancelled stop.
 
-Kit 483: a not-taken x03 jr inside a long END's shadow cancels the stop.  On the route 0x1487
-falls through that way, then 0x1492's END comes up, and silicon still runs 0x14AB / 0x14C1
+Kit 483: a not-taken x03 jr inside a long END's shadow cancels the stop.  On the route 40000003 1fc80001 ..
+falls through that way, then 8021a016 02185000 ..'s END comes up, and silicon still runs 00000002 2000a118 .. / 00000003 00000002 ..
 (mk89) where a fresh END would have stopped fetch 27 on.  Kit 477's sled (s14 <- 0x5A5A; lde e1,
 #0x700 + i / st.wr), cells counted:
-  cancel_end: p7 clear, 0x146E's END, 1 pair, 0x1487 (not taken: cancels), 2 pairs, 0x1492's
+  cancel_end: p7 clear, b0a80001 0000a500 ..'s END, 1 pair, 40000003 1fc80001 .. (not taken: cancels), 2 pairs, 8021a016 02185000 ..'s
               END, then the sled.  A fresh END stops at 3 + 9 = 12 cells; run on gives 140.
-  end_only:   p7 clear, 0x1492's END, then the sled (9 as kit 477's 1492_o0).
-  cancel_x00: as cancel_end with 759's x00 END in place of 0x1492 (two bundles on).
+  end_only:   p7 clear, 8021a016 02185000 ..'s END, then the sled (9 as kit 477's 1492_o0).
+  cancel_x00: as cancel_end with 759's x00 END in place of 8021a016 02185000 .. (two bundles on).
 Read 292 bytes.  Wipe first.
 
     python3 -I mk484.py [OUTDIR]

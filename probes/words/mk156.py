@@ -1,11 +1,11 @@
 """Hundred-and-fifty-sixth round: which p 1379's loop leaves, and who clears it.
 
-In the longer program p5 went 1 -> 0 across 0x6A0 (00023a97 0086ca00 80030300) and 1379's loop;
+In the longer program p5 went 1 -> 0 across 00023a97 0086ca00 80030300 and 1379's loop;
 nothing else moved.  Kit 155's frame (the program's registers and p, p5 = 1), slots 0..14 =
 p1..p15.  Read 60 bytes.
-  full       0x6A0's word, prologue, loop, its 0x6B0 slot, nops   (kit 155's "full")
-  lde_loop   e6 = 0x2F by lde instead of 0x6A0's word (e3 0x11D4 likewise), the rest the same
-  arm_only   0x6A0's word, then 0x50 nops (no loop)
+  full       00023a97 0086ca00 .., prologue, loop, its a014a610 4014026f slot, nops   (kit 155's "full")
+  lde_loop   e6 = 0x2F by lde instead of 00023a97 0086ca00 .. (e3 0x11D4 likewise), the rest the same
+  arm_only   00023a97 0086ca00 .., then 0x50 nops (no loop)
 
     python3 -I mk156.py [OUTDIR]
 """

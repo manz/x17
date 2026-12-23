@@ -1,10 +1,10 @@
-"""Four-hundred-and-seventy-fourth round: AAC 0x144A's p7 and 0x1450's jump.
+"""Four-hundred-and-seventy-fourth round: 00000003 00000000 ..'s p7 and 00021fd6 07000006 ..'s jump.
 
-ck75: silicon is clean at 0x1449 but never reaches 0x14D5, where x17 goes after 0x1450's jump
-(x17 sets p7 <- 1 at 0x144A, 1584's condition OPEN, then jumps at 0x1450).  Rows:
-  144a_S_P   0x144A alone, kit 463's A / B frames, p all 0 / 1
-  144a_u     0x144A alone, kit 471's one-bit seeds, p all 0
-  1450_p7X_restY  0x1450 alone, A frame, p7 = X, every other p = Y
+ck75: silicon is clean at 0a00000c but never reaches 80000018 20000003 .., where x17 goes after 00021fd6 07000006 ..'s jump
+(x17 sets p7 <- 1 at 00000003 00000000 .., 1584's condition OPEN, then jumps at 00021fd6 07000006 ..).  Rows:
+  144a_S_P   00000003 00000000 .. alone, kit 463's A / B frames, p all 0 / 1
+  144a_u     00000003 00000000 .. alone, kit 471's one-bit seeds, p all 0
+  1450_p7X_restY  00021fd6 07000006 .. alone, A frame, p7 = X, every other p = Y
 A jump shows as unwritten cells.  Read 292 bytes.  Wipe first.
 
     python3 -I mk474.py [OUTDIR]

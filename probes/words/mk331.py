@@ -1,10 +1,10 @@
-"""Three-hundred-and-thirty-first round: AAC 0xC08 .. 0xC18 as one block, 0xC15's way out.
+"""Three-hundred-and-thirty-first round: a run of words as one block, 0c01b808's way out.
 
-Silicon, packet 0, both arrivals at 0xC0C: p3 0, p7 0, p8 1; then 0xC93 with p3 1, 0xC19 only
-later.  Alone, 0xC0C writes p3 <- p7 & p8 (kit 330), which gives 0 there, and 0xC15 (0c01b808,
-br on p3 to + 0x37) would fall through to 0xC19.  The block 0xC08 .. 0xC18 runs at q 0x400 as
-in the image; markers: slot 0 <- 1 at 0x400 + (0xC19 - 0xC08) (fall-through, by a jmp to q 0x600), 2 at
-0x400 + (0xC4C - 0xC08) (0xC15's target).  Then p3 / p7 / p8 out.
+Silicon, packet 0, both arrivals at 882151c1 00000541 ..: p3 0, p7 0, p8 1; then 402ae407 with p3 1, 58027926 only
+later.  Alone, 882151c1 00000541 .. writes p3 <- p7 & p8 (kit 330), which gives 0 there, and 0c01b808 (0c01b808,
+br on p3 to + 0x37) would fall through to 58027926.  The block 9c029c95 30004219 .. 410002aa runs at q 0x400 as
+in the image; markers: slot 0 <- 1 at 0x400 + (58027926 - 0xC08) (fall-through, by a jmp to q 0x600), 2 at
+0x400 + (8014206b - 0xC08) (0c01b808's target).  Then p3 / p7 / p8 out.
   b_A_B_C   p7 = A, p8 = B, p3 = C, the other p clear, seeds as forms/gen.py.
 Out marker, p3, p7, p8 (slots 0 .. 3).  Read 16 bytes.
 

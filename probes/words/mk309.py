@@ -1,8 +1,8 @@
-"""Three-hundred-and-ninth round: does 0x464 set p8?
+"""Three-hundred-and-ninth round: does 0d5001c3 00240040 .. set p8?
 
-Kits 307 / 308: 0xB7F's 618000eb and 0x4B7's 6040d9eb jump when p8 is clear.  Silicon comes back to
-0xB9A in packet 0, which fits 0x4B7 jumping on its second visit, but x17 has p8 1 there, set by
-0x464 (0d5001c3 00240040 18190000 00000000 00000000 80008030, 1325's p2 jump word; its p8 write is
+Kits 307 / 308: 618000eb and 6040d9eb jump when p8 is clear.  Silicon comes back to
+00000000 204c0008 .. in packet 0, which fits 6040d9eb jumping on its second visit, but x17 has p8 1 there, set by
+0d5001c3 00240040 .. (0d5001c3 00240040 18190000 00000000 00000000 80008030, 1325's p2 jump word; its p8 write is
 x17's generic w2[16:13] rule).  The word alone in kit 216's frame, p8 clear before it (p2 clear,
 so 1325's jump stays off).  Read 276 bytes: p8 in the readout.
   e8_2ebf    e8 0x2EBF (both x17 visits)
@@ -22,16 +22,16 @@ import kitlib as K  # noqa: E402
 from mk216 import frame  # noqa: E402
 from mk285 import PP  # noqa: E402
 
-W464 = [0x0D5001C3, 0x00240040, 0x18190000, 0x00000000, 0x00000000, 0x80008030]
+W0D5001C300240040 = [0x0D5001C3, 0x00240040, 0x18190000, 0x00000000, 0x00000000, 0x80008030]
 PS = tuple(k for k in PP if k not in (2, 8))
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = (
-        ("e8_2ebf", frame(W464, ps=PS, over=("lde e8, #0x2ebf",))),
-        ("e8_0", frame(W464, ps=PS, over=("lde e8, #0",))),
-        ("p_none", frame(W464, ps=(), over=("lde e8, #0x2ebf",))),
+        ("e8_2ebf", frame(W0D5001C300240040, ps=PS, over=("lde e8, #0x2ebf",))),
+        ("e8_0", frame(W0D5001C300240040, ps=PS, over=("lde e8, #0",))),
+        ("p_none", frame(W0D5001C300240040, ps=(), over=("lde e8, #0x2ebf",))),
         ("ctrl", frame([], ps=PS, over=("lde e8, #0x2ebf",))),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:

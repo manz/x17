@@ -1,9 +1,9 @@
-"""Six-hundred-and-fourteenth round: the transform's headroom scan run whole, AAC 0x1D7D to 0x1D9D.
+"""Six-hundred-and-fourteenth round: the transform's headroom scan run whole, a run of words.
 
   b<n>_<i>    the block over n words at A5, the largest PEAKS[i], its place moving with i; R7 0x10.
-  one_<e>_<s> 0x1D84 alone with e5 = e and s1 = +/- 0x300: |s1|, the count and p2, or a loop.
-  pre_<n>     the block's first n bundles over 4 words, up to 0x1D8A.
-  cmp_<i>     0x1D75 with s8, s3 = PAIRS[i]: p1 is s8 != s3.
+  one_<e>_<s> 078081d5 c40aa800 alone with e5 = e and s1 = +/- 0x300: |s1|, the count and p2, or a loop.
+  pre_<n>     the block's first n bundles over 4 words, up to 478081d0 000101ff.
+  cmp_<i>     449a416d with s8, s3 = PAIRS[i]: p1 is s8 != s3.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk614.py [OUTDIR]
@@ -22,26 +22,26 @@ from mk312 import PAT  # noqa: E402
 from mk574 import DELAY  # noqa: E402
 
 BLOCK = [
-    [0x80A00018, 0x01430001, 0x00028000, 0x0C528000],  # 0x1D7D
-    [0x8C000017, 0x7802A021, 0xC0054540],  # 0x1D81
-    [0x078081D5, 0xC40AA800],  # 0x1D84
-    [0x08000808],  # 0x1D86
-    [0x8E82AD57, 0x7802A021, 0xC2054540],  # 0x1D87
-    [0x478081D0, 0x000101FF],  # 0x1D8A
-    [0xC682AD45],  # 0x1D8C
-    [0x492B016D],  # 0x1D8D
-    [0x08007808],  # 0x1D8E
-    [0x40000005],  # 0x1D8F
-    [0x40000005],  # 0x1D90
-    [0x1CA0004E, 0x50056100],  # 0x1D91
-    [0x46808325],  # 0x1D93
-    [0x450081C5],  # 0x1D94
-    [0x460081C5],  # 0x1D95
-    [0x14B20970, 0x84004000],  # 0x1D96
-    [0x40000005],  # 0x1D98: a jump over 0x1D9B; taken it arms the halt deadline and the kit parks
-    [0x40000005],  # 0x1D99
-    [0x40000005],  # 0x1D9A
-    [0x2416E010, 0x4E140000],  # 0x1D9B
+    [0x80A00018, 0x01430001, 0x00028000, 0x0C528000],  # 80a00018 01430001 ..
+    [0x8C000017, 0x7802A021, 0xC0054540],  # 8c000017 7802a021 ..
+    [0x078081D5, 0xC40AA800],  # 078081d5 c40aa800
+    [0x08000808],  # 08000808
+    [0x8E82AD57, 0x7802A021, 0xC2054540],  # 8e82ad57 7802a021 ..
+    [0x478081D0, 0x000101FF],  # 478081d0 000101ff
+    [0xC682AD45],  # c682ad45
+    [0x492B016D],  # 492b016d
+    [0x08007808],  # 08007808
+    [0x40000005],  # 40000005
+    [0x40000005],  # 40000005
+    [0x1CA0004E, 0x50056100],  # 1ca0004e 50056100
+    [0x46808325],  # 46808325
+    [0x450081C5],  # 450081c5
+    [0x460081C5],  # 460081c5
+    [0x14B20970, 0x84004000],  # 14b20970 84004000
+    [0x40000005],  # 49e000ab: a jump over 2416e010 4e140000; taken it arms the halt deadline and the kit parks
+    [0x40000005],  # 40000005
+    [0x40000005],  # 40000005
+    [0x2416E010, 0x4E140000],  # 2416e010 4e140000
     [0xC923016D],  # 0x1D9D
 ]
 PEAKS = [0, 0x1234, 0x0FFFFF, 0x100000, 0x200000, 0xF00000, 0xC00000, 0x7FFFFF]

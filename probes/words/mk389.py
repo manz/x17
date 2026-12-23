@@ -1,13 +1,13 @@
-"""Three-hundred-and-eighty-ninth round: AAC 0xC9E / 0xCA2 / 0xCA6's loads and 0xC91's p.
+"""Three-hundred-and-eighty-ninth round: 00028a38 66740000 .. / 00400018 19c28000 .. / 00000162 00000000 ..'s loads and 1fa4f332 28100000's p.
 
-Census t1: 0xC9E (00028a38 66740000 000000a6 4e229380) writes A5 and 0xCA6 (00000162 00000000
-00044000 38000000 08000810 300410ac) writes s2 / A2 with seed-dependent stale words, 0xCA2
+Census t1: 00028a38 66740000 000000a6 4e229380 writes A5 and 00000162 00000000 .. (00000162 00000000
+00044000 38000000 08000810 300410ac) writes s2 / A2 with seed-dependent stale words, 00400018 19c28000 ..
 (00400018 19c28000 0002a500 0e003800) s2 <- 0x91 (X:[A5] in x17's reading).  Here Y at every
 e1 .. e15 and X at every A1 .. A15, one cell either side, are stored before the seeds in two
 patterns, so each load shows its cell.  census.py's _a frame, p all 0.
-  QQQQ_S_Y     word at AAC q 0xQQQQ, seeds S, pattern Y (1: Y 0x6000 | a[11:0], X 0x316000 |
+  QQQQ_S_Y     word at 0xQQQQ, seeds S, pattern Y (1: Y 0x6000 | a[11:0], X 0x316000 |
                a[11:0]; 2: Y 0x0A00 | a[7:0], X 0xC50A00 | a[7:0]).
-And 1538's split: 0xC91 (1fa4f332 28100000, cond 29 on A7) set p4 where the cond was false.
+And 1538's split: 1fa4f332 28100000 (1fa4f332 28100000, cond 29 on A7) set p4 where the cond was false.
   0c91_A7_P    A7 <- A7 (0, 1, 0x8000, 5), p all P: constant 1 sets p4 always, NOT cond only for
                A7 > 0 (signed 16).
 Read 292 bytes.  Wipe first.
@@ -23,11 +23,11 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0xC9E, [0x00028A38, 0x66740000, 0x000000A6, 0x4E229380]),
-    (0xCA2, [0x00400018, 0x19C28000, 0x0002A500, 0x0E003800]),
-    (0xCA6, [0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC]),
+    (0x00028A3866740000, [0x00028A38, 0x66740000, 0x000000A6, 0x4E229380]),
+    (0x0040001819C28000, [0x00400018, 0x19C28000, 0x0002A500, 0x0E003800]),
+    (0x00000162000000000004400038000000, [0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC]),
 ]
-C91 = [0x1FA4F332, 0x28100000]
+W1FA4F33228100000 = [0x1FA4F332, 0x28100000]
 IDX = range(1, 16)
 
 
@@ -73,7 +73,7 @@ def main(out):
             for p in (0, 1):
                 i += 1
                 name = "0c91_%x_%d" % (a7, p)
-                K.write(out, name, kit(C91, False, 0, ("lda A7, #%#x" % a7,), p))
+                K.write(out, name, kit(W1FA4F33228100000, False, 0, ("lda A7, #%#x" % a7,), p))
                 f.write("%d %s one 292\n" % (i, name))
 
 

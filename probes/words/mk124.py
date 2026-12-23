@@ -4,7 +4,7 @@ Silicon loads s6 <- Y:[0x1A19] (0x68) somewhere in 1353's jump, its slots and la
 not (seeded registers).  Here the registers as they stood at that jump on silicon:
 e1 0x10B1, e2 0x13BE, e3 0x2ED1, e4 0x2EC1, e8 0x2EC4, other e 0; R3 1, R5 0xC00, R8 0x1451, other
 R 0; A1 0x1498, A4 1, A15 1, A12 0x14AE, other A1..A15 0; s3 1, s4 4, s8 1, other s 0; p all 0.
-Y cells as kit 122 (0x1A19 = 0x6868, 0x14E4 = 0x4801, 0x10B1 = 0x1111 ...).
+Y cells as kit 122 (00e29538 48010002 .. = 0x6868, 0x14E4 = 0x4801, 0x10B1 = 0x1111 ...).
   dec       those registers                      slot 0 = s6
   dec_r     the same, but R5 = R8 = 0            (if s6 drops, the base is an R)
   dec_e     the same, but e2 = e3 = e8 = 0       (if s6 drops, the base is an e)

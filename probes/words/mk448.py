@@ -1,8 +1,8 @@
-"""Four-hundred-and-forty-eighth round: the predicate of AAC 0x1C4A's jump.
+"""Four-hundred-and-forty-eighth round: the predicate of 00000003 0bb80000 ..'s jump.
 
-ck53: silicon never reaches 0x1F38 from AAC 0x1C4A (x03 00000003 0bb80000 1f806000 08000001
+ck53: silicon never reaches 0c004008 from 00000003 0bb80000 .. (x03 00000003 0bb80000 1f806000 08000001
 000ec000 0020ff00), x17 jumps there; kit 445 had it jump from p all 1 and fall through from p all
-0, and silicon's p2 is 0 at 0x1C57 where it was 1 at 0x1C43.  0x1C4A alone, census.py's _a
+0, and silicon's p2 is 0 at 08167808 where it was 1 at 017519c0 00000088 ...  00000003 0bb80000 .. alone, census.py's _a
 frame, gen.py seeds A, p_k = bit B of k (mk412's pb), and the complement:
   pb_B / pn_B   B = 0..3
 Read 292 bytes.  Wipe first.

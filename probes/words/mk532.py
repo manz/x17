@@ -1,8 +1,8 @@
-"""Five-hundred-and-thirty-second round: do AAC 0x40E and 0x1A7E write A16 at all?
+"""Five-hundred-and-thirty-second round: do 20c00010 22d80000 and 20200010 60449000 write A16 at all?
 
-mk100: the route's A16 is already 2 at 0x470, after 0x40E, whose x17 decode is A16 <- #h[20:5] = 0;
+mk100: the route's A16 is already 2 at 43a00012 32080010, after 20c00010 22d80000, whose x17 decode is A16 <- #h[20:5] = 0;
 kit 530 left A16's residue 0, so "writes 0" and "writes nothing" looked alike.  Kit 463's frames
-(A / B, p 0 / 1), A16 <- 0x55, two nops, the word, two nops, 0x1C1F as the A16 readout (s15 <- A16),
+(A / B, p 0 / 1), A16 <- 0x55, two nops, the word, two nops, 43e00019 08010000 .. as the A16 readout (s15 <- A16),
 kit 463's dump:
   <q>_<f>_<p>: q 040e, 1a7e.
 Read 292 bytes.  Wipe first.
@@ -27,7 +27,7 @@ def main(out):
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, w, b, p) in enumerate(rows, 1):
             pre = K.asm("lda A16, #0x55") + [K.NOP] * 2
-            K.write(out, name, mk463.kit(pre + w + [K.NOP] * 2 + mk527.W1C1F, b, p))
+            K.write(out, name, mk463.kit(pre + w + [K.NOP] * 2 + mk527.W43E0001908010000, b, p))
             f.write("%d %s one 292\n" % (i, name))
 
 

@@ -1,12 +1,12 @@
-"""Four-hundred-and-thirty-second round: where AAC 0x10CB's s5 comes from.
+"""Four-hundred-and-thirty-second round: where 005001d7 8002a060 ..'s s5 comes from.
 
-Kit 431: 0x10CB (005001d7 8002a060 c0005401) steps neither e4 nor A12, as x17 has it, but writes
+Kit 431: 005001d7 8002a060 c0005401 steps neither e4 nor A12, as x17 has it, but writes
 s5 (seeds A 0xFFDBC3, B 0x5B45, route 0x936F): x17 reads X:[A12] there, stale in every kit.
-0x10CB alone, census.py's _a frame, gen.py seeds A (A12 = 0x2C0, e4 = 0x1040), p all 0, with
+005001d7 8002a060 .. alone, census.py's _a frame, gen.py seeds A (A12 = 0x2C0, e4 = 0x1040), p all 0, with
 X / Y cells around A12 and e4 holding distinct values:
-  m          X:[0x2C0] 0x111, X:[0x2C1] 0x222, Y:[0x2C0] 0x333, Y:[0x2C1] 0x444,
+  m          X:[0x2C0] 0x111, X:[0x2C1] c1000034 3200016a, Y:[0x2C0] 0x333, Y:[0x2C1] 0x444,
              X:[0x1040] 0x555, Y:[0x1040] 0x666, X:[0x103F] 0x777, Y:[0x103F] 0x888
-  m500       the same cells, then A12 <- 0x500 with X:[0x500] 0x999, Y:[0x500] 0xAAA
+  m500       the same cells, then A12 <- 0x500 with X:[0x500] 0x999, Y:[0x500] 9c05d935 24000506
 Read 292 bytes.  Wipe first.
 
     python3 -I mk432.py [OUTDIR]

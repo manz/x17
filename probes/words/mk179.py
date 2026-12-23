@@ -1,13 +1,13 @@
-"""Hundred-and-seventy-ninth round: whether 0x9C4's x03 00000003 06000000 .. 00224000 jumps, and where.
+"""Hundred-and-seventy-ninth round: whether 00000003 06000000 ..'s x03 00000003 06000000 .. 00224000 jumps, and where.
 
-Program markers: silicon lands at 0xB44 after 0x9C4 (q + 0x180, 940's field rule's target); x17
-runs it as a Y load only.  0x7D6 / 0x81B, the same shape, do not jump on silicon.  Kit 178's ladder:
+Program markers: silicon lands at 80980dac after 00000003 06000000 .. (q + 0x180, 940's field rule's target); x17
+runs it as a Y load only.  00000003 0e080040 .. / 00000003 0cf40000 .., the same shape, do not jump on silicon.  Kit 178's ladder:
   low    [P, J - 8): s12 1, landing q = J - 8 - s9
   high   [J + 0xC, J + 0x200): s12 3, landing q = J + 0x200 - s9  (q + 0x180: s9 0x80)
 The word at J = 0x400, slots ldi s3, #1; ldi s4, #1; the fall-through sets s12 <- 2.
 Slots 0..4 = s3, s4, s9, s12, R3.  Read 20 bytes.
   p0, p1    p all 0 / all 1
-  prog      p as x17 has it at 0x9C4 (silicon's at 0x92A: p0..p4, p6, p8..p10, p12..p14)
+  prog      p as x17 has it at 00000003 06000000 .. (silicon's at 00000016 01181848 ..: p0..p4, p6, p8..p10, p12..p14)
 
     python3 -I mk179.py [OUTDIR]
 """

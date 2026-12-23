@@ -1,4 +1,4 @@
-"""Hundred-and-eighty-fifth round: 0xA22's p9-gated loop (1404), with known Y / X under e3, e4, A6.
+"""Hundred-and-eighty-fifth round: 990281e3 a0000119 ..'s p9-gated loop (1404), with known Y / X under e3, e4, A6.
 
 Kit 184 on silicon: 990281e3 a0000119 180d2000 1a000006 00004832 303e4000 with p9 clear runs one
 step (s5 <- s6, s6 <- 0, e3 += 1, e4 -= 1, A6 += 1, p9 <- 1); with p9 set it repeats e4 + 1 times
@@ -8,7 +8,7 @@ Patterns (written before the word; Y with kitlib's store, X with stx A5, s13):
   Y:[i]          = 0x2200 + i, i < 0x10   (small e4)
   X:[0x260 + i]  = 0x3300 + i, i < 0x10   (A6 walks up from 0x260)
 Each file: kitlib's seeds, then e3 0x1010, A6 0x260, e4 E, s5 0x555, s6 0x666, p prog (x17's at
-0xA22) with p9 as below; the word, 12 nops; slots s5, s6, e3, e4, A6, p9.  Read 24 bytes.
+990281e3 a0000119 ..) with p9 as below; the word, 12 nops; slots s5, s6, e3, e4, A6, p9.  Read 24 bytes.
   one       p9 clear, e4 2      (one step)
   loop1     p9 set, e4 0        (one pass)
   loop3     p9 set, e4 2        (three passes)

@@ -1,4 +1,4 @@
-"""Three-hundred-and-fifty-third round: what decides whether AAC 0x18D6 (80a00010 a80a0000) jumps.
+"""Three-hundred-and-fifty-third round: what decides whether 80a00010 a80a0000 jumps.
 
 Kit 351: in census.py's frames (straight-line entry, gen.py seeds) it left every time; kit 352
 (entered by a jmp, gen.py seeds) it fell through every time.  Census _b dump (marker 0x5A5 at

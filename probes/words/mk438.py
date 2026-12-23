@@ -1,7 +1,7 @@
-"""Four-hundred-and-thirty-eighth round: the load addresses of AAC 0x10E5 .. 0x10F5.
+"""Four-hundred-and-thirty-eighth round: the load addresses of a run of words.
 
-Kit 437 (seeds A / B): 0x10E6 writes e4 (0x44F3 / 0x26B3), 0x10EF e4 (0x43D4 / 0x2594) and A12
-(0x1011 / 0x145D), 0x10E5 R12 and 0x10F5 e8 (0x1011 / 0x145D too): no sum of seeds fits, so
+Kit 437 (seeds A / B): 60a739d7 0d000500 .. writes e4 (0x44F3 / 0x26B3), 609e4004 0044053a .. e4 (0x43D4 / 0x2594) and A12
+(0x1011 / 0x145D), 4300028a R12 and 40003089 e8 (0x1011 / 0x145D too): no sum of seeds fits, so
 loads of unwritten cells.  Here every cell a seed register could address holds a value naming
 it: Y:[a] = a ^ 0x5000 (Y rows) or X:[a] = a ^ 0x6000 (X rows), a over seed A's e (0x1010 ..
 0x10F0), A (0x210 .. 0x2F0) and R (0x3001 .. 0x300F) values and their neighbours +-1.  Each
@@ -21,10 +21,10 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
 WORDS = [
-    (0x10E5, [0x4300028A]),
-    (0x10E6, [0x60A739D7, 0x0D000500, 0x000E0010]),
-    (0x10EF, [0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000]),
-    (0x10F5, [0x40003089]),
+    (0x4300028A01, [0x4300028A]),
+    (0x60A739D70D000500, [0x60A739D7, 0x0D000500, 0x000E0010]),
+    (0x609E40040044053A, [0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000]),
+    (0x40003089, [0x40003089]),
 ]
 
 

@@ -157,7 +157,7 @@ pub const Tally = struct {
 
 test "fact blocks own their code literals, not their tests" {
     const text =
-        \\    // 1476 (mk309): AAC 0x464's word
+        \\    // 1476 (mk309): 0d5001c3 00240040 ..
         \\    if (std.mem.eql(u32, bundle, &.{ 0x0D5001C3, 0x00240040, 0, 0x80008030 })) {}
         \\    // continuation, no number
         \\    if (head == 0x618000EB) {} // 0x11111111 in a comment

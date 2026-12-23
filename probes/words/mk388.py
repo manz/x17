@@ -1,13 +1,13 @@
-"""Three-hundred-and-eighty-eighth round: AAC 0xC0C .. 0xC4E as the route runs it.
+"""Three-hundred-and-eighty-eighth round: a run of words as the route runs it.
 
-Kit 387: 0xC4C with 0xC15's jump and slots leaves R7 / A9 alone, yet on the route they turn 1
-between the stubs before 0xC4C and 0xC4E.  Here the stretch from 0xC0C (x01, R slot from Y),
-0xC13 (ystm), 0xC15's br, its slots 0xC16 / 0xC18, nops to the target, then 0xC4C, 0xC4D's lde
-and 0xC4E, so a late write from 0xC0C or 0xC13 lands where it does on the route.  Y at every
+Kit 387: 8014206b with 0c01b808's jump and slots leaves R7 / A9 alone, yet on the route they turn 1
+between the stubs before 8014206b and 236c8672 26180100.  Here the stretch from 0xC0C (x01, R slot from Y),
+e0f42670 42160030 (ystm), 0c01b808's br, its slots a4000010 aa46000c / 410002aa, nops to the target, then 8014206b, 4c0215a6's lde
+and 236c8672 26180100, so a late write from 0xC0C or e0f42670 42160030 lands where it does on the route.  Y at every
 e1 .. e15 and one cell either side stored before the seeds in two patterns (1: 0x6000 | a[11:0],
 2: 0x0A00 | a[7:0]), census.py's _a frame.
   run_S_Y_P   the stretch, seeds S, pattern Y, p all P.
-  head_S_Y_P  0xC0C and 0xC13 only (then nops)."""
+  head_S_Y_P  882151c1 00000541 .. and e0f42670 42160030 only (then nops)."""
 import os
 import sys
 
@@ -16,15 +16,15 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 
-C0C = [0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0x00000000]
-C13 = [0xE0F42670, 0x42160030]
+W882151C100000541 = [0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0x00000000]
+WE0F4267042160030 = [0xE0F42670, 0x42160030]
 BR = [0x0C01B808]
-C16 = [0xA4000010, 0xAA46000C]
-C18 = [0x410002AA]
+WA4000010AA46000C = [0xA4000010, 0xAA46000C]
+W410002AA = [0x410002AA]
 TAIL = [0x8014206B, 0x4C0215A6, 0x236C8672, 0x26180100]
 FORMS = {
-    "run": C0C + C13 + BR + C16 + C18 + [K.NOP] * (0x37 - 4) + TAIL,
-    "head": C0C + C13,
+    "run": W882151C100000541 + WE0F4267042160030 + BR + WA4000010AA46000C + W410002AA + [K.NOP] * (0x37 - 4) + TAIL,
+    "head": W882151C100000541 + WE0F4267042160030,
 }
 E_IDX = tuple(range(1, 16))
 

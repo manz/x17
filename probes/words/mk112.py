@@ -6,8 +6,8 @@ falls through).  A16 / A17 / A24 = 0x300 / 0x310 / 0x320 before the word; after 
 through each: X:[A16] <- 0x1616, X:[A17] <- 0x1717, X:[A24] <- 0x2424.  Host-peek X:[0x14AA] and
 X:[0x300], X:[0x310], X:[0x320] after each run (X scrubbed first): the marker at 0x14AA names the A
 the word wrote; the one missing from its old cell confirms it.
-  f10   S1 = 0a100058 (as found: expect 0x1616 at 0x14AA)
-  f11   S1 = 0a110058 (0x1717 if S1[20:16])
+  f10   S1 = 0a100058 (as found: expect 1200002c at 0x14AA)
+  f11   S1 = 0a110058 (01400016 05005000 .. if S1[20:16])
   f18   S1 = 0a180058 (0x2424 if S1[20:16])
 
     python3 -I mk112.py [OUTDIR]

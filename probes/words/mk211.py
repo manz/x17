@@ -1,6 +1,6 @@
-"""Two-hundred-and-eleventh round: 0x1761's ptst p5 (549a096d) against s3.
+"""Two-hundred-and-eleventh round: 549a096d's ptst p5 (549a096d) against s3.
 
-Kits 209 / 210: the br after it falls through exactly when s3 = s1 (0xAA7's s3 <- e8 - R1 with
+Kits 209 / 210: the br after it falls through exactly when s3 = s1 (4c2e2107's s3 <- e8 - R1 with
 R1 0 gives s3 0x64 = s1); every kit with s3 != s1 took it.  So b looks like s3, not s0, and the
 relation is false at equality.  Each file: kit 207's frame (seeds, s overrides, p prog, ptst;
 br p5 +0x25; fall-through s12 2, br target s12 3; kit 177's readout: s12 slot 11, p5 slot 58),

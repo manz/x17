@@ -1,13 +1,13 @@
-"""Hundred-and-seventy-fifth round: where 0x914's A8 comes from (1397), and where 0x8F9 / 0x8FA go.
+"""Hundred-and-seventy-fifth round: where 01768800 00580098 ..'s A8 comes from (1397), and where 4400040d / 45e001eb go.
 
-Kit 174 on silicon: the 0x914 group (the 7-syllable, 0x91B x17.ms, 0x91E pcond) took A8 1 -> 0x540
-from kitlib's seeds (A_k 0x200 + 0x10 k, A12 0x480); the program reads A8 0 at 0x92A.  0x540 fits
+Kit 174 on silicon: the 01768800 00580098 .. group (the 7-syllable, 00000017 77018000 .. x17.ms, 81248eac pcond) took A8 1 -> 0x540
+from kitlib's seeds (A_k 0x200 + 0x10 k, A12 0x480); the program reads A8 0 at 00000016 01181848 ...  0x540 fits
 A10 + A10, A5 + A15, A9 + A11 and more, or a Y cell.  w8f9 did not complete.
 w914_*: kit 174's w914 frame with other seeds; slots 0..2 = A8, A12, e3.  Read 12 bytes.
   w914_a     s / e / R as kitlib's, A_k = 0x300 + 0x20 k (A12 0x480, A8 1)
   w914_a0    s / e / R as kitlib's, A all 0 but A12 0x480, A8 1
   w914_ser   A as kit 174's, s_k = 0x200 k + 0x45, e_k = 0x2000 + 0x20 k, R_k = 0x5000 + 2 k
-w8f9_lad: 0x8F9 ptst p1 + 0x8FA jmp mode 15 p1 +0xF at J = 0x400 in kit 173's increment ladder
+w8f9_lad: 4400040d ptst p1 + 0x8FA jmp mode 15 p1 +0xF at J = 0x400 in kit 173's increment ladder
 (alu s9 += s14), slots ldi s3, #1; ldi s4, #1; fall-through s12 <- 2.
   low   [P, J - 8) -> s12 1, landing q = J - 8 - s9
   high  [J + 8, J + 0x200) -> s12 3, landing q = J + 0x200 - s9 (q + 0xF: s9 0x1F0)
@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import kitlib as K  # noqa: E402
-from mk174 import PROG_P, W914  # noqa: E402
+from mk174 import PROG_P, W0176880000580098  # noqa: E402
 
 J = 0x400
 HI = J + 0x200
@@ -53,9 +53,9 @@ def R0(k):
 
 
 VARIANTS = (
-    ("w914_a", (S0, E0, lambda k: 0x300 + 0x20 * k, R0)),
-    ("w914_a0", (S0, E0, lambda _k: 0, R0)),
-    ("w914_ser", (lambda k: 0x200 * k + 0x45, lambda k: 0x2000 + 0x20 * k, A0, lambda k: 0x5000 + 2 * k)),
+    ("w0176880000580098_a", (S0, E0, lambda k: 0x300 + 0x20 * k, R0)),
+    ("w0176880000580098_a0", (S0, E0, lambda _k: 0, R0)),
+    ("w0176880000580098_ser", (lambda k: 0x200 * k + 0x45, lambda k: 0x2000 + 0x20 * k, A0, lambda k: 0x5000 + 2 * k)),
 )
 
 
@@ -63,7 +63,7 @@ def w914(fns):
     pre = ["lda A12, #0x480", "lda A8, #1", *K.p_all(0), *["x18.pset p%d" % k for k in PROG_P]]
     w = seeds(*fns) + K.asm(*pre) + [K.NOP, K.NOP]
     j = len(w)
-    w += W914 + [K.NOP] * (j + 0x20 - len(w) - len(W914))
+    w += W0176880000580098 + [K.NOP] * (j + 0x20 - len(w) - len(W0176880000580098))
     return w + K.out_a(8, 0) + K.out_a(12, 1) + K.out_e(3, 2)
 
 
@@ -101,7 +101,7 @@ def main(out):
         for i, (name, fns) in enumerate(VARIANTS, 1):
             K.write(out, name, w914(fns))
             f.write("%d %s one 12\n" % (i, name))
-        K.write(out, "w8f9_lad", w8f9_lad())
+        K.write(out, "w4400040d_lad", w8f9_lad())
         f.write("%d w8f9_lad one 16\n" % (i + 1))
 
 

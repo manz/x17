@@ -1,8 +1,8 @@
-"""Four-hundred-and-twenty-third round: AAC 0xED8's s7 from Y:[e4]?
+"""Four-hundred-and-twenty-third round: 08856819 00004502 ..'s s7 from Y:[e4]?
 
-Kit 422: X cells and s2 .. s5 leave 0xED8's s7 alone; kit 421's route frame (Y:[0x10A2] =
+Kit 422: X cells and s2 .. s5 leave 08856819 00004502 ..'s s7 alone; kit 421's route frame (Y:[0x10A2] =
 Y:[0x10AD] = 0) gives s7 = 0 and p7 = 1, seeds give s7 = 0x421C / 0x487 and p7 = 0.  Guess:
-s7 <- Y:[e4], e4 stepping 0x10A2 -> 0x10AD on the route.  census.py's _a frame, 0xED8 alone:
+s7 <- Y:[e4], e4 stepping 0x10A2 -> 0x10AD on the route.  census.py's _a frame, 08856819 00004502 .. alone:
   r_ab       route frame, Y:[0x10A2] = 0x123, Y:[0x10AD] = 0x456
   r_a        route frame, Y:[0x10A2] = 0x123 only
   r_b        route frame, Y:[0x10AD] = 0x456 only

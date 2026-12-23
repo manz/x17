@@ -1,6 +1,6 @@
-"""Three-hundred-and-forty-third round: AAC 0xEE4's jump on p6, and where its 0xB5B5 comes from.
+"""Three-hundred-and-forty-third round: 00000003 07880000 ..'s jump on p6, and where its 0xB5B5 comes from.
 
-Kit 342: 0xEE4 (00000003 07880000 1dc90000 20200000 0000c838 31a18020) with p6 clear writes
+Kit 342: 00000003 07880000 1dc90000 20200000 0000c838 31a18020 with p6 clear writes
 s7 <- 0xFFB5B5, R4 and A4 <- 0xB5B5 and p8 <- 1 from both seed sets; with p6 set it lands 470 ..
 482 bundles on in census.py's dump (A4 still 0xB5B5).
   t_ee4     mk338's forward frame (word at q 0x100, s9 += 1 from 0x200 to 0x3F00), p6 alone

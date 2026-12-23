@@ -1,10 +1,10 @@
-"""Four-hundred-and-ninety-second round: how many bundles after AAC 0x14C7's taken jr run.
+"""Four-hundred-and-ninety-second round: how many bundles after 80000019 ffe80002 ..'s taken jr run.
 
-ck96 / ck99's stub at 0x14D1 (the bundle after 0x14CF) records one 0x14C1 pass short with a
+ck96 / ck99's stub at c0000010 28b87f8d (the bundle after 10000012 a0020575) records one 00000003 00000002 .. pass short with a
 mangled SEQ, as if it ran inside the loop's jump window.  Kit 463's A frame, p all 0, e8 <- v,
-then the image's 0x14C1 / 0x14C7 / 0x14CB / 0x14CF and two counting markers:
-  m3: a copy of 0x14CB (A12 -= 2) in the third bundle after 0x14C7,
-  m4: a copy of 0x14A7 (A7 += 2) in the fourth.
+then the image's 00000003 00000002 .. / 80000019 ffe80002 .. / 18e00019 08028003 .. / 10000012 a0020575 and two counting markers:
+  m3: a copy of 18e00019 08028003 .. (A12 -= 2) in the third bundle after 80000019 ffe80002 ..,
+  m4: a copy of c0800019 09c28001 .. (A7 += 2) in the fourth.
   loop_<v>: v = 1 (no taken jr), 2, 3, 4.
 With two delay bundles each marker runs once (on the fall-through): A12 0x2C0 - 2v - 2,
 A7 0x272.  A third delay bundle adds (v - 1) to m3's count, a fourth to m4's.
@@ -23,7 +23,7 @@ import mk463  # noqa: E402
 import mk475  # noqa: E402
 
 WORD = dict(mk475.WORDS)
-BODY = [x for q in (0x14C1, 0x14C7, 0x14CB, 0x14CF, 0x14CB, 0x14A7) for x in WORD[q]]
+BODY = [x for q in (0x0000000300000002, 0x80000019FFE80002, 0x18E0001908028003, 0x10000012A0020575, 0x18E0001908028003, 0xC080001909C28001) for x in WORD[q]]
 
 
 def main(out):

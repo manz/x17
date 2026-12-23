@@ -1,7 +1,7 @@
-"""Five-hundred-and-seventh round: AAC 0x14F9 and 0x14FF.
+"""Five-hundred-and-seventh round: 00000003 00180000 .. and 80000003 40000001 ...
 
-After 1647 the route's second 0xEBE call matches silicon through 0x1429 (ck108); x17 then runs
-0x1434 .. 0x14F5 and stops at 0x14F9 (x03); 0x14FF is generic.  Kit 463's A / B frames, p all 0 / 1, then kit 476's
+After 1647 the route's second 4405db06 call matches silicon through 44029e06 (ck108); x17 then runs
+40000005 .. 8001dfd8 5a400073 .. and stops at 00000003 00180000 .. (x03); 80000003 40000001 .. is generic.  Kit 463's A / B frames, p all 0 / 1, then kit 476's
 s9 <- e1 copy:
   14f9 / 14ff _<f>_<p>: the word alone.
 Read 292 bytes.  Wipe first.
@@ -19,8 +19,8 @@ import mk463  # noqa: E402
 import mk476  # noqa: E402
 
 WORDS = [
-    (0x14F9, [0x00000003, 0x00180000, 0x18CEE000, 0xC9000007, 0x0000580C, 0x00F1C000]),
-    (0x14FF, [0x80000003, 0x40000001, 0x180CE000, 0x84800006, 0x00004004, 0x001DC000]),
+    (0x0000000300180000, [0x00000003, 0x00180000, 0x18CEE000, 0xC9000007, 0x0000580C, 0x00F1C000]),
+    (0x8000000340000001, [0x80000003, 0x40000001, 0x180CE000, 0x84800006, 0x00004004, 0x001DC000]),
 ]
 
 

@@ -1,9 +1,9 @@
-"""Four-hundred-and-fifty-third round: AAC 0x1C60's x16 (80000136 82140000 40004080).
+"""Four-hundred-and-fifty-third round: 80000136 82140000 40004080.
 
-With 1592 and 1593 the route matches silicon through 0x1C5F (ck55) and stops at 0x1C60, a word
+With 1592 and 1593 the route matches silicon through 4080028a (ck55) and stops at 80000136 82140000 .., a word
 x17 has no form for.  Rows: the word alone on gen.py (A) and shifted (B) seeds, p all 0 / 1
-(QQQQ_S_P, kit 445's shape), and "route": the word from the route's registers at 0x1C60
-(kit 452's frame after 0x1C52 .. 0x1C5F).  Read 292 bytes.  Wipe first.
+(QQQQ_S_P, kit 445's shape), and "route": the word from the route's registers at 80000136 82140000 ..
+(kit 452's frame after 9c600018 00001007 .. to 4080028a).  Read 292 bytes.  Wipe first.
 
     python3 -I mk453.py [OUTDIR]
 """

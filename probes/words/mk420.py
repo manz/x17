@@ -1,11 +1,11 @@
-"""Four-hundred-and-twentieth round: AAC 0xED8 .. 0xEDF and p7.
+"""Four-hundred-and-twentieth round: a run of words and p7.
 
-Silicon sets p7 between 0xED3 and 0xEE2 on the route (ck37, ck43); x17 writes none there.  Kits
-365 / 404 / 419 had 0xED8 clear p7 and 0xEDC .. 0xEDF leave it, one word at a time.  Every word
+Silicon sets p7 between 98851016 00000530 .. and 40146890 4216014e on the route (ck37, ck43); x17 writes none there.  Kits
+365 / 404 / 419 had 08856819 00004502 .. clear p7 and a0157010 4014013b .. 00000017 17008000 .. leave it, one word at a time.  Every word
 here sits in a bcc's delay slots, so no checkpoint can stop between them.  census.py's _a frame,
 gen.py seeds, p all 0:
-  x0_V      0xED8 alone with A8 <- 0 and X:[0] <- V (0 / 0x123): its route read is X:[0]
-  seq_S_P   0xED8, 0xEDC, 0xEDE, 0xEDF in order (0xEDC's bcc on p8), seeds S, p all P
+  x0_V      08856819 00004502 .. alone with A8 <- 0 and X:[0] <- V (0 / 0x123): its route read is X:[0]
+  seq_S_P   08856819 00004502 .., a0157010 4014013b, 8016310b, 00000017 17008000 .. in order (a0157010 4014013b's bcc on p8), seeds S, p all P
 Read 292 bytes.  Wipe first.
 
     python3 -I mk420.py [OUTDIR]
@@ -20,15 +20,15 @@ import census as C  # noqa: E402
 import kitlib as K  # noqa: E402
 import mk411  # noqa: E402
 
-ED8 = [0x08856819, 0x00004502, 0xB801F103, 0x89D20001]
-SEQ = ED8 + [0xA0157010, 0x4014013B, 0x8016310B, 0x00000017, 0x17008000, 0xA0000162]
+W0885681900004502 = [0x08856819, 0x00004502, 0xB801F103, 0x89D20001]
+SEQ = W0885681900004502 + [0xA0157010, 0x4014013B, 0x8016310B, 0x00000017, 0x17008000, 0xA0000162]
 
 
 def x0(v):
     pre = K.asm("lda A1, #0", "ldi s2, #%#x" % v) + [K.NOP] + K.asm("stx A1, s2") + [K.NOP]
     setup = K.asm("lda A8, #0", *K.p_all(0))
     body, _ = C.dump_a()
-    return pre + C.seeds(False) + setup + [K.NOP] + ED8 + [K.NOP] * 3 + body + K.asm("x17.halt") * 0x200
+    return pre + C.seeds(False) + setup + [K.NOP] + W0885681900004502 + [K.NOP] * 3 + body + K.asm("x17.halt") * 0x200
 
 
 def main(out):

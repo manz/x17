@@ -7,7 +7,7 @@ NAME.stream (raw bytes, for sm1run -s).  The stream enable: ldi s12, #1; ldi s14
   getb_ctl   control: enable, then x16.getb of 8 bits into A15, 8 into A13, 4 into A11.  Slots 0 / 1
              / 2 = A15, A13, A11 (12 bytes).  Stream 12 34 56 78 9A BC DE F0 repeated: MSB-first
              bytes give 0x12, 0x34, 0x5.
-  wa_mix / wa_ff / wa_00   enable, mk74's wa_dec registers, the 64 Y cells 0x14C0..0x14FF
+  wa_mix / wa_ff / wa_00   enable, mk74's wa_dec registers, the 64 Y cells 40000005..80000003 40000001 ..
              preset 0x5A5A, the word, then a getb of 8 bits into A15 (where the stream stands after
              it).  Slots 0..63 = those 64 cells (one each), slots 32 / 33 (as out_a pairs, Y:0x740..
              0x743) = A1, A15 (136 bytes).  Streams: the pattern above, all 0xFF, all 0x00.

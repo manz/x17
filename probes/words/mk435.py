@@ -1,11 +1,11 @@
-"""Four-hundred-and-thirty-fifth round: AAC 0x10D8 runs the next word twice?
+"""Four-hundred-and-thirty-fifth round: 1ca00018 0013e306 .. runs the next word twice?
 
-Kit 434: from the route's registers 0x10D8 then 0x10DC steps e4 and A12 twice (each alone
-once), silicon's count at 0x10DF (ck46).  Kit 433's 0x10D8 rows had nops after it, which hide a
-repeat.  Here 0x10D8 then 0x10DC (e4 -= 1, A12 += 1, s3 <- X:[old A12]), census.py's _a frame,
-gen.py (A) and shifted (B) seeds, p all 0 (0) and 1 (1); the A12 / e4 deltas count 0x10DC's runs:
+Kit 434: from the route's registers 1ca00018 0013e306 .. then 3282ad57 9802a076 .. steps e4 and A12 twice (each alone
+once), silicon's count at 0x10DF (ck46).  Kit 433's 1ca00018 0013e306 .. rows had nops after it, which hide a
+repeat.  Here 1ca00018 0013e306 .. then 3282ad57 9802a076 .. (e4 -= 1, A12 += 1, s3 <- X:[old A12]), census.py's _a frame,
+gen.py (A) and shifted (B) seeds, p all 0 (0) and 1 (1); the A12 / e4 deltas count 3282ad57 9802a076 ..'s runs:
   rep_S_P
-  ctl_S_P    a nop in 0x10D8's place
+  ctl_S_P    a nop in 1ca00018 0013e306 ..'s place
 Read 292 bytes.  Wipe first.
 
     python3 -I mk435.py [OUTDIR]

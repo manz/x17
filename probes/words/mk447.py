@@ -1,9 +1,9 @@
 """Four-hundred-and-forty-seventh round: 1537's x16 jumps, one in the other's second slot.
 
 Kit 446: a br in a taken br's first or second slot is queued (the first target runs for the
-second's slots).  1537 read AAC 0x199F (x16 800217b6 01180020 80004400, +0x22 on p6) with 0x19A9
-(+6) in its second slot as a cancel, from ck21; 0x19C1 / 0x19C2 (the first target) repeat 0x19AC /
-0x19AD's lde / ldi2.st but for one immediate, so that read is open.  Here the same x16 words, with
+second's slots).  1537 read 800217b6 01180020 .. (x16 800217b6 01180020 80004400, +0x22 on p6) with 800216b6 01180020 ..
+(+6) in its second slot as a cancel, from ck21; 4c021626 / 00400030 26380000 (the first target) repeat 4c021626 /
+00400010 26380000's lde / ldi2.st but for one immediate, so that read is open.  Here the same x16 words, with
 S2[21:9] set to the layout's offsets, from p all 1, gen.py's seeds, markers ldi sK, #q:
   q0..2   J1 -> q20           q3      marker s3 (slot 1)
   q4..6   J2 -> q10 (slot 2)  q7..9   markers s7, s8, s9

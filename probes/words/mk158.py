@@ -1,6 +1,6 @@
 """Hundred-and-fifty-eighth round: which x18 writes e1 = 0x2ECE and which clears p2 (1383).
 
-The AAC program's x18s at 0x18F9 / 0x18FD / 0x1901 (mk86's A / B / C, 00000018 c9800020 .. 0c000101,
+The program's x18s at 0x18F9 / 0x18FD / 0x1901 (mk86's A / B / C, 00000018 c9800020 .. 0c000101,
 word 3 A 004180ee, B 002180ee, C 000180ee): after A + B silicon has e1 = 0x2ECE where x17 has 0, and
 after C p2 = 0 where x17 has 1.  Each file: seeds (e1 = 0x1010, e_k = 0x1000 + 0x10k), e11 = 3
 (1320's repeat count, kept small), p1..p15 = P; the words, three nops; then slots

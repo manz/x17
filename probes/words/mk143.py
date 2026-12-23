@@ -2,7 +2,7 @@
 
 Kit 142: p1 <- (R2 >= something) at 16 bits, where the something is 0 in the decoder's A but not
 with seeded A.  Field guess: A<{S1[2:0], h[31]}> = A5, the A this word writes (read first).
-Kit 142's frame (0x5EA nopped), R2 = 0x100, then one A changed (the others as the decoder had them:
+Kit 142's frame (00200017 50010003 .. nopped), R2 = 0x100, then one A changed (the others as the decoder had them:
 A5, A2, A3, A6 = 0); slot 0 = p1.  Read 4 bytes.
   a5_ff, a5_101   A5 = 0xFF / 0x101   (1 / 0 if A5)
   a2_101, a3_101, a6_101

@@ -1,12 +1,12 @@
-"""Three-hundred-and-third round: who writes Y:0x2ED7 (0x58B's R6 on pass 2)?
+"""Three-hundred-and-third round: who writes Y:0x2ED7 (4180022a's R6 on pass 2)?
 
-x17 now matches silicon at 0x58A's second arrival, but at 0x5B9 silicon has e4 0x14E5 (x17 0x14E4):
-0x590 writes e4 <- R6 + 0x14E4 (1353) and 0x58B loads R6 <- Y[0x2ED7], so silicon's Y:0x2ED7 is 1
-there and x17's 0.  0xB72 sets e4 0x2ED7 just before 0xB75 / 0xB79.  Kit 300's readback frame
+x17 now matches silicon at 4405dae6's second arrival, but at 9c000016 00150000 .. silicon has e4 0x14E5 (x17 0x14E4):
+30a72404 00a0051a .. writes e4 <- R6 + 0x14E4 (1353) and 4180022a loads R6 <- Y[0x2ED7], so silicon's Y:0x2ED7 is 1
+there and x17's 0.  18c5daf7 c00e0000 .. sets e4 0x2ED7 just before 00c5d899 02142000 .. / 1c000015 26c383a0.  Kit 300's readback frame
 (R11 5, e1 4, s6 7), reading Y:0x2ED7 (planted 0x1234).  Read 276 bytes.
-  r72_7a     0xB72 .. 0xB7A
-  r75_e4     0xB75 alone, e4 0x2ED7
-  r79_e4     0xB79 alone, e4 0x2ED7, e1 0x2EC4
+  r72_7a     18c5daf7 c00e0000 .. .. 0xB7A
+  r75_e4     00c5d899 02142000 .. alone, e4 0x2ED7
+  r79_e4     1c000015 26c383a0 alone, e4 0x2ED7, e1 0x2EC4
   ctrl       no words
 
     python3 -I mk303.py [OUTDIR]

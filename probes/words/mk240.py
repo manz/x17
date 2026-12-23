@@ -1,9 +1,9 @@
 """Two-hundred-and-fortieth round: who fills Y:0x2A70.. with 0x1F.
 
-Silicon at 0xB24 (after 0xB0E .. 0xB23's minimum): s6 = s7 = e3 = 0x1F, so the 1024-line buffer
+Silicon at 1c007ff6 10870606 .. (after 00000003 00340108 .. to 40002629's minimum): s6 = s7 = e3 = 0x1F, so the 1024-line buffer
 at 0x2A70 holds 0x1F (at least >= 0x1F everywhere, 0x1F first and last); x17's is 0.  The band
-pass sets s3 0x1F (0x1770) and walks e10 = 0x2A70 + the band's lines (0x1770 / 0x177A).  Each
-file plants 0x1234 at Y:0x2A70 .. 0x2A75, runs kit 228's 0x1765 .. 0x1786 sequence from the
+pass sets s3 0x1F (026003f7 4283ca00 ..) and walks e10 = 0x2A70 + the band's lines (026003f7 4283ca00 .. / 840c3592 a0128510).  Each
+file plants 0x1234 at Y:0x2A70 .. 0x2A75, runs kit 228's 84a00013 23ac6102 .. 42ed60e7 sequence from the
 program's pass-1 state (band 0: lines 0 .. 3), then reads one address back with 0xB23 (lde e1;
 e3 / s11 <- Y[e1]) before the copy and readout (OUT 0x180).  Read 276 bytes.
   rb_2a70 rb_2a71 rb_2a73 rb_2a74 rb_2a75
@@ -20,17 +20,17 @@ import kitlib as K  # noqa: E402
 import mk180  # noqa: E402
 from mk175 import jmp17  # noqa: E402
 from mk177 import readout  # noqa: E402
-from mk212 import PROG_P, W1770  # noqa: E402
+from mk212 import PROG_P, W026003F74283CA00  # noqa: E402
 from mk215 import WORDS  # noqa: E402
-from mk216 import M177D  # noqa: E402
+from mk216 import M000001C0CCF00318  # noqa: E402
 from mk220 import E11_E12, SEQ, Y_TABLE  # noqa: E402
 from mk228 import STATE  # noqa: E402
-from mk236 import B23  # noqa: E402
+from mk236 import W40002629  # noqa: E402
 
 OUT = 0x1C0
 W = dict(WORDS)
-SEQ_ALL = (SEQ + W1770 + W["w1773"] + W["w1777"] + W["w177a"] + W["w177c"] + M177D
-           + W["w1784"] + W["w1786"])
+SEQ_ALL = (SEQ + W026003F74283CA00 + W["w0000001900040000"] + W["w1142a817b20ce19c"] + W["w840c3592a0128510"] + W["w40c00748"] + M000001C0CCF00318
+           + W["w02c02012a0000003"] + W["w42ed60e7"])
 
 
 def frame(addr):
@@ -40,7 +40,7 @@ def frame(addr):
         w += K.store(11, a) + [K.NOP]
     pre = ["rimm R%d, #0" % k for k in range(1, 16)] + list(STATE) + [*mk180.p_lines(0, PROG_P)]
     w += K.asm(*pre) + [K.NOP, K.NOP] + SEQ_ALL + [K.NOP, K.NOP]
-    w += K.asm("lde e1, #%d" % addr) + [K.NOP] + B23 + [K.NOP, E11_E12]
+    w += K.asm("lde e1, #%d" % addr) + [K.NOP] + W40002629 + [K.NOP, E11_E12]
     w += jmp17(OUT - len(w))
     assert len(w) <= OUT, hex(len(w))
     return w + [K.NOP] * (OUT - len(w)) + readout()

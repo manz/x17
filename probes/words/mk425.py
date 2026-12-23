@@ -1,7 +1,7 @@
-"""Four-hundred-and-twenty-fifth round: which A register sets AAC 0xED8's p7.
+"""Four-hundred-and-twenty-fifth round: which A register sets 08856819 00004502 ..'s p7.
 
-Kit 424: from kit 421's route frame 0xED8 sets p7 unless the A registers come from seed A.  Here
-the route frame with one A_k at seed A's 0x200 + 0x10k, 0xED8 alone, census.py's _a frame:
+Kit 424: from kit 421's route frame 08856819 00004502 .. sets p7 unless the A registers come from seed A.  Here
+the route frame with one A_k at seed A's 0x200 + 0x10k, 08856819 00004502 .. alone, census.py's _a frame:
   a_K        A_K from seed A, the rest the route frame
 Read 292 bytes.  Wipe first.
 

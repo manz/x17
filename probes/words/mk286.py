@@ -1,14 +1,14 @@
-"""Two-hundred-and-eighty-sixth round: 0xB69 .. 0xB7A verbatim (who uses 0xB72's field?).
+"""Two-hundred-and-eighty-sixth round: 005001c3 00480008 .. .. 0xB7A verbatim (who uses 18c5daf7 c00e0000 ..'s field?).
 
-Silicon never runs 0xB71 or 0xB74, yet 0xB72's [20:5] (0x2ED7) lands in e4 before 0xB7B, and
-0xB69 jumps +0x12 (to 0xB7B) in every frame.  Here the program's words 0xB69 .. 0xB7A sit at
-their offsets (18 syllables), so 0xB69 lands on the first marker (R1).  Y:0x2EC4 0, 0x2ED6
+Silicon never runs 0xB71 or 0xB74, yet 18c5daf7 c00e0000 ..'s [20:5] (0x2ED7) lands in e4 before 0d0999cb, and
+005001c3 00480008 .. jumps +0x12 (to 0d0999cb) in every frame.  Here the program's words 005001c3 00480008 .. .. 0xB7A sit at
+their offsets (18 syllables), so 005001c3 00480008 .. lands on the first marker (R1).  Y:0x2EC4 0, 0x2ED6
 0x1234, 0x2ED7 0x2345; e1 0x2EC4; kit 216's frame, OUT 0x140, p as the program's.  Read 276
 bytes.
   full        verbatim
-  mk72        0xB72's head 18c5da17 ([20:5] 0x2ED0)
+  mk72        18c5daf7 c00e0000 ..'s head 18c5da17 ([20:5] 0x2ED0)
   nop72       0xB72 / 0xB73 <- two nops (40000005)
-  nop71       0xB71 <- nop
+  nop71       42e40227 <- nop
 
     python3 -I mk286.py [OUTDIR]
 """
@@ -22,11 +22,11 @@ import kitlib as K  # noqa: E402
 from mk284 import planted  # noqa: E402
 from mk285 import E1, PP  # noqa: E402
 
-PROG = [0x005001C3, 0x00480008, 0x18006000, 0x08000000, 0x00000000, 0x0020C010,  # 0xB69
-        0x5005DAC6, 0x4180028A, 0x42E40227,  # 0xB6F .. 0xB71
-        0x18C5DAF7, 0xC00E0000,  # 0xB72
+PROG = [0x005001C3, 0x00480008, 0x18006000, 0x08000000, 0x00000000, 0x0020C010,  # 005001c3 00480008 ..
+        0x5005DAC6, 0x4180028A, 0x42E40227,  # 5005dac6 .. 42e40227
+        0x18C5DAF7, 0xC00E0000,  # 18c5daf7 c00e0000 ..
         0x8360040A, 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001,  # 0xB74 .. 0xB78
-        0x1C000015, 0x26C383A0]  # 0xB79
+        0x1C000015, 0x26C383A0]  # 1c000015 26c383a0
 NOP = 0x40000005
 
 

@@ -1,13 +1,13 @@
-"""Three-hundred-and-fourteenth round: where 0x7DE's and 0x823's stream bit lands, and the third reader.
+"""Three-hundred-and-fourteenth round: where c0a294b4 42000043's and 01764c02 00000118 ..'s stream bit lands, and the third reader.
 
-Kit 313: 0x7DE (c0a294b4 42000043) and 0x823 (01764c02 00000118 00002000 01800000 00001028
-e0020000) each read 1 stream bit; the third 1-bit reader is on silicon's route after 0x18C9's
-jump: 0x18E3, 0x8F9 .. 0x92D.
+Kit 313: c0a294b4 42000043 c0a294b4 42000043 and 01764c02 00000118 .. (01764c02 00000118 00002000 01800000 00001028
+e0020000) each read 1 stream bit; the third 1-bit reader is on silicon's route after 00000003 00680000 ..'s
+jump: 80000010 30f87c05, 4400040d .. 0000000f a0202828.
   rKKK_S_P   the word at q 0xKKK alone after the stream enable, stream S (00 or ff: the bit
              0 or 1), p1 .. p15 all P (0 clear, 1 set) first; out p1 .. p15, s5, A15
              (slots 0 .. 16).  Read 68 bytes.
   qXXX       kit 312's frame (stream 12 34 56 78 .., the word, the getb8 probe; p all clear
-             but p3).  A15: 0x12 none, 0x24 1 bit.  Read 4 bytes.  0x18E3 jumps, so its file
+             but p3).  A15: 0x12 none, 0x24 1 bit.  Read 4 bytes.  80000010 30f87c05 jumps, so its file
              times out whether it reads or not.
 
     python3 -I mk314.py [OUTDIR]
@@ -24,22 +24,22 @@ from mk312 import PAT  # noqa: E402
 from mk313 import kit as probe_kit  # noqa: E402
 
 READERS = {
-    0x7DE: [0xC0A294B4, 0x42000043],
-    0x823: [0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000],
+    0xC0A294B442000043: [0xC0A294B4, 0x42000043],
+    0x01764C0200000118: [0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000],
 }
 ROUTE = {
-    0x18E3: [0x80000010, 0x30F87C05],
-    0x8F9: [0x4400040D],
-    0x8FA: [0x45E001EB],
-    0x909: [0xD005D8E6],
-    0x90A: [0x00000003, 0x09380020, 0x10000000, 0x20000000, 0x00000000, 0x0020C010],
-    0x910: [0x6005D926],
-    0x911: [0x40003109],
-    0x912: [0x64E5DA6F, 0x20000202],
-    0x914: [0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004],
-    0x91B: [0x00000017, 0x77018000, 0xA0000042],
-    0x91E: [0x81248EAC],
-    0x92D: [0x0000000F, 0xA0202828],
+    0x8000001030F87C05: [0x80000010, 0x30F87C05],
+    0x4400040D: [0x4400040D],
+    0x45E001EB: [0x45E001EB],
+    0xD005D8E6: [0xD005D8E6],
+    0x0000000309380020: [0x00000003, 0x09380020, 0x10000000, 0x20000000, 0x00000000, 0x0020C010],
+    0x6005D926: [0x6005D926],
+    0x40003109: [0x40003109],
+    0x64E5DA6F20000202: [0x64E5DA6F, 0x20000202],
+    0x0176880000580098: [0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004],
+    0x0000001777018000: [0x00000017, 0x77018000, 0xA0000042],
+    0x81248EAC: [0x81248EAC],
+    0x0000000FA0202828: [0x0000000F, 0xA0202828],
 }
 
 

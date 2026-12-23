@@ -1,7 +1,7 @@
 """Hundred-and-sixty-first round: does 1126's 00000016 54640000 4002e740 write p1 (1388)?
 
-1126 measured it clearing e6 and R7 and nothing else.  In the AAC program (0x705, e6 0x13CE before)
-silicon has p1 = 1 after it where x17 keeps 0, and 0x708's pcond then branches away.
+1126 measured it clearing e6 and R7 and nothing else.  In the program (00000016 54640000 .., e6 0x13CE before)
+silicon has p1 = 1 after it where x17 keeps 0, and 804e3eac's pcond then branches away.
 Each file: seeds, p1..p15 = P, e6 = E, R7 = R; the word; three nops; slots 0..1 = e6, R7, 2..17 =
 p0..p15.  Read 72 bytes.
   p0_pos      P 0, E 0x13CE, R 0x3007 (the program's e6)

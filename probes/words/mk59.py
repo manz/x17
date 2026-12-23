@@ -1,6 +1,6 @@
 """Fifty-ninth round: more e1 candidates.
 
-Silicon's e1 came out 0x10A1 (x17: 0x109F after mk57's wc) and later 0x1450 (x17: 0x7E).
+Silicon's e1 came out 0x10A1 (x17: 0x109F after mk57's wc) and later 00021fd6 07000006 .. (x17: 0x7E).
 mk11's regs files (e1 = 0x7F8, seeds 0 / 1), p all 0 (312 bytes):
   wa     04040230 48173000 (ystm e1, e1, R0, ..., s3, #3, R4: R4 <- new e1)
   wb     c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (x17 steps e1 down by 1 per pass)

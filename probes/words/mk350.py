@@ -1,10 +1,10 @@
-"""Three-hundred-and-fiftieth round: which e AAC 0xEC5 and 0xEDE load through.
+"""Three-hundred-and-fiftieth round: which e 10946890 4016010b and 8016310b load through.
 
-Kit 349: 0xEC5 (10946890 4016010b) writes e4 <- R3 + 0x10B1 and A4 <- a seed-dependent value
-(0x1011 / 0x145D); 0xEDE (8016310b) writes e8 and A12 <- the same seed-dependent value.  Both
+Kit 349: 10946890 4016010b 10946890 4016010b writes e4 <- R3 + 0x10B1 and A4 <- a seed-dependent value
+(0x1011 / 0x145D); 8016310b writes e8 and A12 <- the same seed-dependent value.  Both
 look like Y loads; in the program both run with their e pointing at Y:0x13BA.
-  c_K       0xEC5: zero seeds, Y:0x900 <- 0x1234, eK = 0x900 (K 1 .. 15).  Out A4, e4.
-  d_K       0xEDE: the same.  Out A12, e8.
+  c_K       10946890 4016010b: zero seeds, Y:0x900 <- 0x1234, eK = 0x900 (K 1 .. 15).  Out A4, e4.
+  d_K       8016310b: the same.  Out A12, e8.
 Read 8 bytes.  Wipe first.
 
     python3 -I mk350.py [OUTDIR]

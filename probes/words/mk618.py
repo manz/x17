@@ -1,9 +1,9 @@
-"""Six-hundred-and-eighteenth round: AAC's ms_used loop, 0x55C to 0x562, one flag a band.
+"""Six-hundred-and-eighteenth round: the ms_used loop, a run of words, one flag a band.
 
   l<n>_<i>    the loop in the route's frame, n bands (e2), the stream STREAMS[i], registers.
   x<n>_<i>    the same, then the X cells from 0x13C0, each planted with 0x4000 | its address.
-  o_<b>       0x560 alone, the stream all bytes b, registers; ox_<b> the X cells.
-  j<v>_<p>    0x55E alone with e2 = v and p4 = p, the others the other way, then a sled of ldi.
+  o_<b>       28000012 a8551535 alone, the stream all bytes b, registers; ox_<b> the X cells.
+  j<v>_<p>    00018410 00020000 alone with e2 = v and p4 = p, the others the other way, then a sled of ldi.
 Read 292 bytes, .stream files beside.  Wipe first.
 
     python3 -I mk618.py [OUTDIR]

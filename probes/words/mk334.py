@@ -1,6 +1,6 @@
-"""Three-hundred-and-thirty-fourth round: which register AAC 0xBEB's p8 reads.
+"""Three-hundred-and-thirty-fourth round: which register 18000019 00045000 ..'s p8 reads.
 
-Kit 333: with every seed 0 but e3 / Y:[e3], 0xBEB (18000019 00045000 00000008 27a00000) clears
+Kit 333: with every seed 0 but e3 / Y:[e3], 18000019 00045000 00000008 27a00000 clears
 p8 whatever e3 and Y:[e3] are; kit 330: on gen.py seeds (all nonzero) it sets p8.  p all 0
 first in every file.
   all       gen.py seeds.
@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import kitlib as K  # noqa: E402
 
-WBEB = [0x18000019, 0x00045000, 0x00000008, 0x27A00000]
+W1800001900045000 = [0x18000019, 0x00045000, 0x00000008, 0x27A00000]
 FAMILY = {"s": ("ldi s%d", lambda k: 0x100 * k + 0x23), "e": ("lde e%d", lambda k: 0x1000 + 0x10 * k),
           "A": ("lda A%d", lambda k: 0x200 + 0x10 * k), "R": ("rimm R%d", lambda k: 0x3000 + k)}
 
@@ -31,7 +31,7 @@ def seed_lines(keep):
 
 
 def kit(keep):
-    w = K.asm(*seed_lines(keep)) + K.asm(*K.p_all(0)) + [K.NOP] + WBEB + [K.NOP] * 3
+    w = K.asm(*seed_lines(keep)) + K.asm(*K.p_all(0)) + [K.NOP] + W1800001900045000 + [K.NOP] * 3
     return w + K.out_p(8, 0) + K.asm("x17.halt")
 
 

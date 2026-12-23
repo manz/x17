@@ -1,12 +1,12 @@
-"""Two-hundred-and-seventy-sixth round: 0xB7B / 0xB7C (e4's extra step before 0x58A?).
+"""Two-hundred-and-seventy-sixth round: 0d0999cb / 4c7f41cb (e4's extra step before 4405dae6?).
 
-Kit 275: 0xB69 is e1 <- Y[e1] and its jump; 0xB6F / 0xB70 leave e4 0x2ED6.  Silicon reaches
-0x58A (arrival 2) with e4 0x2ED7, s6 1.  Between them x17 runs 0xB7B (0d0999cb, plog p3, p8, p3)
-and 0xB7C (4c7f41cb, a jump to 0x58A, slots 0xB7D / 0xB7E nops; not kitted: it would
-jump 0x5F2 back, out of a frame).  Kit 216's frame, p prog.
+Kit 275: 005001c3 00480008 .. is e1 <- Y[e1] and its jump; 5005dac6 / 4180028a leave e4 0x2ED6.  Silicon reaches
+4405dae6 (arrival 2) with e4 0x2ED7, s6 1.  Between them x17 runs 0d0999cb (0d0999cb, plog p3, p8, p3)
+and 4c7f41cb (4c7f41cb, a jump to 4405dae6, slots 40000005 / 40000005 nops; not kitted: it would
+jump 0a0001d0 80a20017 back, out of a frame).  Kit 216's frame, p prog.
 Read 276 bytes.
-  b7b       0xB7B alone; e4 0x2ED6, R6 1, s6 0x25
-  b7b_p     0xB7B; p3 1, p8 0 (the others as p prog)
+  b7b       0d0999cb alone; e4 0x2ED6, R6 1, s6 0x25
+  b7b_p     0d0999cb; p3 1, p8 0 (the others as p prog)
 
     python3 -I mk276.py [OUTDIR]
 """
@@ -20,15 +20,15 @@ import kitlib as K  # noqa: E402
 from mk212 import PROG_P  # noqa: E402
 from mk216 import frame  # noqa: E402
 
-B7B = [0x0D0999CB]
+W0D0999CB = [0x0D0999CB]
 ST = ("lde e4, #0x2ed6", "rimm R6, #1", "ldi s6, #0x25")
 
 
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = (
-        ("b7b", frame(B7B, over=ST)),
-        ("b7b_p", frame(B7B, ps=tuple(k for k in PROG_P if k != 8), over=ST)),
+        ("0d0999cb", frame(W0D0999CB, over=ST)),
+        ("0d0999cb_p", frame(W0D0999CB, ps=tuple(k for k in PROG_P if k != 8), over=ST)),
     )
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(files, 1):

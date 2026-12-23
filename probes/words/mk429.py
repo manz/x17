@@ -1,12 +1,12 @@
-"""Four-hundred-and-twenty-ninth round: AAC 0x10C4 .. 0x10C6 from the route's registers.
+"""Four-hundred-and-twenty-ninth round: a run of words from the route's registers.
 
-ck38 matched x17 at 0x10C4's arrival; at 0x10C9's (ck40, the first delay slot of 0x10C6's
-jump) silicon has A12 = 1, x17 0.  Kit 428 ran 0x10C4 and 0x10C6 from seeds: no A12 write.  Here
-every register is x17's route value at 0x10C4 (A12 = 0), census.py's _a frame:
-  seq        0x10C4, 0x10C5 (nop), 0x10C6, then the dump (0x10C6's jump is on p? if taken, the
+ck38 matched x17 at 42ed6047's arrival; at 10a00012 ae902006's (ck40, the first delay slot of 00007ff6 01180032 ..'s
+jump) silicon has A12 = 1, x17 0.  Kit 428 ran 42ed6047 and 00007ff6 01180032 .. from seeds: no A12 write.  Here
+every register is x17's route value at 42ed6047 (A12 = 0), census.py's _a frame:
+  seq        42ed6047, 40000005 (nop), 00007ff6 01180032 .., then the dump (00007ff6 01180032 ..'s jump is on p? if taken, the
              delay slots are the dump's first words)
-  c4         0x10C4 alone
-  c6         0x10C6 alone (registers as after 0x10C4: R11 = 0x400)
+  c4         42ed6047 alone
+  c6         00007ff6 01180032 .. alone (registers as after 42ed6047: R11 = 0x400)
 Read 292 bytes.  Wipe first.
 
     python3 -I mk429.py [OUTDIR]

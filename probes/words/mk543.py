@@ -1,7 +1,7 @@
-"""Five-hundred-and-forty-third round: AAC 0x189, 0x199 and 0x215's loads.
+"""Five-hundred-and-forty-third round: 1c4295d8 00005009 .., 00000002 00000000 .. and 01766800 61cc0088 ..'s loads.
 
-Kit 541: 0x189's s2 and 0x199's s15 read the same value in both frames, so they may be loads
-through A17 / A18, which kit 463 leaves unseeded (X:[0]'s leftovers); 0x215's s11 = 0x3008 is
+Kit 541: 1c4295d8 00005009 ..'s s2 and 00000002 00000000 ..'s s15 read the same value in both frames, so they may be loads
+through A17 / A18, which kit 463 leaves unseeded (X:[0]'s leftovers); 01766800 61cc0088 ..'s s11 = 0x3008 is
 frame A's own R8, and its B, p 1 row left the kit.  X:0x640 + 0x10 k + j <- 0x5000 + 0x100 k + j
 (k 0 .. 4, j 0 .. 3), kit 463's frames, A<16 + k> <- 0x640 + 0x10 k, the word, the dump:
   0189, 0199: A / B, p 0 / 1.
@@ -25,7 +25,7 @@ W = dict(mk541.WORDS)
 CELLS = [(0x640 + 0x10 * k + j, 0x5000 + 0x100 * k + j) for k in range(5) for j in range(4)]
 SEED = K.asm(*["lda A%d, #%#x" % (16 + k, 0x640 + 0x10 * k) for k in range(5)]) + [K.NOP] * 2
 R8 = K.asm("rimm R8, #0x77") + [K.NOP] * 2
-WORDS = [("0189", SEED + W[0x189]), ("0199", SEED + W[0x199]), ("0215", SEED + W[0x215]), ("0215r", SEED + R8 + W[0x215])]
+WORDS = [("1c4295d800005009", SEED + W[0x1C4295D800005009]), ("000000020000000000001e00", SEED + W[0x000000020000000000001E00]), ("0176680061cc0088", SEED + W[0x0176680061CC0088]), ("0215r", SEED + R8 + W[0x0176680061CC0088])]
 
 
 def main(out):
