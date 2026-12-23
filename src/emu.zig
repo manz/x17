@@ -990,7 +990,8 @@ const NoisePatch = struct {
     }
 };
 
-/// 1777 (kit 606's words alone, ck160 / ck161 on the route): what 0xF28 .. 0x10BD's words write.
+/// 1777 (kit 606's words alone, ck160 / ck161 on the route): what 0xF28 .. 0x10BD's words write, and
+/// 1780's store in the transform and 1781's window shape.
 fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
     var t: NoisePatch = .{};
     const s = &state.s;
@@ -1411,6 +1412,21 @@ fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
                 t.put(.p, 4, @intFromBool(sx24(s[2]) >= 0));
             } else return null;
         },
+        0x10004019 => {
+            if (wordsEq(bundle, &.{ 0x10004019, 0xA4641D00, 0x03802000, 0x40020000 })) {
+                // 1780 (ck162): the transform's 1D23, here for its store: all 24 bits of s3 at
+                // X:[A14], where the generic keeps 16.
+                t.x = .{ .a = state.readA(14), .v = s[3] };
+            } else return null;
+        },
+        0x00280000 => {
+            if (wordsEq(bundle, &.{ 0x00280000, 0x00000000, 0xD001C000, 0xC0000000, 0x0600A080, 0xC6000030, 0x00000000 })) {
+                // 1781: the window's 143B also writes p7 <- (R6 != 0), read before R6 <- #0x500: the
+                // channel's window shape, 0 the sine table at Y:0x1600, else 0x1A00 (INFERRED:
+                // silicon's packet 3 has the sine's products).
+                t.put(.p, 7, @intFromBool(r[6] & 0xFFFF != 0));
+            } else return null;
+        },
         else => return null,
     }
     return t;
@@ -1421,11 +1437,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (wordsEq(bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
-    // 1772: AAC 0x166C / 0x166E, 0x16D2 / 0x16D4 and 0x1738 / 0x173A's x14 04406014 / 04418014 c20005xx:
-    // A<S[6:3]> <- A<h[29:26]> + R<h[16:13]> + R7 (A1 the band, R3 / R12 the channel, R7 the window).
-    // INFERRED: without R7 the second channel comes out wrong (correlation 0.72, with it 0.996).
+    // 1772 (kit 604): AAC 0x166C / 0x166E, 0x16D2 / 0x16D4 and 0x1738 / 0x173A's x14 04406014 /
+    // 04418014 c20005xx: A<w1[6:3]> <- A<h[29:26]> + R<h[16:13]> + A<w1[11:8]> (A1 the band, R3 / R12
+    // the channel, A5 the window).
     if (bundle.len == 2 and (bundle[0] == 0x04406014 or bundle[0] == 0x04418014) and bundle[1] & ~@as(u32, 0x78) == 0xC2000500)
-        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF] +% state.r[7]) & 0xFFFF);
+        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF] +% state.readA(5)) & 0xFFFF);
     // 1774 (kit 563, ck154, ck155): AAC 0x5D9 sets p9 (0 at 0x5D6 and 1 at 0x196E for the second
     // channel, 0 -> 1 with p all clear in the kit).  The loaded Y:[e4] was nonzero every time: a test
     // on it is OPEN (kit 605).
@@ -11049,7 +11065,9 @@ fn aac1611(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         state.e[2] = (state.r[3] +% 0x1E00) & 0xFFFF;
         state.setA(8, (state.readA(17) -% 1) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 })) {
-        // 1D27: s3 <- 0, e2 <- Y:[e2], A4 <- R7 + A6.
+        // 1D27: X:[A4] <- s2 (1780, INFERRED from ck162: silicon's transform has the middle sample),
+        // s3 <- 0, e2 <- Y:[e2], A4 <- R7 + A6.
+        try state.putX(gpa, state.readA(4), s[2] & M24);
         const a4 = (state.r[7] +% state.readA(6)) & 0xFFFF;
         s[3] = 0;
         state.e[2] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
@@ -16907,7 +16925,7 @@ test "AAC's mid / side pass turns (M, S) into (M + S, M - S) (1770 - 1772)" {
     state.setA(1, 0x10);
     state.r[3] = 0x400;
     state.r[12] = 0x800;
-    state.r[7] = 0x70;
+    state.setA(5, 0x70);
     try executeBundle(testing.allocator, &state, &.{ 0x04406014, 0xC2000518 });
     try executeBundle(testing.allocator, &state, &.{ 0x04418014, 0xC2000510 });
     try testing.expectEqual(@as(u32, 0x480), state.readA(3));
@@ -17015,6 +17033,33 @@ test "AAC 0x100F and 0x106D run again while the old flag is set (1777, ck161)" {
         try executeBundle(gpa, &state, &.{ 0xC0000003, 0x20000001, 0xB00E8000, 0x83800007, 0x00004003, 0x001D0000 });
         try testing.expectEqual(want, state.pending_jmp_offset);
         try testing.expectEqual(@as(u32, 0xFFFF), state.e[7]);
+    }
+}
+
+test "AAC's transform keeps its middle sample: 0x1D23 and 0x1D27 store s3 and s2 (1780, ck162)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.s[2] = 0x0001F2;
+    state.s[3] = 0xFD2BF2;
+    state.setA(14, 0x67F);
+    state.setA(4, 0x87E);
+    try executeBundle(gpa, &state, &.{ 0x10004019, 0xA4641D00, 0x03802000, 0x40020000 });
+    try testing.expectEqual(@as(?u32, 0xFD2BF2), state.getX(0x67F));
+    try testing.expectEqual(@as(u32, 0x87F), state.readA(4));
+    try executeBundle(gpa, &state, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 });
+    try testing.expectEqual(@as(?u32, 0x0001F2), state.getX(0x87F));
+}
+
+test "AAC 0x143B picks the window table by the channel's shape (1781)" {
+    for ([_]u32{ 0, 1 }) |shape| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[6] = shape;
+        state.p[7] = @intCast(1 - shape);
+        try executeBundle(testing.allocator, &state, &.{ 0x00280000, 0x00000000, 0xD001C000, 0xC0000000, 0x0600A080, 0xC6000030, 0x00000000 });
+        try testing.expectEqual(@as(u32, 0x500), state.r[6]);
+        try testing.expectEqual(@as(u8, @intCast(shape)), state.p[7]);
     }
 }
 
