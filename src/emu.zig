@@ -9115,28 +9115,34 @@ fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     state.yd = v; // 571
 }
 
-/// 0x10 with a class-011 second, S[7] = 0: e<S[6:3]> <- #head[20:5] (835), and 876's X load.  S[19:16] = 6
-/// also loads R<S[14:11]> <- Y:[e<S[28:25]>] (1021, retracting 828's R6); 5 writes R6 another
-/// value (0 seen) and is refused.  Other codes keep the e write
-/// alone (own-pair's 4 is measured on e only; their R effects are unmapped).
+/// What a pair writes to its e and R (1836, kits 625, 626): #head[20:5] with S[15] = 1; else Y:[e<S[28:25]>] with
+/// S[19:16] = 6 (1021), and 0 with 4.  The 0 was measured with h[29:25] = 0; other codes are unmeasured.
+fn pairValue(state: *State, head: u32, s1: u32) RunError!u32 {
+    if ((s1 >> 15) & 1 == 1) return (head >> 5) & 0xFFFF;
+    const code: u32 = (s1 >> 16) & 0xF;
+    if (code == 6) return (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
+    const writes = (s1 >> 11) & 0xF != 0 or (s1 >> 3) & 0xF != 0;
+    if (code == 5 or (writes and (code != 4 or (head >> 25) & 0x1F != 0))) return RunError.UnknownForm;
+    return 0;
+}
+
+/// 0x10 with a class-011 second, S[7] = 0 and S[18] = 1: e<S[6:3]> and R<S[14:11]> <- pairValue, s<h[24:21]> <-
+/// #head[20:5] beside them, and 876's X load.  S[18] = 0 is another form, which leaves the straight line
+/// (1836, kit 626): refused.
 fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s1 = bundle[1];
-    switch ((s1 >> 16) & 0xF) {
-        5 => return RunError.UnknownForm,
-        // 1021: the R is R<S[14:11]> (1 and 2 measured).
-        // S[14:11] = 0 writes no R1..R15; 828's R6 was retracted on a rerun of its word.
-        6 => {
-            const rd: u32 = (s1 >> 11) & 0xF;
-            if (rd != 0) state.r[rd] = (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
-            // 1023: s<h[24:21]> <- #h[20:5] beside it (s1 <- 1 measured; 828's word s10 <- 0).
-            // Its sign extension is unmeasured.
-            const sd: u32 = (head >> 21) & 0xF;
-            if (sd != 0) state.s[sd] = (head >> 5) & 0xFFFF;
-        },
-        else => {},
+    if ((s1 >> 18) & 1 == 0) return RunError.UnknownForm;
+    const rd: u32 = (s1 >> 11) & 0xF;
+    const imm_or_y = try pairValue(state, head, s1);
+    if (rd != 0) state.r[rd] = imm_or_y;
+    // 1023: with S[19:16] = 6, s<h[24:21]> <- #h[20:5] (s1 <- 1 measured; 828's word s10 <- 0).
+    // Its sign extension is unmeasured.
+    if ((s1 >> 16) & 0xF == 6) {
+        const sd6: u32 = (head >> 21) & 0xF;
+        if (sd6 != 0) state.s[sd6] = (head >> 5) & 0xFFFF;
     }
     // 876: with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits),
     // xld10's load; flipping S[20] or S[21] stopped it.
@@ -9154,7 +9160,7 @@ fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // 61648002, A11 <- 0x19EE with e0 left 0).
     const e_dest: u32 = (s1 >> 3) & 0xF;
     if (e_dest != 0) {
-        state.e[e_dest] = imm;
+        state.e[e_dest] = imm_or_y;
         // 1367 (mk146): s<h[24:21]> <- # beside it (00600010 / 00600a10 6044d030: s3 = e6 = 0 / 0x50),
         // as 1342's A-destination sibling.
         const sd_e: u32 = (head >> 21) & 0xF;

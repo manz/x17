@@ -487,9 +487,10 @@ unknown.
   class-000 step without its store (x18.eagu, §1218, under the selector and 31 neighbours of it)
   run once, other forms are unmeasured; the next run starts single (§841, §842).
 - **b16 A17:** x16 b16 loading xa from head[20:5] (head[31], S1[3]) writes A17 too (§840).
-- **Pair R load:** 0x10 with a class-011 second and S[19:16] = 6 loads R6 <- Y:[e<S[28:25]>]
-  beside its e immediate (§828); the field naming R6 is open, and S[19:16] = 5 writes R6
-  another value.
+- **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
+  e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
+  S[19:16] = 6 and 0 when it is 4. s<head[24:21]> takes the immediate beside it. S[18] = 0 is
+  another form, not modelled.
 - **Bit tests:** ptst op 0x1E sets p from (a & b) != 0, measured against s10 and s12 only
   (§632, §633).
 - **Loops:** x03's conditional jump to itself, counted by its e counter through p3 (§675,
