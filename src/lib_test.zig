@@ -10292,6 +10292,7 @@ test "AAC 0x17EF / 0x17FF / 0x181B / 0x182B / 0x1896 read stream bits (1716)" {
     try testing.expectEqual(@as(u8, 1), state.p[2]);
     try emu.executeBundle(gpa, &state, &.{0x5400040D});
     try testing.expectEqual(@as(u8, 0), state.p[5]);
+    state.p[2] = 0; // the kits' p; set, 0x17FF reads nothing (1787)
     try emu.executeBundle(gpa, &state, &.{ 0x4140002E, 0x0204E000 });
     try emu.executeBundle(gpa, &state, &.{ 0x4100002E, 0x0504E000 });
     try testing.expectEqual([2]u32{ 1, 1 }, .{ state.s[10], state.s[8] });

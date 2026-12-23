@@ -1427,6 +1427,15 @@ fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
                 t.put(.p, 7, @intFromBool(r[6] & 0xFFFF != 0));
             } else return null;
         },
+        0x00000016 => {
+            if (wordsEq(bundle, &.{ 0x00000016, 0x90000008, 0x61F9E017 })) {
+                // 1786 (kits 569, 571): AAC 0x997 is s2 <- e15 and, on p1, a jump by w2[24:14] = -25
+                // to 0x97E, the escape loop's top (every p1 = 1 row left the kit).
+                t.own = true;
+                t.put(.s, 2, @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx16(e[15])))))) & M24);
+                if (state.p[1] != 0) t.jump = -25;
+            } else return null;
+        },
         else => return null,
     }
     return t;
@@ -1552,6 +1561,11 @@ fn ruleBundle(bundle: []const u32) bool {
         0x8016310B,
         0xC0C006E8,
         0x40993C45,
+        0x40091445,
+        0x400A2445,
+        0x43010445,
+        0x43020445,
+        0x43050445,
         => return true,
         else => {},
     }
@@ -1724,6 +1738,8 @@ fn ruleBundle(bundle: []const u32) bool {
         0x80000016_17040005,
         0xD8002819_00004502,
         0x4000000E_03748700,
+        0x4000000E_08748700,
+        0x6A000019_000A0215,
         0x00040230_40177000,
         0xDC333031_20240305,
         0x06E00016_00040002,
@@ -2069,13 +2085,25 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (e1_1667) |v| {
         state.e[1] = @intCast(v);
     };
-    // 1668 (kit 541): AAC 0x19CE (4000000e 03748700, psel's low five bits with a head code 53 has no
-    // row for) writes s7 <- 0 in both frames, p 0 and 1, and nothing else the dump shows.  A
-    // constant or s0 op s0: OPEN.  Only that word.
-    if (full and wordsEq(bundle, &.{ 0x4000000E, 0x03748700 })) {
-        state.s[7] = 0;
+    // 1668, 1782 (kits 541, 609): AAC 0x19CE (4000000e 03748700) and 0x1A2F (4000000e 08748700) read an
+    // 8-bit field when p<S[27:24]> is 0: s7 <- the stream's next byte (0x12 under the pattern, 0 with
+    // the stream off) and 0 when the flag is set.  The AAC fill element's length escape.  That the
+    // read consumes the byte is INFERRED.  Only those words.
+    if (full and (wordsEq(bundle, &.{ 0x4000000E, 0x03748700 }) or wordsEq(bundle, &.{ 0x4000000E, 0x08748700 }))) {
+        state.s[7] = if (state.p[bundle[1] >> 24] != 0) 0 else streamBits(state, 8) orelse return;
         return;
     }
+    // 1784 (ck164, ck165): AAC 0x94F also writes p1 <- (R10 != #{w3[4:0], w2[31]} = 11), so codebook 11
+    // falls through 0x974 into the escape loop (silicon has p1 = 0 at 0x968 there, 1 on the other
+    // codebooks' route).  "!=" against "<" is OPEN, as is A10, equal to R10 there.  Only that word.
+    const p1_1784: ?u8 = if (full and wordsEq(bundle, &.{ 0x6A000019, 0x000A0215, 0x88EA2000, 0x21E50005 })) @intFromBool(state.r[10] & 0xFFFF != 11) else null;
+    defer if (p1_1784) |v| {
+        state.p[1] = v;
+    };
+    // 1785: AAC 0x994 also stores the pair's first value, 214's Y:[e<w2[24:21]>] <- s<w2[3:0]>
+    // (INFERRED: the escape loop's other store is 0x99B).  Only that word.
+    if (full and wordsEq(bundle, &.{ 0x1C000016, 0x00F50000, 0xE9750002 }))
+        state.putY(gpa, state.e[11], state.s[2] & 0xFFFF) catch return RunError.OutOfMemory;
     // 1669 (kit 541): AAC 0x145 (d8002819 00004502 0003b000 90000000) leaves e5 = R11 + 5 (0x3010 /
     // 0x11C0 in kit 463's frames), not #5: with R11 twice the slot, the output ring's next ready
     // flag (Y:[5 + 2 slot]).  R11 is read before the word.  Only that word.
@@ -2269,10 +2297,31 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     };
     if (full) if (wordsEq(bundle, &.{ 0x4140002E, 0x0204E000 }) or wordsEq(bundle, &.{ 0x4100002E, 0x0504E000 })) {
-        _ = streamBits(state, 1) orelse return;
+        // 1787: only while p<S1[27:24]> is clear, as the conditional reads before it: the ninth bit of
+        // an escape's prefix.  The kits read it with p 0 (INFERRED for p 1, whose rows show no count).
+        if (state.p[bundle[1] >> 24] == 0) _ = streamBits(state, 1) orelse return;
         state.s[if (bundle[0] == 0x4140002E) 10 else 8] = 1;
         return;
     };
+    // 1788 (ck164): the rest of AAC's escape.  43020445 (0x17F0, 0x182D), 43010445 (0x1801) and 43050445
+    // (0x181C) copy the stream's bit position into s<h[18:15]>, 16 bits, so that the difference across the
+    // prefix is its length; 40091445 (0x1809) and 400a2445 (0x1835) read s<h[14:11]> bits into
+    // s<h[18:15]>.  INFERRED from the standard's escape; the position's width and wrap are OPEN.
+    if (full and bundle.len == 1 and state.stream_on) {
+        const d: usize = (bundle[0] >> 15) & 0xF;
+        switch (bundle[0]) {
+            0x43010445, 0x43020445, 0x43050445 => {
+                state.s[d] = @intCast(state.stream_bit & 0xFFFF);
+                return;
+            },
+            0x40091445, 0x400A2445 => {
+                const n = state.s[(bundle[0] >> 11) & 0xF] & M24;
+                state.s[d] = if (n == 0 or n > 16) 0 else streamBits(state, n) orelse return;
+                return;
+            },
+            else => {},
+        }
+    }
     // 1715: the rest of those handlers.
     const pre1715: ?Pre1715 = if (full) blk: {
         var pre = Pre1715.read(state, bundle) orelse break :blk null;
@@ -13983,6 +14032,12 @@ fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         state.p[5] = @intFromBool(state.s[1] & M24 != state.s[3] & M24);
         return;
     }
+    // 1783 (kits 609, 610): AAC 0x1A2E is p8 <- (s7 != s6) over all 24 bits, row 001's operands as
+    // 1412's 549a096d: the fill element's "count == 15".  Only that word.
+    if (head == 0x60B5396D) {
+        state.p[8] = @intFromBool((state.s[7] ^ state.s[6]) & M24 != 0);
+        return;
+    }
     // 1717 (kit 577): AAC 0x180D is p2 <- (s4 > s2) and 0x1839 p5 <- (s10 > s4), signed 24: rel 2 with
     // 1709's index for the second operand, read as b < a.  Only those words.
     if (head == 0x4891216D or head == 0x54A1516D) {
@@ -17061,6 +17116,67 @@ test "AAC 0x143B picks the window table by the channel's shape (1781)" {
         try testing.expectEqual(@as(u32, 0x500), state.r[6]);
         try testing.expectEqual(@as(u8, @intCast(shape)), state.p[7]);
     }
+}
+
+test "AAC's escape: codebook 11 clears p1 at 0x94F, the pair's stores and loop (1784 to 1786)" {
+    const gpa = testing.allocator;
+    for ([_]u32{ 10, 11 }) |book| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.r[10] = book;
+        try executeBundle(gpa, &state, &.{ 0x6A000019, 0x000A0215, 0x88EA2000, 0x21E50005 });
+        try testing.expectEqual(@as(u8, @intFromBool(book != 11)), state.p[1]);
+    }
+    var state = State{};
+    defer state.deinit(gpa);
+    state.e[11] = 0x2A70;
+    state.s[2] = 0xC;
+    try executeBundle(gpa, &state, &.{ 0x1C000016, 0x00F50000, 0xE9750002 });
+    try testing.expectEqual(@as(?u32, 0xC), state.getY(0x2A70));
+    state.e[15] = 0xFFF4;
+    state.p[1] = 1;
+    try executeBundle(gpa, &state, &.{ 0x00000016, 0x90000008, 0x61F9E017 });
+    try testing.expectEqual(@as(u32, 0xFFFFF4), state.s[2]);
+    try testing.expectEqual(@as(?i32, -25), state.pending_jmp_offset);
+}
+
+test "AAC's escape: the prefix's length from the stream position, then that many bits (1787, 1788)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &.{ 0xA5, 0x3C });
+    state.stream_bit = 3;
+    try executeBundle(gpa, &state, &.{0x43020445});
+    try testing.expectEqual(@as(u32, 3), state.s[4]);
+    state.s[2] = 5;
+    try executeBundle(gpa, &state, &.{0x40091445});
+    try testing.expectEqual(@as(u32, 0x5), state.s[2]);
+    try testing.expectEqual(@as(usize, 8), state.stream_bit);
+    state.p[2] = 1;
+    try executeBundle(gpa, &state, &.{ 0x4140002E, 0x0204E000 });
+    try testing.expectEqual(@as(usize, 8), state.stream_bit);
+    state.p[2] = 0;
+    try executeBundle(gpa, &state, &.{ 0x4140002E, 0x0204E000 });
+    try testing.expectEqual(@as(usize, 9), state.stream_bit);
+}
+
+test "AAC's fill element: p8 on a count of 15, then an 8-bit read (1782, 1783)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &.{ 0x12, 0x34 });
+    state.s[6] = 15;
+    state.s[7] = 15;
+    try executeBundle(gpa, &state, &.{0x60B5396D});
+    try testing.expectEqual(@as(u8, 0), state.p[8]);
+    try executeBundle(gpa, &state, &.{ 0x4000000E, 0x08748700 });
+    try testing.expectEqual(@as(u32, 0x12), state.s[7]);
+    state.p[8] = 1;
+    try executeBundle(gpa, &state, &.{ 0x4000000E, 0x08748700 });
+    try testing.expectEqual(@as(u32, 0), state.s[7]);
+    try testing.expectEqual(@as(usize, 8), state.stream_bit);
 }
 
 test "AAC 0x5D9 sets p9 (1774)" {
