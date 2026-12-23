@@ -1974,6 +1974,7 @@ fn ruleBundle(bundle: []const u32) bool {
         0x10A6A416_02504501,
         0x18952416_03304501,
         0x1F6009D7_00050400,
+        0x00018410_00020000,
         0x00000817_30004008,
         0x00040450_40174000,
         0x0C224850_44160000,
@@ -2490,6 +2491,14 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // q + S2[21:9] = 0x1FC4 on p2: the short windows' max_sfb and grouping.
     if (full and state.p[2] != 0 and wordsEq(bundle, &.{ 0x00000016, 0x01000040, 0x20008A1C })) {
         state.pending_jmp_offset = 0x1FC4 - 0x1F7F;
+    }
+    // 1818 (kit 618): AAC 0x55E's 00018410 00020000 reads 1 stream bit into s3 (ms_used, a band a pass) and
+    // jumps to itself while p4 is set, its delay slots 0x560's store and a nop: offset 0 is a
+    // jump here (1744's word falls through; the field that separates them is OPEN).
+    if (full and wordsEq(bundle, &.{ 0x00018410, 0x00020000 })) {
+        state.s[3] = streamBits(state, 1) orelse return;
+        if (state.p[4] != 0) state.pending_jmp_offset = 0;
+        return;
     }
     // 1816 (kit 617, p1 to p8 one at a time, a sled after it): AAC 0x1FD4 jumps q + 7 with p1 clear (the
     // window joins the group before it), over 0x1FD9's store of a new group's first window.
@@ -18480,6 +18489,21 @@ test "AAC's grouping loop: windows left, the jump over a new group's store (fact
     try executeBundle(gpa, &state, &.{ 0x00040450, 0x40174000 });
     try testing.expectEqual(@as(u32, 0x14D5), state.e[2]);
     try testing.expectEqual(@as(u32, 3), state.getY(0x14D4).?);
+}
+
+test "AAC 0x55E reads a flag a pass and repeats on p4 (fact 1818)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.append(gpa, 0xA0);
+    for ([_]u8{ 1, 1, 0 }, [_]u32{ 1, 0, 1 }) |p, bit| {
+        state.p[4] = p;
+        state.pending_jmp_offset = null;
+        try executeBundle(gpa, &state, &.{ 0x00018410, 0x00020000 });
+        try testing.expectEqual(bit, state.s[3]);
+        try testing.expectEqual(@as(?i32, if (p == 1) 0 else null), state.pending_jmp_offset);
+    }
 }
 
 test "3e240c74 loads s8 from Y:[e3] << 8 and sets e6 to e3 + 1 (facts 1107, 1809)" {
