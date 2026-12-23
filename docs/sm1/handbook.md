@@ -860,19 +860,21 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m sD, s0, s0, #0x20, #0x0, #n` | sD <- the next n + 1 bits, right-aligned | §1729 |
 | `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
 
+For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bundle. Decodes can
+follow each other with no gap, and sT keeps its value unless it is sD too (§1828). s0 on either side
+is unmeasured, and x17 refuses it.
+
 The three-syllable x17 class carries the decode too, with an e count-down beside it, which makes a
 loop over a run of symbols (§1737), and a read whose length is in an R register (§1736).
 
-**The code table** (§1727) holds two 12-bit entries per X word, high half [23:12] and low half
-[11:0]. Decoding starts at the high half of the table's first word and repeats one step:
+**The code table** (§1727, §1828) holds two 12-bit entries per X word. Entries count from the
+table's start, high half [23:12] first: entry 0 is word 0's high half, entry 1 its low half, entry 2
+word 1's high half. Decoding starts at entry 0 and repeats one step:
 
 - entry[1:0] = 0: a leaf. The symbol is entry[11:2] (0 to 1023), and the decode ends.
-- otherwise entry[1:0] = n is how many bits to take next (1 to 3) and entry[11:3] = k is a word
-  offset from the table's start. With the n bits read as v, the next entry is
-  - v even: the low half of word k + v / 2;
-  - v odd: the high half of word k + v / 2 + 1 (v / 2 rounded down).
+- otherwise take the next entry[1:0] bits (1 to 3) as v; the next entry is number entry[11:2] + v.
 
-So the entries of one node sit in order from the low half of word k on. A code of up to three bits
+So a node's entries sit in a row from any entry, odd or even, below 1024. A code of up to three bits
 costs one step, and a node's fan-out (2, 4 or 8) can differ per node.
 
 - Example: codes 0, 100, 101, 110, 111 for symbols 5, 1, 2, 3, 4 are the five words
@@ -880,8 +882,6 @@ costs one step, and a node's fan-out (2, 4 or 8) can differ per node.
 - A table that never reaches a leaf wedges the program, as a read past the packet does: point sT at
   a real table before the first decode (§1727).
 - Signs and escapes are not part of the decode: read them after it.
-- Verified on a whole AAC packet: the scale factor and spectral tables it uses decode in x17
-  to the register values the engine shows (§1737).
 
 Open: how many cycles a decode takes, and the other function 0x22 variants (peek, skip and
 position are guesses until measured).

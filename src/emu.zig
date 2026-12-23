@@ -1563,7 +1563,6 @@ fn ruleBundle(bundle: []const u32) bool {
         0x80000015,
         0x8016310B,
         0xC0C006E8,
-        0x40993C45,
         0x40091445,
         0x400A2445,
         0x43010445,
@@ -2319,10 +2318,6 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     };
     if (full) if (wordsEq(bundle, &.{ 0x00982450, 0x80E04000 })) {
         state.r[7] = streamVlc(state, state.s[4]) orelse return;
-        return;
-    };
-    if (full) if (wordsEq(bundle, &.{0x40993C45})) if (state.stream_on) {
-        state.s[2] = streamVlc(state, state.s[7]) orelse return;
         return;
     };
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
@@ -9481,22 +9476,20 @@ fn streamBits(state: *State, count: usize) ?u32 {
     return v;
 }
 
-/// 1727: the alu's fn 0x22 with 1 and 3 beside it decodes one variable-length code off the stream.
-/// The table is in X at `table`, two 12-bit entries a word: entry 1 (the first word's high half) is
-/// the root.  An entry with its low two bits clear is a leaf, the symbol above them; else those bits
-/// are how many stream bits to take next and entry[11:3] is the word k they index from: the code v
-/// picks the low half of word k + v / 2 (v even) or the high half of word k + 1 + v / 2 (v odd).
-/// AAC's scale factor table at X:0x1BA6 walks to the 121 codes of the standard, and its codebook 1
-/// at 0x1880 to a full tree of 81.  A table that never reaches a leaf wedges the stream (kits 580,
-/// 585): it waits here.
+/// 1727, 1828 (kit 622): the variable-length decode.  The table is in X at `table`, two 12-bit
+/// entries a word, counted from the first word's high half (even: high, odd: low); entry 0 is the
+/// root.  An entry with its low two bits clear is a leaf, the symbol above them; else those bits are
+/// how many stream bits to take next and entry[11:2] + the code they spell is the next entry.  A table
+/// that never reaches a leaf wedges the stream (kits 580, 585): it waits here.
 fn streamVlc(state: *State, table: u32) ?u32 {
     const start = state.stream_bit;
     var entry: u32 = (state.getX(table & 0xFFFF) orelse 0) >> 12 & 0xFFF;
     var steps: u32 = 0;
     while (entry & 3 != 0 and steps < 24) : (steps += 1) {
         const v = streamBits(state, entry & 3) orelse break;
-        const word = state.getX((table +% (entry >> 3) +% (v >> 1) +% (v & 1)) & 0xFFFF) orelse 0;
-        entry = if (v & 1 == 1) word >> 12 & 0xFFF else word & 0xFFF;
+        const at = (entry >> 2) + v;
+        const word = state.getX((table +% (at >> 1)) & 0xFFFF) orelse 0;
+        entry = (if (at & 1 == 0) word >> 12 else word) & 0xFFF;
     } else if (entry & 3 == 0) return entry >> 2;
     state.stream_bit = start;
     state.stream_starved = true;
@@ -12739,6 +12732,14 @@ fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // aligned (AAC 0x873 2, 0x7E7 2, 0x7FB 6, 0x802 4 bits).  With the stream off it is the alu's 0.
     if (dest != 0 and head & 0x7F807FFF == 0x40000405 and state.stream_on) {
         state.s[dest] = streamBits(state, ((head >> 19) & 0xF) + 1) orelse return;
+        return;
+    }
+
+    // 1727, 1828 (kit 622): op 0x22 at m 1, # 3 is the variable-length decode, s<dest> <- one symbol by
+    // the table at X:[s<a>].  With s0 on either side it is unmeasured.
+    if (head & 0x7FF807FF == 0x40980445 and state.stream_on) {
+        if (dest == 0 or a_f == 0) return RunError.UnknownForm;
+        state.s[dest] = streamVlc(state, state.s[a_f]) orelse return;
         return;
     }
 
