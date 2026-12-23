@@ -266,41 +266,8 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const e_y: u32 = if (!e_fresh) 0 else (state.getY(if ((w4 >> 5) & 0xF == 0) 0 else state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
-    // A fresh Y read through sub-mux 11 sets yd (after 595), committed with the writes.
     var yd_new: ?u32 = null;
-    const s_val: u32 = if (s_dest == 0) 0 else blk: {
-        const src: u32 = (w6 >> 1) & 7;
-        const sub: u32 = (w5 >> 23) & 3;
-        const op: u32 = (w1 >> 7) & 0xF;
-        if (x01 and op != 2 and !(sub == 2 and (src == 1 or src == 2))) return RunError.UnknownForm;
-        const sub_val: u32 = switch (sub) {
-            0 => imm,
-            1 => 1,
-            // 0x01 (508, 509): rows 10/11 are y + i, y - i (y = R<head[30:27]>, i = head[26:11]).
-            // The rest is w5[11] = 1: AGU10 (x = e<w4[8:5]>), 0: 234's table (512).
-            2 => if (x01) try x01Table(state, h, w4, w5, op, imm) else try x00Op(x01, op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]),
-            3 => if (x01) return RunError.UnknownForm else x00D(state, w4, w5, &yd_new),
-            else => unreachable,
-        };
-        break :blk switch (src) {
-            0, 7 => 0,
-            // 726, 729: sub-mux D sign-extends on mux 1, zero-extends on mux 2.
-            1 => if (sub == 3) sx16To24(sub_val) else sub_val,
-            2 => sub_val,
-            // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
-            3, 4, 5 => blk2: {
-                if (x01) return RunError.UnknownForm;
-                const d = x00D(state, w4, w5, &yd_new);
-                break :blk2 switch (src) {
-                    3 => (d << 8) & M24,
-                    4 => d << 7,
-                    else => d,
-                };
-            },
-            6 => imm,
-            else => unreachable,
-        };
-    };
+    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, &yd_new);
 
     const ye: u5 = if (x01) 12 else 4;
     const xe: u5 = if (x01) 9 else 1;
@@ -318,81 +285,186 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         break :blk try x00Alu(state, h, w2, w5, w6);
     };
 
+    const mac_dest: u32 = (w6 >> 8) & 0xF;
+    const mac_val: u32 = if (mac_dest == 0) 0 else try macValue(state, bundle, x_addr);
+    const mpy_dest: u32 = (w6 >> 16) & 0xF;
+    const mpy_val: u32 = if (mpy_dest == 0) 0 else try mpyValue(state, bundle);
+
+    try control(state, bundle);
+
+    const r_dest: u32 = ((w4 & 1) << 3) | (w3 >> 29);
+    const r_val: u32 = if (r_dest == 0) 0 else try rValue(state, bundle);
+
+    if (y_on) try state.putY(gpa, y_addr, y_val);
+    if (x_on) try state.putX(gpa, x_addr, x_val);
+    if (r_dest != 0) state.r[r_dest] = r_val;
+    if (x01) x01Words(state, bundle, r_dest, r_val, r_y_pre, a_lane_src);
+    // 842: this selector makes the rest of the run execute each bundle twice.
+    if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
+    // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
+    const e_dest: u32 = (w1 >> 3) & 0xF;
+    // 1547 (kits 395, 396): with w5[4] = 1 and w1[10:7] = 0 it takes the fresh Y:[e<w4[8:5]>] instead
+    // (00000000 24840060 ..: e12 <- Y:[e10], 0x5A / 0x5A0 from two Y layouts, R7 4 / 0x10 inert). 000001c0
+    // 000003b8 ..'s w1[10:7] = 7 (census: e7 <- e2 - R7) is OPEN.
+    if (!x01 and e_dest != 0) state.e[e_dest] = if (e_fresh) e_y else imm;
+    if (e_step) state.e[e_step_dest] = e_step_val;
+    if (yd_new) |v| state.yd = v;
+    if (s_dest != 0) state.s[s_dest] = s_val;
+    if (alu_dest != 0) state.s[alu_dest] = alu_val;
+    if (mac_dest != 0) state.s[mac_dest] = mac_val;
+    if (mpy_dest != 0) state.s[mpy_dest] = mpy_val;
+    if (!x01) aSlot(state, bundle);
+}
+
+/// The s slot: s<w6[15:12]> by mux w6[3:1] and sub-mux w5[24:23].  A fresh Y read through sub-mux 11
+/// sets yd (after 595), committed with the writes.
+fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const w6 = bundle[6];
+    const x01 = h & 0x1F == 0x01;
+    const imm: u32 = (h >> 11) & 0xFFFF;
+    const src: u32 = (w6 >> 1) & 7;
+    const sub: u32 = (w5 >> 23) & 3;
+    const op: u32 = (w1 >> 7) & 0xF;
+    if (x01 and op != 2 and !(sub == 2 and (src == 1 or src == 2))) return RunError.UnknownForm;
+    const sub_val: u32 = switch (sub) {
+        0 => imm,
+        1 => 1,
+        // 0x01 (508, 509): rows 10/11 are y + i, y - i (y = R<head[30:27]>, i = head[26:11]).
+        // The rest is w5[11] = 1: AGU10 (x = e<w4[8:5]>), 0: 234's table (512).
+        2 => if (x01) try x01Table(state, h, w4, w5, op, imm) else try x00Op(x01, op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]),
+        3 => if (x01) return RunError.UnknownForm else x00D(state, w4, w5, yd_new),
+        else => unreachable,
+    };
+    return switch (src) {
+        0, 7 => 0,
+        // 726, 729: sub-mux D sign-extends on mux 1, zero-extends on mux 2.
+        1 => if (sub == 3) sx16To24(sub_val) else sub_val,
+        2 => sub_val,
+        // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
+        3, 4, 5 => blk2: {
+            if (x01) return RunError.UnknownForm;
+            const d = x00D(state, w4, w5, yd_new);
+            break :blk2 switch (src) {
+                3 => (d << 8) & M24,
+                4 => d << 7,
+                else => d,
+            };
+        },
+        6 => imm,
+        else => unreachable,
+    };
+}
+
+/// A multiplier operand (1238): 0x00 multiplies full 24-bit operands (x00.mac, 0x3456AB x 0xD63C1F); 0x01
+/// is measured inside 16 bits only.
+fn factor(state: *const State, x01: bool, k: u32) i64 {
+    const v = state.s[k & 0xF];
+    return if (x01) sx16(v) else sx24(v);
+}
+
+/// The MAC row's s<w6[11:8]>, or the X word or xd in its place (w4[23]).
+fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const w4 = bundle[4];
+    const w6 = bundle[6];
+    const x01 = h & 0x1F == 0x01;
     const mode: u32 = (w1 >> 11) & 7;
     const xs: i64 = sx24(state.s[(w2 >> 10) & 0xF]);
-    // 1238: 0x00 multiplies full 24-bit operands (x00.mac, 0x3456AB x 0xD63C1F); 0x01 is
-    // measured inside 16 bits only.
-    const pa: i64 = if (x01) sx16(state.s[(w6 >> 24) & 0xF]) else sx24(state.s[(w6 >> 24) & 0xF]);
-    const pb: i64 = if (x01) sx16(state.s[(w6 >> 28) & 0xF]) else sx24(state.s[(w6 >> 28) & 0xF]);
-    const mac_dest: u32 = (w6 >> 8) & 0xF;
-    const mac_val: u32 = if (mac_dest == 0) 0 else blk: {
-        if ((w4 >> 23) & 1 == 1) {
-            // 1234: partly painted words land here; the full paint runs as execX00Painted
-            // (1237), and the rest of this MAC row stays refused.
-            if ((w4 >> 17) & 1 == 0) return RunError.UnknownForm;
-            // 1524 (mk378, mk379, ck11): with w4[31] set, the word X:[A<w2[22:18]>] the bundle reads, 24 bits
-            // (00000000 204c0008 .. s7 <- X:[A4]: 0x316240, 0xC50A40 from seeded X; w4[20] clear alike); with
-            // w4[31] clear, xd (own-x00xd; 00000000 00000000 ..'s jump word, s4 = 4 on the route).  Kit 379's
-            // w4[31]-clear 00000000 204c0008 .. jumped out of the kit, so the split rests on those words.
-            if ((w4 >> 31) & 1 == 1) break :blk (state.readX(x_addr) orelse 0) & M24;
-            break :blk state.xd & 0xFFFF;
-        }
-        if (mode == 0) break :blk 0;
-        // 755: w4[15:13] = 0 reads X_lo = xd << 8, not s0.
-        const xl: u32 = (w4 >> 13) & 7;
-        const x_lo: u32 = if (xl == 0) (state.xd << 8) & M24 else state.s[xl];
-        const x40: i64 = (xs << 24) + sx24(x_lo);
-        const p2: i64 = 2 * pa * pb;
-        const acc: i64 = switch (mode) {
-            3 => x40,
-            // 1238: 0x00 mode 4 is the product alone.
-            4 => if (x01) return RunError.UnknownForm else p2,
-            5 => x40 + p2,
-            6 => p2 - x40,
-            7 => x40 - p2,
-            else => return RunError.UnknownForm,
-        };
-        // 1238: 0x00's low half is 24 bits (0x5DB92, 0xFC246E); 0x01's is measured at 16.
-        break :blk @truncate(@as(u64, @bitCast(acc)) & if (x01) @as(u64, 0xFFFF) else M24);
+    const pa = factor(state, x01, w6 >> 24);
+    const pb = factor(state, x01, w6 >> 28);
+    if ((w4 >> 23) & 1 == 1) {
+        // 1234: partly painted words land here; the full paint runs as execX00Painted
+        // (1237), and the rest of this MAC row stays refused.
+        if ((w4 >> 17) & 1 == 0) return RunError.UnknownForm;
+        // 1524 (mk378, mk379, ck11): with w4[31] set, the word X:[A<w2[22:18]>] the bundle reads, 24 bits
+        // (00000000 204c0008 .. s7 <- X:[A4]: 0x316240, 0xC50A40 from seeded X; w4[20] clear alike); with
+        // w4[31] clear, xd (own-x00xd; 00000000 00000000 ..'s jump word, s4 = 4 on the route).  Kit 379's
+        // w4[31]-clear 00000000 204c0008 .. jumped out of the kit, so the split rests on those words.
+        if ((w4 >> 31) & 1 == 1) return (state.readX(x_addr) orelse 0) & M24;
+        return state.xd & 0xFFFF;
+    }
+    if (mode == 0) return 0;
+    // 755: w4[15:13] = 0 reads X_lo = xd << 8, not s0.
+    const xl: u32 = (w4 >> 13) & 7;
+    const x_lo: u32 = if (xl == 0) (state.xd << 8) & M24 else state.s[xl];
+    const x40: i64 = (xs << 24) + sx24(x_lo);
+    const p2: i64 = 2 * pa * pb;
+    const acc: i64 = switch (mode) {
+        3 => x40,
+        // 1238: 0x00 mode 4 is the product alone.
+        4 => if (x01) return RunError.UnknownForm else p2,
+        5 => x40 + p2,
+        6 => p2 - x40,
+        7 => x40 - p2,
+        else => return RunError.UnknownForm,
     };
-    const mpy_dest: u32 = (w6 >> 16) & 0xF;
-    const mpy_val: u32 = if (mpy_dest == 0) 0 else blk: {
-        // 0x00 mode 0 with w4[22] (316's swap; 550): a memory word instead of the product,
-        // X:[A<w2[22:18]>] (408's address, read by the bundle itself) when w4[18] = 0, else
-        // Y:[e<w4[8:5]>] with w5[4]; yd (w5[4] = 0) is unmeasured.
-        if (!x01 and mode == 0 and (w4 >> 22) & 1 == 1) {
-            if ((w4 >> 18) & 1 == 0) break :blk state.readX(state.readA((w2 >> 18) & 0x1F)) orelse 0;
-            if ((w5 >> 4) & 1 == 0) return RunError.UnknownForm;
-            break :blk (state.getY(state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
-        }
-        // 762: 0x00 mode 0 without w4[22] writes 0; product and X unused.
-        if (!x01 and mode == 0) break :blk 0;
-        // 0x01 mode 4 (496, 507): rnd(a * b >> 23), X ignored, w4[22] inert; measured with
-        // w1[17:14] = 0010 and operands inside 16 bits only.
-        if (x01 and mode == 4) {
-            if ((w1 >> 14) & 0xF != 0b0010) return RunError.UnknownForm;
-            if (sx24(state.s[(w6 >> 24) & 0xF]) != pa or sx24(state.s[(w6 >> 28) & 0xF]) != pb)
-                return RunError.UnknownForm;
-            break :blk @truncate(@as(u64, @bitCast(roundShr(pa * pb, 23))) & M24);
-        }
-        if ((w1 >> 14) & 1 == 0) return RunError.UnknownForm;
-        const sh: u6 = if ((w1 >> 17) & 1 == 1) 24 else 23;
-        const bias: i64 = if ((w1 >> 15) & 1 == 1) @as(i64, 1) << (sh - 1) else 0;
-        const p: i64 = (pa * pb + bias) >> sh;
-        const r: i64 = switch (mode) {
-            3 => xs,
-            4 => if (x01) return RunError.UnknownForm else p,
-            5 => xs + p,
-            6 => p - xs,
-            7 => xs - p,
-            else => return RunError.UnknownForm,
-        };
-        break :blk @truncate(@as(u64, @bitCast(r)) & M24);
-    };
+    // 1238: 0x00's low half is 24 bits (0x5DB92, 0xFC246E); 0x01's is measured at 16.
+    return @truncate(@as(u64, @bitCast(acc)) & if (x01) @as(u64, 0xFFFF) else M24);
+}
 
+/// The multiply row's s<w6[19:16]>.
+fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const w6 = bundle[6];
+    const x01 = h & 0x1F == 0x01;
+    const mode: u32 = (w1 >> 11) & 7;
+    const xs: i64 = sx24(state.s[(w2 >> 10) & 0xF]);
+    const pa = factor(state, x01, w6 >> 24);
+    const pb = factor(state, x01, w6 >> 28);
+    // 0x00 mode 0 with w4[22] (316's swap; 550): a memory word instead of the product,
+    // X:[A<w2[22:18]>] (408's address, read by the bundle itself) when w4[18] = 0, else
+    // Y:[e<w4[8:5]>] with w5[4]; yd (w5[4] = 0) is unmeasured.
+    if (!x01 and mode == 0 and (w4 >> 22) & 1 == 1) {
+        if ((w4 >> 18) & 1 == 0) return state.readX(state.readA((w2 >> 18) & 0x1F)) orelse 0;
+        if ((w5 >> 4) & 1 == 0) return RunError.UnknownForm;
+        return (state.getY(state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
+    }
+    // 762: 0x00 mode 0 without w4[22] writes 0; product and X unused.
+    if (!x01 and mode == 0) return 0;
+    // 0x01 mode 4 (496, 507): rnd(a * b >> 23), X ignored, w4[22] inert; measured with
+    // w1[17:14] = 0010 and operands inside 16 bits only.
+    if (x01 and mode == 4) {
+        if ((w1 >> 14) & 0xF != 0b0010) return RunError.UnknownForm;
+        if (sx24(state.s[(w6 >> 24) & 0xF]) != pa or sx24(state.s[(w6 >> 28) & 0xF]) != pb)
+            return RunError.UnknownForm;
+        return @truncate(@as(u64, @bitCast(roundShr(pa * pb, 23))) & M24);
+    }
+    if ((w1 >> 14) & 1 == 0) return RunError.UnknownForm;
+    const sh: u6 = if ((w1 >> 17) & 1 == 1) 24 else 23;
+    const bias: i64 = if ((w1 >> 15) & 1 == 1) @as(i64, 1) << (sh - 1) else 0;
+    const p: i64 = (pa * pb + bias) >> sh;
+    const r: i64 = switch (mode) {
+        3 => xs,
+        4 => if (x01) return RunError.UnknownForm else p,
+        5 => xs + p,
+        6 => p - xs,
+        7 => xs - p,
+        else => return RunError.UnknownForm,
+    };
+    return @truncate(@as(u64, @bitCast(r)) & M24);
+}
+
+/// Control w3[4:0]: jumps, calls, returns, the END and the parks.
+fn control(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const w3 = bundle[3];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const w6 = bundle[6];
+    const x01 = h & 0x1F == 0x01;
     const ctl: u32 = w3 & 0x1F;
-    // 888, 926, 928: ctl 4 lands at the arm's base + w1[31:18].
-    const target: usize = state.call_base + ((w1 >> 18) & 0x3FFF);
     switch (ctl) {
         // q + sx15({w2[0], w1[31:18]}), two delay slots, no link (575, retracting 572-574).
         // 772 (retracting 578's hidden state): condition c = w4[31:28] tests p<c> (p0 reads 1),
@@ -400,7 +472,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         1, 3, 0xE, 0x11, 0x13, 0x16, 0x17 => {
             // 946: 0x01 reads its condition from w1[5:3] (w4 inert), same sense as 0x00; indices
             // 4 and 5 are unmeasured on 0x01: refused.
-            const c: u32 = if (x01) (w1 >> 3) & 7 else bundle[4] >> 28;
+            const c: u32 = if (x01) (w1 >> 3) & 7 else w4 >> 28;
             if (x01 and ctl == 3 and (c == 4 or c == 5)) return RunError.UnknownForm;
             // 882: ctl 1 jumps whatever c holds.
             if (c != 0 and ctl != 3 and ctl != 1) return RunError.UnknownForm;
@@ -412,7 +484,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // 946: 0x01 takes c from w1[5:3] (4 and 5 refused), same sense.
         2 => {
             const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
-            const c: u32 = if (x01) (w1 >> 3) & 7 else bundle[4] >> 28;
+            const c: u32 = if (x01) (w1 >> 3) & 7 else w4 >> 28;
             if (x01 and (c == 4 or c == 5)) return RunError.UnknownForm;
             if (state.p[c] == 0) state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         },
@@ -422,6 +494,8 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // another's delay bundles stays refused.
         4 => {
             if (state.call_pending) return RunError.UnknownForm;
+            // 888, 926, 928: it lands at the arm's base + w1[31:18].
+            const target: usize = state.call_base + ((w1 >> 18) & 0x3FFF);
             state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
             state.call_pending = true;
             state.call_pending_moves = true;
@@ -430,21 +504,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // the return empties the link, and a return with the link empty lands at absolute
         // 0x2FB (a second return after a call, a return with no call, after an engine reset;
         // A and e seeds do not move it).
-        5 => if (!x01) {
-            const called = state.link != null;
-            const back: usize = state.link orelse empty_link;
-            state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
-            state.link = null;
-            state.call_pending_moves = true;
-            // 938, 1697 (kit 576, ck142): with w4[5], w5[4] and w5[31] set the return clears p<w2[17:14]>
-            // when Y:[e1] is nonzero and leaves it when the cell is 0 (00000000 00000000 ..). Measured under
-            // a call only.
-            const tests_y = (bundle[4] >> 5) & 1 == 1 and (bundle[5] >> 4) & 1 == 1 and bundle[5] >> 31 == 1;
-            if (called and tests_y and (state.getY(state.e[1] & 0xFFFF) orelse 0) != 0) {
-                const pd: u32 = (w2 >> 14) & 0xF;
-                if (pd != 0) state.p[pd] = 0;
-            }
-        },
+        5 => if (!x01) returns(state, bundle),
         // 759: 0x00 END: two delay slots run, then the normal halt; target fields inert, no link.
         6, 7 => {
             if (x01) return RunError.UnknownForm;
@@ -463,7 +523,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // which ends the packet as ctl 6's END; frames refuse the parked run.
         0xF => {
             if (x01) return RunError.UnknownForm;
-            const c: u32 = bundle[4] >> 28;
+            const c: u32 = w4 >> 28;
             if (state.p[c] != 0 or c == 0) {
                 if (!state.resume_after_wait) return RunError.UnknownForm;
                 if (state.packet_end_at == state.pc) state.end_pending = true;
@@ -472,45 +532,81 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         0, 0xC, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
         else => return RunError.UnknownForm,
     }
+}
 
-    // The 0x01 R slot (fact 320, 321, 425, 505): R<{w4[0], w3[31:29]}> <- w5[21] = 1:
-    // AGU10[w1[10:7]](y = R<head[30:27]>, i = head[26:11]), fns 8 (i), 10 (y+i), 11 (y-i) and
-    // 14 (y) measured; w5[21] = 0: Y:[e<w4[8:5]>], Y:[0] at index 0.  Reads before this
-    // bundle's writes.  0x00 has the same slot (516) and three more sources: w5[26:25] = 11 the
-    // immediate, 10 zero, and w5[25] = 1 in mode 4 the low 16 bits of s<w6[27:24]> *
-    // s<w6[31:28]>, doubled unless w1[17].  On 0x01 the product route holds too (522); the
-    // immediate and zero bits read Y there (505; OPEN).
-    const r_dest: u32 = ((w4 & 1) << 3) | (w3 >> 29);
-    const r_val: u32 = if (r_dest == 0) 0 else blk: {
-        if ((w5 >> 21) & 1 == 0) {
-            const sel: u32 = (w5 >> 25) & 3;
-            if (sel == 3 and !x01) break :blk imm;
-            if (sel == 2 and !x01) break :blk 0;
-            if (sel == 1 and mode == 4) {
-                break :blk productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
-            }
-        }
-        if ((w5 >> 21) & 1 == 1) {
-            const y: u32 = state.r[(h >> 27) & 0xF];
-            break :blk switch ((w1 >> 7) & 0xF) {
-                // 969: fn 0 is x = e<w4[8:5]> on 0x00 too, as 509 has it on 0x01.
-                0 => state.e[(w4 >> 5) & 0xF] & 0xFFFF,
-                8 => imm,
-                10 => (y +% imm) & 0xFFFF,
-                11 => (y -% imm) & 0xFFFF,
-                14 => y & 0xFFFF,
-                else => return RunError.UnknownForm,
-            };
-        }
-        // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
-        if (!x01 and (w5 >> 4) & 1 == 0) break :blk state.yd & 0xFFFF;
-        const ri: u32 = (w4 >> 5) & 0xF;
-        break :blk (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
-    };
+/// 911's return.
+fn returns(state: *State, bundle: []const u32) void {
+    const w2 = bundle[2];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const called = state.link != null;
+    const back: usize = state.link orelse empty_link;
+    state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
+    state.link = null;
+    state.call_pending_moves = true;
+    // 938, 1697 (kit 576, ck142): with w4[5], w5[4] and w5[31] set the return clears p<w2[17:14]>
+    // when Y:[e1] is nonzero and leaves it when the cell is 0 (00000000 00000000 ..). Measured under
+    // a call only.
+    const tests_y = (w4 >> 5) & 1 == 1 and (w5 >> 4) & 1 == 1 and w5 >> 31 == 1;
+    if (called and tests_y and (state.getY(state.e[1] & 0xFFFF) orelse 0) != 0) {
+        const pd: u32 = (w2 >> 14) & 0xF;
+        if (pd != 0) state.p[pd] = 0;
+    }
+}
 
-    if (y_on) state.putY(gpa, y_addr, y_val) catch return RunError.OutOfMemory;
-    if (x_on) state.putX(gpa, x_addr, x_val) catch return RunError.OutOfMemory;
-    if (r_dest != 0) state.r[r_dest] = r_val;
+/// The 0x01 R slot (fact 320, 321, 425, 505): R<{w4[0], w3[31:29]}> <- w5[21] = 1:
+/// AGU10[w1[10:7]](y = R<head[30:27]>, i = head[26:11]), fns 8 (i), 10 (y+i), 11 (y-i) and
+/// 14 (y) measured; w5[21] = 0: Y:[e<w4[8:5]>], Y:[0] at index 0.  Reads before this
+/// bundle's writes.  0x00 has the same slot (516) and three more sources: w5[26:25] = 11 the
+/// immediate, 10 zero, and w5[25] = 1 in mode 4 the low 16 bits of s<w6[27:24]> *
+/// s<w6[31:28]>, doubled unless w1[17].  On 0x01 the product route holds too (522); the
+/// immediate and zero bits read Y there (505; OPEN).
+fn rValue(state: *State, bundle: []const u32) RunError!u32 {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const w6 = bundle[6];
+    const x01 = h & 0x1F == 0x01;
+    const imm: u32 = (h >> 11) & 0xFFFF;
+    const mode: u32 = (w1 >> 11) & 7;
+    if ((w5 >> 21) & 1 == 0) {
+        const sel: u32 = (w5 >> 25) & 3;
+        if (sel == 3 and !x01) return imm;
+        if (sel == 2 and !x01) return 0;
+        if (sel == 1 and mode == 4) {
+            return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
+        }
+    }
+    if ((w5 >> 21) & 1 == 1) {
+        const y: u32 = state.r[(h >> 27) & 0xF];
+        return switch ((w1 >> 7) & 0xF) {
+            // 969: fn 0 is x = e<w4[8:5]> on 0x00 too, as 509 has it on 0x01.
+            0 => state.e[(w4 >> 5) & 0xF] & 0xFFFF,
+            8 => imm,
+            10 => (y +% imm) & 0xFFFF,
+            11 => (y -% imm) & 0xFFFF,
+            14 => y & 0xFFFF,
+            else => return RunError.UnknownForm,
+        };
+    }
+    // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
+    if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
+    const ri: u32 = (w4 >> 5) & 0xF;
+    return (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
+}
+
+/// What some x01 words write beside their R slot, over the bundle's other writes.
+fn x01Words(state: *State, bundle: []const u32, r_dest: u32, r_val: u32, r_y_pre: u32, a_lane_src: u32) void {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const w3 = bundle[3];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const w6 = bundle[6];
+    const x01 = h & 0x1F == 0x01;
+    const imm: u32 = (h >> 11) & 0xFFFF;
     // 1333: 889e1001 00000500 f000c000 20000100 00000000 c0200900 00000000 (an x01) also writes
     // e1 with the value it writes R1 (silicon e1 0x2EBF -> 0x13C2 beside R1 0 -> 0x13C2).  Its
     // e fields (w4[12:9], w1[6:3]) are 0: which field names e1 is OPEN.  Only that word.
@@ -543,28 +639,22 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const fn_y = (w1 >> 7) & 0xF;
     if (x01 and r_dest != 0 and (w5 >> 21) & 1 == 0 and (fn_y == 10 or fn_y == 11) and (w4 >> 5) & 0xF != 0)
         state.e[(w4 >> 5) & 0xF] = (if (fn_y == 10) r_y_pre +% imm else r_y_pre -% imm) & 0xFFFF;
-    // 842: this selector makes the rest of the run execute each bundle twice.
-    if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
-    // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
-    const e_dest: u32 = (w1 >> 3) & 0xF;
-    // 1547 (kits 395, 396): with w5[4] = 1 and w1[10:7] = 0 it takes the fresh Y:[e<w4[8:5]>] instead
-    // (00000000 24840060 ..: e12 <- Y:[e10], 0x5A / 0x5A0 from two Y layouts, R7 4 / 0x10 inert). 000001c0
-    // 000003b8 ..'s w1[10:7] = 7 (census: e7 <- e2 - R7) is OPEN.
-    if (!x01 and e_dest != 0) state.e[e_dest] = if (e_fresh) e_y else imm;
-    if (e_step) state.e[e_step_dest] = e_step_val;
-    if (yd_new) |v| state.yd = v;
-    if (s_dest != 0) state.s[s_dest] = s_val;
-    if (alu_dest != 0) state.s[alu_dest] = alu_val;
-    if (mac_dest != 0) state.s[mac_dest] = mac_val;
-    if (mpy_dest != 0) state.s[mpy_dest] = mpy_val;
-    // 873: A<w3[23:20]> <- the immediate with w3[24] = 0, w4[21] = 1 and w5[26:25] = 11 (each flip stopped
-    // it; 1468's w4[22:21] = 01 loads it too); unmeasured on 0x01.  1527 (census t1): with w4[22:21] = 00 it
-    // takes R<w4[27:24]> after the R slot (00a729c0 .. A12 <- R12 = 0x300C; 000001c0 .. A5 <- R7's new 0);
-    // INFERRED from those two words.  873's w4[21] flip (10) writes nothing. 1546 (kit 395): the R form needs
-    // no w5[26:25] = 11 (00000000 24840060 .. 57100140 00000010: A5 <- R7 with w5[26:25] = 00, two seed
-    // sets).
+}
+
+/// 873: A<w3[23:20]> <- the immediate with w3[24] = 0, w4[21] = 1 and w5[26:25] = 11 (each flip stopped
+/// it; 1468's w4[22:21] = 01 loads it too); unmeasured on 0x01.  1527 (census t1): with w4[22:21] = 00 it
+/// takes R<w4[27:24]> after the R slot (00a729c0 .. A12 <- R12 = 0x300C; 000001c0 .. A5 <- R7's new 0);
+/// INFERRED from those two words.  873's w4[21] flip (10) writes nothing. 1546 (kit 395): the R form needs
+/// no w5[26:25] = 11 (00000000 24840060 .. 57100140 00000010: A5 <- R7 with w5[26:25] = 00, two seed
+/// sets).
+fn aSlot(state: *State, bundle: []const u32) void {
+    const h = bundle[0];
+    const w3 = bundle[3];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const imm: u32 = (h >> 11) & 0xFFFF;
     const dest_a: u32 = (w3 >> 20) & 0xF;
-    if (!x01 and dest_a != 0 and (w3 >> 24) & 1 == 0) {
+    if (dest_a != 0 and (w3 >> 24) & 1 == 0) {
         if ((w4 >> 21) & 1 == 1) {
             if ((w5 >> 25) & 3 == 3) state.setA(dest_a, imm);
         } else if ((w4 >> 22) & 1 == 0) {
