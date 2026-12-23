@@ -955,8 +955,21 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1513 (mk363): AAC's band-tail x12 / x19 words step an A up by one (gen.py and shifted
     // seeds): 0x1677 1c000019 10048141 00c40000 00010010 A2; 0x16DD / 0x1743 9c000019 10048141
     // 00c60000 00018010 A3.  0x16E1 / 0x1747's 08000012 a0010511 (A2) is now 1571's x12 rule.
-    if (wordsEq(bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 })) state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
-    if (wordsEq(bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
+    // 1771: s1 <- s2 - s4, the side of the pair beside the sum's store (1D53's fields: op w1[3:0] = 1,
+    // s<w3[6:3]> - s<w1[7:4]> into s<w1[11:8]>).  INFERRED.
+    if (wordsEq(bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 })) {
+        state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
+        state.s[1] = sub1613(state.s[2], state.s[4]);
+    }
+    if (wordsEq(bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) {
+        state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
+        state.s[1] = sub1613(state.s[2], state.s[4]);
+    }
+    // 1772: AAC 0x166C / 0x166E, 0x16D2 / 0x16D4 and 0x1738 / 0x173A's x14 04406014 / 04418014 c20005xx:
+    // A<S[6:3]> <- A<h[29:26]> + R<h[16:13]>, 1554's fields (A1 + R3 / R12, the band in each channel).
+    // INFERRED.
+    if (bundle.len == 2 and (bundle[0] == 0x04406014 or bundle[0] == 0x04418014) and bundle[1] & ~@as(u32, 0x78) == 0xC2000500)
+        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF]) & 0xFFFF);
     // 1515 (mk365): AAC 0xEC8's 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 -
     // 410): p6 <- (R2 >= 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1,
     // 0x8000 / 0xFFFF -> 0; R12, Y:[e4], X and e4 leave it alone.  Which fields name R2 and the
@@ -1994,8 +2007,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // 1572 (kit 417): AAC 0xC16 .. 0xC4A words, each measured alone on two seed sets and with
     // 402's presets, p all 0 and all 1.  Their jumps (0xC2B, 0xC45 at p all 1) are OPEN.
     // 0xC22's x19 00007ff9 00540005 05010001 0c560000: e5 <- #h[20:5] (0x3FF), A10 <- A12.
+    // 1769 (ck149): and Y:[e<w3[28:25]>] <- s1 (0xC4C found 0x12, the first channel's exponent, at
+    // Y:0x13C9 = e6; the source is INFERRED: s1 alone held it).
     if (full and (wordsEq(bundle, &.{ 0x00007FF9, 0x00540005, 0x05010001, 0x0C560000 }))) {
         const a12 = state.readA(12);
+        try state.putY(gpa, state.e[(bundle[3] >> 25) & 0xF], state.s[1] & 0xFFFF);
         state.e[5] = (bundle[0] >> 5) & 0xFFFF;
         state.setA(10, a12);
         return;
@@ -2103,12 +2119,15 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // e13; 0x16D7 c0000015 a56d5100 p2, e10; 0x173D c0000015 a36d5100 p1, e10.  Both seed sets
     // left a positive count; p is read as count > 0, the counter rule (OPEN at 0 and below).
     if (full) {
-        const t1512 = [_]struct { w: [2]u32, p: u8, e: u8 }{
-            .{ .w = .{ 0x80000015, 0xA36EE900 }, .p = 1, .e = 13 },
-            .{ .w = .{ 0xC0000015, 0xA56D5100 }, .p = 2, .e = 10 },
-            .{ .w = .{ 0xC0000015, 0xA36D5100 }, .p = 1, .e = 10 },
+        // 1770: they load s2 <- X:[A<{S[2:0], head[31:30]}>], 1766's fields: the first of the mid /
+        // side pair (INFERRED: silicon's channels are its sum and difference).
+        const t1512 = [_]struct { w: [2]u32, p: u8, e: u8, a: u8 }{
+            .{ .w = .{ 0x80000015, 0xA36EE900 }, .p = 1, .e = 13, .a = 2 },
+            .{ .w = .{ 0xC0000015, 0xA56D5100 }, .p = 2, .e = 10, .a = 3 },
+            .{ .w = .{ 0xC0000015, 0xA36D5100 }, .p = 1, .e = 10, .a = 3 },
         };
         inline for (t1512) |t| if (wordsEq(bundle, &t.w)) {
+            state.s[2] = (state.readX(state.readA(t.a)) orelse 0) & M24;
             state.e[t.e] = (state.e[t.e] -% 1) & 0xFFFF;
             state.p[t.p] = @intFromBool(sx16(state.e[t.e]) > 0);
             return;
