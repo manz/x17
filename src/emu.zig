@@ -2412,18 +2412,20 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             // ck52: e1 0x2EA5 before, 0x2E8D after (x17's generic wrote 0); e1 - 0x18 or a
             // constant 0x2E8D, OPEN (the dump frames do not show e1).
             state.e[1] = (r444_e1 -% 0x18) & 0xFFFF;
+            // 1797 (kit 612): p5 <- p5 AND p1 (window sequence 1's p1 = 0 clears it).
+            state.p[5] = r444_p5 & r444_p[0];
         },
-        // 1592 (kits 449-451): 0x1C43 also writes p3 <- p5 (the route's p5 = 0 cleared it; only
-        // a p5 = 1 frame kept p3 = 1; no A, s, e or R the route holds at 0 mattered).
+        // 1592 (kits 449-451), 1797 (kit 612): 0x1C43 also writes p3 <- p3 AND p5 (p3 alone clear
+        // stayed clear, p5 alone set left it clear; no A, s, e or R the route holds at 0 mattered).
         4 => {
             state.s[15] = r444_r5 & M24;
-            state.p[3] = r444_p5;
+            state.p[3] = r444_p[2] & r444_p5;
         },
         // 1590 (kit 445): 0x1C52's x18 also clears s3 (both seeds, both p).
-        // 1593 (ck56, kit 452): and writes p2 <- p4 (p4 unchanged; kit 445's p all 1 kept p2).
+        // 1593 (ck56, kit 452), 1797 (kit 612): and writes p2 <- p2 AND p4 (p4 unchanged).
         5 => {
             state.s[3] = 0;
-            state.p[2] = r444_p4;
+            state.p[2] = r444_p[1] & r444_p4;
         },
         // 1590 (kit 445): 0x1C5B / 0x1C5D's bcc leave p1 .. p3 as they were (x17's generic
         // cleared them; from p all 1 silicon kept 1, ck51 / ck52 had p1 = p3 = 1 after them).
@@ -18789,5 +18791,41 @@ test "AAC 0x1F29 and 0x1F3B load e4 and e1 and jump back (fact 1796)" {
         try executeBundle(gpa, &state, &c.w);
         try testing.expectEqual(c.v, state.e[c.e]);
         try testing.expectEqual(c.to - c.at, @as(i32, @intCast(state.pending_jmp_offset.?)));
+    }
+}
+
+test "AAC 0x1C3C clears p5 unless p1 is set (fact 1797, kit 612)" {
+    const gpa = testing.allocator;
+    for ([_][3]u8{ .{ 0, 0, 0 }, .{ 0, 1, 0 }, .{ 1, 0, 0 }, .{ 1, 1, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.p[1] = c[0];
+        state.p[5] = c[1];
+        try executeBundle(gpa, &state, &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 });
+        try testing.expectEqual(c[2], state.p[5]);
+    }
+}
+
+test "AAC 0x1C43 keeps p3 only while p5 is set (facts 1592, 1797, kit 612)" {
+    const gpa = testing.allocator;
+    for ([_][3]u8{ .{ 0, 0, 0 }, .{ 0, 1, 0 }, .{ 1, 0, 0 }, .{ 1, 1, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.p[3] = c[0];
+        state.p[5] = c[1];
+        try executeBundle(gpa, &state, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
+        try testing.expectEqual(c[2], state.p[3]);
+    }
+}
+
+test "AAC 0x1C52 keeps p2 only while p4 is set (facts 1593, 1797, kit 612)" {
+    const gpa = testing.allocator;
+    for ([_][3]u8{ .{ 0, 0, 0 }, .{ 0, 1, 0 }, .{ 1, 0, 0 }, .{ 1, 1, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.p[2] = c[0];
+        state.p[4] = c[1];
+        try executeBundle(gpa, &state, &.{ 0x9C600018, 0x00001007, 0x40004000, 0xC6008001 });
+        try testing.expectEqual(c[2], state.p[2]);
     }
 }
