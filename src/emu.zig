@@ -1297,6 +1297,7 @@ fn ruleBundle(bundle: []const u32) bool {
         0xC0000015_A36A2403,
         0x850198F7_00002006,
         0x01200019_0A028001,
+        0x00200019_00045000,
         0x81400019_0A028001,
         0x9C000016_00000800,
         0x00000002_00002310,
@@ -9663,18 +9664,16 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         state.r[8] = v;
         return;
     }
-    // 1762: AAC 0x1F1C and 0x1DED, the group loop of a radix-2 stage: a jump to q + sx11(w2[24:14])
-    // (-0x3B: 0x1EE1 / 0x1DB2) after two delay bundles while A3 (the group) < R8 (0x1DFA doubles
-    // it a stage), and A<h[31:28]> += R<w2[4:1]> (A6 += R3 / A4 += R5, the one pointer the words
-    // beside it leave).  INFERRED from the words and the transform (512 points take 256
-    // butterflies a stage).  1049 / 1050 read the kit frames' backward jump out of
-    // the kit as a wait for the host.
+    // 1762 (kit 588): AAC 0x1F1C and 0x1DED, the group loop of a radix-2 stage: on p2 clear (p all 0
+    // against all 1) a jump after two delay bundles to q + sx11(w2[24:14]) (-0x3B: 0x1EE1 / 0x1DB2,
+    // 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6 += R3 / A4 += R5) either way.  Which p is
+    // INFERRED from 1768.  1049 / 1050 read the kit frames' jump out of the kit as a host wait.
     if (bundle[1] == 0x40000000 and (bundle[0] == 0x60830017 and bundle[2] == 0x41F14406 or
         bundle[0] == 0x40820017 and bundle[2] == 0x41F1440A))
     {
         const k: u5 = @intCast(bundle[0] >> 28);
         state.setA(k, (state.readA(k) +% state.r[(bundle[2] >> 1) & 0xF]) & 0xFFFF);
-        if (sx16(state.readA(3)) < sx16(state.r[8])) {
+        if (state.p[2] == 0) {
             const f: u32 = (bundle[2] >> 14) & 0x7FF;
             state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
         }
@@ -10668,6 +10667,12 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
         // 1763 (kit 588): 1EE1's A8 <- A3 + 2 * w3[14:0] (0x1604: the bit-reversed cosine table; the
         // sine is 0x100 below, where 1EE5 steps).  1DB2's is INFERRED from the same words.
         return .{ .a = 8, .av = (state.readA(3) +% 2 * (bundle[3] & 0x7FFF)) & 0xFFFF };
+    } else if (wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x104E0000, 0x01D62803 }) or
+        wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x10560000, 0x01D61803 }))
+    {
+        // 1768 (kit 588): 1EEF sets p2 (R5 0x1010, A12 0x2C0 and 0x160): R<w3[14:11]> >= A<w3[19:15]>,
+        // the group just begun against the stage's count.  The compare is INFERRED, 1DC0 (R3) too.
+        return .{ .p = 2, .pv = @intFromBool(sx16(state.r[(bundle[3] >> 11) & 0xF]) >= sx16(state.readA((bundle[3] >> 15) & 0x1F))) };
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002310, 0x00000248, 0x10000000, 0x000A2B18, 0x01C04A00 })) {
         // 1759 (kit 601): 1E08's s1:s6 <- 2 * s2 * s4.
         const w: u64 = @bitCast(sat48(mul1748(s[2], s[4])));
@@ -15588,14 +15593,18 @@ test "AAC 0x1EE1, 0x1EE5 and 0x1EDF set a group's twiddles up (1763-1765)" {
     try testing.expectEqual(@as(u32, 0x6BF), state.a[4]);
 }
 
-test "AAC 0x1F1C jumps back 0x3B while A3 < R8 (1762)" {
+test "AAC 0x1EEF sets p2 at a stage's last group, 0x1F1C jumps back 0x3B before it (1762, 1768)" {
     for ([_]struct { u32, ?i32 }{ .{ 1, -0x3B }, .{ 3, -0x3B }, .{ 4, null } }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
-        state.a[3] = c[0];
-        state.r[8] = 4;
+        state.r[5] = c[0];
+        state.a[12] = 4;
+        state.r[3] = 0x40;
+        state.a[6] = 0x6C0;
+        try executeBundle(testing.allocator, &state, &.{ 0x00200019, 0x00045000, 0x104E0000, 0x01D62803 });
         try executeBundle(testing.allocator, &state, &.{ 0x60830017, 0x40000000, 0x41F14406 });
         try testing.expectEqual(c[1], state.pending_jmp_offset);
+        try testing.expectEqual(@as(u32, 0x700), state.a[6]);
     }
 }
 
