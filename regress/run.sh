@@ -5,6 +5,7 @@
 # cases play in parallel, one per core (REGRESS_JOBS overrides the count); results print in
 # MD5 order.
 set -u
+zmodload zsh/parameter
 X=$1; D=${0:A:h}; I=${2:-$D/images}
 O=$(mktemp -d); trap 'rm -rf $O' EXIT
 if command -v md5sum >/dev/null; then sum() { md5sum "$1" | cut -d' ' -f1; }; else sum() { md5 -q "$1"; }; fi
@@ -22,7 +23,8 @@ play_case() {
 
 while read -r want ref; do
   c=${ref%.ref.s16}
-  while (( $(jobs -r | wc -l) >= jobs_max )); do sleep 0.05; done
+  # Counted in this shell: `$(jobs -r)` runs in a subshell, which has no jobs.
+  while running=(${(M)jobstates:#running*}); (( $#running >= jobs_max )); do sleep 0.05; done
   play_case $c &
 done < $D/MD5
 wait
