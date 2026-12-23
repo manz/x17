@@ -952,24 +952,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): AAC 0x5EA's 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6
     // 0x880 at 0x5B9 is 0 at 0x64E, so 0x651 takes the band path again).
     if (wordsEq(bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
-    // 1513 (mk363): AAC's band-tail x12 / x19 words step an A up by one (gen.py and shifted
-    // seeds): 0x1677 1c000019 10048141 00c40000 00010010 A2; 0x16DD / 0x1743 9c000019 10048141
-    // 00c60000 00018010 A3.  0x16E1 / 0x1747's 08000012 a0010511 (A2) is now 1571's x12 rule.
-    // 1771: s1 <- s2 - s4, the side of the pair beside the sum's store (1D53's fields: op w1[3:0] = 1,
-    // s<w3[6:3]> - s<w1[7:4]> into s<w1[11:8]>).  INFERRED.
-    if (wordsEq(bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 })) {
-        state.setA(2, (state.readA(2) +% 1) & 0xFFFF);
-        state.s[1] = sub1613(state.s[2], state.s[4]);
-    }
-    if (wordsEq(bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 })) {
-        state.setA(3, (state.readA(3) +% 1) & 0xFFFF);
-        state.s[1] = sub1613(state.s[2], state.s[4]);
-    }
     // 1772: AAC 0x166C / 0x166E, 0x16D2 / 0x16D4 and 0x1738 / 0x173A's x14 04406014 / 04418014 c20005xx:
-    // A<S[6:3]> <- A<h[29:26]> + R<h[16:13]>, 1554's fields (A1 + R3 / R12, the band in each channel).
-    // INFERRED.
+    // A<S[6:3]> <- A<h[29:26]> + R<h[16:13]> + R7 (A1 the band, R3 / R12 the channel, R7 the window).
+    // INFERRED: without R7 the second channel comes out wrong (correlation 0.72, with it 0.996).
     if (bundle.len == 2 and (bundle[0] == 0x04406014 or bundle[0] == 0x04418014) and bundle[1] & ~@as(u32, 0x78) == 0xC2000500)
-        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF]) & 0xFFFF);
+        state.setA((bundle[1] >> 3) & 0xF, (state.readA((bundle[0] >> 26) & 0xF) +% state.r[(bundle[0] >> 13) & 0xF] +% state.r[7]) & 0xFFFF);
     // 1515 (mk365): AAC 0xEC8's 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 -
     // 410): p6 <- (R2 >= 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1,
     // 0x8000 / 0xFFFF -> 0; R12, Y:[e4], X and e4 leave it alone.  Which fields name R2 and the
@@ -1294,6 +1281,10 @@ fn ruleBundle(bundle: []const u32) bool {
         0xB0A80001_0000A500,
         0x18E00019_08028003,
         0x40800010_61640000,
+        0x40800010_61640001,
+        0x80800010_61640000,
+        0x1C000019_10048141,
+        0x9C000019_10048141,
         0xC0800019_09C28001,
         0x50000016_8941A202,
         0x42400019_08028000,
@@ -2600,15 +2591,16 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     }
     // 1473 (mk294 - mk299, mk303): AAC 0xB75's 00c5d899 02142000 25010016 09c63001 stores Y[e4] <-
-    // the old s6 (s6 7: 7; after 0xB72, R11), then writes e1 <- 0x2EC4, s6 <- the old e1 and p4 <- (A12 > 1) (A12 0, 1: 0; 2, 5, 0x2C0: 1; e1, e4, X / Y[A12] do not
-    // enter).  A12 with bit 15 set is unmeasured (signed or not): refused.  Only that word.
+    // the old s6 (s6 7: 7; after 0xB72, R11), then writes e1 <- 0x2EC4, s6 <- the old e1 and p4 <- (A12 > R6) (A12 0, 1: 0; 2, 5, 0x2C0: 1 at R6 1; 1773, kit 603:
+    // A12 0x2C0 against R6 0x3006, 0x160 against 0x1166: 0; e1, e4, X / Y[A12] do not enter).  Either
+    // with bit 15 set is unmeasured (signed or not): refused.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 }))) {
         const a12 = state.readA(12);
-        if (a12 & 0x8000 != 0) return RunError.UnknownForm;
+        if ((a12 | state.r[6]) & 0x8000 != 0) return RunError.UnknownForm;
         state.putY(gpa, state.e[4], state.s[6] & 0xFFFF) catch return RunError.OutOfMemory;
         state.s[6] = state.e[1];
         state.e[1] = 0x2EC4;
-        state.p[4] = @intFromBool(a12 > 1);
+        state.p[4] = @intFromBool(a12 > state.r[6]);
         return;
     }
     // 1472 (mk294 - mk296, mk300): AAC 0xB79's 1c000015 26c383a0 stores Y[e1] <- s6 (e1 0x2EC4,
@@ -10819,9 +10811,17 @@ fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem
     } else if (wordsEq(bundle, &.{ 0xC0800019, 0x09C28001, 0x00003000, 0x60538001 })) {
         // 14A7 (1616): s4 <- X:[A7], A7 += 2.
         return .{ .s = 4, .sv = x.ld(state, 7), .a = 7, .av = (state.readA(7) +% 2) & 0xFFFF };
-    } else if (wordsEq(bundle, &.{ 0x40800010, 0x61640000 })) {
-        // 14B1 (1616): s4 <- X:[A1].
-        return .{ .s = 4, .sv = x.ld(state, 1) };
+    } else if (bundle.len == 2 and (bundle[0] == 0x40800010 or bundle[0] == 0x80800010) and bundle[1] & ~@as(u32, 7) == 0x61640000) {
+        // 14B1 (1616): s4 <- X:[A1]; 1770: A<{S[2:0], h[31:30]}>, 1673's A5 and 16D9's / 173F's A2.
+        return .{ .s = 4, .sv = x.ld(state, @intCast(((bundle[1] & 7) << 2) | (bundle[0] >> 30))) };
+    } else if (wordsEq(bundle, &.{ 0x1C000019, 0x10048141, 0x00C40000, 0x00010010 }) or
+        wordsEq(bundle, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 }))
+    {
+        // 1513 (mk363): 1677's A2 += 1, 16DD's and 1743's A3 += 1.  1771 (INFERRED, 1D53's fields): X:[A]
+        // <- s1 (w1[31:28], 1753), the pair's sum, and s1 <- s2 - s4, its difference.
+        const k: u5 = @intCast((bundle[3] >> 15) & 0x1F);
+        try state.putX(gpa, state.readA(k), s[1] & M24);
+        return .{ .s = 1, .sv = sub1613(s[2], s[4]), .a = k, .av = x.inc(state, k) };
     } else if (wordsEq(bundle, &.{ 0x18E00019, 0x08028003, 0x00003000, 0x61560001 })) {
         // 14CB (1616): s7 <- X:[A12] (before its A12 -= 2).
         return .{ .s = 7, .sv = x.ld(state, 12) };
@@ -16418,11 +16418,45 @@ test "AAC 0xB71: e1 += 1, R11 <- e1 (1470, mk295)" {
     try testing.expectEqual(@as(u32, 6), state.r[11]);
 }
 
+test "AAC's mid / side pass turns (M, S) into (M + S, M - S) (1770 - 1772)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(1, 0x10);
+    state.r[3] = 0x400;
+    state.r[12] = 0x800;
+    state.r[7] = 0x70;
+    try executeBundle(testing.allocator, &state, &.{ 0x04406014, 0xC2000518 });
+    try executeBundle(testing.allocator, &state, &.{ 0x04418014, 0xC2000510 });
+    try testing.expectEqual(@as(u32, 0x480), state.readA(3));
+    try testing.expectEqual(@as(u32, 0x880), state.readA(2));
+    try state.putX(testing.allocator, 0x480, 0x500);
+    try state.putX(testing.allocator, 0x880, 0x700);
+    try executeBundle(testing.allocator, &state, &.{ 0xC0000015, 0xA56D5100 });
+    try executeBundle(testing.allocator, &state, &.{ 0x80800010, 0x61640000 });
+    try testing.expectEqual(@as(u32, 0x500), state.s[2]);
+    try testing.expectEqual(@as(u32, 0x700), state.s[4]);
+    state.s[1] = 0xC00;
+    try executeBundle(testing.allocator, &state, &.{ 0x9C000019, 0x10048141, 0x00C60000, 0x00018010 });
+    try testing.expectEqual(@as(?u32, 0xC00), state.getX(0x480));
+    try testing.expectEqual(@as(u32, 0xFFFE00), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x481), state.readA(3));
+}
+
+test "AAC 0xC22 stores the channels' common exponent at e6 (1769)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[6] = 0x13C9;
+    state.s[1] = 0x13;
+    try executeBundle(testing.allocator, &state, &.{ 0x00007FF9, 0x00540005, 0x05010001, 0x0C560000 });
+    try testing.expectEqual(@as(?u32, 0x13), state.getY(0x13C9));
+}
+
 test "AAC 0xB72 / 0xB75 / 0xB79: the pass test (1471 - 1473, mk294 - mk299)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.setA(12, 0x2C0);
     state.r[11] = 5;
+    state.r[6] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x18C5DAF7, 0xC00E0000, 0x8360040A });
     try testing.expectEqual(@as(u32, 0x2ED7), state.e[4]);
     try testing.expectEqual(@as(u32, 5), state.s[6]);
@@ -16437,6 +16471,10 @@ test "AAC 0xB72 / 0xB75 / 0xB79: the pass test (1471 - 1473, mk294 - mk299)" {
         try testing.expectEqual(@as(u32, 3), state.s[6]);
         try testing.expectEqual(@as(u32, 0x2EC4), state.e[1]);
     }
+    state.r[6] = 0x3006; // 1773
+    state.e[1] = 3;
+    try executeBundle(testing.allocator, &state, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 });
+    try testing.expectEqual(@as(u8, 0), state.p[4]);
     for ([_][2]u8{ .{ 1, 0 }, .{ 0, 1 } }) |c| {
         state.p[4] = c[0];
         state.p[3] = 1 - c[1];
