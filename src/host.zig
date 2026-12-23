@@ -201,7 +201,6 @@ pub const Host = struct {
         if (self.restart_each) {
             self.state.stream.clearRetainingCapacity();
             self.state.stream_bit = 0;
-            self.state.request_waited_at = null;
         }
         // 1173: the reader serves the packet just armed from its byte 0; the last packet's
         // unread bits go with it, also under a read left waiting past its end (784), which

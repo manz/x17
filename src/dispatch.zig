@@ -498,7 +498,7 @@ const play_params = clap.parseParamsComptime(
     \\    --dump <str>         on a stop or trap, write the state (registers, X, Y) as JSON
     \\    --dump-after-packet <usize>  stop once packet N's run ended and its output was drained; --dump gets the state
     \\    --p-entry <usize>    p1..p15 at the start, bit k = p<k> (default 0; 0xFFFC = 803's state)
-    \\    --packet-end-at <usize>  the q whose ctl 0x0F park (or x17 host request) ends a packet
+    \\    --packet-end-at <usize>  the q whose ctl 0x0F park ends a packet
     \\    --poison <usize>     start dirty: registers, p and unstored X / Y words read as junk from this seed
     \\    --poison-mem <usize> as --poison for X and Y only; the registers start clean
     \\    --leftover-y <str>...  BASE=FILE: u32 LE words left in Y:BASE.. before the first init pass loads (16-bit)
