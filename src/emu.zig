@@ -2489,8 +2489,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.pending_jmp_offset = 0x1FC4 - 0x1F7F;
     }
     // 1818 (kit 618): AAC 0x55E's 00018410 00020000 reads 1 stream bit into s3 (ms_used, a band a pass) and
-    // jumps to itself while p4 is set, its delay slots 0x560's store and a nop: offset 0 is a
-    // jump here (1744's word falls through; the field that separates them is OPEN).
+    // jumps to itself while p4 is set, its delay slots 0x560's store and a nop: its offset is 0
+    // (1833).
     if (full and wordsEq(bundle, &.{ 0x00018410, 0x00020000 })) {
         state.s[3] = streamBits(state, 1) orelse return;
         if (state.p[4] != 0) state.pending_jmp_offset = 0;
@@ -7144,23 +7144,13 @@ fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         const b: u32 = state.s[(h >> 26) & 0xF];
         state.s[hd] = (try aluWord(h, sx24(a), sx24(b))) orelse return RunError.UnknownForm;
     }
-    // p0 is always true (fact 111 / own-bcc-fwd).  Head bit 30 adds 1 to the target (1078:
-    // a measured head with only bit 30 kept lands W - 3, the plain head W - 4).
-    const plus: i32 = @intCast((h >> 30) & 1);
-    // 1278: a first delay slot wider than two syllables moves the target on by its excess
-    // (a 4-syllable slot: + 2, mk29 and a measured loop; 1- and 2-syllable slots: + 0,
-    // own-bcc-fwd / -back / -slots).
-    // 1514 (mk364): AAC 0x1675's 100091d0 000081ff lands at q - 4 with its route slots (an x19
-    // 4-syllable first slot, then an x12) as with two nops: 1278's excess does not apply to that
-    // head.  1778 (ck161): nor to 0xFE5's 6c0441d0 (- 0xB, the word that counts the loop down): 1278's
-    // ca0101d0 has the same h[8:0], so the field that separates them is OPEN.
-    const slot1: i32 = if (h == 0x100091D0 or h == 0x6C0441D0) 0 else blk: {
-        const w = (state.syllableAt(state.cur_prog, state.bundle_end + 1) catch null) orelse break :blk 0;
-        break :blk @max(0, @as(i32, bundleLen(w) orelse 1) - 2);
-    };
-    // 1744 (kits 593, 596): offset 0 falls through whatever p holds (AAC 0x17CF, 990301f0 00028000).
-    if (off9 == 0 and plus == 0) return;
-    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + plus + slot1;
+    // p0 is always true (fact 111 / own-bcc-fwd).  1833: the target is q + 4 * S[8:0] + h[31:30], the
+    // head's top bits being the offset's low two: ca0101d0 lands at - 3 * 4 + 3 and 8a0101d0 at + 2 (mk29),
+    // 100091d0 at - 4 (mk364), 6c0441d0 at - 0xB (ck161), all with a wide first slot.  A head with 10
+    // and offset 0 jumps to the next bundle: beside a back-jump to the same place it starts a loop
+    // whose exit slots run once (ck179).
+    const low: i32 = @intCast(h >> 30);
+    if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + low;
 }
 
 fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
