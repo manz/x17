@@ -416,30 +416,44 @@ pub fn compile(regs: []const Region, p_rows: u32, out: *Map) ?Problem {
     out.* = .{};
     if (regs.len > max_lines) return .{ .line = max_lines, .msg = "more lines than the table has entries", .hint = "2 P lines (entries 0..1), 8 X lines (2..9) and 8 Y lines (10..17)" };
     for (regs, 0..) |r, i| {
-        if (r.lo > r.hi) return .{ .line = i, .msg = "address range runs backwards", .hint = "address=LO-HI with LO <= HI" };
-        if (r.space == .p and r.hi >= p_syllables) return .{ .line = i, .msg = "syllable past q0x7FFF", .hint = "P spans q0..0x7FFF (fact 1195)" };
-        if (r.hi > 0xFFFF) return .{ .line = i, .msg = "address past 0xFFFF", .hint = "the last-block field reaches block 0x1FF, address 0xFFFF" };
-        if (r.lo % block != 0 or (r.hi + 1) % block != 0)
-            return .{ .line = i, .msg = "range does not cover whole blocks", .hint = "an entry maps 0x80-address blocks: LO a multiple of 0x80, HI one below" };
-        if (r.entry) |e| if (e < r.space.firstEntry() or e > r.space.lastEntry())
-            return .{ .line = i, .msg = switch (r.space) {
-                .x => "X lines take entries 2..9",
-                .y => "Y lines take entries 10..17",
-                .p => "P lines take entries 0..1",
-            }, .hint = "entries 0..1 are P windows, 2..9 X, 10..17 Y (facts 1188, 1195)" };
-        if (r.base) |b| {
-            if (b % 0x100 != 0) return .{ .line = i, .msg = "base not a multiple of 0x100", .hint = "the descriptor holds the base in 0x100-byte units" };
-            if (r.space == .p) {
-                if (b >= p_bytes) return .{ .line = i, .msg = "base past P's 0x20000 bytes", .hint = "a P base is 4 * the syllable LO is fetched from, below 0x20000" };
-            } else if (b + r.bytes() > sram_bytes) return .{ .line = i, .msg = "line runs past the 128 KB SRAM", .hint = "it would wrap onto P's lane 0; lower its base or its range" };
-        }
+        if (lineProblem(r, i)) |pr| return pr;
         for (regs[0..i], 0..) |o, j| if (o.space == r.space and o.lo <= r.hi and r.lo <= o.hi)
             return .{ .line = i, .other = j, .msg = "two lines map the same addresses", .hint = "silicon drops every store to an address two entries cover (fact 1188)" };
         out.lines[i] = r;
     }
     out.n = regs.len;
 
-    // The parameter block, unless a line already maps some of it.
+    if (mapParam(regs, out)) |pr| return pr;
+    if (numberEntries(out)) |pr| return pr;
+    if (place(out, p_rows)) |pr| return pr;
+    for (out.slice()) |r| out.table[r.entry.?] = encode(r);
+    return null;
+}
+
+/// What is wrong with one line on its own.
+fn lineProblem(r: Region, i: usize) ?Problem {
+    if (r.lo > r.hi) return .{ .line = i, .msg = "address range runs backwards", .hint = "address=LO-HI with LO <= HI" };
+    if (r.space == .p and r.hi >= p_syllables) return .{ .line = i, .msg = "syllable past q0x7FFF", .hint = "P spans q0..0x7FFF (fact 1195)" };
+    if (r.hi > 0xFFFF) return .{ .line = i, .msg = "address past 0xFFFF", .hint = "the last-block field reaches block 0x1FF, address 0xFFFF" };
+    if (r.lo % block != 0 or (r.hi + 1) % block != 0)
+        return .{ .line = i, .msg = "range does not cover whole blocks", .hint = "an entry maps 0x80-address blocks: LO a multiple of 0x80, HI one below" };
+    if (r.entry) |e| if (e < r.space.firstEntry() or e > r.space.lastEntry())
+        return .{ .line = i, .msg = switch (r.space) {
+            .x => "X lines take entries 2..9",
+            .y => "Y lines take entries 10..17",
+            .p => "P lines take entries 0..1",
+        }, .hint = "entries 0..1 are P windows, 2..9 X, 10..17 Y (facts 1188, 1195)" };
+    if (r.base) |b| {
+        if (b % 0x100 != 0) return .{ .line = i, .msg = "base not a multiple of 0x100", .hint = "the descriptor holds the base in 0x100-byte units" };
+        if (r.space == .p) {
+            if (b >= p_bytes) return .{ .line = i, .msg = "base past P's 0x20000 bytes", .hint = "a P base is 4 * the syllable LO is fetched from, below 0x20000" };
+        } else if (b + r.bytes() > sram_bytes) return .{ .line = i, .msg = "line runs past the 128 KB SRAM", .hint = "it would wrap onto P's lane 0; lower its base or its range" };
+    }
+    return null;
+}
+
+/// The parameter block, unless a line already maps some of it.
+fn mapParam(regs: []const Region, out: *Map) ?Problem {
     var param_free = true;
     for (regs) |r| if (r.space == .y and r.lo <= param.hi and param.lo <= r.hi) {
         param_free = false;
@@ -454,8 +468,11 @@ pub fn compile(regs: []const Region, p_rows: u32, out: *Map) ?Problem {
         out.n += 1;
         out.added_param = true;
     }
+    return null;
+}
 
-    // Entries: explicit ones first, then the lowest free of each space.
+/// Entries: explicit ones first, then the lowest free of each space.
+fn numberEntries(out: *Map) ?Problem {
     var taken: [entries]?usize = @splat(null);
     for (out.slice(), 0..) |r, i| if (r.entry) |e| {
         if (taken[e]) |j| return .{ .line = idx(out, i), .other = idx(out, j), .msg = "entry given twice", .hint = "each line takes its own entry; leave entry= out to number them" };
@@ -473,7 +490,11 @@ pub fn compile(regs: []const Region, p_rows: u32, out: *Map) ?Problem {
         r.entry = e;
         taken[e] = i;
     };
+    return null;
+}
 
+/// Gives every line without a base its place in SRAM.
+fn place(out: *Map, p_rows: u32) ?Problem {
     // A P window without a base fetches where it lies; P lines hold no SRAM of their own.
     for (out.lines[0..out.n]) |*r| if (r.space == .p and r.base == null) {
         r.base = 4 * r.lo;
@@ -489,21 +510,19 @@ pub fn compile(regs: []const Region, p_rows: u32, out: *Map) ?Problem {
         r.base = host_y_base;
     };
     for (out.lines[0..out.n], 0..) |*r, i| if (r.base == null) {
-        const n = r.bytes();
-        var start: u32 = 0x10000;
-        var found: ?u32 = null;
-        var k: u32 = 0;
-        while (k < sram_bytes / 0x100) : (k += 1) {
-            if (sramFreeAll(out, i, start, n, p_rows)) {
-                found = start;
-                break;
-            }
-            start = (start + 0x100) % sram_bytes;
-        }
-        r.base = found orelse return .{ .line = idx(out, i), .msg = "no free SRAM holds this line", .hint = "the program and the other lines leave no gap this size; shrink a line" };
+        r.base = firstFit(out, i, r.bytes(), p_rows) orelse return .{ .line = idx(out, i), .msg = "no free SRAM holds this line", .hint = "the program and the other lines leave no gap this size; shrink a line" };
     };
+    return null;
+}
 
-    for (out.slice()) |r| out.table[r.entry.?] = encode(r);
+/// The first free SRAM for line `i`'s `n` bytes, from 0x10000 up, then from 0.
+fn firstFit(out: *const Map, i: usize, n: u32, p_rows: u32) ?u32 {
+    var start: u32 = 0x10000;
+    var k: u32 = 0;
+    while (k < sram_bytes / 0x100) : (k += 1) {
+        if (sramFreeAll(out, i, start, n, p_rows)) return start;
+        start = (start + 0x100) % sram_bytes;
+    }
     return null;
 }
 
