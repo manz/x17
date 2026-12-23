@@ -4270,10 +4270,11 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.p[2] = @intFromBool(sx16(state.s[4]) <= 0);
         return;
     }
-    // 1107: 3e240c74 db320d2c loads s8 <- (Y:[e3] & 0xFF) << 8 and sets e6 <- e3 + 1;
-    // fact 105's 0xB600 was this load on other seeds.  Only that word.
+    // 1107, 1809: 3e240c74 db320d2c loads s8 <- Y:[e3] << 8 and sets e6 <- e3 + 1; fact 105's
+    // 0xB600 was this load on other seeds.  1107 read the low 16 bits only; the top byte is the
+    // twiddle's, without which packet 4's two middle samples are 0.  Only that word.
     if (bundle.len == 2 and head == 0x3E240C74 and bundle[1] == 0xDB320D2C) {
-        state.s[8] = ((state.getY(state.e[3]) orelse 0) & 0xFF) << 8;
+        state.s[8] = y8_1610(state, state.e[3]);
         state.e[6] = (state.e[3] +% 1) & 0xFFFF;
         return;
     }
@@ -18156,8 +18157,8 @@ test "c923016d sets p2 to s4 <= 0, signed 16 (facts 1074, 1107)" {
     }
 }
 
-test "3e240c74 loads s8 from Y:[e3]'s low byte and sets e6 to e3 + 1 (fact 1107)" {
-    for ([_][2]u32{ .{ 0x1234, 0x3400 }, .{ 0x4321, 0x2100 }, .{ 0x7FFF, 0xFF00 } }) |c| {
+test "3e240c74 loads s8 from Y:[e3] << 8 and sets e6 to e3 + 1 (facts 1107, 1809)" {
+    for ([_][2]u32{ .{ 0x1234, 0x123400 }, .{ 0x4321, 0x432100 }, .{ 0x7FFF, 0x7FFF00 } }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
         state.e[3] = 0x1E12;
