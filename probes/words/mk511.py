@@ -24,10 +24,10 @@ W20E5D8AF20E98024 = [0x20E5D8AF, 0x20E98024]
 def rows():
     for f in "AB":
         for p in (0, 1):
-            yield "1329_%s_%d" % (f, p), [], f == "B", p
+            yield "20e5d8af20e98024_%s_%d" % (f, p), [], f == "B", p
     for v in (0, 1, 2, 3, 0x10):
         pre = K.asm("ldi s6, #%d" % v, "ldi s7, #%d" % v, "rimm R6, #%#x" % v)
-        yield "1329_v%x" % v, pre, False, 0
+        yield "20e5d8af20e98024_v%x" % v, pre, False, 0
 
 
 def main(out):

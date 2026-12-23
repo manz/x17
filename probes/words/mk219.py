@@ -28,7 +28,7 @@ E11_E12 = 0x40201787
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    files = [("b0e_p%d" % k, frame(W0000000300340108, ps=(k,))) for k in (3, 5, 6, 8, 10, 12, 13, 14)]
+    files = [("0000000300340108_p%d" % k, frame(W0000000300340108, ps=(k,))) for k in (3, 5, 6, 8, 10, 12, 13, 14)]
     files += [
         ("w40054e0fa25e0961_e12", frame(W40054E0FA25E0961 + [E11_E12], ps=PROG_P)),
         ("w40054e0fa25e0961_e12_r1", frame(W40054E0FA25E0961 + [E11_E12], ps=PROG_P, over=("rimm R1, #0x55",))),

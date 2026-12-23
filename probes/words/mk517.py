@@ -30,9 +30,9 @@ def body(pre):
 def rows():
     for f in "AB":
         for p in (0, 1):
-            yield "1c2c_%s_%d" % (f, p), body([]), f == "B", p
+            yield "9c05d4552be39990_%s_%d" % (f, p), body([]), f == "B", p
     for k in range(2, 6):
-        yield "1c2c_p%d" % k, body(K.asm("x18.pset p%d" % k)), False, 0
+        yield "9c05d4552be39990_p%d" % k, body(K.asm("x18.pset p%d" % k)), False, 0
 
 
 def main(out):

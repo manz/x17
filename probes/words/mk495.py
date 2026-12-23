@@ -20,7 +20,7 @@ W1C0000152CE383B8 = [0x1C000015, 0x2CE383B8]
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("132b_%s_%d" % (f, p), f == "B", p) for f in "AB" for p in (0, 1)]
+    rows = [("1c0000152ce383b8_%s_%d" % (f, p), f == "B", p) for f in "AB" for p in (0, 1)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, b, p) in enumerate(rows, 1):
             K.write(out, name, mk463.kit(W1C0000152CE383B8 + [K.NOP] + mk476.E1S9, b, p))

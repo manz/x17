@@ -30,7 +30,7 @@ def kit(shift=False, pre=()):
 def main(out):
     os.makedirs(out, exist_ok=True)
     rows = [("002001d608002040_A", kit()), ("002001d608002040_B", kit(True))]
-    rows += [("e13_%x" % e, kit(pre=("lde e7, #%#x" % e,))) for e in (0, 5, 0xFFFF)]
+    rows += [("002001d608002040_%x" % e, kit(pre=("lde e7, #%#x" % e,))) for e in (0, 5, 0xFFFF)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

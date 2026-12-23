@@ -34,7 +34,7 @@ def main(out):
         ("w84a0001323ac6102_rk", frame(W84A0001323AC6102, over=W002001D608002040 + rk)),
         ("w84a0001323ac6102_p0", frame(W84A0001323AC6102, ps=(), over=W002001D608002040)),
     ]
-    files += [("b14_p%d" % k, frame(W00000D40001C0140, ps=(k,))) for k in (3, 4, 5, 6, 8, 10, 12, 13, 14)]
+    files += [("00000d40001c0140_p%d" % k, frame(W00000D40001C0140, ps=(k,))) for k in (3, 4, 5, 6, 8, 10, 12, 13, 14)]
     files += [
         ("00000d40001c0140_e0", frame(W00000D40001C0140, ps=(), over=tuple("lde e%d, #0" % k for k in range(1, 16)))),
         ("00000d40001c0140_s0", frame(W00000D40001C0140, ps=(), over=tuple("ldi s%d, #0" % k for k in range(1, 16)))),

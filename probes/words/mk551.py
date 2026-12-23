@@ -45,7 +45,7 @@ def rows():
     for n, w in (("45f", W45F), ("0000001906a00700", W0000001906A00700)):
         out += [("%s_s%dn" % (n, k), load([(k, NEG)]), w) for k in range(1, 16)]
     s, a = mk550.ROUTE_S, mk550.ROUTE_A
-    out += [("45f_v%06x" % v, load([(2, v)]), W45F) for v in VALUES]
+    out += [("0000041953304000_v%06x" % v, load([(2, v)]), W45F) for v in VALUES]
     for n, w in (("45f", W45F), ("0000001906a00700", W0000001906A00700)):
         out += [(n + "_r", state(s, a), w), (n + "_r_az", state(s, {}), w), (n + "_ra", areg(a), w)]
         out += [("%s_r_s%dz" % (n, k), state({j: v for j, v in s.items() if j != k}, a), w) for k in s]

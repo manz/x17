@@ -50,7 +50,7 @@ def jump_file(p):
 def main(out):
     os.makedirs(out, exist_ok=True)
     files = [("wa_e%x" % v, lambda i, v=v: regs(["lde e1, #%#x" % v], 0, WA, i), 312) for v in (1, 0, 0x8000)]
-    files += [("a16_%x" % v, lambda i, v=v: regs([], 1, K.asm("lda A16, #%#x" % v), i), 312)
+    files += [("0000000300300120_%x" % v, lambda i, v=v: regs([], 1, K.asm("lda A16, #%#x" % v), i), 312)
               for v in (0x4A, 0, 0x7FFE, 0xFFFF)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         i = 0

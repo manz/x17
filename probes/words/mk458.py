@@ -20,7 +20,7 @@ C84 = [0x06600019, 0x08088D00, 0x00028218, 0x62118000]
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    rows = [("1c84_%s_%d" % (s, p), mk411.kit(C84, s == "B", p)) for s in "AB" for p in (0, 1)]
+    rows = [("0660001908088d00_%s_%d" % (s, p), mk411.kit(C84, s == "B", p)) for s in "AB" for p in (0, 1)]
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

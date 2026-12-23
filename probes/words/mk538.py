@@ -52,7 +52,7 @@ def main(out):
     for f in "AB":
         for p in (0, 1):
             rows += [("%s_%s_%d" % (n, f, p), mk463.kit(w, f == "B", p)) for n, w in (("dc33303120240305", WDC33303120240305), ("06e0001600040002", W06E0001600040002))]
-            rows.append(("13cc_%s_%d" % (f, p), placed(W000001C0B7840008, f == "B", p)))
+            rows.append(("000001c0b7840008_%s_%d" % (f, p), placed(W000001C0B7840008, f == "B", p)))
     with open(os.path.join(out, "INDEX"), "w") as f:
         for i, (name, words) in enumerate(rows, 1):
             K.write(out, name, words)

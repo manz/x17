@@ -32,7 +32,7 @@ def frame(word, pre=(), p=0):
 def rows():
     out = [("s%s_%02x%d" % (q, s, p), frame(w, (), p), s) for q, w in READS.items() for s in (0xA5, 0xFF, 0x5A) for p in (0, 1)]
     out += [("n%x" % v, frame(W["0098245080e04000"], K.asm(*K.load24(4, v)) + NOP2), 0xA5) for v in (1, 3, 9, 0xE0009, 16)]
-    return out + [("a883_%d" % b, frame(W["189cd40100000501"], every_a([(k, 0x2A0 * (k >> b & 1)) for k in range(1, 16)])), 0xFF) for b in range(4)]
+    return out + [("a189cd40100000501_%d" % b, frame(W["189cd40100000501"], every_a([(k, 0x2A0 * (k >> b & 1)) for k in range(1, 16)])), 0xFF) for b in range(4)]
 
 
 def main(out):
