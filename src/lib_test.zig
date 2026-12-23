@@ -10816,6 +10816,46 @@ test "AAC 0xA13 to 0xA22 set p9 on the stepped count > 0 (1747)" {
     };
 }
 
+test "AAC 0x1CDC and 0x1CE4 keep a 48-bit product and round its sum (1748)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    state.s[2] = 0x400001;
+    state.s[7] = 0x400000;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x00000002, 0x00002000, 0x000002E4, 0x00000000, 0x80120280, 0x00010201 });
+    try testing.expectEqual(@as(u32, 0x200000), state.s[1]);
+    try testing.expectEqual(@as(u32, 0x800000), state.s[5]);
+    state.s[4] = 0x000010;
+    state.s[2] = 0x800000;
+    state.s[3] = 0;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x82040000, 0xC00748E6 });
+    try testing.expectEqual(@as(u32, 0x000011), state.s[2]);
+}
+
+test "AAC 0x1C95 shifts s4 right by s3, the sign left past 23 (1749)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    state.s[4] = 0x800000;
+    state.s[3] = 4;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x094218D7, 0x4002A001, 0xC8105400 });
+    try testing.expectEqual(@as(u32, 0xF80000), state.s[4]);
+    state.s[3] = 0x20;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x094218D7, 0x4002A001, 0xC8105400 });
+    try testing.expectEqual(@as(u32, 0xFFFFFF), state.s[4]);
+}
+
+test "AAC 0x1D63 saturates s1 - s6 and stores s12 at A10 (1750, 1753)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x800000;
+    state.s[6] = 1;
+    state.s[12] = 0x123456;
+    state.a[10] = 0x580;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x8480B1F9, 0x9F680002, 0x80D40001, 0xC0050000 });
+    try testing.expectEqual(@as(u32, 0x800000), state.s[1]);
+    try testing.expectEqual(@as(?u32, 0x123456), state.getX(0x580));
+    try testing.expectEqual(@as(u32, 0x581), state.a[10]);
+}
+
 test "AAC 0x4F0 p3 <- A8 != 0 (1683); 0x4F7 branches on the old p3, then sets it (1684)" {
     const gpa = testing.allocator;
     for ([_]u32{ 0, 1, 2, 0xFFFF }) |a8| {
