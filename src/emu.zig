@@ -1315,6 +1315,9 @@ fn ruleBundle(bundle: []const u32) bool {
         0x9E000019_B0048BF1,
         0x1E000019_E0048CD3,
         0x9E000019_B00487A3,
+        0xC0000003_4000F002,
+        0x000001E2_20002000,
+        0x9E000019_90040975,
         0x80600018_72343004,
         0x1C400018_52373502,
         0x00000002_80002028,
@@ -2154,32 +2157,31 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         return;
     }
     // 1602 (kits 463, 464, ck61): AAC 0x1C8F's x17 094118d7 4002a001 d0106000 writes s8 <- X:[A2]
-    // (read before the step), A2 <- A2 - 1 and s2 <- 0 (both seed frames; Y planted at every e, A
-    // and R seed and X beside A2 left it 0: a clear, or a source not planted, OPEN).  No jump, p
-    // unread.  Only that word.
+    // (read before the step), A2 <- A2 - 1 and s2 <- s8 >> s3 (1749).  No jump, p unread.  Only that
+    // word.
     if (full and (wordsEq(bundle, &.{ 0x094118D7, 0x4002A001, 0xD0106000 }))) {
         const a2 = state.readA(2);
+        state.s[2] = shr1749(state.s[8], state.s[3]);
         state.s[8] = (state.getX(a2) orelse 0) & M24;
         state.setA(2, (a2 -% 1) & 0xFFFF);
-        state.s[2] = 0;
         return;
     }
     // 1603 (kit 465): AAC 0x1C92's x17 b54418d7 a002a006 d0005001 writes s4 <- X:[A13] (before
-    // the step), A13 <- A13 + 1, s8 <- 0; 0x1C95's 094218d7 4002a001 c8105400 writes s5 <- X:[A2]
-    // (before the step), A2 <- A2 - 1, s4 <- 0 (both seed frames, p all 0 / 1; no jump).  Only
+    // the step), A13 <- A13 + 1, s8 <- s8 >> s3; 0x1C95's 094218d7 4002a001 c8105400 writes s5 <-
+    // X:[A2] (before the step), A2 <- A2 - 1, s4 <- s4 >> s3 (1749; p all 0 / 1; no jump).  Only
     // those words, like 1601 / 1602.
     if (full and (wordsEq(bundle, &.{ 0xB54418D7, 0xA002A006, 0xD0005001 }))) {
         const a13 = state.readA(13);
         state.s[4] = (state.getX(a13) orelse 0) & M24;
         state.setA(13, (a13 +% 1) & 0xFFFF);
-        state.s[8] = 0;
+        state.s[8] = shr1749(state.s[8], state.s[3]);
         return;
     }
     if (full and (wordsEq(bundle, &.{ 0x094218D7, 0x4002A001, 0xC8105400 }))) {
         const a2 = state.readA(2);
+        state.s[4] = shr1749(state.s[4], state.s[3]);
         state.s[5] = (state.getX(a2) orelse 0) & M24;
         state.setA(2, (a2 -% 1) & 0xFFFF);
-        state.s[4] = 0;
         return;
     }
     // 1604 (kit 465): AAC 0x1CB0's x19 c6600019 080a8d01 00011008 60528000 writes s3 <- X:[A7],
@@ -2193,13 +2195,15 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.r[1] = (r2 +% 2) & 0xFFFF;
         return;
     }
-    // 1607 (kits 465, 466): AAC 0x1C9A's x19 154118d9 1fc80003 80d80001 c0060000 writes s2 <- 0 and
+    // 1607 (kits 465, 466): AAC 0x1C9A's x19 154118d9 1fc80003 80d80001 c0060000 writes s2 <- s5 >> s3
+    // (1749), X:[A12] <- s8 (INFERRED: 0x1C98, 0x1C9E and 0x1CA0 store the other three) and
     // A12 <- A12 + 1 and, on p1 alone (kit 466: only the p1 row jumped), jumps to q + sx11(w1[28:18])
     // = 0x1C8C, the loop head counting e2 into p1 (1601).  The taken path's writes are read off the
     // fall-through rows.  Only that word.
     if (full and (wordsEq(bundle, &.{ 0x154118D9, 0x1FC80003, 0x80D80001, 0xC0060000 }))) {
         const take = state.p[1] != 0;
-        state.s[2] = 0;
+        state.putX(gpa, state.readA(12), state.s[8] & M24) catch return RunError.OutOfMemory;
+        state.s[2] = shr1749(state.s[5], state.s[3]);
         state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
         if (take) {
             const f: u32 = (bundle[1] >> 18) & 0x7FF;
@@ -3175,8 +3179,9 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     };
     // 1612 (kit 468, ck67): words x17's generic mostly gets right, patched after it.  Operands read
     // first; both seed frames, p all 0 / 1.  Only those words.
-    //   0x1CF2: e2 -= 1, p1 <- (new e2 > 0, signed 16; "!= 0" OPEN) (the generic left both).
-    //   0x1CF8: s6 <- mul(s1, s7), e3 += 1, A14 += 1, A4 kept (the generic stepped it); its
+    //   0x1CF2: e2 -= 1, p1 <- (new e2 > 0, signed 16; "!= 0" OPEN) (the generic left both); s5:s4 <-
+    //           2 * s3 * s7 (1748).
+    //   0x1CF8: s7:s6 <- 2 * s1 * s7 (1748), e3 += 1, A14 += 1, A4 kept (the generic stepped it); its
     //           back-jump to 0x1CD8 on p all 1 is the generic's.
     //   0x1CFE: s3 <- Y:[e3] << 8 at 24 bits (the generic, 601's MAC, kept Y[7:0]).
     //   0x1D17: A9 <- A6.  0x1D2B: e2 += 1.
@@ -3196,19 +3201,21 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     const e3_1612: u32 = state.e[3];
     const a4_1612: u32 = state.readA(4);
     const a14_1612: u32 = state.readA(14);
-    const v_1612: u32 = if (!any_1612) 0 else if (cf8_1612) mul1610(state.s[1], state.s[7]) else if (d17_1612) state.readA(6) else if (cfe_1612) y8_1610(state, e3_1612) else if (d31_1612) (state.getX(state.readA(11)) orelse 0) & M24 else if (d37_1612) (state.getX(state.readA(2)) orelse 0) & M24 else 0;
+    const v_1612: u32 = if (!any_1612) 0 else if (d17_1612) state.readA(6) else if (cfe_1612) y8_1610(state, e3_1612) else if (d31_1612) (state.getX(state.readA(11)) orelse 0) & M24 else if (d37_1612) (state.getX(state.readA(2)) orelse 0) & M24 else 0;
     const r3_1612: u32 = state.r[3];
     const e1_1612: u32 = state.e[1];
     const a17_1612: u32 = state.readA(17);
     const s8_1612: u32 = if (d37_1612) @as(u32, @bitCast(sx24(state.s[8]) >> 1)) & M24 else 0;
+    const m_1748: i64 = if (cf8_1612) mul1748(state.s[1], state.s[7]) else if (cf2_1612) mul1748(state.s[3], state.s[7]) else 0;
     defer if (any_1612) {
         if (cfe_1612) {
             state.s[3] = v_1612;
         } else if (cf2_1612) {
+            put1748(state, 5, 4, m_1748);
             state.e[2] = (e2_1612 -% 1) & 0xFFFF;
             state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
         } else if (cf8_1612) {
-            state.s[6] = v_1612;
+            put1748(state, 7, 6, m_1748);
             state.e[3] = (e3_1612 +% 1) & 0xFFFF;
             state.setA(14, (a14_1612 +% 1) & 0xFFFF);
             state.setA(4, a4_1612);
@@ -3232,6 +3239,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     defer if (p1614) |pt| {
         if (pt.s != 0) state.s[pt.s] = pt.sv;
         if (pt.s2 != 0) state.s[pt.s2] = pt.s2v;
+        if (pt.s3 != 0) state.s[pt.s3] = pt.s3v;
         if (pt.a != 0) state.setA(pt.a, pt.av);
         if (pt.e != 0) state.e[pt.e] = pt.ev;
         if (pt.e2 != 0) state.e[pt.e2] = pt.e2v;
@@ -4031,13 +4039,13 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
             state.setA(3, a5);
             return;
         }
-        // 1075: 1e200018 80005aa0 00500e2b c0742c39, any p: s7 <- s12, s10 <- s8 + s9,
+        // 1075: 1e200018 80005aa0 00500e2b c0742c39, any p: s7 <- s12:s11 + 2 * s1 * s5 (1752), s10 <- s7 + s10 (1750),
         // s1 <- X:[A8] (A8 kept), operands read first.  Only that word.
         if (head == 0x1E200018 and bundle[1] == 0x80005AA0 and bundle[2] == 0x00500E2B and bundle[3] == 0xC0742C39) {
             const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
-            const s12: u32 = state.s[12];
-            const sum: u32 = (state.s[8] +% state.s[9]) & M24;
-            state.s[7] = s12;
+            const acc: u32 = hi1748(pair1748(state, 12, 11) + mul1748(state.s[1], state.s[5]));
+            const sum: u32 = add1613(state.s[7], state.s[10]);
+            state.s[7] = acc;
             state.s[10] = sum;
             state.s[1] = x;
             return;
@@ -8620,7 +8628,7 @@ fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     // A10 <- A10 + 1, and on p3 = 1 a jump to q - 0x19 (1046's e5 count sets p3) after
     // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
     if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
-        state.s[9] = (state.s[6] -% state.s[7]) & M24;
+        state.s[9] = sub1613(state.s[6], state.s[7]);
         state.setA(10, (state.a[10] +% 1) & 0xFFFF);
         if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
         return;
@@ -10361,6 +10369,37 @@ fn neg1610(a: u32) u32 {
     return (0 -% a) & M24;
 }
 
+/// 1748 (kit 598): the transform's products are 48 bits, 2ab, in a pair of s registers hi:lo (lo
+/// unsigned); an accumulate adds or subtracts one and keeps the high half rounded to nearest.  The
+/// kits before it had seeds so small that each high half read 0.
+fn mul1748(a: u32, b: u32) i64 {
+    return 2 * @as(i64, sx24(a)) * sx24(b);
+}
+
+fn sat48(v: i64) i64 {
+    return std.math.clamp(v, -(@as(i64, 1) << 47), (@as(i64, 1) << 47) - 1);
+}
+
+fn pair1748(state: *const State, hi: u4, lo: u4) i64 {
+    return @as(i64, sx24(state.s[hi])) * (1 << 24) + (state.s[lo] & M24);
+}
+
+fn put1748(state: *State, hi: u4, lo: u4, v: i64) void {
+    const w: u64 = @bitCast(sat48(v));
+    state.s[hi] = @truncate((w >> 24) & M24);
+    state.s[lo] = @truncate(w & M24);
+}
+
+fn hi1748(v: i64) u32 {
+    return @truncate(@as(u64, @bitCast(sat48(v + (1 << 23)) >> 24)) & M24);
+}
+
+/// 1749 (kit 598): v >> n, arithmetic, cut; n is s3, the block's scale (past 23 the sign is left).
+fn shr1749(v: u32, n: u32) u32 {
+    const k: u5 = @intCast(@min(n & M24, 24));
+    return @as(u32, @bitCast(sx24(v) >> k)) & M24;
+}
+
 /// 1610 (kit 467): AAC 0x1CCA, 0x1CCE, 0x1CD4, 0x1CD9 (= 0x1D08), 0x1CDC, 0x1CE2, 0x1CE4, 0x1CE7 and
 /// 0x1CEB, word-exact; true when the bundle was one of them.
 fn aac1610(state: *State, bundle: []const u32) bool {
@@ -10397,22 +10436,20 @@ fn aac1610(state: *State, bundle: []const u32) bool {
         s[7] = (state.getX(a9) orelse 0) & M24;
         state.setA(9, (a9 +% 1) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x000002E4, 0x00000000, 0x80120280, 0x00010201 })) {
-        // 1CDC: s1 <- 0, s5 <- mul(s2, s7), s6 <- X:[A9].
-        const s5 = mul1610(s[2], s[7]);
+        // 1CDC: s1:s5 <- 2 * s2 * s7, s6 <- X:[A9].
+        const m = mul1748(s[2], s[7]);
         s[6] = (state.getX(state.readA(9)) orelse 0) & M24;
-        s[1] = 0;
-        s[5] = s5;
+        put1748(state, 1, 5, m);
     } else if (wordsEq(bundle, &.{ 0x10000013, 0xA809A131 })) {
-        // 1CE2: s2 <- mul(s2, s6), s4 <- 0.
-        s[2] = mul1610(s[2], s[6]);
-        s[4] = 0;
+        // 1CE2: s4:s2 <- 2 * s2 * s6.
+        put1748(state, 4, 2, mul1748(s[2], s[6]));
     } else if (wordsEq(bundle, &.{ 0x00000016, 0x82040000, 0xC00748E6 })) {
-        // 1CE4: s2 <- s4.
-        s[2] = s[4];
+        // 1CE4: s2 <- s4:s2 + 2 * s3 * s7.
+        s[2] = hi1748(pair1748(state, 4, 2) + mul1748(s[3], s[7]));
     } else if (wordsEq(bundle, &.{ 0x1C400018, 0x12373307, 0x63320005, 0xE60701E6 })) {
-        // 1CE7: s2 <- y8(e3), s3 <- -s2, s6 <- -s1, e3 += 1, A14 += 1.
+        // 1CE7: s2 <- y8(e3), s3 <- -s2, s6 <- 2 * s3 * s6 - s1:s5, e3 += 1, A14 += 1.
         const s3 = neg1610(s[2]);
-        const s6 = neg1610(s[1]);
+        const s6 = hi1748(mul1748(s[3], s[6]) - pair1748(state, 1, 5));
         s[2] = y8_1610(state, state.e[3]);
         s[3] = s3;
         s[6] = s6;
@@ -10437,8 +10474,8 @@ fn aac1611(state: *State, bundle: []const u32) bool {
         s[3] = (state.getX(a9) orelse 0) & M24;
         state.setA(9, (a9 +% 1) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x1C400018, 0x52373502, 0x12360004, 0xE60201E4 })) {
-        // 1D02: s2 <- y8(e3), s4 <- -s5, s5 <- -s6, e3 += 1, A4 += 1.
-        const s4 = neg1610(s[5]);
+        // 1D02: s2 <- y8(e3), s4 <- 2 * s1 * s2 - s5:s4, s5 <- -s6, e3 += 1, A4 += 1.
+        const s4 = hi1748(mul1748(s[1], s[2]) - pair1748(state, 5, 4));
         const s5 = neg1610(s[6]);
         s[2] = y8_1610(state, state.e[3]);
         s[4] = s4;
@@ -10478,12 +10515,17 @@ fn aac1611(state: *State, bundle: []const u32) bool {
     return true;
 }
 
+/// 1750 (kit 598): the transform's sums and differences saturate at 24 bits.
+fn sat1750(v: i32) u32 {
+    return @as(u32, @bitCast(std.math.clamp(v, -0x800000, 0x7FFFFF))) & M24;
+}
+
 fn add1613(a: u32, b: u32) u32 {
-    return (a +% b) & M24;
+    return sat1750(sx24(a) + sx24(b));
 }
 
 fn sub1613(a: u32, b: u32) u32 {
-    return (a -% b) & M24;
+    return sat1750(sx24(a) - sx24(b));
 }
 
 fn incA1613(state: *State, k: u5) void {
@@ -10496,13 +10538,18 @@ fn incA1613(state: *State, k: u5) void {
 fn aac1613(state: *State, bundle: []const u32) bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x080711F7, 0xD802A011, 0xCA055D40 })) {
-        // 1D3D: s7 <- X:[A6], e5 -= 1, A2 += 1, p1 <- (new e5 > 0, signed 16; "!= 0" OPEN).
+        // 1D3D: s7 <- X:[A6], e5 -= 1, A2 += 1, p1 <- (new e5 > 0, signed 16; "!= 0" OPEN),
+        // s14 <- s2 + s5 (1751: s14 is no part of the readouts; 1D45's sum gives it).
+        s[14] = add1613(s[2], s[5]);
         s[7] = (state.getX(state.readA(6)) orelse 0) & M24;
         state.e[5] = (state.e[5] -% 1) & 0xFFFF;
         state.p[1] = @intFromBool(sx16(state.e[5]) > 0);
         incA1613(state, 2);
     } else if (wordsEq(bundle, &.{ 0x388729F7, 0xC002A007, 0xDC007401 })) {
-        // 1D49: A14 += 1.
+        // 1D49: s13 <- X:[A14], A14 += 1, s14 <- s14 - s5 (1751: s13 as 1D4C's and 1D51's sums give
+        // it, s14 INFERRED from the head, whose bit 23 is set in every difference here).
+        s[14] = sub1613(s[14], s[5]);
+        s[13] = (state.getX(state.readA(14)) orelse 0) & M24;
         incA1613(state, 14);
     } else if (wordsEq(bundle, &.{ 0x2017E9F3, 0xA8018000 })) {
         // 1D4C: s15 <- s2 + s13.
@@ -10533,7 +10580,7 @@ fn aac1613(state: *State, bundle: []const u32) bool {
 
 /// 1614 (kits 469, 471): the s / A writes of AAC 0x1D40 to 0x1D5F's words that x17's generic
 /// decodes, applied after it (its other writes kept).  Values from the state before the bundle.
-const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, a: u5 = 0, av: u32 = 0, e: u5 = 0, ev: u32 = 0, e2: u5 = 0, e2v: u32 = 0, p: u5 = 0, pv: u8 = 0 };
+const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, s3: u5 = 0, s3v: u32 = 0, a: u5 = 0, av: u32 = 0, e: u5 = 0, ev: u32 = 0, e2: u5 = 0, e2v: u32 = 0, p: u5 = 0, pv: u8 = 0 };
 
 fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
@@ -10550,7 +10597,21 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
             return (st.getY(st.e[k]) orelse 0) & 0xFFFF;
         }
     };
-    if (wordsEq(bundle, &.{ 0x0884C804, 0x20000501, 0x00020000, 0x10000000, 0x00020000, 0x03C40000 })) {
+    if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x000C156A, 0x00000006, 0x00142B38, 0x00004200 })) {
+        // 1752 (kit 598): 1EF6's s10:s6 <- 2 * s5 * s11 (1748), s7 <- X:[A10].
+        const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
+        return .{ .s = 10, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .s3 = 7, .s3v = x.ld(state, 10) };
+    } else if (wordsEq(bundle, &.{ 0xC0000003, 0x4000F002, 0x014E1429, 0x00000008, 0x00002830, 0x00040C02 })) {
+        // 1752: 1EFC's s10 <- 2 * s1 * s4 - s10:s6, s6 <- X:[A11].
+        return .{ .s = 10, .sv = hi1748(mul1748(s[1], s[4]) - pair1748(state, 10, 6)), .s2 = 6, .s2v = x.ld(state, 11) };
+    } else if (wordsEq(bundle, &.{ 0x000001E2, 0x20002000, 0x00081969, 0x00000004, 0x5E880580, 0x00000642 })) {
+        // 1752: 1F02's s9 <- s7 - s10 (1750), s12:s11 <- 2 * s4 * s11.
+        const w: u64 = @bitCast(sat48(mul1748(s[4], s[11])));
+        return .{ .s = 9, .sv = sub1613(s[7], s[10]), .s2 = 12, .s2v = @truncate((w >> 24) & M24), .s3 = 11, .s3v = @truncate(w & M24) };
+    } else if (wordsEq(bundle, &.{ 0x9E000019, 0x90040975, 0x00D60000, 0x00058030 })) {
+        // 1752: 1F10's s9 <- s6 + s7 (1750), A11 += 1.
+        return .{ .s = 9, .sv = add1613(s[6], s[7]), .a = 11, .av = x.inc(state, 11) };
+    } else if (wordsEq(bundle, &.{ 0x0884C804, 0x20000501, 0x00020000, 0x10000000, 0x00020000, 0x03C40000 })) {
         // 1629 (kit 488, ck91): 1AB5's R1 + #0x1099 lands in e2 (the generic's e3 kept), and
         // A1 <- Y:[old e2].
         return .{ .e = 3, .ev = state.e[3], .e2 = 2, .e2v = (state.r[1] +% 0x1099) & 0xFFFF, .a = 1, .av = ey.y(state, 2) };
@@ -10591,7 +10652,8 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
     } else if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
         // 1D40: s9 <- s5 - s2, A11 += 1; 1654 (kits 515, 516, ck114, ck115): s10 <- X:[A16] (A16
         // aimed at a plant reads it back; unset, the loader's A16 gave kits 469 / 514 / 515 their
-        // fixed 0xFFBF8F / 0xFFDC0F; the route's reads 0).
+        // fixed 0xFFBF8F / 0xFFDC0F; the route's reads 0), and steps A16 (kit 598).
+        defer state.setA(16, x.inc(state, 16));
         return .{ .s = 9, .sv = sub1613(s[5], s[2]), .s2 = 10, .s2v = x.ld(state, 16), .a = 11, .av = x.inc(state, 11) };
     } else if (wordsEq(bundle, &.{ 0x5C02D1F5, 0xA1600082 })) {
         // 1D43: s1 <- X:[A9], s5 <- s7 + s10.
@@ -10606,8 +10668,8 @@ fn patch1614(state: *State, bundle: []const u32) ?Patch1614 {
         // 1D4E: s4 <- s12 + s15, s5 <- X:[A2], A8 += 1.
         return .{ .s = 4, .sv = add1613(s[12], s[15]), .s2 = 5, .s2v = x.ld(state, 2), .a = 8, .av = x.inc(state, 8) };
     } else if (wordsEq(bundle, &.{ 0xC886E9F5, 0xA1600102 })) {
-        // 1D51: s2 <- X:[A11].
-        return .{ .s = 2, .sv = x.ld(state, 11) };
+        // 1D51: s2 <- X:[A11], s13 <- s2 - s13 (1751).
+        return .{ .s = 2, .sv = x.ld(state, 11), .s2 = 13, .s2v = sub1613(s[2], s[13]) };
     } else if (wordsEq(bundle, &.{ 0x9E000019, 0xB0048BF1, 0x00C60000, 0x00018060 })) {
         // 1D53: s11 <- s12 - s15, A3 += 1.
         return .{ .s = 11, .sv = sub1613(s[12], s[15]), .a = 3, .av = x.inc(state, 3) };
@@ -17050,11 +17112,11 @@ test "an x16 loads s3 through A1 like 1073's s8 through A13 (facts 1073, 1076)" 
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00600016, 0x01005000, 0x01FFFC18 }));
 }
 
-test "x18 1e200018 copies s12, adds s8 + s9 and loads s1 through A8 (fact 1075)" {
+test "x18 1e200018 accumulates on s12, adds s7 + s10 and loads s1 through A8 (facts 1075, 1752)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    state.s[8] = 0x823;
-    state.s[9] = 0x923;
+    state.s[7] = 0x823;
+    state.s[10] = 0x923;
     state.s[12] = 0xC23;
     state.a[8] = 0x777;
     try state.putX(testing.allocator, 0x777, 0xFDA9);
