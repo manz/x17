@@ -4054,8 +4054,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // returns the first match.  Discriminate by the S class before falling
     // through to the generic classifier.
     const low5: u32 = head & 0x1F;
-    // 1800 (1070): AAC 0x1D8C's c682ad45 is s5 <- max(s5, |s1|), the peak of the scan before a
-    // scaled pass (1070's frames had |s1| < s5).  Max against OR is INFERRED.  Only that word.
+    // 1800 (1070): AAC 0x1D8C's c682ad45 is s5 <- max(s5, s1), signed (kit 613), the peak of the
+    // scan before a scaled pass.  Only that word.
     if (bundle.len == 1 and head == 0xC682AD45) {
         state.s[5] = peak1800(state);
         return;
@@ -4314,8 +4314,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     }
     // 1801 (1072, ck167): 078081d5 c40aa800 is s1 <- |s1|, e5 <- e5 - 1, p2 <- (new e5 > 0), the scan
     // loop's count one ahead of its loads (silicon leaves with e5 = -1 after 0x400 of them).  1072
-    // read it as an endless hardware loop: its sleds never came back, which this does not explain
-    // (kit 614).  INFERRED.  Only that word.
+    // read it as an endless hardware loop: alone it never comes back (kit 614 too), which this does not
+    // explain; run whole, the scan leaves every register as here (kit 614, 1 to 7 words).  Only that word.
     if (bundle.len == 2 and head == 0x078081D5 and bundle[1] == 0xC40AA800) {
         state.s[1] = @abs(sx24(state.s[1])) & M24;
         state.e[5] = (state.e[5] -% 1) & 0xFFFF;
@@ -10308,7 +10308,7 @@ fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
     }
     // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1,
     // p2 <- (new e5 > 0, signed 16 bits).  1800 (kit 609): AAC 0x1D87's 8e82ad57 7802a021 c2054540
-    // does the same beside c682ad45's s5 <- max(s5, |s1|), s1 read before the load.  Only those words.
+    // does the same beside c682ad45's s5 <- max(s5, s1), s1 read before the load.  Only those words.
     const scan = bundle[0] == 0x8E82AD57 and bundle[1] == 0x7802A021 and bundle[2] == 0xC2054540;
     if (scan or (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540)) {
         if (scan) state.s[5] = peak1800(state);
@@ -14303,10 +14303,9 @@ fn quarter1802(v: i32) u32 {
     return @as(u32, @bitCast((v + 2) >> 2)) & M24;
 }
 
-/// 1800: the larger of s5 and |s1|.
+/// 1800 (kit 613): the larger of s5 and s1, signed.
 fn peak1800(state: *const State) u32 {
-    const mag: u32 = @abs(sx24(state.s[1]));
-    return @min(@max(state.s[5] & M24, mag), 0x7FFFFF);
+    return @as(u32, @bitCast(@max(sx24(state.s[5]), sx24(state.s[1])))) & M24;
 }
 
 /// 1746: signed 24-bit v >> n, rounded to nearest; n <= 0 keeps v.
@@ -18198,6 +18197,18 @@ test "AAC 0x1DC4 to 0x1DE1, a pass scaled by 4 (fact 1802, kit 601)" {
 }
 
 test "AAC 0x1DA1, 0x1DA5 and 0x1DBA set a scaled pass up (facts 1802, 1803)" {
+test "the scan's peak is a signed maximum (fact 1800, kit 613)" {
+    const gpa = testing.allocator;
+    for ([_][3]u32{ .{ 0x100, 0x200, 0x200 }, .{ 0x200, 0x100, 0x200 }, .{ 0xFFFF00, 0x80, 0x80 }, .{ 0x100, 0xFFFF00, 0x100 }, .{ 0x800000, 0x100, 0x100 }, .{ 0xABCDEF, 0x0F0F0F, 0x0F0F0F } }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.s[1] = c[0];
+        state.s[5] = c[1];
+        try executeBundle(gpa, &state, &.{0xC682AD45});
+        try testing.expectEqual(c[2], state.s[5]);
+    }
+}
+
     const gpa = testing.allocator;
     var state = State{};
     defer state.deinit(gpa);
