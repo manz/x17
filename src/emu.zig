@@ -2285,7 +2285,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[6] = sx16To24(state.getY(e3) orelse 0);
         state.e[3] = (e4 -% 1) & 0xFFFF;
         state.e[4] = (e3 +% 1) & 0xFFFF;
-        state.p[9] = 1;
+        state.p[9] = @intFromBool(sx16(state.e[3]) > 0); // 1747
         return;
     }
     // 1403 (mk183): AAC 0xA1C's x03 (190281e3 00180118 18012000 21800000 00004832 30324000), 1402's
@@ -2298,7 +2298,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.s[6] = sx16To24(state.getY(e4) orelse 0);
         state.e[3] = (e4 +% 1) & 0xFFFF;
         state.e[4] = (e3 -% 1) & 0xFFFF;
-        state.p[9] = 1;
+        state.p[9] = @intFromBool(sx16(state.e[4]) > 0); // 1747
         return;
     }
     // 1411 (mk192, mk193): after 0xA16 entered with p9 set, 0xA22's loop only completes on silicon
@@ -2360,7 +2360,7 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.setA(6, state.readA(12));
         state.e[3] = (bundle[0] >> 5) & 0xFFFF;
         state.e[4] = (state.e[4] -% 1) & 0xFFFF;
-        state.p[9] = 1;
+        state.p[9] = @intFromBool(sx16(state.e[4]) > 0); // 1747
         return;
     }
     // 1409 (mk187, mk189): AAC 0xA32's seven syllables write s7 <- 0x1F and e3 <- Y:[e3] (0x4321 /
@@ -2378,19 +2378,15 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
     // (e4 0 gave 2, 2 gave 3, 0x1040 / 0x1234 gave e4 + 1).  The Y words are sign-extended (1679, kit
     // 554).  Measured with e4 >= 0: a negative e4 is refused.
     if (full and (wordsEq(bundle, &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 }))) {
-        // 1411 (mk188, mk192, mk193): after 0xA16 / 0xA1C the loop runs e4 + 1 + bump steps (e4
-        // signed: kit 193's E 1 reaches it at -1 and runs 2), bump 1 if 0xA16 saw p9 clear, 2 if set.
-        const looping = state.p[9] != 0;
+        // 1411 (mk188, mk192, mk193): after 0xA16 / 0xA1C the loop runs max(E, 1) steps, E the count
+        // 0xA16 stepped, and one more if 0xA16 saw p9 set.
         const bump = state.a22_bump;
         state.a22_bump = 0;
-        if (looping and bump == 2) state.a22_needs_a28 = true;
-        const n: u32 = if (!looping) 1 else if (bump == 0) blk: {
-            if (sx16(state.e[4]) < 0) return RunError.UnknownForm;
-            break :blk @max(state.e[4], 1) + 1;
-        } else blk: {
-            const m = sx16(state.e[4]) + 1 + bump;
-            if (m < 1) return RunError.UnknownForm;
-            break :blk @intCast(m);
+        if (bump == 2) state.a22_needs_a28 = true;
+        const e4 = sx16(state.e[4]);
+        const n: u32 = if (bump != 0) @as(u32, @intCast(@max(e4 + 2, 1))) + bump - 1 else if (state.p[9] == 0) 1 else blk: {
+            if (e4 < 0) return RunError.UnknownForm;
+            break :blk @as(u32, @intCast(@max(e4, 1))) + 1;
         };
         var s5: u32 = state.s[5];
         var s6: u32 = state.s[6];
@@ -2408,7 +2404,8 @@ fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *State, 
         state.e[3] = e3;
         state.e[4] = (state.e[4] -% n) & 0xFFFF;
         state.setA(6, (state.readA(6) +% n) & 0xFFFF);
-        state.p[9] = @intFromBool(!looping);
+        // 1747 (kit 591): 0xA13, 0xA16, 0xA1C and this step set p9 on the stepped count > 0.
+        state.p[9] = @intFromBool(sx16(state.e[4]) > 0);
         return;
     }
     // 1405 (mk184): AAC 0xA28's 1e000019 500d0603 00cc0000 00030030 does A6 <- A6 + 1, nothing else
