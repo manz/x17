@@ -5,11 +5,13 @@ Part of [chikuma](https://chikuma.ringum.net/).
 Assembler, emulator and test rig for **sm1**, the audio decode engine in the
 iPod Classic 6G's Samsung S5L8702 SoC.  sm1 is an ARM-licensed block, not a Samsung
 DSP core: its PrimeCell ID reads designer ARM, part 0x902, which OpenOCD's part
-table names OptimoDE DESS, ARM's configurable VLIW data engine.  The closest public
-document I found is ARM's patent on AudioDE, an audio engine derived from OptimoDE
-([US 7,920,584](https://patents.google.com/patent/US7920584B2/en)).  It describes a very similar
-design, but I found no instruction encodings in it or anywhere else.  The encodings were worked out from the programs in the iPod's firmware and
-from probe programs run on the real chip (docs/sm1/handbook.md).
+table names OptimoDE DESS, ARM's configurable VLIW data engine.
+
+The closest public document I found is ARM's patent on AudioDE, an audio engine derived from
+OptimoDE ([US 7,920,584](https://patents.google.com/patent/US7920584B2/en)).  It's more a map of
+the blocks and what they can do: I found no instruction encodings in it or anywhere else.  The
+encodings here were worked out from the programs in the iPod's firmware and from probe programs
+run on the real chip (docs/sm1/handbook.md).
 Rockbox calls the block sm1; Apple's iPhone drivers call it AMC.
 
 `src/isa.toml` is the one source of truth:
