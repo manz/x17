@@ -12,7 +12,7 @@ OptimoDE ([US 7,920,584](https://patents.google.com/patent/US7920584B2/en)).  It
 the blocks and what they can do: I found no instruction encodings in it or anywhere else.  The
 encodings here were worked out from the programs in the iPod's firmware and from probe programs
 run on the real chip (docs/sm1/handbook.md).
-Rockbox calls the block sm1; Apple's iPhone drivers call it AMC.
+Rockbox calls the block sm1; the iPhone's drivers call it AMC.
 
 `src/isa.toml` is the one source of truth:
 
