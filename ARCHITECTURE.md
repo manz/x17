@@ -94,7 +94,10 @@ src/
     state.zig       registers, latches, memories (mem.zig), hooks, errors
     run.zig         the bundle sequencer: arms, delay slots, halt deadline
     bundle.zig      one bundle, and the form table isa.classify names
-    slots.zig       the word-exact rules, then the decode by the head's low 5 bits
+    slots.zig       one bundle's slots: the rules, then the decode by the head's low 5 bits
+    rules.zig       which bundles have word-exact rules, and the order they run in
+    rules_*.zig     those rules, by routine
+    slots_*.zig     the decode of each class: its words measured whole, then its forms
     late.zig        the writes that land after the rest of the bundle
     blocks.zig, noise.zig, transform.zig
                     words measured whole, by block

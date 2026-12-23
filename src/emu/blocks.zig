@@ -29,7 +29,7 @@ pub fn sectionRead(bundle: []const u32) ?struct { dest: usize, fixed: usize } {
 }
 
 /// 1708's words; 13 on have no generic.
-const words1708 = [_][]const u32{
+pub const words1708 = [_][]const u32{
     // 1708 (kits 568, 570): each word whole.
     &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 1
     &.{ 0x000001C2, 0x00000100, 0x00012000, 0x01600000, 0x00001038, 0xE0000024 }, // 2
@@ -128,7 +128,7 @@ pub const Pre1708 = struct {
 
 /// 1715 (kits 575, 577): the Huffman handlers, 1c000016 00d50005 .. to 20003804 00000500 ..: what they write
 /// beside the generic. From 282151d3 a4018000 on the generic does not run.
-const words1715 = [_][]const u32{
+pub const words1715 = [_][]const u32{
     &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, // 1
     &.{ 0x000001C2, 0x00000068, 0x000E0000, 0x48000000, 0x08000810, 0xA0060880 }, // 2
     &.{ 0x00040CD0, 0x40172000 }, // 3
@@ -389,7 +389,7 @@ pub const Pre1719 = struct {
 };
 
 /// 1730 (kit 586): a run of words: what they write beside the generic, or in its place.
-const words1730 = [_][]const u32{
+pub const words1730 = [_][]const u32{
     &.{ 0x00000002, 0x0000A0B8, 0x0002042C, 0x00000001, 0x00122808, 0x00404A00 }, // 1
     &.{ 0x00000002, 0xC0000170, 0x0004A000, 0x75000002, 0x00044835, 0x30001E00 }, // 2
     &.{ 0x00000003, 0x00000170, 0x0140A000, 0x57001405, 0x01004835, 0x30300100 }, // 3
@@ -652,7 +652,7 @@ pub const Pre1730 = struct {
 
 /// 1722 (kits 580 to 583): the group loop, a run of words, as 1719.  From 00000017 a600c1e0 .. on the generic
 /// does not run.
-const words1722 = [_][]const u32{
+pub const words1722 = [_][]const u32{
     &.{ 0x00000002, 0x00000310, 0x00040000, 0x10080000, 0x00000808, 0xC1040800 }, // 1
     &.{ 0x00000017, 0x760001A0, 0x400686AB }, // 2
     &.{ 0x00000017, 0x760701A0, 0x41FE2C1D }, // 3

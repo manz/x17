@@ -285,7 +285,32 @@ fn aac1613(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
 
 /// 1614 (kits 469, 471): the s / A writes of ac8491f7 0002a005 .. to 9e000019 b00487a3 ..'s words that x17's
 /// generic decodes, applied after it (its other writes kept).  Values from the state before the bundle.
-pub const Patch1614 = struct { s: u5 = 0, sv: u32 = 0, s2: u5 = 0, s2v: u32 = 0, s3: u5 = 0, s3v: u32 = 0, a: u5 = 0, av: u32 = 0, e: u5 = 0, ev: u32 = 0, e2: u5 = 0, e2v: u32 = 0, p: u5 = 0, pv: u8 = 0 };
+pub const Patch1614 = struct {
+    s: u5 = 0,
+    sv: u32 = 0,
+    s2: u5 = 0,
+    s2v: u32 = 0,
+    s3: u5 = 0,
+    s3v: u32 = 0,
+    a: u5 = 0,
+    av: u32 = 0,
+    e: u5 = 0,
+    ev: u32 = 0,
+    e2: u5 = 0,
+    e2v: u32 = 0,
+    p: u5 = 0,
+    pv: u8 = 0,
+
+    pub fn apply(pt: Patch1614, state: *State) void {
+        if (pt.s != 0) state.s[pt.s] = pt.sv;
+        if (pt.s2 != 0) state.s[pt.s2] = pt.s2v;
+        if (pt.s3 != 0) state.s[pt.s3] = pt.s3v;
+        if (pt.a != 0) state.setA(pt.a, pt.av);
+        if (pt.e != 0) state.e[pt.e] = pt.ev;
+        if (pt.e2 != 0) state.e[pt.e2] = pt.e2v;
+        if (pt.p != 0) state.p[pt.p] = pt.pv;
+    }
+};
 
 pub fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!?Patch1614 {
     const s = &state.s;

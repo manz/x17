@@ -63,7 +63,16 @@ test {
     _ = @import("emu/num.zig");
     _ = @import("emu/run.zig");
     _ = @import("emu/scalar.zig");
+    _ = @import("emu/rules.zig");
+    _ = @import("emu/rules_block.zig");
+    _ = @import("emu/rules_words.zig");
+    _ = @import("emu/rules_band.zig");
+    _ = @import("emu/rules_beside.zig");
     _ = @import("emu/slots.zig");
+    _ = @import("emu/slots_head.zig");
+    _ = @import("emu/slots_x00.zig");
+    _ = @import("emu/slots_x10.zig");
+    _ = @import("emu/slots_x16.zig");
     _ = @import("emu/state.zig");
     _ = @import("emu/stream.zig");
     _ = @import("emu/transform.zig");
