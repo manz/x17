@@ -10355,6 +10355,43 @@ test "AAC 0x676 stores s1, 0x73F compares with 12 (1723, 1724)" {
     }
 }
 
+test "the alu's variable-length decode takes any s for its symbol and its table (1828)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    for ([_]u32{ 0x005014, 0x016000, 0x000004, 0x00800C, 0x010000 }, 0x400..) |w, a| try state.putX(gpa, @intCast(a), w);
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &@as([30]u8, @splat(0b100_0_101_0)));
+    for (1..16) |d| for (1..16) |t| {
+        state.stream_bit = 0;
+        state.s[t] = 0x400;
+        const word: u32 = @intCast(0x40980445 | d << 15 | t << 11);
+        try emu.executeBundle(gpa, &state, &.{word});
+        try testing.expectEqual(@as(u32, 1), state.s[d]);
+        try testing.expectEqual(@as(usize, 3), state.stream_bit);
+    };
+    for ([_]u32{ 0x40990445, 0x40983C45 }) |word| {
+        try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{word}));
+    }
+}
+
+test "a variable-length code's entries count from the high half of the table (1828)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    // A three-bit root whose node starts on a high half (kit 622): 111 is 0x46, 110 is 0x45.
+    for ([_]u32{ 0x00B000, 0x40 << 2, 0x41 << 14 | 0x42 << 2, 0x43 << 14 | 0x44 << 2, 0x45 << 14 | 0x46 << 2 }, 0x3FD..) |w, a| {
+        try state.putX(gpa, @intCast(a), w);
+    }
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &.{ 0b111_110_00, 0b1_0000000 });
+    state.s[5] = 0x3FD;
+    for ([_]u32{ 0x46, 0x45, 0x40 }) |want| {
+        try emu.executeBundle(gpa, &state, &.{0x409A2C45});
+        try testing.expectEqual(want, state.s[4]);
+    }
+}
+
 test "a variable-length code walks its table in X (1727)" {
     const gpa = testing.allocator;
     var state = emu.State{};
