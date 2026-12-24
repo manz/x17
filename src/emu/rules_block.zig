@@ -133,8 +133,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         state.r[10] = v;
         return true;
     }
-    // 1704 (kit 565): 00000016 c5040001 4000e0c0 writes A2 beside R7 <- A2 - R3.
-    if (wordsEq(bundle, &.{ 0x00000016, 0xC5040001, 0x4000E0C0 })) late.put(.a2_1704, (state.readA(2) -% state.r[3]) & 0xFFFF);
     // 1705 (kits 565, 567): 00000002 00000110 .. also writes e2 <- e2 + 1 and A5 <- A5 + A7 - R6.
     if (wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x00C00000, 0x106814A7, 0x00000810, 0x05800800 })) late.put(.w0000000200000110, .{
         .e2 = (state.e[2] +% 1) & 0xFFFF,
