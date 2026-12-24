@@ -53,12 +53,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         state.r[8] = state.readA(2) & 0xFFFF;
         return true;
     }
-    // 1826 (kit 620): 50860004 1fc8052b ..'s e6 <- R10 + 0x10C0, the group lengths' cells; no jump, p all 0
-    // or all 1, and nothing else in the 69 slots.
-    if (wordsEq(bundle, &.{ 0x50860004, 0x1FC8052B, 0x10000000, 0, 0, 0x01000000 })) {
-        state.e[6] = (state.r[10] +% 0x10C0) & 0xFFFF;
-        return true;
-    }
     // 1821: 00000019 0002a370 42000082 d4000900 is 00000019 0002a370 ..'s word but for w2[30:29], and arms
     // the halt deadline (kit 619's rows stop at their third store).  INFERRED: the same slots.
     if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 })) {

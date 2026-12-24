@@ -1001,10 +1001,15 @@ test "the group lengths, 50a6a004 0002a503 .. to 50860004 1fc8052b .. (facts 182
     state.r[10] = 2;
     try executeBundle(gpa, &state, &.{ 0x50A6A004, 0x0002A503, 0x000000C2, 0x00500000, 0x00000000, 0x41000000 });
     try testing.expectEqual(@as(u32, 0x14D6), state.e[6]);
-    state.r[10] = 2;
-    try executeBundle(gpa, &state, &.{ 0x50860004, 0x1FC8052B, 0x10000000, 0, 0, 0x01000000 });
-    try testing.expectEqual(@as(u32, 0x10C2), state.e[6]);
-    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    // Kit 620: with every p clear it never comes back, with every p set it runs on (0x04's control 2, 1856).
+    for ([_]u8{ 1, 0 }) |p| {
+        state.p[5] = p;
+        state.r[10] = 2;
+        try executeBundle(gpa, &state, &.{ 0x50860004, 0x1FC8052B, 0x10000000, 0, 0, 0x01000000 });
+        try testing.expectEqual(@as(u32, 0x10C2), state.e[6]);
+        try testing.expectEqual(@as(?i32, if (p == 1) null else -14), state.pending_jmp_offset);
+    }
+    state.pending_jmp_offset = null;
     for ([_][3]u32{ .{ 8, 3, 5 }, .{ 0x1060, 0x3008, 0xFFE058 } }) |c| {
         state.e[6] = c[0];
         state.r[8] = c[1];
