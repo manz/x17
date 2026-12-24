@@ -129,7 +129,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
     // sx11(S2[24:14]) = q + 0x13 on p1 alone.
     if (wordsEq(bundle, &.{ 0x00000017, 0x320601A0, 0x4004DF40 })) {
         const v = (state.e[13] +% 1) & 0xFFFF;
-        if (state.p[1] != 0) state.pending_jmp_offset = 0x13;
         state.e[6] = v;
         state.r[10] = v;
         return true;

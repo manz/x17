@@ -65,11 +65,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         try executeSlots(gpa, state, &.{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 });
         return true;
     }
-    // 1816 (kit 617, p1 to p8 one at a time, a sled after it): 00000817 30004008 .. jumps q + 7 with p1 clear
-    // (the window joins the group before it), over 00040450 40174000's store of a new group's first window.
-    if (state.p[1] == 0 and wordsEq(bundle, &.{ 0x00000817, 0x30004008, 0x4001C400 })) {
-        state.pending_jmp_offset = 7;
-    }
     return false;
 }
 
@@ -320,7 +315,6 @@ pub fn transformWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32
     }
     if (wordsEq(bundle, &.{ 0x10808017, 0x20000000, 0x417E4611 })) {
         // 1845 (kit 634): A1 steps whether it jumps or not.
-        if (state.p[9] != 0) state.pending_jmp_offset = -0x207;
         state.setA(1, (state.readA(1) +% state.r[8]) & 0xFFFF);
         return true;
     }
@@ -328,10 +322,7 @@ pub fn transformWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32
     // <- e3 + R4, nothing else.  1497 (mk338, mk339): taken it jumps to q - 0x21B (relative), writing nothing
     // kit 337 read.
     if (wordsEq(bundle, &.{ 0x00000017, 0x96330060, 0x41794408 })) {
-        if (state.p[4] == 0) {
-            state.pending_jmp_offset = -0x21B;
-            return true;
-        }
+        if (state.p[4] == 0) return true;
         const v = (state.e[3] +% state.r[4]) & 0xFFFFFF;
         state.e[3] = v & 0xFFFF;
         state.s[3] = v;

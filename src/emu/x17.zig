@@ -112,16 +112,12 @@ fn x17Words(state: *State, bundle: []const u32) RunError!bool {
     // 1762 (kit 588): 08406012 a0000001 and 40820017 40000000 .., the group loop of a radix-2 stage: on p2 clear (p all 0 against
     // all 1; kit 603: each p alone, only p2 falls through) a jump after two delay bundles to q +
     // sx11(w2[24:14]) (-0x3B: 01200019 0a028001 .. / 81400019 0a028001 .., 1496's field), and A<h[31:28]> += R<w2[4:1]> (A6
-    // += R3 / A4 += R5) either way. 1049 / 1050 read the kit frames' jump out of the kit as a host wait.
+    // += R3 / A4 += R5) either way. The jump is 1873's. 1049 / 1050 read the kit frames' jump out of the kit as a host wait.
     if (bundle[1] == 0x40000000 and (bundle[0] == 0x60830017 and bundle[2] == 0x41F14406 or
         bundle[0] == 0x40820017 and bundle[2] == 0x41F1440A))
     {
         const k: u5 = @intCast(bundle[0] >> 28);
         state.setA(k, (state.readA(k) +% state.r[(bundle[2] >> 1) & 0xF]) & 0xFFFF);
-        if (state.p[2] == 0) {
-            const f: u32 = (bundle[2] >> 14) & 0x7FF;
-            state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
-        }
         return true;
     }
     // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1, p2 <- (new e5 > 0,
