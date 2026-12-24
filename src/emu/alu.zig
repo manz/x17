@@ -277,6 +277,8 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     if (code == 0x28 or code == 0x29) return aluMove(h, code, m, s_mod, b24);
     // 870: code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b.
     if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, b24);
+    // 1443: code 0x2A likewise signed (its loop leaves the least of a run; INFERRED for a single one).
+    if (code == 0x2A and m == 1 and s_mod == 0) return @as(u32, @bitCast(@min(a_s, b_s))) & M24;
     // clr with modifiers: 0x22 writes 0 for every m and # (775), 0x20 too (877: m 0, # 7, and
     // flips of m, # and b); the other clr codes are OPEN.
     if (op == .clr) return if (code == 0x22 or code == 0x20) 0 else null;

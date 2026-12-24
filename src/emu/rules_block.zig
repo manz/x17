@@ -104,9 +104,6 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     // 1691 (kit 560): 00000002 00000048 00006000 04900000 00007019 c0020800 also writes e2 <- e9 - 1, p3 <-
     // (that > 0, signed 16) and e9 <- 0, and its s3 is 0 (x17's X word read 0xE00000 there).  Only that word.
     if (wordsEq(bundle, &.{ 0x00000002, 0x00000048, 0x00006000, 0x04900000, 0x00007019, 0xC0020800 })) late.put(.e9_1691, (state.e[9] -% 1) & 0xFFFF);
-    // 1693 (kit 560): 00000003 00400000 1d800000 10082800 278e0000 00a0c100 also writes A10 <- R2 + 0x13C7
-    // (w4[31:17]; 0x3002 gave 0x43C9), R2 read before the word.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00400000, 0x1D800000, 0x10082800, 0x278E0000, 0x00A0C100 })) late.put(.a10_1693, (state.r[2] +% 0x13C7) & 0xFFFF);
     return false;
 }
 
@@ -268,8 +265,8 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     }
     // 1730: a run of words.
     if (Pre1730.read(state, bundle)) |pre| switch (pre.k) {
-        15, 19, 33, 49, 50 => {
-            if (pre.k == 50 and state.p[1] != 0) return RunError.UnknownForm;
+        15, 19, 23, 24, 33 => {
+            if (pre.k == 24 and state.p[1] != 0) return RunError.UnknownForm;
             pre.apply(state);
             return true;
         },

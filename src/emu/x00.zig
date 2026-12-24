@@ -7,6 +7,7 @@ const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10IEval = agu_zig.agu10IEval;
 const agu10qEval = agu_zig.agu10qEval;
+const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
 
 const alu_zig = @import("alu.zig");
@@ -76,7 +77,7 @@ const X00Units = struct {
 ///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21)
 ///   p<w2[17:14]> <- by w5[31:30]: 0 set with ALU code 0 (kit 646) or w2[9:6] = 0 (9 clears
 ///   beside code 0x0E, 1427; the rest OPEN, no write), 1 the
-///   count > 0 (signed), 2 D = 0, 3 three != 0
+///   count > 0 (signed), 2 D = 0, 3 three's compare (aguFlag)
 const X00Beside = struct {
     e: u32 = 0,
     count: u32 = 0,
@@ -108,7 +109,7 @@ const X00Beside = struct {
                 },
                 1 => sx16(try units.count) > 0,
                 2 => (try dValue(state, bundle)) == 0,
-                else => units.three != 0,
+                else => aguFlag(fn_a, state.readA((bundle[3] >> 5) & 0x1F), state.r[(w4 >> 24) & 0xF], units.three),
             },
         };
         if ((bundle[1] >> 3) & 0xF != 0) r.e = if ((w4 >> 20) & 1 == 1) d else try units.ten;

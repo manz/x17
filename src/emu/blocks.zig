@@ -241,7 +241,7 @@ pub const Pre1715 = struct {
 /// 1719 (kits 578, 581): a run of words: what they write beside, or in place of, the generic. From 18002017
 /// a0020592 .. on the generic does not run.
 pub const words1719 = [_][]const u32{
-    &.{ 0x00000003, 0x0002A068, 0x074160E4, 0x00000007, 0x0000C000, 0x40000110 }, // 1
+    &.{ 0x20000019, 0x3FA40088, 0x00050000, 0xE0000001 }, // 1
     &.{ 0x00000019, 0x0002A3B8, 0x330000E2, 0xC4002200 }, // 2
     &.{ 0x0000C002, 0x0002A030, 0x00000024, 0x30180000, 0x00000808, 0x40000800 }, // 3
     &.{ 0x00040EF0, 0x40174000 }, // 4
@@ -260,7 +260,6 @@ pub const words1719 = [_][]const u32{
     &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 17
     &.{ 0x05840017, 0x10390080, 0x40000006 }, // 18
     &.{ 0x18002017, 0xA0020592, 0x6025B800 }, // 19
-    &.{ 0x20000019, 0x3FA40088, 0x00050000, 0xE0000001 }, // 20
 };
 
 pub const Pre1719 = struct {
@@ -280,7 +279,7 @@ pub const Pre1719 = struct {
     }
 
     pub fn alone(pre: Pre1719) bool {
-        return pre.k >= 17;
+        return pre.k == 1 or pre.k >= 17;
     }
 
     fn signed(v: u32) u32 {
@@ -313,10 +312,6 @@ pub const Pre1719 = struct {
                 state.e[7] = (pre.r[5] -% 0x10) & 0xFFFF;
                 state.p[11] = @intFromBool(pre.a7 == 0);
             },
-            1 => {
-                state.e[13] = (pre.s[2] *% pre.s[7]) & 0xFFFF;
-                state.p[11] = @intFromBool(sx16(pre.a7) <= 0);
-            },
             14 => {
                 state.e[6] = pre.e[6];
                 state.e[7] = (pre.r[5] +% 0x12FA) & 0xFFFF;
@@ -347,7 +342,7 @@ pub const Pre1719 = struct {
                 state.e[9] = pre.e[4];
                 state.setA(8, pre.r[3] & 0xFFFF);
             },
-            20 => {
+            1 => {
                 state.r[5] = pre.r[4] & 0xFFFF;
                 if (state.p[1] != 0) state.pending_jmp_offset = 0xFE9;
             },
@@ -366,7 +361,7 @@ pub const Pre1719 = struct {
 pub const words1730 = [_][]const u32{
     &.{ 0x00000002, 0x0000A0B8, 0x0002042C, 0x00000001, 0x00122808, 0x00404A00 }, // 1
     &.{ 0x00000002, 0xC0000170, 0x0004A000, 0x75000002, 0x00044835, 0x30001E00 }, // 2
-    &.{ 0x00000003, 0x00000170, 0x0140A000, 0x57001405, 0x01004835, 0x30300100 }, // 3
+    &.{ 0x98A54E13, 0x23AC7B02 }, // 3
     &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 4
     &.{ 0x00000018, 0x21040000, 0x00000066, 0x4031AA80 }, // 5
     &.{ 0x00000162, 0x0000A0B8, 0x0002444C, 0x00000001, 0x04122808, 0x00404A9C }, // 6
@@ -383,11 +378,11 @@ pub const words1730 = [_][]const u32{
     &.{ 0xCC82A9D5, 0xA1600180 }, // 17
     &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 18
     &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 19
-    &.{ 0x090001C3, 0x1E040028, 0x18040000, 0x00200000, 0x00000000, 0x80004030 }, // 20
+    &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 }, // 20
     &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 21
     &.{ 0x0C02FB4F, 0xA00C0210 }, // 22
-    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E420000, 0x00000100 }, // 23
-    &.{ 0x0D118063, 0x00000000, 0x01400000, 0x00001405, 0x2E4A0000, 0x00000100 }, // 24
+    &.{ 0x9C00100E, 0x30060301 }, // 23
+    &.{ 0xA1538019, 0x37C4050D, 0x00000000, 0xE0000001 }, // 24
     &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 25
     &.{ 0x14000017, 0x01842205, 0xC0200000 }, // 26
     &.{ 0x14A29412, 0xA5906001 }, // 27
@@ -410,10 +405,6 @@ pub const words1730 = [_][]const u32{
     &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 44
     &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 45
     &.{ 0x98421813, 0x2BE0AF02 }, // 46
-    &.{ 0x98A54E13, 0x23AC7B02 }, // 47
-    &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 }, // 48
-    &.{ 0x9C00100E, 0x30060301 }, // 49
-    &.{ 0xA1538019, 0x37C4050D, 0x00000000, 0xE0000001 }, // 50
 };
 
 pub const Pre1730 = struct {
@@ -451,7 +442,7 @@ pub const Pre1730 = struct {
                 state.p[2] = 0;
             },
             12 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
-            47 => state.setA(5, pre.a[6]),
+            3 => state.setA(5, pre.a[6]),
             43 => {
                 state.s[1] = pre.x[2];
                 state.e[7] = pre.y7;
@@ -474,7 +465,7 @@ pub const Pre1730 = struct {
                 state.e[7] = pre.r[1] & 0xFFFF;
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
-            48 => {
+            20 => {
                 // 1741: the coefficient's exponent plus its band's.  In the kits' seeds that sum is
                 // also 2 * s2.
                 state.s[1] = (pre.s1 +% pre.s3) & M24;
@@ -485,10 +476,6 @@ pub const Pre1730 = struct {
                 state.e[14] = pre.s1 & 0xFFFF;
             },
             // Kit 587.  The table at X:0x1725 is indexed by A5.
-            24 => {
-                state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
-                state.setA(5, (pre.a[5] +% 0x1725) & 0xFFFF);
-            },
             36 => {
                 state.s[5] = (0 -% pre.s3) & M24;
                 state.s[6] = pre.x5;
@@ -548,7 +535,7 @@ pub const Pre1730 = struct {
             // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
             38 => state.s[5] = 0,
             37 => state.s[5] = 0,
-            49 => {
+            23 => {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
@@ -558,10 +545,6 @@ pub const Pre1730 = struct {
             },
             31 => state.setA(5, pre.s3 & 3), // 1743: the quarter step, 00827937 40060000 ..'s index
             // Kit 593: as 0d118063 00000000 .. and 4f0281d5 a1600301, with 00827937 40060000 .. and s3 + 1.
-            23 => {
-                state.s[3] = @as(u32, @bitCast(sx24(pre.s3) >> 2)) & M24;
-                state.setA(5, (pre.a[5] +% 0x1721) & 0xFFFF);
-            },
             35 => {
                 state.s[5] = (pre.s3 +% 1) & M24;
                 state.s[6] = pre.x5;
@@ -576,12 +559,6 @@ pub const Pre1730 = struct {
                 state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
             },
             39 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
-            3 => {
-                state.e[10] = (pre.e[14] -% 1) & 0xFFFF;
-                state.e[14] = (pre.e[10] +% 1) & 0xFFFF;
-                state.setA(5, (pre.a[5] +% 0x80) & 0xFFFF);
-                state.p[5] = @intFromBool(sx16(state.e[10]) > 0);
-            },
             2 => {
                 state.e[10] = (pre.e[10] -% 1) & 0xFFFF;
                 state.e[14] = (pre.e[14] +% 1) & 0xFFFF;
@@ -590,11 +567,7 @@ pub const Pre1730 = struct {
             // Kit 593.
             4 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
             // Kits 588, 593, 594.  a1538019 37c4050d .. jumps on p1, past the ladder: refused.
-            50 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
-            20 => {
-                state.r[4] = pre.s2 & 0xFFFF;
-                state.setA(2, pre.s2 & 0xFFFF);
-            },
+            24 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
             // Kits 593, 595.
             25 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
             // 1743 (kits 593 .. 596).
@@ -723,8 +696,8 @@ pub const Pre1722 = struct {
     }
 };
 
-/// 1589's words: 1 = 00000003 00000080 .., 2 = 00000003 00000100 .., 3 = 017469c0 00000008 .., 4 = 017519c0
-/// 00000088 ..; 1590's: 5 = 9c600018 00001007 .., 6 = 50144830 4416022c, 7 = 50344890 4016022c; 0 = none.
+/// 1589's words: 1 = 017469c0 00000008 .., 2 = 017519c0 00000088 ..; 1590's: 3 = 9c600018 00001007 .., 4 =
+/// 50144830 4416022c, 5 = 50344890 4016022c; 0 = none.
 pub fn routine444(bundle: []const u32) u8 {
     inline for (routine444_words, 1..) |w, i| if (wordsEq(bundle, w)) return @intCast(i);
     return 0;
@@ -732,8 +705,6 @@ pub fn routine444(bundle: []const u32) u8 {
 
 pub const routine444_words = [_][]const u32{
     // 1590 (kits 444, 445): 1589's words and its own, each whole.
-    &.{ 0x00000003, 0x00000080, 0x07806000, 0x00000001, 0x0008D078, 0x20D00100 },
-    &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 },
     &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 },
     &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 },
     &.{ 0x9C600018, 0x00001007, 0x40004000, 0xC6008001 },

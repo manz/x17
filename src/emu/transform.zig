@@ -126,10 +126,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         const m = mul1748(s[2], s[7]);
         s[6] = (state.getX(state.readA(9)) orelse 0) & M24;
         put1748(state, 1, 5, m);
-    } else if (wordsEq(bundle, &.{ 0x00000003, 0xA000F000, 0x014008F0, 0x00001405, 0x00040000, 0x00000900 })) {
-        // 00000003 a000f000 .. (1758, kit 598): s4 <- 2 * s7 * s8 - s5:s4, A5 += 2.
-        s[4] = hi1748(mul1748(s[7], s[8]) - pair1748(state, 5, 4));
-        state.setA(5, (state.readA(5) +% 2) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x10000013, 0xA809A131 })) {
         // 10000013 a809a131: s4:s2 <- 2 * s2 * s6, X:[A4] <- the old s4 (1755, kits 600, 602), the round before's 1c400018 52373502 ...
         try state.putX(gpa, state.readA(4), s[4] & M24);
@@ -408,10 +404,6 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
         const w: u64 = @bitCast(sat48(mul1748(s[4], s[11])));
         return .{ .s = 9, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .s3 = 7, .s3v = loadX(state, 7) };
     }
-    if (wordsEq(bundle, &.{ 0x80000003, 0x2000F002, 0x0156122B, 0x00000008, 0x00002830, 0x00040C02 })) {
-        // 80000003 2000f002 ..'s s9 <- 2 * s1 * s5 - s9:s6, s6 <- X:[A10].
-        return .{ .s = 9, .sv = hi1748(mul1748(s[1], s[5]) - pair1748(state, 9, 6)), .s2 = 6, .s2v = loadX(state, 10) };
-    }
     if (wordsEq(bundle, &.{ 0x00000082, 0x40002000, 0x000C196B, 0x00000006, 0x9E4C0580, 0x0000064A })) {
         // 00000082 40002000 ..'s s10 <- (s7 - s9) / 4, s12:s11 <- 2 * s5 * s11.
         const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
@@ -425,10 +417,6 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 1801: 14b20970 84004000, s4 <- s5 - s1, sets p2 when no scaling is due (s4 <= 0), so 49e000ab skips
         // the count in R7 (silicon's R7 at packet 4's 850198f7 00002006 .. is -2, one scaled pass; INFERRED).
         return .{ .p = 2, .pv = @intFromBool(sx24(s[5]) - sx24(s[1]) <= 0) };
-    }
-    if (wordsEq(bundle, &.{ 0xC0000003, 0x4000F002, 0x014E1429, 0x00000008, 0x00002830, 0x00040C02 })) {
-        // 1752: c0000003 4000f002 ..'s s10 <- 2 * s1 * s4 - s10:s6, s6 <- X:[A11].
-        return .{ .s = 10, .sv = hi1748(mul1748(s[1], s[4]) - pair1748(state, 10, 6)), .s2 = 6, .s2v = loadX(state, 11) };
     }
     if (wordsEq(bundle, &.{ 0x000001E2, 0x20002000, 0x00081969, 0x00000004, 0x5E880580, 0x00000642 })) {
         // 1752: 000001e2 20002000 ..'s s9 <- s7 - s10 (1750), s12:s11 <- 2 * s4 * s11.
@@ -448,10 +436,6 @@ fn overlapWords(state: *State, bundle: []const u32) ?Patch1614 {
     if (wordsEq(bundle, &.{ 0x040091D5, 0xA0098800 }) or wordsEq(bundle, &.{ 0x048091D5, 0xA0098800 })) {
         // 1810 (kit 615): 040091d5 a0098800, 040091d5 a0098800 and 1B8F set the count, e3 <- e1 - 1.
         return .{ .e = 3, .ev = (state.e[1] -% 1) & 0xFFFF };
-    }
-    if (wordsEq(bundle, &.{ 0x040091C3, 0x00000000, 0x01400000, 0x80800C03, 0x03FE0001, 0x00100100 })) {
-        // 1808: 040091c3 00000000 ..'s A3 += w4[31:17]; 1810 (kit 615): e3 <- e1 - 1, the first loop's count.
-        return .{ .a = 3, .av = (state.readA(3) +% 0x1FF) & 0xFFFF, .e = 3, .ev = (state.e[1] -% 1) & 0xFFFF };
     }
     if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
         // 1629, 1840: not understood.  Alone, 22000019 00064214 ..'s p1 is 1838's A1 != 5 whatever p1 was (kit 615,
@@ -712,15 +696,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         s[2] = y8_1610(state, state.e[1]);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x070081C3, 0x00000128, 0x014C0000, 0x08001004, 0x04000000, 0x00100100 })) {
-        // 1460: s1 <- -s1, e5 <- e1 + 1, A4 <- A4 + 0x200, A6 <- A4.
-        const a4 = state.readA(4);
-        s[1] = neg1610(s[1]);
-        state.e[5] = (state.e[1] +% 1) & 0xFFFF;
-        state.setA(4, (a4 +% 0x200) & 0xFFFF);
-        state.setA(6, a4);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x9C01A038, 0x02570103, 0x00910330, 0xEA000000 })) {
         // 1475: s1 <- -s1, e3 -= 1, e5 += 1, A7 <- #head[20:5] (0xD01).
         s[1] = neg1610(s[1]);
@@ -749,18 +724,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         state.e[3] = 0x100;
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x00000003, 0x0000A118, 0x01400224, 0x89801C07, 0x00041810, 0x00300100 })) {
-        // 1495: s1 <- 2 * s1 * s2 rounded (1759, kit 601), s2 <- y8(e1), e3 <- e1 + 1, A7 += 2; 1628 (kit
-        // 487, ck89): also e1 <- old e3 - 1, the loop count of 40000003 00000000 .. (passes = old e3 - 1
-        // whatever e1 was).
-        s[1] = hi1748(mul1748(s[1], s[2]));
-        s[2] = y8_1610(state, state.e[1]);
-        const e1_1495 = state.e[1];
-        state.e[1] = (state.e[3] -% 1) & 0xFFFF;
-        state.e[3] = (e1_1495 +% 1) & 0xFFFF;
-        state.setA(7, (state.readA(7) +% 2) & 0xFFFF);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x00000002, 0x2000A118, 0x00080284, 0x18000004, 0x00081810, 0x00001E00 })) {
         // 00000002 2000a118 ..: s1 <- 2 * s2 * s4 rounded (1754, kit 598), s2 <- y8(e3), e3 += 1, A4 += 1, X:[A4] <-
         // the old s1 (1755, kit 600).
@@ -785,27 +748,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         state.end_long = true;
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x40000003, 0x1FC80001, 0xB54A0000, 0x00000005, 0x00042810, 0x0005C102 })) {
-        // 1619 (kits 475, 478): 40000003 1fc80001 .. writes s2 <- X:[A5], A5 -= 2 (fall-through rows) and, on
-        // p7 alone, jumps q + sx11(w1[28:18]) = -14 (00200019 12543003 ..), as 1607's word reads.
-        s[2] = (state.getX(state.readA(5)) orelse 0) & M24;
-        state.setA(5, (state.readA(5) -% 2) & 0xFFFF);
-        jump1619(state, bundle, 7);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000003, 0x3FE8A119, 0xB0080284, 0x18000004, 0x00001810, 0x003DC000 })) {
-        // 1619 (kits 475, 478): 00000003 3fe8a119 .. writes s1 <- 2 * s2 * s4 rounded (1754, kit 598), s2 <-
-        // y8(e3), e3 += 1, A4 += 1 and, on p7 alone, jumps q + sx11(w1[28:18]) = -6 (40000003 00000000 ..).
-        // The taken path's writes and the target are read off the fall-through rows and the word. 1755 (kit
-        // 600): X:[A4] <- the old s1.
-        try state.putX(gpa, state.readA(4), s[1] & M24);
-        s[1] = hi1748(mul1748(s[2], s[4]));
-        s[2] = y8_1610(state, state.e[3]);
-        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
-        incA1613(state, 4);
-        jump1619(state, bundle, 7);
-        return true;
-    }
     return false;
 }
 
@@ -815,15 +757,6 @@ fn overlap1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.m
     if (wordsEq(bundle, &.{ 0x00000019, 0xB1000220, 0x00002000, 0x21A10001 })) {
         // 1807 (kits 609, 615): 00000019 b1000220 ..'s p1 <- A2 > 1, whatever R2.
         state.p[1] = @intFromBool(state.readA(2) > 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x80000003, 0x00000308, 0x01480200, 0x10000401, 0x04000000, 0x00940140 })) {
-        // 1808 (ck173): 1B02 s1 <- X:[A2], e1 <- R2 + e2 (the window), A4 <- A1, A1 += 0x200.
-        const a1 = state.readA(1);
-        s[1] = (state.getX(state.readA(2)) orelse 0) & M24;
-        state.e[1] = (state.r[2] +% state.e[2]) & 0xFFFF;
-        state.setA(4, a1);
-        state.setA(1, (a1 +% 0x200) & 0xFFFF);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x00000002, 0x3E540000, 0x08000000, 0x00000000, 0x00020000, 0x00000600 })) {
@@ -863,11 +796,8 @@ const Adder1806 = struct { w: []const u32, y: u4 = 0, x: u4 = 0, a: u5, down: bo
 /// X:[A<a>], A<a> +/- 1, R<r> -= 1.
 const adder_words = [_]Adder1806{
     .{ .w = &.{ 0x00400016, 0x04043001, 0x40201000 }, .y = 2, .a = 2 },
-    .{ .w = &.{ 0x80000003, 0x1FF80280, 0xB0040400, 0x08100002, 0x00001808, 0x04B44040 }, .y = 1, .x = 2, .a = 2, .r = 2, .jumps = true },
     .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04881A00 }, .y = 2, .x = 1, .a = 3, .down = true, .r = 1, .from = 2 },
-    .{ .w = &.{ 0xC0000003, 0x1FF80280, 0xB0460400, 0x08080003, 0x00001808, 0x04744040 }, .y = 1, .x = 2, .a = 3, .down = true, .r = 1, .jumps = true },
     .{ .w = &.{ 0x80400016, 0x02043000, 0x40201000 }, .y = 2, .a = 1 },
-    .{ .w = &.{ 0x00000003, 0x1FF80281, 0xB0080400, 0x08080004, 0x00001808, 0x04744040 }, .y = 1, .x = 2, .a = 4, .r = 1, .jumps = true },
     .{ .w = &.{ 0x00000002, 0x00000280, 0x00460200, 0x08080003, 0x00061810, 0x04481A00 }, .y = 2, .x = 1, .a = 3, .down = true, .r = 1 },
 };
 

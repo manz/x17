@@ -38,9 +38,6 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-const x03_zig = @import("x03.zig");
-const walkOp = x03_zig.walkOp;
-
 const x19_zig = @import("x19.zig");
 const rCond = x19_zig.rCond;
 
@@ -772,6 +769,17 @@ fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.e[dest_e_b] = (src_val +% 1) & 0xFFFF;
     }
     if (dest_a != 0) state.setA(dest_a, a_val);
+}
+
+/// The e walk op (fact 902, 908): 010 copy, 011 +1, 110 negate, 16 bits; others refused.
+fn walkOp(op: u32, sv: u32) RunError!u32 {
+    const v: u32 = switch (op) {
+        2 => sv,
+        3 => sv +% 1,
+        6 => 0 -% sv,
+        else => return RunError.UnknownForm,
+    };
+    return v & 0xFFFF;
 }
 
 test "x17.e steps A<h[29:25]> from A<S1[29:25]> by S2[24:20] (1849, kit 636)" {

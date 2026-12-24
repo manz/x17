@@ -167,12 +167,6 @@ pub const State = struct {
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,
-    /// 1411: extra steps 00000003 00300120 .. leaves for 990281e3 a0000119 ..'s loop (1 entered with p9
-    /// clear, 2 with p9 set); 990281e3 a0000119 .. consumes it.
-    w990281e3_bump: u2 = 0,
-    /// 1411: 990281e3 a0000119 ..'s loop ran after 00000003 00300120 .. entered with p9 set; silicon only
-    /// completes when 1e000019 500d0603 ..'s bundle comes next, so any other bundle is refused.
-    w990281e3_needs_1e000019: bool = false,
     /// When set, called with each bundle whose alu sub saturated (1209; `x17 play --trace-sat`).
     on_sat: ?UnknownHook = null,
     /// Set by a saturating alu sub while on_sat is set; runFrom reports and clears it.

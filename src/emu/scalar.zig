@@ -6,6 +6,7 @@ const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
 
 const alu_zig = @import("alu.zig");
@@ -494,26 +495,7 @@ pub fn execRagu0c(state: *State, head: u32) RunError!void {
         return;
     }
     if (slot == 0) return;
-    const rs: i64 = sx16(r);
-    const as: i64 = sx16(x);
-    const t: bool = switch (fn_op) {
-        22 => rs > 0,
-        23 => rs >= 0,
-        24 => rs <= 0,
-        25 => rs < 0,
-        26 => rs != 0,
-        27 => rs == 0,
-        28 => rs < as,
-        29 => rs >= as,
-        30 => rs != as,
-        31 => rs == as,
-        // 1230: fn 16 tests the bit 1225's x >> 1 shifts out; fns 0-21 otherwise test
-        // agu_xr's result > 0 (signed 16).
-        16 => x & 1 == 0,
-        0...15, 17...21 => sx16(aguXrEval(fn_op, x, r)) > 0,
-        else => return RunError.UnknownForm,
-    };
-    state.p[slot] = @intFromBool(t);
+    state.p[slot] = @intFromBool(aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r)));
 }
 
 pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {

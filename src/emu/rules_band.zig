@@ -27,12 +27,6 @@ const State = state_zig.State;
 
 /// 1400 to 1403: a jump on p4 or p9 and the crossed e3 / e4 steps.
 pub fn crossedCounts(state: *State, bundle: []const u32) RunError!bool {
-    // 1400, 1681 (mk179, kit 557): x03 00000003 06000000 10000000 28200000 00000000 00224000 also jumps to q
-    // + 0x180 after two slots when p<w5[17:14]> = p9 is clear, as x03CondJump's rows do; no other p enters.
-    // Its load runs as before.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x06000000, 0x10000000, 0x28200000, 0x00000000, 0x00224000 })) {
-        if (state.p[9] == 0) state.pending_jmp_offset = 0x180;
-    }
     // 1401, 1682 (mk180, kit 557): 00e02ff8 48010004 41900001 00000200 writes s7 <- e5 and A8 <- 0x17F
     // (head[13:5]), every other s / e / R / A / p kept, and jumps to q + 0x32 after two slots when p4 is set;
     // no other p enters.
@@ -40,33 +34,6 @@ pub fn crossedCounts(state: *State, bundle: []const u32) RunError!bool {
         state.s[7] = state.e[5];
         state.setA(8, (bundle[0] >> 5) & 0x1FF);
         if (state.p[4] != 0) state.pending_jmp_offset = 0x32;
-        return true;
-    }
-    // 1402, 1679 (mk181, mk182, kits 553, 554): x03 00000003 00300120 78012000 9a000000 00004831 30324000
-    // writes s6 <- Y:[e3] sign-extended, e3 <- e4 - 1, e4 <- e3 + 1 (all read first) and p9 <- 1, no jump,
-    // whatever p5, p7, p11, p15 hold.  Entered with p9 set it only completes through 1e000019 500d0603 ..
-    // (1411).  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 })) {
-        const e3: u32 = state.e[3];
-        const e4: u32 = state.e[4];
-        state.w990281e3_bump = if (state.p[9] != 0) 2 else 1;
-        state.s[6] = sx16To24(state.getY(e3) orelse 0);
-        state.e[3] = (e4 -% 1) & 0xFFFF;
-        state.e[4] = (e3 +% 1) & 0xFFFF;
-        state.p[9] = @intFromBool(sx16(state.e[3]) > 0); // 1747
-        return true;
-    }
-    // 1403 (mk183): x03 190281e3 00180118 18012000 21800000 00004832 30324000, 1402's sibling: s5 <- s6, s6
-    // <- Y:[e4] sign-extended (1679, kit 554), e3 <- e4 + 1, e4 <- e3 - 1 (all read first), p9 <- 1, no jump,
-    // with p all clear, all set and the program's.  Only that word.
-    if (wordsEq(bundle, &.{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 })) {
-        const e3: u32 = state.e[3];
-        const e4: u32 = state.e[4];
-        state.s[5] = state.s[6];
-        state.s[6] = sx16To24(state.getY(e4) orelse 0);
-        state.e[3] = (e4 +% 1) & 0xFFFF;
-        state.e[4] = (e3 -% 1) & 0xFFFF;
-        state.p[9] = @intFromBool(sx16(state.e[4]) > 0); // 1747
         return true;
     }
     return false;
@@ -93,22 +60,6 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         if (state.p[2] != 0) state.pending_jmp_offset = -0x13;
         return true;
     }
-    // 1415 (mk198): x03 078001c3 00000050 01464000 56100001 00004006 80302410 writes R2 <- s1, e10 <- s1, A3
-    // <- A1 and p2 <- 1, no jump, with p all clear and the program's (either p6 / p7 order).  Only that word.
-    if (wordsEq(bundle, &.{ 0x078001C3, 0x00000050, 0x01464000, 0x56100001, 0x00004006, 0x80302410 })) {
-        const s1 = state.s[1];
-        // 1741: the exponent goes to Y:[e10] first.  INFERRED: silicon's Y holds one for each
-        // coefficient after packet 3, and this is the only word with both registers live.
-        try state.putY(gpa, state.e[10], state.s[2] & 0xFFFF);
-        // 1742: the table index is |s1|, as 000001c2 00000038 ..'s (kit 597).
-        state.r[2] = @abs(sx24(s1)) & 0xFFFF;
-        state.e[10] = state.r[2];
-        state.setA(3, state.readA(1));
-        // 1732 (kit 587): e12 counts down, p2 <- the new e12 > 0 signed.
-        state.e[12] = (state.e[12] -% 1) & 0xFFFF;
-        state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
-        return true;
-    }
     // 1408 (mk187): 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5] (0x2A70), e4 <- e4 - 1 and
     // p9 <- 1, with p all clear and the program's.  No ladder was run, so it is taken not to jump (the
     // program falls into 00000003 00300120 ..).  Only that word.
@@ -117,44 +68,6 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.e[3] = (bundle[0] >> 5) & 0xFFFF;
         state.e[4] = (state.e[4] -% 1) & 0xFFFF;
         state.p[9] = @intFromBool(sx16(state.e[4]) > 0); // 1747
-        return true;
-    }
-    // 1404 (mk184, mk185): x03 990281e3 a0000119 180d2000 1a000006 00004832 303e4000 runs steps of s5 <- s6,
-    // s6 <- Y:[e3], e3 += 1, e4 -= 1, A6 += 1 (old values read): one step then p9 <- 1 when p9 is clear;
-    // max(e4, 1) + 1 steps then p9 <- 0 when p9 is set (e4 0 gave 2, 2 gave 3, 0x1040 / 0x1234 gave e4 + 1).
-    // The Y words are sign-extended (1679, kit 554).  Measured with e4 >= 0: a negative e4 is refused.
-    if (wordsEq(bundle, &.{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 })) {
-        // 1411 (mk188, mk192, mk193): after 00000003 00300120 .. / 190281e3 00180118 .. the loop runs max(E,
-        // 1) steps, E the count 00000003 00300120 .. stepped, and one more if 00000003 00300120 .. saw p9
-        // set.
-        const bump = state.w990281e3_bump;
-        state.w990281e3_bump = 0;
-        if (bump == 2) state.w990281e3_needs_1e000019 = true;
-        const e4 = sx16(state.e[4]);
-        const n: u32 = if (bump != 0) @as(u32, @intCast(@max(e4 + 2, 1))) + bump - 1 else if (state.p[9] == 0) 1 else blk: {
-            if (e4 < 0) return RunError.UnknownForm;
-            break :blk @as(u32, @intCast(@max(e4, 1))) + 1;
-        };
-        var s5: u32 = state.s[5];
-        var s6: u32 = state.s[6];
-        var e3: u32 = state.e[3];
-        // 1742: each step stores X:[A6++] <- s5, 1e000019 500d0603 .. one more and 4036300a the last: the
-        // 1024 coefficients.  INFERRED (the kits show registers only): 84200019 08028838 .. and 1c200016
-        // 00e55000 .. read them there.
-        for (0..n) |i| {
-            try state.putX(gpa, (state.readA(6) +% @as(u32, @intCast(i))) & 0xFFFF, s5);
-            s5 = s6;
-            s6 = sx16To24(state.getY(e3) orelse 0);
-            e3 = (e3 +% 1) & 0xFFFF;
-        }
-        state.s[5] = s5;
-        state.s[6] = s6;
-        state.e[3] = e3;
-        state.e[4] = (state.e[4] -% n) & 0xFFFF;
-        state.setA(6, (state.readA(6) +% n) & 0xFFFF);
-        // 1747 (kit 591): 0c054e17 18069200 .., 00000003 00300120 .., 190281e3 00180118 .. and this step set
-        // p9 on the stepped count > 0.
-        state.p[9] = @intFromBool(sx16(state.e[4]) > 0);
         return true;
     }
     return false;
@@ -190,21 +103,6 @@ pub fn bandLimits(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.p[4] = @intFromBool(ne1 > 0);
         return true;
     }
-    // 1437 (mk224): x03 1c833543 00000140 18008000 c0800000 00004838 30310000 writes e1 <- e1 - 1, e8 <- e8 +
-    // 1 and p4 <- (new e1 > 0), and on the old p4 jumps to q + {w2[0], w1[31:18]} = q + 0 after two slots: a
-    // loop on itself (prog's p: e1 0x1010 -> 0xFFFF, e8 + 0x1011, its two slot markers 0x1011 each).  s6 / s7
-    // there are OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x1C833543, 0x00000140, 0x18008000, 0xC0800000, 0x00004838, 0x30310000 })) {
-        if (state.p[4] != 0) {
-            const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
-            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
-        }
-        state.e[1] = (state.e[1] -% 1) & 0xFFFF;
-        state.e[8] = (state.e[8] +% 1) & 0xFFFF;
-        const ne1: i16 = @bitCast(@as(u16, @intCast(state.e[1])));
-        state.p[4] = @intFromBool(ne1 > 0);
-        return true;
-    }
     // 1438 (mk212, mk219), 1442 (mk227): 40054e0f a25e0961 writes R1 <- 0x2A70 (frame and program alike) and
     // e12 <- e12 + 1 (0x123 -> 0x124; kit 219's 00000017 00028039 .. was that too). Only that word.
     if (wordsEq(bundle, &.{ 0x40054E0F, 0xA25E0961 })) {
@@ -232,40 +130,6 @@ pub fn bandWidth(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.e[7] = (e7 +% 1) & 0xFFFF;
         state.r[2] = (e7 +% 1) & 0xFFFF;
         state.s[1] = 0;
-        return true;
-    }
-    // 1449 (mk237 - mk239): a run of words, whole.  x03 00000003 00340108 78008000 14800000 00004834
-    // 30310000 jumps to 1c833543 00000140 .. on p4; 00000d40 001c0140 .. (its first slot) and 1c833543
-    // 00000140 .. (its second) jump there too, and 1c833543 00000140 .. loops on itself over d4054e10
-    // e01c63b0 (e1 <- #0x2A70) and 0xB23 (e3 <- Y[e1]; the kits' s11 was their own planting value, kit 240).
-    // Laid out as in the program the block ends after e9 + 1 rounds with e8 = e2 + e9 + 3 (e9 0x3FD: 0x2E70;
-    // 5: 0x2A78), e1 0x2A70, e3 Y[e2], A8 A12 and p4 0; it stores nothing (kit 238) and leaves s6 = the
-    // signed minimum of Y[e2 .. e8 - 1] (16-bit lines, 24-bit result: pow2 1, ramp 0x10, -1 .. -10: -8) and
-    // s7 = Y[e8 - 1]; silicon's program run gave s6 = s7 = e3 = 0x1F, e8 0x2E70 at 1c007ff6 10870606 ...  How
-    // the rounds count past d4054e10 e01c63b0's e1 write is OPEN, so the block is modelled by its end state;
-    // with p4 clear it never ended (refused).  00000003 00340108 .. alone (1431, 1432, kits 218 .. 222): e1
-    // <- e2 + 1, e8 <- e9 - 1, p4 <- (new e8 > 0), jump 13 on p4.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 })) {
-        if (state.p[4] == 0) return RunError.UnknownForm;
-        const base = state.e[2];
-        const end = (base +% state.e[9] +% 3) & 0xFFFF;
-        var min: i32 = std.math.maxInt(i32);
-        var a = base;
-        while (a != end) : (a = (a +% 1) & 0xFFFF) {
-            const v: i16 = @bitCast(@as(u16, @intCast(state.getY(a) orelse return RunError.UnknownForm)));
-            min = @min(min, v);
-        }
-        state.s[6] = @as(u32, @bitCast(min)) & 0xFFFFFF;
-        const last: i16 = @bitCast(@as(u16, @intCast(state.getY((end -% 1) & 0xFFFF) orelse return RunError.UnknownForm)));
-        state.s[7] = @as(u32, @bitCast(@as(i32, last))) & 0xFFFFFF;
-        state.e[3] = state.getY(base) orelse return RunError.UnknownForm;
-        state.e[1] = 0x2A70;
-        state.e[8] = end;
-        state.setA(8, state.readA(12));
-        state.r[12] = 1;
-        state.p[4] = 0;
-        state.pending_jmp_offset = 0xB24 - 0xB0E;
-        state.jump_no_slot = true;
         return true;
     }
     // 1471 (mk294 - mk299): 18c5daf7 c00e0000 8360040a writes e4 <- 0x2ED7 (its [20:5]; MARK 0x2ED0 gave
@@ -336,20 +200,6 @@ pub fn shiftWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         try state.putX(gpa, state.readA(12), state.s[6] & M24);
         state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[3]) + sx16(state.r[6]))))) & M24;
         state.setA(12, state.readA(8));
-        return true;
-    }
-    // 1457 (mk258 - mk260), 1746 (kit 597): 1d0330e3 00000018 b0008000 8a800000 00004002 00310010 writes e3
-    // <- Y[e1], s6 <- s7 >> s6 (arithmetic, rounded to nearest), e5 <- e5 - 1 and p4 <- (old e5 != 0).  With
-    // p4 set and e5 not 0 it jumps to itself after the next two bundles (1459, kit 268: they run e5 + 1
-    // times), so each round shifts its own line by its own exponent.  A shift below 0 passes s7 (1458, one
-    // reading).  Only that word.
-    if (wordsEq(bundle, &.{ 0x1D0330E3, 0x00000018, 0xB0008000, 0x8A800000, 0x00004002, 0x00310010 })) {
-        state.e[3] = state.getY(state.e[1]) orelse return RunError.UnknownForm;
-        state.s[6] = shiftRound(state.s[7], sx24(state.s[6]));
-        const more = state.e[5] != 0;
-        if (state.p[4] != 0 and more) state.pending_jmp_offset = 0;
-        state.p[4] = @intFromBool(more);
-        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
         return true;
     }
     // 1456 (mk258, the 00000122 00000108 .. fingerprint): 1c007ff6 10870606 4c000140 reads no p and writes s6
@@ -585,7 +435,7 @@ test "190281e3 00180118 ..: s5 <- s6, s6 <- 0, e3 <- e4 + 1, e4 <- e3 - 1, p9 (1
     try testing.expectEqual(@as(u32, 0x623), state.s[5]);
     try testing.expectEqual(@as(u32, 0xFF8456), state.s[6]);
     try testing.expectEqual(@as([16]u8, @splat(1)), state.p);
-    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    try testing.expectEqual(@as(?i32, 6), state.pending_jmp_offset); // on the p9 it found
 }
 
 test "990281e3 a0000119 .. shifts Y:[e3] through s6 / s5, looping on p9 (1404, mk185)" {
@@ -595,6 +445,7 @@ test "990281e3 a0000119 .. shifts Y:[e3] through s6 / s5, looping on p9 (1404, m
         .{ .p9 = 1, .e4 = 0, .s5 = 0x1110, .s6 = 0x1111, .e3 = 0x1012, .e4_out = 0xFFFE, .a6 = 0x262, .p9_out = 0 },
         .{ .p9 = 1, .e4 = 2, .s5 = 0x1111, .s6 = 0x1112, .e3 = 0x1013, .e4_out = 0xFFFF, .a6 = 0x263, .p9_out = 0 },
     };
+    const prog = w ++ [_]u32{ 0x40000005, 0x40000005, 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
     for (cases) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
@@ -605,7 +456,7 @@ test "990281e3 a0000119 .. shifts Y:[e3] through s6 / s5, looping on p9 (1404, m
         state.s[5] = 0x555;
         state.s[6] = 0x666;
         state.p[9] = c.p9;
-        try executeBundle(testing.allocator, &state, &w);
+        _ = try run_zig.runFrom(testing.allocator, &state, &prog, 0, 100);
         try testing.expectEqual(c.s5, state.s[5]);
         try testing.expectEqual(c.s6, state.s[6]);
         try testing.expectEqual(c.e3, state.e[3]);
@@ -875,7 +726,8 @@ test "1d0330e3 00000018 ..: s6 <- s7 >> s6 rounded, e3 <- Y[e1], a jump to itsel
         try executeBundle(testing.allocator, &state, &w1d0330e3);
         try testing.expectEqual(@as(u32, 0xFFFF), state.e[5]);
         try testing.expectEqual(@as(u8, 0), state.p[4]);
-        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+        // The jump is on the p4 the word found, so it is taken once more.
+        try testing.expectEqual(@as(?i32, 0), state.pending_jmp_offset);
     }
 }
 
@@ -927,25 +779,6 @@ test "00200014 b2e40f02: e7 + 1, R2 <- e7 + 1 (1430, 1444, mk220, mk231)" {
     try testing.expectEqual(@as(u32, 4), state.e[7]);
     try testing.expectEqual(@as(u32, 4), state.r[2]);
     try testing.expectEqual(@as(u32, 0), state.s[1]);
-}
-
-test "a run of words: a signed minimum over Y[e2 ..] (1449, mk237 - mk239)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    for (0..10) |i| try state.putY(testing.allocator, @intCast(0x2A70 + i), @intCast((0x10000 - (i + 1)) & 0xFFFF));
-    state.e[2] = 0x2A70;
-    state.e[9] = 5;
-    const w0000000300340108 = [_]u32{ 0x00000003, 0x00340108, 0x78008000, 0x14800000, 0x00004834, 0x30310000 };
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w0000000300340108));
-    state.p[4] = 1;
-    try executeBundle(testing.allocator, &state, &w0000000300340108);
-    try testing.expectEqual(@as(u32, 0x2A78), state.e[8]);
-    try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[6]);
-    try testing.expectEqual(@as(u32, 0xFFFFF8), state.s[7]);
-    try testing.expectEqual(@as(u32, 0xFFFF), state.e[3]);
-    try testing.expectEqual(@as(u32, 0x2A70), state.e[1]);
-    try testing.expectEqual(@as(u8, 0), state.p[4]);
-    try testing.expectEqual(@as(?i32, 0x16), state.pending_jmp_offset);
 }
 
 test "a run of words: the 14012808 fall-through (1424 - 1428, mk215, mk216)" {
@@ -1150,40 +983,6 @@ test "4c054e17 c037281e ..: A6 <- R3, e2 <- 0x2A70, e9 - 1, p4 (1407, mk186)" {
     try testing.expectEqual(@as(u32, 0x108F), state.e[9]);
     try testing.expectEqual(@as(u8, 1), state.p[4]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-}
-
-test "a run of words: the loop runs E + p9-at-0xA16 steps (1411, mk192, mk193)" {
-    const a16 = [_]u32{ 0x00000003, 0x00300120, 0x78012000, 0x9A000000, 0x00004831, 0x30324000 };
-    const w190281e3 = [_]u32{ 0x190281E3, 0x00180118, 0x18012000, 0x21800000, 0x00004832, 0x30324000 };
-    const a22 = [_]u32{ 0x990281E3, 0xA0000119, 0x180D2000, 0x1A000006, 0x00004832, 0x303E4000 };
-    const a28 = [_]u32{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 };
-    const cases = [_]struct { p9: u8, e: u32, e3: u32, a6: u32 }{
-        .{ .p9 = 0, .e = 0x20, .e3 = 0x2A92, .a6 = 0x4A1 },
-        .{ .p9 = 1, .e = 0x20, .e3 = 0x2A93, .a6 = 0x4A2 },
-        .{ .p9 = 1, .e = 5, .e3 = 0x2A78, .a6 = 0x487 },
-        .{ .p9 = 1, .e = 1, .e3 = 0x2A74, .a6 = 0x483 },
-    };
-    for (cases) |c| {
-        var state = State{};
-        defer state.deinit(testing.allocator);
-        for (0..0x40) |i| try state.putY(testing.allocator, 0x2A70 + @as(u32, @intCast(i)), 0x1100 + @as(u32, @intCast(i)));
-        state.e[3] = 0x2A70;
-        state.e[4] = c.e;
-        state.setA(6, 0x480);
-        state.p[9] = c.p9;
-        for ([_][]const u32{ &a16, &w190281e3, &a22, &a28 }) |b| try executeBundle(testing.allocator, &state, b);
-        try testing.expectEqual(c.e3, state.e[3]);
-        try testing.expectEqual(c.a6, state.readA(6));
-        try testing.expectEqual(c.e3 - 0x1971, state.s[6]);
-        try testing.expectEqual(@as(u8, 0), state.p[9]);
-    }
-    var dead = State{};
-    defer dead.deinit(testing.allocator);
-    dead.e[3] = 0x2A70;
-    dead.e[4] = 0x20;
-    dead.p[9] = 1;
-    for ([_][]const u32{ &a16, &w190281e3, &a22 }) |b| try executeBundle(testing.allocator, &dead, b);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &dead, &.{0x40000005}));
 }
 
 test "1e000019 500d0603 .. steps A6, 86000019 00061214 .. loads e4 <- R3 + 0x13C8 (1405, 1406)" {

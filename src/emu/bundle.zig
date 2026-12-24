@@ -203,13 +203,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     if (wordsEq(bundle, &.{ 0x1C029538, 0x00000002, 0x8500C0C0, 0x60000009 })) {
         state.p[3] = state.p[8] & state.p[10];
     }
-    // 1476 (mk309): 0d5001c3 00240040 18190000 00000000 00000000 80008030 writes e8 <- s3 and A12 <- s3 (s3's
-    // seed 0x323 in both, e8 0x2EBF or 0 before) beside p8 <- 1. That s3 is the source is inferred from the
-    // seed (no other register held 0x323).
-    if (wordsEq(bundle, &.{ 0x0D5001C3, 0x00240040, 0x18190000, 0, 0, 0x80008030 })) {
-        state.e[8] = state.s[3] & 0xFFFF;
-        state.setA(12, state.s[3] & 0xFFFF);
-    }
     // 1468 (mk280, mk281): 0007f800 36400000 .. writes R3 <- e1 (e1 0x77, e2 0x66: 0x77; the old R3 does not
     // enter) on top of A1 <- 0xFF.  With p9 set its frame never came back: refused.
     if (wordsEq(bundle, &.{ 0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000 })) {

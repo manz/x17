@@ -93,13 +93,6 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
         if (full) late.w000000020002a010 = wordsEq(bundle, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
     }
     if (full and try loopWords(gpa, state, bundle, late)) return;
-    // 1411 (mk192, mk193): after 00000003 00300120 .. entered with p9 set, 990281e3 a0000119 ..'s loop only
-    // completes on silicon when 1e000019 500d0603 ..'s bundle follows (990281e3 a0000119 .. then nops never
-    // reaches the readout).
-    if (state.w990281e3_needs_1e000019) {
-        state.w990281e3_needs_1e000019 = false;
-        if (!wordsEq(bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) return RunError.UnknownForm;
-    }
     // 1477 (every kit's out_a readout, kits 158 - 309): k << 28 | 01500017 40000000 400000c0
     // copies R6 <- A<head[31:28]> (A_k's seeds 0x200 + 0x10 k read back through s10 <- R6 for
     // k = 1 .. 15).  k = 0 is unmeasured.

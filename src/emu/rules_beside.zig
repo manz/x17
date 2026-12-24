@@ -124,10 +124,6 @@ fn riSum(state: *const State, bundle: []const u32) u32 {
 
 /// 1552 to 1587 and 1648: loads and counts of the band loops.
 pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
-    // mk66: 80000003 20000009 07402000 8a980008 0000c004 041c0100 also writes p1 <- 0, R3 <- e1 and
-    // e9 <- e5 - 1, reading the old values (two seed sets, p all 1 and all 0).  Its other slots run
-    // as x17 has them.  Only that word.
-    if (wordsEq(bundle, &.{ 0x80000003, 0x20000009, 0x07402000, 0x8A980008, 0x0000C004, 0x041C0100 })) late.put(.p1clr, .{ .e1 = state.e[1], .e5 = state.e[5] });
     // 1552 (kits 365, 401, 402, ck32): 0a000019 081c0068 xxxxxxxx 75600000 (w2 0x200, 0x100, 0x600 alike)
     // also loads e13 <- Y:[e10] (not R-indexed; 0x400 on the loop's first exit).  Which fields name e13 / e10
     // (w1[6:3], head[27:24]?) is OPEN; so is its p10 / p13 set (1 in kit 401 from loads of 0 and 0xCC3D, 0 in
@@ -155,13 +151,6 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
     // left A10 = 0, p7 = 0; "> 0" OPEN); x16 00021fd6 07000006 00010a00 writes A12 <- #h[20:5] = 0x10FE
     // beside its jump.  Only those words.
     if (wordsEq(bundle, &.{ 0x61966890, 0x46160000 })) late.put(.w46, state.s[5] & 0xFFFF);
-    // 1648 (kits 508, 509, ck110): 00000003 00000000 ..'s p7 is (A12 != 0), not the load's: p7 = 1 for every
-    // Y:[e1] (0 included) and 0 only with A12 zeroed; the route's 61966890 46160000 zeroes A12, so both
-    // passes fall through 00021fd6 07000006 ...  "!= 0" against "> 0" OPEN.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00000000, 0x8694E000, 0x0800000C, 0x0004C000, 0x00200120 })) late.put(.w4a, .{
-        .y = (state.getY(state.e[1]) orelse 0) & 0xFFFF,
-        .p7 = @intFromBool(state.readA(12) != 0),
-    });
     if (wordsEq(bundle, &.{ 0x00021FD6, 0x07000006, 0x00010A00 })) late.add(.w50);
     // 1587 (kits 437, 441): x02 000101c2 00000000 0000e000 00080000 00000808 c0000024 leaves p7 = 0 from p
     // all 0 and all 1 (x17's generic p write set it).  Only that word.
@@ -201,14 +190,6 @@ pub fn peakAndLoads(state: *State, bundle: []const u32, late: *Late(true)) void 
     // those words.
     if (wordsEq(bundle, &.{ 0x00800018, 0x32243005, 0x00000000, 0x4222B800 })) late.put(.s4_1606, y8_1610(state, state.e[1]));
     if (wordsEq(bundle, &.{ 0x10002019, 0xA4020800, 0x08003000, 0x44528000 })) late.put(.s1_1606, y8_1610(state, state.e[2]));
-    // 1609 (kit 467, ck62): x03 00000003 00002008 014e0a42 08202407 00040b40 30200130 also writes s5:s6 <- 2
-    // * s1 * s2 (1759, kit 601) and A9 <- A7 + 2 (A7 read first) and, beside its R4 / A7 / s8 loads, e1 <-
-    // Y:[e1] (ck62: e1 0x1E04 at the bundle, 0x80 = Y:[0x1E04] after).  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00002008, 0x014E0A42, 0x08202407, 0x00040B40, 0x30200130 })) late.put(.w00000003_1609, .{
-        .a9 = (state.readA(7) +% 2) & 0xFFFF,
-        .e1 = (state.getY(state.e[1]) orelse 0) & 0xFFFF,
-        .m = mul1748(state.s[1], state.s[2]),
-    });
 }
 
 /// 1612, 1614, 1626 and 1636: products and counts beside the slots.
@@ -229,22 +210,9 @@ pub fn productsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32
         .m = mul1748(state.s[3], state.s[7]),
         .e2 = (state.e[2] -% 1) & 0xFFFF,
     });
-    if (wordsEq(bundle, &.{ 0x00000003, 0xDF802119, 0x181C0E2E, 0x1800000E, 0x00000300, 0x001C4000 })) late.put(.w00000003_1612, .{
-        .m = mul1748(state.s[1], state.s[7]),
-        .e3 = (state.e[3] +% 1) & 0xFFFF,
-        .a14 = (state.readA(14) +% 1) & 0xFFFF,
-        .a4 = state.readA(4),
-    });
     if (wordsEq(bundle, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE60481D6 })) late.put(.w80600018_1612, y8_1610(state, state.e[3]));
     if (wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x008C0000, 0x10380005, 0x00102820, 0xC1004A00 })) late.put(.w0000000200000110_1612, (state.e[2] +% 1) & 0xFFFF);
     if (try patch1614(gpa, state, bundle)) |v| late.put(.p1614, v);
-    // 1626 (kit 475, 1622's counter rule): 40000003 00000000 ..'s e1 count writes p7 <- (new e1 > 0), signed
-    // 16-bit, as 00200019 12543003 ..'s e3 does; the generic left p7 at 1 past zero.  Only that word.
-    if (wordsEq(bundle, &.{ 0x40000003, 0x00000000, 0x0140E000, 0x80800401, 0x00046820, 0x00140102 })) late.add(.w40000003);
-    // 1636 (ck97): 00000003 00000002 ..'s e8 count likewise (the same x03 counter form, p<w2[16:13]> = p7);
-    // the generic left p7 set past zero and the 00000003 00000002 ....10000012 a0020575 loop ran away.
-    // INFERRED from 1626.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00000002, 0x0140E000, 0x04002008, 0x0004683C, 0x00140102 })) late.add(.w0000000300000002);
 }
 
 /// 1291 to 1313: stores, copies and shifts, each word whole.
@@ -279,15 +247,6 @@ pub fn copiesAndShifts(gpa: std.mem.Allocator, state: *State, bundle: []const u3
     if (wordsEq(bundle, &.{ 0x80000076, 0x13000004, 0x92000005 })) {
         state.s[9] = (state.s[9] << 8) & M24;
         state.e[9] = 3;
-        return true;
-    }
-    // 1291: 2d0001c3 000001c8 0640c000 50000000 0000c820 a1702810 writes s4 <- R5 + 1 and
-    // e9 <- s11 (16 bits), under two seed sets.  Only that word.
-    if (wordsEq(bundle, &.{ 0x2D0001C3, 0x000001C8, 0x0640C000, 0x50000000, 0x0000C820, 0xA1702810 })) {
-        const r5 = state.r[5];
-        const s11 = state.s[11];
-        state.s[4] = (r5 +% 1) & M24;
-        state.e[9] = s11 & 0xFFFF;
         return true;
     }
     // mk39: 000001d7 2003005b 70045a0a writes e6 <- s8 (16 bits) and nothing else, under two seed
@@ -374,13 +333,6 @@ pub fn besideForms(state: *State, bundle: []const u32, late: *Late(true)) void {
     // whatever s5 / s4 and p held.  The field naming p1 is OPEN.  Only those words.
     if (wordsEq(bundle, &.{ 0x4C000018, 0x00010500, 0x00004014, 0x61D53805 }) or
         wordsEq(bundle, &.{ 0x4C000018, 0x00010400, 0x00004010, 0x61D53805 })) late.add(.sets_p1);
-    // 1110, 1112: the 6-syllable word below also counts e5 down, sets p7 <- (new e5 > 0, signed
-    // 16), like 922's counter without the jump, and e2 <- R3 + 1 (old e2 and R4 not read).
-    // Only that word.
-    if (wordsEq(bundle, &.{ 0x80000003, 0x40000191, 0x0140E000, 0xCA801C07, 0x00045812, 0x00FC0100 })) late.put(.is_x03_s2, .{
-        .e5 = (state.e[5] -% 1) & 0xFFFF,
-        .e2 = (state.r[3] +% 1) & 0xFFFF,
-    });
 }
 
 test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
@@ -429,6 +381,7 @@ test "x03.agu sets p<w2[16:13]>, x18.min sets p1 (fact 1158)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.a[14] = 0x100;
+    state.e[8] = 0x1080;
     try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0x00000002, 0x0140E000, 0x0400180E, 0x00006838, 0x00140102 });
     try testing.expectEqual(@as(u8, 1), state.p[7]);
     try testing.expectEqual(@as(u32, 0x100), state.a[6]);

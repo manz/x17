@@ -5045,25 +5045,25 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x03ylane",
-        // mux 011: lane = D << 8, take [15:0] = D[7:0] << 8 = 0x6F00.
+        // mux 011: D << 8 at 24 bits (kit 648; the gate read 16).
         .pre = &.{.{ .bank = .e, .index = 3, .value = 0x490 }},
         .pre_mem = &.{.{ .kind = .y, .addr = 0x490, .value = 0x886F }},
         .src =
         \\x03.yrd s7, e3, #3, #0
         \\x17.halt
         ,
-        .post = &.{.{ .s_reg = .{ .index = 7, .value = 0x6F00 } }},
+        .post = &.{.{ .s_reg = .{ .index = 7, .value = 0x886F00 } }},
     },
     .{
         .name = "own-x03ylane4",
-        // mux 100: lane[16:1] = (0x886F << 7)[15:0] = 0x3780.
+        // mux 100: D << 7 likewise.
         .pre = &.{.{ .bank = .e, .index = 3, .value = 0x490 }},
         .pre_mem = &.{.{ .kind = .y, .addr = 0x490, .value = 0x886F }},
         .src =
         \\x03.yrd s7, e3, #4, #0
         \\x17.halt
         ,
-        .post = &.{.{ .s_reg = .{ .index = 7, .value = 0x3780 } }},
+        .post = &.{.{ .s_reg = .{ .index = 7, .value = 0x443780 } }},
     },
     .{
         .name = "own-x03rslot",
