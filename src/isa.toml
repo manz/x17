@@ -470,7 +470,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 0a000019 081c0068 .. (1552, kits 365, 401, 402): x19 0a000019 081c0068 (any w2) 75600000 also loads e13 <- Y:[e10]; word-scoped, fields OPEN; its p10 / p13 set OPEN (not the loaded word's sign).
 # x16 e -> R step (1553, kit 403): in 1548's pair plus (002001d6 08002040 a0e2a700: R5 <- e7 + 1), S1[27:24] picks the step (0 copy, 3 -1, 8 +1), S1[28] writes the e back; three words only.
 # x12 A set (1554, kit 365): A<2*S[2:0]> <- A<h[29:26]> + R<h[16:13]> (20408012 a0000004 A8 <- A8 + R4); h[29:26] = 0 is the plain set.
-# 00e268d6 02845006 .. (1555, kit 365): x16 00e268d6 02845006 e10aa400 also writes A12 <- #h[20:5] and e8 <- e8 + 1; word-scoped, fields OPEN.
 # 08856819 00004502 .. (1556, kit 404): x19 08856819 00004502 b801f103 89d20001 clears p7; word-scoped, condition OPEN.
 # 04000019 00058c00 .. (1557, kits 405-410): p6 <- (R2 >= 0x400, signed 16), not 1515's constant set; word-scoped, fields OPEN.
 # class-101 agu10r (1559, kit 411, mk382): y = R<h[28:25]>; fn 6 with S[20] = 0 post-modifies e<S[28:25]> += y and loads R<S[24:21]> <- #h[20:5]; fn 0 with no x / R dest steps e<S[8:5]> down and sets p<S[12:9]> <- (e > 0).
@@ -722,6 +721,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # yld10 (0x10 with S class 111; fact 123 pass 149): s<head[24:21]> <- by S[23:22], S[17:16]: 01/10 Y:[e<S[28:25]>] (e0 reads 0), 00/10 0, 11/10 0x700?, S[17:16] != 10 yd;
 # 844, 845: e<2*S[2:0] + head[31]> <- #head[20:5] beside the load (measured into e5 and e8).
 # x16 b16 (855): e<S1[23:20]> <- #head[20:5] (S2[20] = S2[17] = 1; either clear writes 0) and A<2*S1[3:0] + head[31]> <- #head[20:5] (840's A17 is this route).
+# x16 class 111 (1894, kits 657, 658; takes in 778, 855, 879, 880, 1385): v = the ALU's value; s<S1[11:8]> <- v; e<S1[23:20]> <- S2[20]: #head[20:5] with S2[17], else v; S2[20] = 0: 0 with S2[19:18] = 01, else AGU10[S1[27:24]](e<S2[24:21]>); A<{S1[3:0], head[31]}> <- #head[20:5] with S2[17], else v; X:[A<S2[12:8]>] <- s<S1[31:28]> with S2[14:13] = 11; Y:[e<S2[24:21]>] <- s<S2[3:0]> with S2[18] and S2[16].  Upper 8 bits of v in s, and A<0>'s store, INFERRED.
 # x15 pt (860): e<2*S[2:0] + head[31]> <- #head[20:5] beside the s <- p slot; S[23:20] inert here.
 # aset0b (861): e<[12:9]> <- the raw Y word and s<[29:26]> sign-extended, as dld (854).
 # aset0b A write (862): only while [19] = 0 (324 called [19] inert); [14:13] also changes the word read (address mode, OPEN).

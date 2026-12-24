@@ -55,12 +55,6 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
     // bits into s3: max_sfb.  Its e2 is the generic's.
     if (wordsEq(bundle, &.{ 0x18952416, 0x03304501, 0x60002000 })) late.put(.rd1813, streamBits(state, 4) orelse return true);
     if (wordsEq(bundle, &.{ 0x40600034, 0x4A000010 })) late.put(.rd1356, streamBits(state, 1) orelse return true);
-    if (wordsEq(bundle, &.{ 0x40000016, 0x00940004, 0xE0100010 })) {
-        const v = streamBits(state, 2) orelse return true;
-        state.setA(8, v);
-        state.e[9] = v;
-        return true;
-    }
     return false;
 }
 
@@ -73,15 +67,6 @@ pub fn immediates(state: *State, bundle: []const u32, late: *Late(true)) RunErro
         state.s[(bundle[0] >> 21) & 0xF] = state.readA(1);
         return true;
     }
-    // 1270, 1273: 1ca01016 00145350 e61a2b00 and 1d201016 00145590 ea1a2b00 also write
-    // e<S1[23:20]> = e1 <- #h[20:5] = 0x80 (countdowns from it make 128 passes on
-    // silicon); their other slots run as x17 has them.  Only those two words.
-    if (wordsEq(bundle, &.{ 0x1CA01016, 0x00145350, 0xE61A2B00 }) or wordsEq(bundle, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 })) late.add(.e1_imm);
-    // 1338 (mk58): 1d201016 00145590 ea1a2b00 (1273: e1 <- 0x80) also writes s5 <- s5 + s9 (old s9).
-    // Its s9 is the mux-5 read X:[A<xi = 11>] the bundle already does: mk58's 0 was an unwritten
-    // X cell, and in a longer program it loaded X:[0x19EE] = 0x6015 (silicon s9 at the next
-    // bundle).  Only that word.
-    if (wordsEq(bundle, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 })) late.put(.w1d201016, (state.s[5] +% state.s[9]) & M24);
     // mk57, mk59: 20001817 68000501 00140066 and 40041817 68000581 00140066 count e9 down into p10 (e9 0x1090 ->
     // 0x108F set it, as 1046 / 1263's counters; a count reaching 0 is unmeasured).  Their other slots run as x17 has
     // them.  Only those words.
@@ -120,10 +105,7 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
     // 1552 (kits 365, 401, 402, ck32): 0a000019 081c0068 xxxxxxxx 75600000 (w2 0x200, 0x100, 0x600 alike)
     // also loads e13 <- Y:[e10] (not R-indexed; 0x400 on the loop's first exit).  Which fields name e13 / e10
     // (w1[6:3], head[27:24]?) is OPEN; so is its p10 / p13 set (1 in kit 401 from loads of 0 and 0xCC3D, 0 in
-    // kit 365 from 0 and in kit 402 from 0x5A0). 1555 (kit 365): 00e268d6 02845006 e10aa400 also writes A12
-    // <- #head[20:5] (0x1346, both seed sets) and e8 <- e8 + 1.  Fields OPEN (A<2*S1[2:0] + head[31]>, 1549's
-    // e form, and S2[24:21] = 8?); its s7 write reads stale memory.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00E268D6, 0x02845006, 0xE10AA400 })) late.add(.eaf);
+    // kit 365 from 0 and in kit 402 from 0x5A0).
     // 1556 (kit 404, ck34-ck35): 08856819 00004502 b801f103 89d20001 clears p7 from p all 1 (two seed sets;
     // on the route silicon's p7 is 0 from there on).  Its condition, and its e4 / s7 writes (stale loads in
     // the kits), are OPEN.  Only that word. 1576 (kits 421-427): p7 <- (sx16(A4) < 4), replacing 1556's

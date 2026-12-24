@@ -28,26 +28,21 @@ const pair1748 = transform_zig.pair1748;
 const shift1757 = transform_zig.shift1757;
 
 const x16_zig = @import("x16.zig");
-const execStreamRead = x16_zig.execStreamRead;
 const execX16Agu = x16_zig.execX16Agu;
 const execX16Agu100 = x16_zig.execX16Agu100;
 const execX16Agu2 = x16_zig.execX16Agu2;
 const execX16AguMul = x16_zig.execX16AguMul;
-const execX16AluX = x16_zig.execX16AluX;
-const execX16B16 = x16_zig.execX16B16;
-const execX16Esa = x16_zig.execX16Esa;
+const execX16C7 = @import("x16_c7.zig").execX16C7;
 const execX16HdMul = x16_zig.execX16HdMul;
 const execX16Ld = x16_zig.execX16Ld;
 const execX16Mac = x16_zig.execX16Mac;
 const execX16Mul = x16_zig.execX16Mul;
 const execX16Mul2 = x16_zig.execX16Mul2;
 const execX16Sh = x16_zig.execX16Sh;
-const execX16St2 = x16_zig.execX16St2;
 const execX16Xld = x16_zig.execX16Xld;
 const execX16Xs = x16_zig.execX16Xs;
 const x16Call = x16_zig.x16Call;
 const x16Jump = x16_zig.x16Jump;
-const x16YSave = x16_zig.x16YSave;
 
 const x18_zig = @import("x18.zig");
 const execX18Br = x18_zig.execX18Br;
@@ -101,7 +96,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             if (s1_class == 0 and (bundle[2] >> 16) & 0x1F <= 7) return execX16Mul(gpa, state, bundle);
             if (s1_class == 1) return execX16Mac(state, bundle);
         },
-        else => return x16Class7(gpa, state, bundle),
+        else => return execX16C7(gpa, state, bundle),
     }
     return byForm(gpa, state, bundle);
 }
@@ -115,30 +110,6 @@ fn x16Class0(state: *State, bundle: []const u32) RunError!void {
     if ((head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF == 0 and (head >> 21) & 0xF != 0 and bundle[1] & 0xFFFFFF == 0x005000 and bundle[2] & 0xFFFFFF0F == 8) return x16Jump(state, bundle);
     if ((bundle[2] >> 12) & 1 == 1) return execX16Sh(state, bundle);
     return execX16Ld(state, bundle);
-}
-
-/// The second slot word of class 111: saves, stream reads, stores and the ALU.
-fn x16Class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const head = bundle[0];
-    const s1_class16: u32 = bundle[1] >> 29;
-    if (bundle[1] & 0xFF00FFFF == 0 and bundle[2] & 0xFFF7FFF0 == 0xE0370000) return x16YSave(gpa, state, bundle);
-    // 1276: 0002f1b6 40140000 e0376101 (S1[30] set) is the same save: Y:[e1] <- s1, then
-    // e1 <- #h[20:5] = 0x178D, under two seed sets.  Only that word.
-    if (wordsEq(bundle[0..3], &.{ 0x0002F1B6, 0x40140000, 0xE0376101 })) return x16YSave(gpa, state, bundle);
-    // 783: head[31] with head[30:25] 0x20-0x22, S1 class 000 with S1[18]: the stream read.
-    const code16: u32 = (head >> 25) & 0x3F;
-    if (s1_class16 == 0 and code16 >= 0x20 and code16 <= 0x22 and (bundle[1] >> 18) & 1 == 1 and (head >> 31 == 1 or (head == 0x40000016 and bundle[1] & ~@as(u32, 0xF) == 0x00040000))) return execStreamRead(state, bundle);
-    // 778: S1[18] with S2 & 0xE0050000 = 0xE0040000 is b16 under S1 classes other than
-    // 000; class 000 keeps x16alu (563, 571 measured bundles match the same pattern).
-    if (s1_class16 != 0 and ((bundle[1] >> 18) & 1 == 1 and bundle[2] & 0xE0050000 == 0xE0040000)) return execX16B16(gpa, state, bundle);
-    if (s1_class16 == 1) return execX16B16(gpa, state, bundle);
-    if (s1_class16 == 3) return execX16St2(gpa, state, bundle);
-    // 1250: S1 class 100 (S1[27:0] = 0x0040000 only) is st2 too: Y:[e1] <- s13, X:[A13] <- s9.
-    if (s1_class16 == 4 and bundle[1] & 0x0FFFFFFF == 0x00040000) return execX16St2(gpa, state, bundle);
-    // 879: head code 0x0E with S1 mux 110 is its own shape (s / e / A slots).
-    if (s1_class16 == 0 and code16 == 0x0E and (bundle[1] >> 12) & 7 == 6) return execX16Esa(state, bundle);
-    if (s1_class16 == 0) return execX16AluX(gpa, state, bundle);
-    return byForm(gpa, state, bundle);
 }
 
 /// Loop jumps and counts measured whole; true when the bundle was one.

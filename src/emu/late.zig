@@ -70,7 +70,7 @@ pub fn Late(comptime full: bool) type {
                 flagsAndCounts(l, state, bundle);
             }
             if (l.has(.a0)) state.setA(0, 0);
-            if (full) stepsAndLoads(l, state, bundle);
+            if (full) stepsAndLoads(l, state);
             if (l.has(.s0)) state.s[0] = 0;
             if (full) {
                 routineWords(l, state, bundle);
@@ -136,10 +136,6 @@ fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
         state.e[4] = v;
         state.p[7] = 1;
     }
-    if (l.has(.eaf)) {
-        state.setA(12, (bundle[0] >> 5) & 0xFFFF);
-        state.e[8] = (state.e[8] +% 1) & 0xFFFF;
-    }
 }
 
 /// 1252 to 1394, 1793 and 1811: flags, immediates, stream reads and counts.
@@ -152,8 +148,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
     }
     if (l.has(.e9_count)) state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;
-    if (l.get(.w1d201016)) |v| state.s[5] = v;
-    if (l.has(.e1_imm)) state.e[(bundle[1] >> 20) & 0xF] = (bundle[0] >> 5) & 0xFFFF;
     if (l.get(.rd1355)) |v| state.s[2] = v;
     if (l.get(.rd1813)) |v| state.s[3] = v;
     if (l.get(.rd1356)) |v| {
@@ -170,9 +164,8 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
 }
 
 /// 1397, 1567 to 1572: steps and loads after the generic handler.
-fn stepsAndLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
+fn stepsAndLoads(l: *const Late(true), state: *State) void {
     if (l.get(.a8_1397)) |v| state.setA(8, v);
-    if (l.has(.w12227916)) state.e[5] = (bundle[0] >> 5) & 0xFFFF;
     if (l.get(.w00000017_y)) |v| state.e[2] = v;
     if (l.get(.w10000019_y)) |v| state.e[2] = v;
 }
@@ -255,7 +248,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -289,7 +282,6 @@ const LateValues = struct {
     w08856819: struct { p7: u8, y: u32, e4: u32 },
     w0a000019: u32,
     w10000019_y: u32,
-    w1d201016: u32,
     w46: u32,
     w80600018_1612: u32,
     y1650: u32,

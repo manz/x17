@@ -39,16 +39,7 @@ pub fn crossedCounts(state: *State, bundle: []const u32) RunError!bool {
 }
 
 /// 1404 and 1413 to 1416: the coefficient loop and the words around it.
-pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1413 (mk196): 9c000016 00850003 feb50007 (00e02ff8 48010004 ..'s second delay bundle) stores Y:[e5] <-
-    // s7 and writes e8 <- s15, nothing else in the watched Y written.  1732 (kit 587): A7 <- s15 too.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x9C000016, 0x00850003, 0xFEB50007 })) {
-        try state.putY(gpa, state.e[5], state.s[7] & 0xFFFF);
-        state.e[8] = state.s[15] & 0xFFFF;
-        state.setA(7, state.e[8]);
-        return true;
-    }
+pub fn quantLoops(state: *State, bundle: []const u32) RunError!bool {
     // 1416 (mk199, mk200): 70848017 43000140 41fb4644 writes R2 <- -e10 and A9 <- old R2 + A7 (R2 0x3002 /
     // 0x1234 / 0 at e10 0x10A0, A7 0x270; 05380179 00000180 .. negates e7 the same way), and on p2 alone
     // jumps to q - 0x13 after its two slots (ladder: s9 0xB, s3 / s4 set); the other p fall through.  Only

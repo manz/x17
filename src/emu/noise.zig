@@ -199,11 +199,6 @@ fn filterWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.p, 9, @intFromBool(state.readA(7) > r[9]));
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x9C023036, 0x00750303, 0xE6E28000 })) {
-        // 9c023036 00750303 ..: A7 <- #0x1181.
-        t.put(.a, 7, 0x1181);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x80000036, 0x50040003, 0x40010082 })) {
         // 1078: R8 <- 1, A7 <- A8 + R9.
         t.own = true;

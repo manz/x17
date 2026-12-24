@@ -129,8 +129,6 @@ test "stream enable (783): other values leave it off; the unmeasured ones refuse
     try testing.expectError(RunError.UnknownForm, executeBundle(gpa, &state, &sen));
     state.s[14] = 4;
     try testing.expectError(RunError.UnknownForm, executeBundle(gpa, &state, &.{ sen[0], sen[1] | (1 << 8) })); // an ALU dest
-    try testing.expectError(RunError.UnknownForm, executeBundle(gpa, &state, &.{ 0xC0000016, 0x00040008, 0xE0000020 })); // A17
-    try testing.expectError(RunError.UnknownForm, executeBundle(gpa, &state, &.{ 0xC0200016, 0x00040007, 0xE0000020 })); // an s write
 }
 
 test "stream underrun (784): the run stops at the read and resumes when bytes arrive" {
