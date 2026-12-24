@@ -19,7 +19,6 @@ const AluTriple = alu_zig.AluTriple;
 const alu05Shift = alu_zig.alu05Shift;
 const aluOpen = alu_zig.aluOpen;
 const aluWord = alu_zig.aluWord;
-const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -445,7 +444,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
     if (!counts and ((s1 >> 27) & 3 != 0 or (s2 >> 6) & 0xF != 0)) return RunError.UnknownForm;
     if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
-    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWordOv(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF]), true) orelse
+    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse
         return RunError.UnknownForm;
     const fn_op: u32 = (s2 >> 20) & 0x1F;
     const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);
@@ -656,7 +655,7 @@ fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const a_val: u32 = if (a_idx == 0) 0 else state.s[a_idx];
     const b_val: u32 = if (b_idx == 0) 0 else state.s[b_idx];
     // 1867: the whole class-05 word, m h[25:23] and # h[22:19] included (kit 595: 0x10 by 4 gives 0x100 for code 6 m 2 # 8).
-    state.s[dest] = (try aluWordOv(head, sx24(a_val), sx24(b_val), true)) orelse return RunError.UnknownForm;
+    state.s[dest] = (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm;
 }
 
 fn execX17Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {

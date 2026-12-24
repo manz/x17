@@ -7,6 +7,8 @@ const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10IEval = agu_zig.agu10IEval;
 const agu10qEval = agu_zig.agu10qEval;
+const aguWraps = agu_zig.aguWraps;
+const wrapOnce = agu_zig.wrapOnce;
 const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
 
@@ -15,6 +17,10 @@ const ALU05 = alu_zig.ALU05;
 const adderM = alu_zig.adderM;
 const alu05Shift = alu_zig.alu05Shift;
 const aluWord = alu_zig.aluWord;
+
+const flags_zig = @import("flags.zig");
+const aluFlag = flags_zig.aluFlag;
+const pReads = flags_zig.pReads;
 
 const bundle_zig = @import("bundle.zig");
 const empty_link = bundle_zig.empty_link;
@@ -52,7 +58,7 @@ const X00Units = struct {
     /// w1[10:7] of a = e<w4[8:5]>, y = R<w4[27:24]>: AGU10 with w5[3], else AGU10Q with q = e<w4[4:1]> (kit
     /// 645, all 16).  Read only by the slots that select it.
     ten: RunError!u32,
-    /// aguXrEval[w2[31:27]](A<w3[9:5]>, R<w4[27:24]>).
+    /// aguXrEval[w2[31:27]](A<w3[9:5]>, R<w4[27:24]>), wrapped once by R<w3[28:25]> (1949).
     three: u32,
     /// e<w4[4:1]> - 1 with w5[3], else ten.
     count: RunError!u32,
@@ -67,7 +73,7 @@ const X00Units = struct {
         const ten = if (counts) agu10IEval((w1 >> 7) & 0xF, a, y, (bundle[0] >> 11) & 0xFFFF) else agu10qEval(w1 >> 7, a, y, b);
         return .{
             .ten = ten,
-            .three = aguXrEval(bundle[2] >> 27, state.readA((bundle[3] >> 5) & 0x1F), y),
+            .three = wrapOnce(state, aguXrEval(bundle[2] >> 27, state.readA((bundle[3] >> 5) & 0x1F), y), if (aguWraps(bundle[2] >> 27)) (bundle[3] >> 25) & 0xF else 0),
             .count = if (counts) (b -% 1) & 0xFFFF else ten,
         };
     }
@@ -77,7 +83,7 @@ const X00Units = struct {
 ///   e<w1[6:3]> <- D with w4[20], else ten
 ///   e<w4[12:9]> <- the count; both on one e write their OR
 ///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21)
-///   p<w2[17:14]> <- by w5[31:30]: 0 setsP, 1 the count > 0 (signed), 2 D = 0, 3 three's compare (aguFlag)
+///   p<w2[17:14]> <- by w5[31:30]: 0 setsP, 1 the count > 0 (signed), 2 D even, 3 three's compare (aguFlag)
 const X00Beside = struct {
     e: u32 = 0,
     count: u32 = 0,
@@ -104,7 +110,8 @@ const X00Beside = struct {
             .p = if (!flags) null else switch (w5 >> 30) {
                 0 => setsP(state, bundle),
                 1 => sx16(try units.count) > 0,
-                2 => (try dValue(state, bundle)) == 0,
+                // 938, 1952: 1 and 0x123 clear it, 0, 0xA06 and 0xD06 set it; that it is bit 0 alone is INFERRED.
+                2 => (try dValue(state, bundle)) & 1 == 0,
                 else => aguFlag(fn_a, state.readA((bundle[3] >> 5) & 0x1F), state.r[(w4 >> 24) & 0xF], units.three),
             },
         };
@@ -128,33 +135,13 @@ const X00Beside = struct {
     }
 };
 
-/// The p write with w5[31:30] = 0: set with ALU code 0; with code 0x0E the function w2[9:6] of p<w2[26:23]> and the p the
-/// word's jump tests, p<w4[31:28]> on 0x00 and p<w1[6:3]> on 0x01 (1899); else set with w2[9:6] = 0, the rest OPEN, no write.
-pub fn setsP(state: *const State, bundle: []const u32) ?bool {
-    const n = (bundle[2] >> 6) & 0xF;
-    const code = (bundle[0] >> 5) & 0x3F;
-    if (code == 0 or n == 0) return true;
-    if (code != 0x0E) return if (n == 9) false else null;
+/// The p write with w5[31:30] = 0: the ALU slot's flag, p<w2[26:23]> and the p the word's jump tests, p<w4[31:28]> on
+/// 0x00 and p<w1[6:3]> on 0x01, its p operands (1899, 1953); set by the codes that make no flag (code 0 measured).
+pub fn setsP(state: *const State, bundle: []const u32) bool {
+    const w2 = bundle[2];
     const k = if (bundle[0] & 0x1F == 0x01) bundle[1] >> 3 else bundle[4] >> 28;
-    return flagLogic(n, pReads(state, bundle[2] >> 23), pReads(state, k));
-}
-
-/// p<k> as a condition: 0 reads as set.
-fn pReads(state: *const State, k: u32) bool {
-    return k & 0xF == 0 or state.p[k & 0xF] != 0;
-}
-
-/// 1899: the flag functions of code 0x0E, 921's and 1029's lut on 0x15.  7 is measured with a set only (NAND or XOR);
-/// null is not measured.
-pub fn flagLogic(n: u32, a: bool, b: bool) ?bool {
-    return switch (n) {
-        3 => a and b,
-        4 => a or b,
-        7 => !(a and b),
-        9 => false,
-        10 => true,
-        else => null,
-    };
+    const s = [2]u32{ state.s[(bundle[6] >> 20) & 0xF], state.s[(w2 >> 2) & 0xF] };
+    return aluFlag((bundle[0] >> 5) & 0x3F, (bundle[5] >> 27) & 7, (w2 >> 6) & 0xF, s, .{ pReads(state, w2 >> 23), pReads(state, k) }) orelse true;
 }
 
 /// 0x00's D (595, 550's rule): w5[4] = 1 a fresh Y:[e<w4[8:5]>] (setting yd), 0 yd.
@@ -279,7 +266,9 @@ pub fn condAluOn(code: u32, m: u32, on: bool, a: i32, b: i32) ?u32 {
         0x23, 0x24 => a,
         else => return null,
     };
-    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;
+    // 1241, 1954: 0x10 and 0x14 saturate, the others wrap.
+    const held = if (code == 0x10 or code == 0x14) std.math.clamp(v, -0x800000, 0x7FFFFF) else v;
+    return @as(u32, @truncate(@as(u64, @bitCast(held)))) & M24;
 }
 
 /// Fact 646's condition code n over one predicate p: 0 / 1 / 3 when !p, 2 / 5 / 7 when p,
@@ -295,16 +284,14 @@ pub fn cond646(n: u32, p: bool) bool {
 }
 
 /// The 0x00 class-05 slot (725, 727-729, 732): 0x01's a = s<w6[23:20]> and m = w5[29:27], n = w2[9:6].
-/// 0x14 adds; 0x23 adds unshifted for n in {0, 1, 3, 9} and is a for n in {2, 4, 8, 15};
-/// 0x14 splits on n too (732); 0x06 is x00Asr; 0x26 selects b when ADDER_M[m](a, b) < 0, else a.
+/// 0x06 is x00Asr; 0x26 selects b when ADDER_M[m](a, b) < 0, else a.
 /// Unmeasured corners refused.
 fn x00Alu(state: *const State, bundle: []const u32) RunError!u32 {
     const h = bundle[0];
     const w2 = bundle[2];
     const w5 = bundle[5];
     const w6 = bundle[6];
-    const pk: u32 = (w2 >> 14) & 0xF;
-    const q = pk == 0 or state.p[pk] != 0;
+    const k: u32 = if (bundle[4] >> 28 != 0) bundle[4] >> 28 else (w2 >> 14) & 0xF;
     const code: u32 = (h >> 5) & 0x3F;
     const a_idx: u32 = (w6 >> 20) & 0xF;
     const m: u32 = (w5 >> 27) & 7;
@@ -315,15 +302,8 @@ fn x00Alu(state: *const State, bundle: []const u32) RunError!u32 {
         0x06 => x00Asr(state.s[a_idx], b, m, n),
         // 1787: A5 <- s3 & 3 through D (00000380 ccc80000 ..), 0x01's table.
         0x1C => x01Xori(m, b, n),
-        // 727, 732, 749, 750: never shifts; (x, y, c) = ADDER_M[m](a, b): n in {0, 1, 3, 6, 9}
-        // (646's condition table read false) x + y + c, other n ~x + ~y + c.
-        0x14 => blk: {
-            const t = adderM(@intCast(m), a, b, 0);
-            const r: i64 = if (cond646(n, q)) t.x + t.y + t.c else ~t.x + ~t.y + t.c;
-            break :blk @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24;
-        },
-        // 729, 749: never shifts; the same n split, the other result a.
-        0x23 => if (cond646(n, q)) adderSlot(state, 0, w2 & ~@as(u32, 0xF << 6), a_idx, m) else @as(u32, @truncate(@as(u64, @bitCast(a)))) & M24,
+        // 727-732, 749, 750, 1951: steered by p<w4[31:28]>, or p<w2[17:14]> with that 0; with both set INFERRED.
+        0x10, 0x11, 0x14, 0x15, 0x23, 0x24 => condAluOn(code, m, cond646(n, k != 0 and state.p[k] != 0), @intCast(a), @intCast(b)) orelse RunError.UnknownForm,
         // 728, 753: select on the adder's sign, every m; n and p4 ignored.
         0x26 => blk: {
             const t = adderM(@intCast(m), a, b, 0);
@@ -460,7 +440,8 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     if (x01 and op != 2 and !(sub == 2 and (src == 1 or src == 2))) return RunError.UnknownForm;
     const sub_val: u32 = switch (sub) {
         0 => imm,
-        1 => 1,
+        // 1950: 0x00 reads the address sum, 1 with every field 0.
+        1 => if (x01) 1 else X00Units.of(state, bundle).three,
         // 0x01 (508, 509): rows 10/11 are y + i, y - i (y = R<head[30:27]>, i = head[26:11]).
         // The rest is w5[11] = 1: AGU10 (x = e<w4[8:5]>), 0: 234's table (512).
         2 => if (x01) try x01Table(state, h, w4, w5, op, imm) else try X00Units.of(state, bundle).ten,
@@ -468,9 +449,11 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
         else => unreachable,
     };
     return switch (src) {
-        0, 7 => 0,
+        // 1950: the complement of the ALU slot's flag.
+        0 => @intFromBool(!setsP(state, bundle)),
+        7 => 0,
         // 726, 729: sub-mux D sign-extends on mux 1, zero-extends on mux 2.
-        1 => if (sub == 3 or (sub == 2 and !x01)) sx16To24(sub_val) else sub_val,
+        1 => if (sub == 3 or (sub != 0 and !x01)) sx16To24(sub_val) else sub_val,
         2 => sub_val,
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
@@ -486,7 +469,7 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
                 else => d,
             };
         },
-        6 => imm,
+        6 => sx16To24(imm),
         else => unreachable,
     };
 }

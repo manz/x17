@@ -20,6 +20,9 @@ const aluWord = alu_zig.aluWord;
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
+const flags_zig = @import("flags.zig");
+const aluFlag = flags_zig.aluFlag;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const roundShr = num_zig.roundShr;
@@ -47,10 +50,11 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
     if (w4_mode == 6) {
         if ((bundle[2] >> 9) & 0xF != 0) return RunError.UnknownForm;
-        // 971, 1328, 1527, 1691, 1890: s<w4[6:3]> <- head[31:11], with bits 23:21 set when the bundle reads neither Y
-        // (w5[12]) nor another source (w5[31:30]).  Where those bits come from is OPEN.
+        // 971, 1328, 1691, 1955: s<w4[6:3]> <- head[31:11], with bits 23:21 set beside an X store with
+        // w5[31:30] = 0.  Where those bits
+        // come from is OPEN.
+        const top: u32 = if ((bundle[5] >> 9) & 3 == 3 and bundle[5] >> 30 == 0) 0xE00000 else 0;
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
-        const top: u32 = if (bundle[5] >> 30 == 0 and (bundle[5] >> 12) & 1 == 0) 0xE00000 else 0;
         const s_pre = state.s;
         if (dest_s != 0) state.s[dest_s] = top | (bundle[0] >> 11);
         try execX02Ainc(gpa, state, bundle);
@@ -208,7 +212,8 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
     return c;
 }
 
-/// 1889 (kits 657, 658): p<w2[16:13]> by w4[15:14]: 00 whether the last X read returned 0 (1544), 01 a count, e<{w4[2:0],
+/// 1889 (kits 657, 658): p<w2[16:13]> by w4[15:14]: 00 the third slot's flag (1953), set by a code that
+/// makes none (1243), 01 a count, e<{w4[2:0],
 /// w3[31]}> <- e<w3[26:23]> - 1, above 0 (1647, 1691), 10 whether the word w5[31:30] picks
 /// is even (1730, 1927), 11 the A slot's compare
 /// (930, 1564).
@@ -224,9 +229,9 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
     c.count_dest = ((w4 & 7) << 1) | (w3 >> 31);
     const counts = selector == 1 or from != 0;
     c.count = (if (counts) state.e[from] -% 1 else if (c.count_dest != 0) try x02Agu(state, bundle) else 0) & 0xFFFF;
+    if (c.p_dest == 0) return;
     switch (selector) {
-        // A bundle that stores to X sets it (INFERRED: one word, both frames).
-        0 => c.p_val = c.x_on or state.x_zero,
+        0 => c.p_val = try x02SlotFlag(state, bundle) orelse true,
         1 => c.p_val = sx16(c.count) > 0,
         2 => c.p_val = try x02Even(state, bundle),
         else => {
@@ -236,6 +241,16 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
             c.p_val = aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
         },
     }
+}
+
+/// 1953: the third slot's flag; its p operands have no known fields, so of plog's functions only the constant ones run.
+fn x02SlotFlag(state: *const State, bundle: []const u32) RunError!?bool {
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const code = (bundle[0] >> 5) & 0x3F;
+    const n = (w5 >> 2) & 0xF;
+    if (code == 0x0E and n < 9) return RunError.UnknownForm;
+    return aluFlag(code, (w5 >> 6) & 7, n, .{ state.s[(w4 >> 22) & 0xF], state.s[(w4 >> 26) & 0xF] }, .{ true, true });
 }
 
 /// Whether the word w5[31:30] picks is even: the third slot (1927), else the Y side, 0 without a fresh read (w5[12])
@@ -336,14 +351,21 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // (fact 158, 161 / own-x02c6); the low half still lands (1929, kit 681).
     const reads_x = (bundle[5] >> 19) & 1 == 1;
     const plo_dest: u32 = (bundle[4] >> 7) & 0xF;
-    const x_word = if (reads_x) state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0 else 0;
+    // 1955: w5[20] = 1 gives the low half's slot the X read.
+    const low_x = (bundle[5] >> 20) & 1 == 1;
+    const x_word = if (reads_x or low_x) state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0 else 0;
+    if (low_x and plo_dest != 0 and (reads_x or dest_s == 0)) {
+        if (dest_s != 0) state.s[dest_s] = x_word;
+        state.s[plo_dest] = x_word;
+        return;
+    }
     if (reads_x and plo_dest == 0) {
         if (dest_s != 0) state.s[dest_s] = x_word;
         return;
     }
     const pair = try multiply(state, w1, a_s, b_s);
     if (dest_s != 0) state.s[dest_s] = if (reads_x) x_word else pair.hi;
-    if (plo_dest != 0) state.s[plo_dest] = pair.lo;
+    if (plo_dest != 0) state.s[plo_dest] = if (low_x) x_word else pair.lo;
 }
 
 /// The two halves of a multiply: 0x02's s<w2[12:9]> and s<w4[10:7]>, 0x18 class 100's s<w3[16:13]> and s<w2[15:12]>.
@@ -548,9 +570,8 @@ test "mode 3 of the w4 slot loads the Y word << 8 (1881, kit 658)" {
 
 test "p by w4[15:14] and the count beside it (1889, kits 657, 658)" {
     // p2 <- by w4[15:14]; e4 <- e6 - 1 runs with each; Y:[e3] odd, then even; A5 against R7.
-    for ([_]struct { sel: u32, y: u32 = 0x0A03, e6: u32 = 0x1060, zero: bool = false, want: u8 }{
-        .{ .sel = 0, .want = 0 },
-        .{ .sel = 0, .zero = true, .want = 1 },
+    for ([_]struct { sel: u32, y: u32 = 0x0A03, e6: u32 = 0x1060, want: u8 }{
+        .{ .sel = 0, .want = 1 },
         .{ .sel = 1, .want = 1 },
         .{ .sel = 1, .e6 = 1, .want = 0 },
         .{ .sel = 2, .want = 0 },
@@ -560,7 +581,6 @@ test "p by w4[15:14] and the count beside it (1889, kits 657, 658)" {
         defer state.deinit(testing.allocator);
         state.e[3] = 0x1000;
         state.e[6] = c.e6;
-        state.x_zero = c.zero;
         state.p[2] = 1 - c.want;
         try state.putY(testing.allocator, 0x1000, c.y);
         try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 2 << 13, 3 << 27 | 6 << 23, c.sel << 14 | 0x0800 | 2, 1 << 12 });

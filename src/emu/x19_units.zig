@@ -10,7 +10,7 @@ const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
 
 const alu_zig = @import("alu.zig");
-const aluWordOv = alu_zig.aluWordOv;
+const aluWord = alu_zig.aluWord;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -73,7 +73,7 @@ fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
     const word = ((bundle[0] >> 25) & 0x3F) << 5 | ((bundle[1] >> 15) & 7) << 23;
     const a = sx24(state.s[(bundle[1] >> 4) & 0xF]);
     const b = sx24(state.s[(bundle[3] >> 3) & 0xF]);
-    return (try aluWordOv(word, a, b, true)) orelse RunError.UnknownForm;
+    return (try aluWord(word, a, b)) orelse RunError.UnknownForm;
 }
 
 /// 0x19 with w3 class 000: reads first, then

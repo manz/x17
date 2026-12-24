@@ -11,10 +11,14 @@ const aguXrEval = agu_zig.aguXrEval;
 
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
-const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
+
+const flags_zig = @import("flags.zig");
+const plog = flags_zig.plog;
+const ptstRel = flags_zig.ptstRel;
+const ptstValue = flags_zig.ptstValue;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -184,13 +188,9 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_val: u32 = if (a_f == 0) 0 else state.s[a_f];
     const b_val: u32 = if (b_f == 0) 0 else state.s[b_f];
 
-    const result = (try aluWordOv(head, sx24(a_val), sx24(b_val), true)) orelse return RunError.UnknownForm;
-    // The plain form refuses exactly the overflows the alu saturates.
-    if (state.on_sat != null) {
-        _ = aluWord(head, sx24(a_val), sx24(b_val)) catch {
-            state.sat_now = true;
-        };
-    }
+    const result = (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm;
+    // A code 0x10 result at either end of the range.
+    if (state.on_sat != null and (head >> 5) & 0x3F == 0x10 and (result == 0x800000 or result == 0x7FFFFF)) state.sat_now = true;
     state.s[dest] = result;
 }
 
@@ -200,7 +200,7 @@ pub fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void 
     _ = gpa;
     const a = ptstOperand(head, state.s[(head >> 11) & 0xF]);
     const b = ptstOperand(head, state.s[(head >> 19) & 0xF]);
-    const v = if ((head >> 5) & 0x3F == 0x20) try ptstStream(state, head) orelse return else try ptstValue(head, a, b);
+    const v = if ((head >> 5) & 0x3F == 0x20) try ptstStream(state, head) orelse return else ptstValue((head >> 5) & 0x3F, (head >> 23) & 7, a, b) orelse return RunError.UnknownForm;
     const p_dest: u32 = (head >> 26) & 0xF;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(ptstRel((head >> 15) & 0xF, v));
 }
@@ -216,43 +216,6 @@ fn ptstStream(state: *State, head: u32) RunError!?i32 {
     return @intCast(streamBits(state, ((head >> 19) & 0xF) + 1) orelse return null);
 }
 
-/// The value ptst tests: code h[10:5] under m = h[25:23], here with no shift count.  0x0B is the 0x05 ALU's add, not
-/// wrapped; 0x0D compared unsigned in the one word measured (4cd8d1ad; that it is not a 16-bit compare is INFERRED);
-/// 0x1D and 0x1E are the and at m 3 (0x1D INFERRED from two words that it fits).
-fn ptstValue(head: u32, a: i32, b: i32) RunError!i32 {
-    const m = (head >> 23) & 7;
-    return switch ((head >> 5) & 0x3F) {
-        0x0B => switch (m) {
-            0 => a + b,
-            1 => b - a,
-            2 => b,
-            3 => b + 1,
-            4 => b - 1,
-            5 => a - b,
-            6 => -b,
-            else => @intCast(@abs(b)),
-        },
-        0x0D => if (m == 1) (b & M24) - (a & M24) else RunError.UnknownForm,
-        0x1D, 0x1E => if (m == 3) a & b else RunError.UnknownForm,
-        else => RunError.UnknownForm,
-    };
-}
-
-/// v against 0: 0 to 11 cycle <=, >=, <, >, !=, == (823); 12 is even (824); 13 and 14 are >= and 15 is always (823).
-fn ptstRel(rel: u32, v: i32) bool {
-    if (rel == 15) return true;
-    if (rel == 13 or rel == 14) return v >= 0;
-    if (rel == 12) return v & 1 == 0;
-    return switch (rel % 6) {
-        0 => v <= 0,
-        1 => v >= 0,
-        2 => v < 0,
-        3 => v > 0,
-        4 => v != 0,
-        else => v == 0,
-    };
-}
-
 pub fn execPlog(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
     const dest: u32 = (head >> 11) & 0xF;
@@ -260,22 +223,7 @@ pub fn execPlog(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void 
     // p<{[29], [28:26]}> (fact 220).
     const b: u32 = (head >> 26) & 0xF;
     const fn_op: u32 = (head >> 15) & 0xF;
-    const av: u8 = state.p[a];
-    const bv: u8 = state.p[b];
-    const v: u8 = switch (fn_op) {
-        0 => bv,
-        1 => if (av == bv) 1 else 0,
-        2 => av ^ bv,
-        3 => av & bv,
-        4 => av | bv,
-        5 => (~(av & bv)) & 1,
-        6 => (~(av | bv)) & 1,
-        7 => (~bv) & 1,
-        8 => av,
-        9 => 0,
-        else => 1,
-    };
-    if (dest != 0) state.p[dest] = v;
+    if (dest != 0) state.p[dest] = @intFromBool(plog(fn_op, state.p[a] != 0, state.p[b] != 0));
 }
 
 /// dld, low5 0x09 with [31] = 0 (fact 524): s<[25:22]> <- X:[A<[19:15]>] when [20] = 1;

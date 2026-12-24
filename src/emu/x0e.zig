@@ -5,7 +5,6 @@ const testing = std.testing;
 
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
-const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -55,7 +54,7 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
         if (condAlu(state, code, m, (sw >> 20) & 0xF, (sw >> 24) & 0xF, a, b)) |v| break :blk v;
         const word: u32 = (code << 5) | (m << 23) | (imm4 << 19);
         // 1241: x0e's ALU equals the one-syllable alu's for every code at m = 0 (63 codes).
-        break :blk (try aluWordOv(word, a, b, true)) orelse return RunError.UnknownForm;
+        break :blk (try aluWord(word, a, b)) orelse return RunError.UnknownForm;
     };
     const imm: u32 = (h >> 5) & 0xFFFF;
     const hd: u32 = (h >> 21) & 0xF;

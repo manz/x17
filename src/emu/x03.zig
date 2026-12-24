@@ -4,6 +4,10 @@ const std = @import("std");
 const asm_mod = @import("asm");
 const testing = std.testing;
 
+const slot_zig = @import("alu_slot.zig");
+const headAlu = slot_zig.headAlu;
+const headFlag = slot_zig.headFlag;
+
 const agu_zig = @import("agu.zig");
 const agu10IEval = agu_zig.agu10IEval;
 const aguFlag = agu_zig.aguFlag;
@@ -23,6 +27,10 @@ const executeBundle = bundle_zig.executeBundle;
 const mac_zig = @import("mac.zig");
 const Mac = mac_zig.Mac;
 const mac48 = mac_zig.mac48;
+
+const flags_zig = @import("flags.zig");
+const aluFlag = flags_zig.aluFlag;
+const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -51,7 +59,7 @@ const SWrite = x18_zig.SWrite;
 ///   D by w5[31:30]: 0 Y, 1 the product's low half, 2 the ALU slot
 ///   e<w1[6:3]> <- D with w5[4], else ten
 ///   e<{w4[2:0], w3[31]}> <- the count: e<w3[26:23]> - 1 with w5[20] (another function in fns 12 to 15), else ten
-///   p<w2[16:13]> <- by w4[15:14]: 0 set, 1 the count > 0 (signed), 2 D = 0, 3 three's compare
+///   p<w2[16:13]> <- by w4[15:14]: 0 the ALU slot's flag (1953), 1 the count > 0 (signed), 2 D even, 3 three's compare
 ///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[5], else three; A<w3[14:10]> <- three + (w5[8] ? #{w5[0], w4[31:17]} : A<w3[9:5]>)
 ///   s<w4[6:3]> <- by w4[13:11]: 0 and 7 zero, 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 Y) signed / not, 3
@@ -75,13 +83,13 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const x_addr: u32 = state.readA(((w1 & 7) << 2) | (bundle[0] >> 30));
     var v = try Values.of(state, bundle, y_addr, y_store);
     if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
-    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = try aluSlot(state, bundle);
+    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = try headAlu(state, bundle[0], (bundle[5] >> 14) & 0xF);
 
     const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
     const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
-        0 => true,
+        0 => try headFlag(state, bundle[0], bundle[5] >> 14) orelse true,
         1 => sx16(count) > 0,
-        2 => (try v.d(state, bundle)) == 0,
+        2 => (try v.d(state, bundle)) & 1 == 0,
         else => try threeFlag(state, bundle, v.three),
     };
     const e_val = if (dst.e != 0 and (w5 >> 4) & 1 == 1) try v.d(state, bundle) else v.ten;
@@ -273,20 +281,6 @@ fn sValue(bundle: []const u32, v: Values) RunError!u32 {
         5 => return if ((w5 >> 1) & 1 == 1) v.x else v.y,
         else => return RunError.UnknownForm,
     }
-}
-
-/// The ALU slot: the head's class-05 fields, a = s<h[14:11]>, b = s<h[29:26]>, condAlu's codes on
-/// cond646[h[22:19]] of p<w5[17:14]> (1855, 1942).
-fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
-    const h = bundle[0];
-    const a = sx24(state.s[(h >> 11) & 0xF]);
-    const b = sx24(state.s[(h >> 26) & 0xF]);
-    const code: u32 = (h >> 5) & 0x3F;
-    const k: u32 = (bundle[5] >> 14) & 0xF;
-    if (condAlu(state, code, (h >> 23) & 7, (h >> 19) & 0xF, k, a, b)) |v| return v;
-    // The condition is spent: what is left is the plain word.
-    const word = if (code == 0x10 or code == 0x11) h & ~@as(u32, 0xF << 19) else h;
-    return (try aluWord(word, a, b)) orelse RunError.UnknownForm;
 }
 
 /// Jumps to q + sx11(w1[28:18]), two delay slots (329, 394, 679, 680, 682): w2[28:27] = 01 always; w2[28] = 1 on
