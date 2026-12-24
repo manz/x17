@@ -13,14 +13,15 @@ const aguXrEval = agu_zig.aguXrEval;
 
 const alu_slot_zig = @import("alu_slot.zig");
 const pOn = alu_slot_zig.pOn;
+const sReg = alu_slot_zig.sReg;
+const Slot = alu_slot_zig.Slot;
 const slotAluOn = alu_slot_zig.slotAluOn;
-const slotFlag = alu_slot_zig.slotFlag;
-const steers = alu_slot_zig.steers;
 
 const flags_zig = @import("flags.zig");
 const aluFlag = flags_zig.aluFlag;
 
 const num_zig = @import("num.zig");
+const bits = num_zig.bits;
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
@@ -30,17 +31,8 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-const stream_zig = @import("stream.zig");
-const streamBits = stream_zig.streamBits;
-const readsStream = stream_zig.readsStream;
-const streamCode22 = stream_zig.streamCode22;
-
 const x19_zig = @import("x19.zig");
 const rCond = x19_zig.rCond;
-
-fn bits(w: u32, hi: u5, lo: u5) u32 {
-    return (w >> lo) & ((@as(u32, 2) << (hi - lo)) - 1);
-}
 
 fn setS(state: *State, k: u32, v: u32) void {
     if (k != 0) state.s[k] = v & M24;
@@ -60,41 +52,9 @@ fn setP(state: *State, k: u32, v: ?bool) void {
     };
 }
 
-/// s<k>, s0 reading 0 (fact 70).
-fn sReg(state: *const State, k: u32) u32 {
-    return if (k == 0) 0 else state.s[k];
-}
-
 fn yWord(state: *const State, a: u32) u32 {
     return (state.getY(a) orelse 0) & 0xFFFF;
 }
-
-/// An ALU slot's fields: code, m and #, the two operands, and the predicates that steer it.
-const Slot = struct {
-    code: u32,
-    m: u32,
-    n: u32,
-    s: [2]u32,
-    p: [2]bool,
-
-    /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear; code 0x22
-    /// reads it by a; the rest is the ALU's.  null while the stream has too few bits.
-    fn value(k: Slot, state: *State) RunError!?u32 {
-        if (k.code == 0x22 and state.stream_on and readsStream(k.m, k.n)) return streamCode22(state, k.n, k.s[0]);
-        if (k.code != 0x20 or !state.stream_on) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
-        if (k.m == 1 and k.p[1]) return 0;
-        return streamBits(state, k.n + 1);
-    }
-
-    /// The flag of the wrapped difference; class 111 reads the whole one (one overflowing word each).
-    fn flag(k: Slot) ?bool {
-        return slotFlag(k.code, k.m, k.n, k.s, k.p);
-    }
-
-    fn wholeFlag(k: Slot) ?bool {
-        return aluFlag(k.code, k.m, k.n, k.s, k.p);
-    }
-};
 
 /// S2 class 000:
 ///   v = AGU10[S1[10:7]](x = e<S2[24:21]>, y = R<h[30:27]>, i = #h[26:11]) into e<{S1[2:0], h[31]}> and R<S1[14:11]>

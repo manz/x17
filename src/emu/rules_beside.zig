@@ -99,7 +99,6 @@ pub fn peakAndLoads(state: *State, bundle: []const u32, late: *Late(true)) void 
     // load s4 <- Y:[e1] << 8 / s1 <- Y:[e2] << 8 at 24 bits (planted 0x0A01 gave 0x0A0100); x17's generic
     // took Y[7:0] << 8 (597 / 685's rule, whose readbacks may have seen only the low 16 bits: OPEN).  Only
     // those words.
-    if (wordsEq(bundle, &.{ 0x00800018, 0x32243005, 0x00000000, 0x4222B800 })) late.put(.s4_1606, y8_1610(state, state.e[1]));
     if (wordsEq(bundle, &.{ 0x10002019, 0xA4020800, 0x08003000, 0x44528000 })) late.put(.s1_1606, y8_1610(state, state.e[2]));
 }
 
@@ -117,7 +116,6 @@ pub fn productsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32
     //           also put R3 + 0x1E00 in e1).
     //   30f09064 00000500 ..: s5 <- X:[A2], s8 <- s8 >> 1 (arithmetic), and the generic's e2 value goes to e3
     //           with e2 kept.
-    if (wordsEq(bundle, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE60481D6 })) late.put(.w80600018_1612, y8_1610(state, state.e[3]));
     if (try patch1614(gpa, state, bundle)) |v| late.put(.p1614, v);
 }
 
@@ -199,14 +197,6 @@ pub fn orsAndCounts(state: *State, bundle: []const u32) RunError!bool {
         return true;
     }
     return false;
-}
-
-/// 1157 to 1158 and 1534: counts and flags over a form's own writes.
-pub fn besideForms(bundle: []const u32, late: *Late(true)) void {
-    // 1157, 1158: x18.min s5, s5, s0 and x18.min s4, s4, s0 (class 011 code 0x26) also set p1,
-    // whatever s5 / s4 and p held.  The field naming p1 is OPEN.  Only those words.
-    if (wordsEq(bundle, &.{ 0x4C000018, 0x00010500, 0x00004014, 0x61D53805 }) or
-        wordsEq(bundle, &.{ 0x4C000018, 0x00010400, 0x00004010, 0x61D53805 })) late.add(.sets_p1);
 }
 
 test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {

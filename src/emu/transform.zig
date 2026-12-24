@@ -103,16 +103,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         const a8 = (state.r[4] +% state.readA(7)) & 0xFFFF;
         state.e[2] = state.e[4];
         state.setA(8, a8);
-    } else if (wordsEq(bundle, &.{ 0x1C400018, 0x12373502, 0x24350226, 0xE65301E4 })) {
-        // 1c400018 12373502 ..: s2 <- y8(e3), s4 <- 2 * s2 * s4 - s1:s6 (1759), s5 <- -s5, e2 -= 1, e3 += 1, A4 <- A6.
-        const s4 = hi1748(mul1748(s[2], s[4]) - pair1748(state, 1, 6));
-        const s5 = neg1610(s[5]);
-        s[2] = y8_1610(state, state.e[3]);
-        s[4] = s4;
-        s[5] = s5;
-        state.e[2] = (state.e[2] -% 1) & 0xFFFF;
-        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
-        state.setA(4, state.readA(6));
     } else if (wordsEq(bundle, &.{ 0x10000013, 0xA809A131 })) {
         // 10000013 a809a131: s4:s2 <- 2 * s2 * s6, X:[A4] <- the old s4 (1755, kits 600, 602), the round before's 1c400018 52373502 ...
         try state.putX(gpa, state.readA(4), s[4] & M24);
@@ -120,15 +110,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
     } else if (wordsEq(bundle, &.{ 0x00000016, 0x82040000, 0xC00748E6 })) {
         // 00000016 82040000 ..: s2 <- s4:s2 + 2 * s3 * s7.
         s[2] = hi1748(pair1748(state, 4, 2) + mul1748(s[3], s[7]));
-    } else if (wordsEq(bundle, &.{ 0x1C400018, 0x12373307, 0x63320005, 0xE60701E6 })) {
-        // 1c400018 12373307 ..: s2 <- y8(e3), s3 <- -s2, s6 <- 2 * s3 * s6 - s1:s5, e3 += 1, A14 += 1.
-        const s3 = neg1610(s[2]);
-        const s6 = hi1748(mul1748(s[3], s[6]) - pair1748(state, 1, 5));
-        s[2] = y8_1610(state, state.e[3]);
-        s[3] = s3;
-        s[6] = s6;
-        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
-        state.setA(14, (state.readA(14) +% 1) & 0xFFFF);
     } else return false;
     return true;
 }
@@ -138,16 +119,7 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
 /// all 0 / 1, no jump; 1610's y8 / mul / neg.  True when the bundle was one of them.
 fn aac1611(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x1C400018, 0x52373502, 0x12360004, 0xE60201E4 })) {
-        // 1c400018 52373502 ..: s2 <- y8(e3), s4 <- 2 * s1 * s2 - s5:s4, s5 <- -s6, e3 += 1, A4 += 1.
-        const s4 = hi1748(mul1748(s[1], s[2]) - pair1748(state, 5, 4));
-        const s5 = neg1610(s[6]);
-        s[2] = y8_1610(state, state.e[3]);
-        s[4] = s4;
-        s[5] = s5;
-        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
-        state.setA(4, (state.readA(4) +% 1) & 0xFFFF);
-    } else if (wordsEq(bundle, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 })) {
+    if (wordsEq(bundle, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 })) {
         // 08600019 081f0011 ..: X:[A4] <- s2 (1780, INFERRED from ck162: silicon's transform has the middle sample),
         // s3 <- 0, e2 <- Y:[e2], A4 <- R7 + A6.
         try state.putX(gpa, state.readA(4), s[2] & M24);
@@ -206,7 +178,6 @@ pub const Patch1614 = struct {
 };
 
 pub fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!?Patch1614 {
-    if (stageWords(state, bundle)) |pt| return pt;
     if (groupWords(state, bundle)) |pt| return pt;
     if (passWords(state, bundle)) |pt| return pt;
     if (copyWords(state, bundle)) |pt| return pt;
@@ -225,15 +196,6 @@ fn loadY(state: *State, k: u5) u32 {
 
 fn nextA(state: *State, k: u5) u32 {
     return (state.readA(k) +% 1) & 0xFFFF;
-}
-
-/// A radix stage's table, its group test, its block shift and the bit-reversed pointer.
-fn stageWords(state: *State, bundle: []const u32) ?Patch1614 {
-    if (wordsEq(bundle, &.{ 0x80829DF8, 0x50243007, 0x0600018D, 0x4CC78000 })) {
-        // 1758 (kit 601): 80829df8 50243007 ..'s A12 <- A13 + rev(A15 + 1).
-        return .{ .a = 12, .av = (state.readA(13) +% rev1758((state.readA(15) +% 1) & 0xFFFF, state.r[6])) & 0xFFFF };
-    }
-    return null;
 }
 
 /// The window groups of a short block and the band edges scaled by them.
@@ -256,11 +218,6 @@ fn groupWords(state: *State, bundle: []const u32) ?Patch1614 {
     if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 })) {
         // 1821 (kit 619): 00000019 0002a370 ..'s e14 <- R1 + e10 (0x40A1, 0x1A51) beside its R2 <- s1 * s4.
         return .{ .e = 14, .ev = (state.r[1] +% state.e[10]) & 0xFFFF };
-    }
-    if (wordsEq(bundle, &.{ 0x00000018, 0x00040180, 0xD8F00774, 0x9C000000 })) {
-        // 1822 (kit 619): 00000018 00040180 .. sets p11, 00800016 00b70158 ..'s jump, from p all 0.
-        // INFERRED: p11 <- (new e7 > 0), e7 being the band count the word steps down.
-        return .{ .p = 11, .pv = @intFromBool(sx16((state.e[7] -% 1) & 0xFFFF) > 0) };
     }
     return null;
 }
@@ -340,21 +297,6 @@ fn windowWords(state: *State, bundle: []const u32) ?Patch1614 {
         return .{ .s = 1, .sv = y8_1610(state, state.e[5]), .s2 = 2, .s2v = hi1748(mul1748(s[1], s[2])), .e = 5, .ev = (state.e[5] +% 1) & 0xFFFF };
     }
     return null;
-}
-
-/// 1616 (kits 475, 476): 0040000f a1008000, 070081c3 00000128 .., 9c01a038 02570103 .., 00200019 12543003 ..,
-/// 0x1490, 0x1495 and 0x14AB, word-exact, operands read first, under kit 463's A / B frames and kit 471's
-/// one-bit seeds; y8 is 1610's. True when the bundle was one of them. 1643 (kit 501): 02c00058 00046562 .. s5
-/// <- sat24((s6 + s7) << 6) (00000036 16664000 ..'s form; fact 491's 0x4340 was its low 16 bits), s6 <- 2, A4
-/// += 1, and Y:[e1] <- the old s5 (491).
-pub fn aac1643(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    if (!wordsEq(bundle, &.{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000 })) return false;
-    const s5 = state.s[5];
-    state.s[5] = satShl6_1641(state.s[6], state.s[7]);
-    state.s[6] = 2;
-    incA1613(state, 4);
-    try state.putY(gpa, state.e[1], s5);
-    return true;
 }
 
 /// 1676 (kit 548): the output copy loop's stores, Y:[e1] <- s5 then e1 += 1.  02e00016 02185560 .. and
@@ -450,14 +392,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
         // 0040000f a1008000: s2 <- y8(e1).
         s[2] = y8_1610(state, state.e[1]);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x9C01A038, 0x02570103, 0x00910330, 0xEA000000 })) {
-        // 1475: s1 <- -s1, e3 -= 1, e5 += 1, A7 <- #head[20:5] (0xD01).
-        s[1] = neg1610(s[1]);
-        state.e[3] = (state.e[3] -% 1) & 0xFFFF;
-        state.e[5] = (state.e[5] +% 1) & 0xFFFF;
-        state.setA(7, (bundle[0] >> 5) & 0xFFFF);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x8040200F, 0xA3708019 })) {

@@ -34,7 +34,7 @@ const x00_zig = @import("x00.zig");
 const condAlu = x00_zig.condAlu;
 
 const x03_zig = @import("x03.zig");
-const SWrite = @import("x18.zig").SWrite;
+const SWrite = @import("x03.zig").SWrite;
 
 /// 1856 (kit 643, one bit at a time), every slot reading before any writes:
 ///   ten = fn w1[10:7] of e<w3[30:27]>, R<h[30:27]> and #h[26:11]: AGU10 with w5[24], else AGU10Q (kit 646), q =

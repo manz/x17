@@ -73,7 +73,6 @@ fn band1837(state: *State, bundle: []const u32) ?Band1837 {
             return (st.readX(st.readA(a)) orelse 0) & M24;
         }
     }.at;
-    if (wordsEq(bundle, &.{ 0xB8000018, 0x00998004, 0xB00000C8, 0x60000000 }) or wordsEq(bundle, &.{ 0xB8000018, 0x00998004, 0x500000C8, 0x60000000 })) return .{ .whole = true, .a = .{ 9, state.s[2] & 3 }, .jump = if (state.p[bundle[2] >> 28] != 0) 0x26 else null };
     if (wordsEq(bundle, &.{ 0x4400A1D5, 0xA1600502 })) return .{ .s = .{ 10, x3(state, 9) } };
     // s10 <- s10 >> s4, rounded, as the loop behind it shifts the rest; e<{S1[2:0], h[31]}> <- #h[20:5].
     if (wordsEq(bundle, &.{ 0x0E007FF6, 0x15000007, 0x94000044 }) or wordsEq(bundle, &.{ 0x8E007FF6, 0x15000003, 0x94000044 }))

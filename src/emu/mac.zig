@@ -152,7 +152,9 @@ pub const Mac = struct {
             5 => a_hi - xi,
             else => sp + xf,
         } else blk: {
-            const x = if (m.w21 or m.mode == 3) xi else xf;
+            // 1968: with w3[21] the two X are the halves of one 48-bit accumulator, and the low one carries (1752, 1802).
+            const low: i64 = if (m.w21 and m.field) m.xf & M24 else 0;
+            const x = if (m.w21 or m.mode == 3) xi + low else xf;
             break :blk switch (m.mode) {
                 0 => 0,
                 1 => a_hi + x,
@@ -165,6 +167,7 @@ pub const Mac = struct {
         };
         const no_round = m.mode == 3 or (m.w23 and !m.w21 and m.mode == 0);
         const half: i64 = if (m.w22 and !no_round) 1 << 23 else 0;
-        return @as(u32, @truncate(@as(u64, @bitCast((acc + half) >> 24)))) & M24;
+        const held = std.math.clamp(acc + half, -(@as(i64, 1) << 47), (@as(i64, 1) << 47) - 1);
+        return @as(u32, @truncate(@as(u64, @bitCast(held >> 24)))) & M24;
     }
 };

@@ -192,7 +192,6 @@ pub fn routineWords(state: *State, bundle: []const u32, late: *Late(true)) void 
     // fits all three, OPEN.  Only that word.
     // Its 1501 s3 / s5 moves do not show when 3282ad57 9802a076 .. follows (kits 435, 436: s5 keeps its seed,
     // or holds the first 3282ad57 9802a076 ..'s load when taken), OPEN.
-    if (wordsEq(bundle, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B })) late.add(.d8);
     // 1589 (kit 444): four words of 00029dd7 37208000 ..'s routine, after the generic handler.  Only those words.
     //   00000003 00000080 .. x03 00000003 00000080 07806000 00000001 0008d078 20d00100: s15 <- R3, p3 <- 1
     //   00000003 00000100 .. x03 00000003 00000100 07804000 02800001 000ad078 20000100: p2 <- 1

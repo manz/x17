@@ -279,6 +279,7 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
             1 => @as(i64, a) + b + 1,
             2 => b,
             3 => @as(i64, b) - 1,
+            4 => @as(i64, b) + 1,
             5 => ~(@as(i64, a) + b),
             6 => ~@as(i64, b),
             else => return null,
@@ -295,19 +296,26 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
             break :blk try satShl(x, a);
         },
         0x19 => if ((n == 0 and m == 0) or m == 5) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null) >> @intCast(n),
-        0x1D, 0x1E, 0x1F, 0x25 => if (n == 0 and m == 0) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null),
+        // 1227: codes 0x1D, 0x1F, 0x27 and 0x2B under m 7 give a negative b, else a.
+        0x1D, 0x1E, 0x1F, 0x25 => if (m == 7 and b < 0 and (code == 0x1D or code == 0x1F)) b else if (n == 0 and m == 0) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null),
         0x26, 0x2A => selects(m, a, b),
         0x2C => try satShl(selects(m, a, b), n),
         0x2D => try rshRound(selects(m, a, b), n, false),
         // #[3] makes the compare signed (586, one word: INFERRED).
-        0x27, 0x2B => if (high) selects(m, a, b) else selectsUnsigned(m, bits(a), bits(b)),
+        0x27, 0x2B => if (m == 7 and b < 0) b else if (high) selects(m, a, b) else selectsUnsigned(m, bits(a), bits(b)),
         0x28 => selects(m, n, b),
         0x29 => selectsUnsigned(m, n, bits(b)),
         0x21 => 0,
-        0x2F, 0x3B => if (m > 3) return null else 0,
+        0x2F, 0x3B => if (m > 3 or (code == 0x2F and low != 0 and m > 1)) return null else 0,
+        // 644: # 2 gives a.  Not understood.
+        0x3C => if (n == 2 and m > 1 and m != 5 and m != 7) a else return null,
         // b, shifted by # at m 2 and 6.
         0x30, 0x31, 0x32 => if (n == 0 or m > 6 or m == 4 or m == 5) return null else if (m & 2 != 0 and m != 3) try satShl(b, n) else b,
-        0x33, 0x34, 0x35 => if (m > 6 or m == 4 or m == 5) return null else if (m & 2 == 0 or m == 3) b else if (code == 0x34) try rshRound(b, n, false) else b >> @intCast(n),
+        0x33, 0x34, 0x35 => if (m > 6 or m == 4 or m == 5) return null else if (m & 2 == 0 or m == 3) b else switch (code) {
+            0x34 => try rshRound(b, n, false),
+            0x35 => bits(b) >> @intCast(n), // 1231: logical
+            else => b >> @intCast(n),
+        },
         0x3A => if (m >= 5) b >> @intCast(n) else try satShl(b, n),
         0x3E => if (m >= 5) b >> @intCast(n) else return null,
         0x37 => if (n & 7 != 0) return null else switch (m) {
@@ -446,8 +454,8 @@ fn aluAdd(code: u8, op: AluOp, m: u8, s_mod: u8, a_s: i32, b_s: i32) RunError!?u
     // Python: sx24(y & M24) if y >= 0 else y. Here we feed ~b.
     const y0: i64 = if (op == .sub) ~@as(i64, b_s) else b_s;
     const c0: i64 = @intFromBool(op == .sub);
-    // sub with m 7 fits neither |~b| nor the carry-kept form (measured after 594): OPEN.
-    if (op == .sub and m & 7 == 7) return RunError.UnknownForm;
+    // 641: sub under m 7 is -b, or b + 1 where b is negative.
+    if (op == .sub and m & 7 == 7) return bits(if (b_s < 0) b_s + 1 else -b_s);
     const t = adderM(m, x0, y0, c0);
     var r: i64 = t.x + t.y + t.c;
     if (op == .sub) {
@@ -455,13 +463,17 @@ fn aluAdd(code: u8, op: AluOp, m: u8, s_mod: u8, a_s: i32, b_s: i32) RunError!?u
     }
     // 1863: code 0x0F saturates under m as it does without (1241): b - a both ways in kit 598.
     if (code == 0x0F and s_mod == 0) r = std.math.clamp(r, -0x800000, 0x7FFFFF);
+    // 1231: |b| of -2^23 saturates under the codes whose sum does (1241), and is not wrapped before a right shift.
+    if (m == 7) switch (code) {
+        0x04, 0x07, 0x0A, 0x0C, 0x0F, 0x3C => r = @min(r, 0x7FFFFF),
+        else => {},
+    };
     if (op == .add and code <= 2) {
         r = r << @as(u6, @intCast(s_mod & 0x3F));
     } else if (op == .add and code <= 5) {
-        const lo: u32 = @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
-        var lo_s: i64 = sx24FromU32(lo);
-        if (code == 4 and s_mod != 0) lo_s += @as(i64, 1) << @as(u6, @intCast(s_mod - 1));
-        r = lo_s >> @as(u6, @intCast(s_mod & 0x3F));
+        // The whole sum shifts, past 24 bits too.
+        if (code == 4 and s_mod != 0) r += @as(i64, 1) << @as(u6, @intCast(s_mod - 1));
+        r = r >> @as(u6, @intCast(s_mod));
     }
     return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
 }
