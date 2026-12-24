@@ -5,6 +5,9 @@ const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const agu10IEval = agu_zig.agu10IEval;
+const agu10qEval = agu_zig.agu10qEval;
+const aguXrEval = agu_zig.aguXrEval;
 
 const alu_zig = @import("alu.zig");
 const ALU05 = alu_zig.ALU05;
@@ -33,22 +36,99 @@ const productLow = x03_zig.productLow;
 
 /// 0x10 with a class-100 second (fact 269, 283): the head is a 0x05
 /// ALU word (a = s<head[14:11]>, b = s<head[29:26]>) written to R<w1[24:21]>.
-const X00_OPS = [16][]const u8{ "a", "0", "b", "-a", "0", "b+1", "a", "a", "0", "0", "0", "0", "0", "0", "1", "b-1" };
 const X01_OPS = [16][]const u8{ "a", "y", "b", "-a", "-y", "b+1", "a+y", "a-y", "0", "0", "y", "y", "y-b", "b-y", "y-b+1", "y-b-1" };
 
-/// w1[10:7] on the s slot's e path (fact 234): a = e<w4[8:5]>,
-/// b = e<w4[4:1]>.  0x01's y source is OPEN.
-fn x00Op(x01: bool, op: u32, a: u32, b: u32) RunError!u32 {
-    const t = (if (x01) X01_OPS else X00_OPS)[op & 0xF];
-    const r: u32 = if (std.mem.eql(u8, t, "a")) a else if (std.mem.eql(u8, t, "b")) b else if (std.mem.eql(u8, t, "-a")) 0 -% a else if (std.mem.eql(u8, t, "b+1")) b +% 1 else if (std.mem.eql(u8, t, "b-1")) b -% 1 else if (std.mem.eql(u8, t, "0")) 0 else if (std.mem.eql(u8, t, "1")) 1 else return RunError.UnknownForm;
-    return r & 0xFFFF;
+/// 0x01's w1[10:7] on the s slot's e path (fact 234): a = e<w4[8:5]>, b = e<w4[4:1]>.  Its y is OPEN.
+fn x01Op(op: u32, a: u32, b: u32) RunError!u32 {
+    if (std.mem.indexOfScalar(u8, X01_OPS[op & 0xF], 'y') != null) return RunError.UnknownForm;
+    return agu10qEval(op, a, 0, b);
 }
 
-/// 1847 (kit 635 and the census): w1[10:7] = 7 is e<w4[8:5]> - R<w4[27:24]>, for the s slot (sign-extended on
-/// mux 1) and the e slot (00000400 c0a003c8 ..: e9 - R8, 000001c0 000003b8 ..: e2 - R7).
-fn x00Diff(state: *const State, w4: u32) u32 {
-    return (state.e[(w4 >> 5) & 0xF] -% state.r[(w4 >> 24) & 0xF]) & 0xFFFF;
-}
+/// 0x00's address units (1855, kit 644).
+const X00Units = struct {
+    /// w1[10:7] of a = e<w4[8:5]>, y = R<w4[27:24]>: AGU10 with w5[3], else AGU10Q with q = e<w4[4:1]> (kit
+    /// 645, all 16).  Read only by the slots that select it.
+    ten: RunError!u32,
+    /// aguXrEval[w2[31:27]](A<w3[9:5]>, R<w4[27:24]>).
+    three: u32,
+    /// e<w4[4:1]> - 1 with w5[3], else ten.
+    count: RunError!u32,
+
+    fn of(state: *const State, bundle: []const u32) X00Units {
+        const w1 = bundle[1];
+        const w4 = bundle[4];
+        const a: u32 = state.e[(w4 >> 5) & 0xF];
+        const b: u32 = state.e[(w4 >> 1) & 0xF];
+        const y: u32 = state.r[(w4 >> 24) & 0xF];
+        const counts = (bundle[5] >> 3) & 1 == 1;
+        const ten = if (counts) agu10IEval((w1 >> 7) & 0xF, a, y, (bundle[0] >> 11) & 0xFFFF) else agu10qEval(w1 >> 7, a, y, b);
+        return .{
+            .ten = ten,
+            .three = aguXrEval(bundle[2] >> 27, state.readA((bundle[3] >> 5) & 0x1F), y),
+            .count = if (counts) (b -% 1) & 0xFFFF else ten,
+        };
+    }
+};
+
+/// 0x00's e, A and p writes (1855), values read before the bundle's writes:
+///   e<w1[6:3]> <- D with w4[20], else ten
+///   e<w4[12:9]> <- the count; both on one e write their OR
+///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21)
+///   p<w2[17:14]> <- by w5[31:30]: 0 set (w2[9:6] = 0; 9 clears it, 1427; the rest OPEN, no write), 1 the
+///   count > 0 (signed), 2 D = 0, 3 three != 0
+const X00Beside = struct {
+    e: u32 = 0,
+    count: u32 = 0,
+    a: u32,
+    a2: u32,
+    p: ?bool,
+
+    fn of(state: *const State, bundle: []const u32, units: X00Units) RunError!X00Beside {
+        const w4 = bundle[4];
+        const w5 = bundle[5];
+        const on_e = (bundle[1] >> 3) & 0xF != 0 and (w4 >> 20) & 1 == 1;
+        const on_a = (bundle[3] >> 20) & 0x1F != 0 and (w4 >> 21) & 1 == 1;
+        const d: u32 = if (on_e or on_a) try dValue(state, bundle) else 0;
+        const flags = (bundle[2] >> 14) & 0xF != 0;
+        const fn_a: u32 = bundle[2] >> 27;
+        const z = state.readA((bundle[3] >> 10) & 0x1F);
+        var r = X00Beside{
+            .a = if (on_a) d else units.three,
+            .a2 = switch (fn_a) {
+                16 => ((state.readA((bundle[3] >> 5) & 0x1F) & 0xFFFF) >> 1) +% z,
+                21 => units.three,
+                else => units.three +% z,
+            } & 0xFFFF,
+            .p = if (!flags) null else switch (w5 >> 30) {
+                0 => switch ((bundle[2] >> 6) & 0xF) {
+                    0 => true,
+                    9 => false,
+                    else => null,
+                },
+                1 => sx16(try units.count) > 0,
+                2 => (try dValue(state, bundle)) == 0,
+                else => units.three != 0,
+            },
+        };
+        if ((bundle[1] >> 3) & 0xF != 0) r.e = if ((w4 >> 20) & 1 == 1) d else try units.ten;
+        if ((w4 >> 9) & 0xF != 0) r.count = try units.count;
+        return r;
+    }
+
+    fn write(r: X00Beside, state: *State, bundle: []const u32) void {
+        const w3 = bundle[3];
+        const ed: u32 = (bundle[1] >> 3) & 0xF;
+        const cd: u32 = (bundle[4] >> 9) & 0xF;
+        if (ed != 0) state.e[ed] = r.e;
+        if (cd != 0) state.e[cd] = if (cd == ed) r.e | r.count else r.count;
+        if ((w3 >> 15) & 0x1F != 0) state.setA((w3 >> 15) & 0x1F, r.a2);
+        if ((w3 >> 20) & 0x1F != 0) state.setA((w3 >> 20) & 0x1F, r.a);
+        const pd: u32 = (bundle[2] >> 14) & 0xF;
+        if (r.p) |v| if (pd != 0) {
+            state.p[pd] = @intFromBool(v);
+        };
+    }
+};
 
 /// 0x00's D (595, 550's rule): w5[4] = 1 a fresh Y:[e<w4[8:5]>] (setting yd), 0 yd.
 fn x00D(state: *const State, w4: u32, w5: u32, yd_new: *?u32) u32 {
@@ -154,7 +234,7 @@ fn x00Asr(count: u32, b: i64, m: u32, n: u32) RunError!u32 {
 }
 
 /// Fact 646's condition code n over one predicate p: 0 / 1 / 3 when !p, 2 / 5 / 7 when p,
-/// 6 / 9 always, the rest never.  0x00's codes 0x14 / 0x23 read it on p4 (749, 751), x18 class
+/// 6 / 9 always, the rest never.  0x00's codes 0x14 / 0x23 read it on p<w2[17:14]> (749, 751, 1855), x18 class
 /// 011's S codes on p3 (752).
 pub fn cond646(n: u32, p: bool) bool {
     return switch (n) {
@@ -169,7 +249,13 @@ pub fn cond646(n: u32, p: bool) bool {
 /// 0x14 adds; 0x23 adds unshifted for n in {0, 1, 3, 9} and is a for n in {2, 4, 8, 15};
 /// 0x14 splits on n too (732); 0x06 is x00Asr; 0x26 selects b when ADDER_M[m](a, b) < 0, else a.
 /// Unmeasured corners refused.
-fn x00Alu(state: *const State, h: u32, w2: u32, w5: u32, w6: u32) RunError!u32 {
+fn x00Alu(state: *const State, bundle: []const u32) RunError!u32 {
+    const h = bundle[0];
+    const w2 = bundle[2];
+    const w5 = bundle[5];
+    const w6 = bundle[6];
+    const pk: u32 = (w2 >> 14) & 0xF;
+    const q = pk == 0 or state.p[pk] != 0;
     const code: u32 = (h >> 5) & 0x3F;
     const a_idx: u32 = (w6 >> 20) & 0xF;
     const m: u32 = (w5 >> 27) & 7;
@@ -178,15 +264,17 @@ fn x00Alu(state: *const State, h: u32, w2: u32, w5: u32, w6: u32) RunError!u32 {
     const b: i64 = sx24(state.s[(w2 >> 2) & 0xF]);
     return switch (code) {
         0x06 => x00Asr(state.s[a_idx], b, m, n),
+        // 1787: A5 <- s3 & 3 through D (00000380 ccc80000 ..), 0x01's table.
+        0x1C => x01Xori(m, b, n),
         // 727, 732, 749, 750: never shifts; (x, y, c) = ADDER_M[m](a, b): n in {0, 1, 3, 6, 9}
         // (646's condition table read false) x + y + c, other n ~x + ~y + c.
         0x14 => blk: {
             const t = adderM(@intCast(m), a, b, 0);
-            const r: i64 = if (cond646(n, state.p[4] != 0)) t.x + t.y + t.c else ~t.x + ~t.y + t.c;
+            const r: i64 = if (cond646(n, q)) t.x + t.y + t.c else ~t.x + ~t.y + t.c;
             break :blk @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24;
         },
         // 729, 749: never shifts; the same n split, the other result a.
-        0x23 => if (cond646(n, state.p[4] != 0)) adderSlot(state, 0, w2 & ~@as(u32, 0xF << 6), a_idx, m) else @as(u32, @truncate(@as(u64, @bitCast(a)))) & M24,
+        0x23 => if (cond646(n, q)) adderSlot(state, 0, w2 & ~@as(u32, 0xF << 6), a_idx, m) else @as(u32, @truncate(@as(u64, @bitCast(a)))) & M24,
         // 728, 753: select on the adder's sign, every m; n and p4 ignored.
         0x26 => blk: {
             const t = adderM(@intCast(m), a, b, 0);
@@ -203,7 +291,7 @@ fn x01Table(state: *const State, h: u32, w4: u32, w5: u32, op: u32, imm: u32) Ru
     if (op == 10) return (y +% imm) & 0xFFFF;
     if (op == 11) return (y -% imm) & 0xFFFF;
     if ((w5 >> 11) & 1 == 1) return if (op == 8) imm else try agu10Eval(op, state.e[(w4 >> 5) & 0xF], y);
-    return x00Op(true, op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]);
+    return x01Op(op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]);
 }
 
 /// A zero head over 0xB5B5B5B5 syllables, the paint a halt's shadow runs (1233, 1234), in
@@ -247,7 +335,6 @@ fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
 
 pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
-    const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
     const w4 = bundle[4];
@@ -257,21 +344,10 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (h == 0 and std.mem.allEqual(u32, bundle[1..7], 0xB5B5B5B5)) return execX00Painted(gpa, state, bundle);
     // 0x01 also writes e<w4[12:9]>, value OPEN (fact 669): refused when nonzero.
     if (x01 and (w4 >> 9) & 0xF != 0) return RunError.UnknownForm;
-    const imm: u32 = (h >> 11) & 0xFFFF;
     const r_y_pre: u32 = state.r[(h >> 27) & 0xF];
     const a_lane_src: u32 = state.readA((w3 >> 5) & 0x1F);
-    // 1535 (mk384): e<w4[12:9]> <- e<w4[4:1]> + 1, read before the bundle's writes, with w5[3:1] = 0:
-    // 00000000 08b402c8 .. 40300412 06000000 writes e2 <- e9 + 1 (both seed sets; route 0x10BB) beside its e
-    // slot's e9 <- 0.  The w5[3:1] != 0 words count down with a p write instead (00845060 00000038 ..,
-    // 00004000 00340000 ..'s 1116); that split is INFERRED.
-    const e_step_dest: u32 = (w4 >> 9) & 0xF;
-    const e_step_val: u32 = (state.e[(w4 >> 1) & 0xF] +% 1) & 0xFFFF;
-    const e_step = !x01 and e_step_dest != 0 and (w5 >> 1) & 7 == 0;
-    // 1547: the e slot's fresh Y word, read before the bundle's writes (only on that path).
-    const e_fresh = !x01 and (w1 >> 3) & 0xF != 0 and (w5 >> 4) & 1 == 1 and (w1 >> 7) & 0xF == 0;
-    const e_y: u32 = if (!e_fresh) 0 else (state.getY(if ((w4 >> 5) & 0xF == 0) 0 else state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
-
-    const e_diff: ?u32 = if (!x01 and (w1 >> 7) & 0xF == 7) x00Diff(state, w4) else null;
+    const units: ?X00Units = if (x01) null else .of(state, bundle);
+    const beside: ?X00Beside = if (units) |u| try .of(state, bundle, u) else null;
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
     var yd_new: ?u32 = null;
@@ -290,7 +366,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const alu_dest: u32 = (w6 >> 4) & 0xF;
     const alu_val: u32 = if (alu_dest == 0) 0 else if (x01) try x01Alu(state, h, w2, w5, w6) else blk: {
         if ((w4 >> 19) & 1 == 1) return RunError.UnknownForm;
-        break :blk try x00Alu(state, h, w2, w5, w6);
+        break :blk try x00Alu(state, bundle);
     };
 
     const mac_dest: u32 = (w6 >> 8) & 0xF;
@@ -301,7 +377,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     try control(state, bundle);
 
     const r_dest: u32 = ((w4 & 1) << 3) | (w3 >> 29);
-    const r_val: u32 = if (r_dest == 0) 0 else try rValue(state, bundle);
+    const r_val: u32 = if (r_dest == 0) 0 else try rValue(state, bundle, units);
 
     if (y_on) try state.putY(gpa, y_addr, y_val);
     if (x_on) try state.putX(gpa, x_addr, x_val);
@@ -309,19 +385,12 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (x01) x01Words(state, bundle, r_dest, r_val, r_y_pre, a_lane_src);
     // 842: this selector makes the rest of the run execute each bundle twice.
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
-    // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
-    const e_dest: u32 = (w1 >> 3) & 0xF;
-    // 1547 (kits 395, 396): with w5[4] = 1 and w1[10:7] = 0 it takes the fresh Y:[e<w4[8:5]>] instead
-    // (00000000 24840060 ..: e12 <- Y:[e10], 0x5A / 0x5A0 from two Y layouts, R7 4 / 0x10 inert). 1847
-    // with w1[10:7] = 7.
-    if (!x01 and e_dest != 0) state.e[e_dest] = e_diff orelse if (e_fresh) e_y else imm;
-    if (e_step) state.e[e_step_dest] = e_step_val;
+    if (beside) |b| b.write(state, bundle);
     if (yd_new) |v| state.yd = v;
     if (s_dest != 0) state.s[s_dest] = s_val;
     if (alu_dest != 0) state.s[alu_dest] = alu_val;
     if (mac_dest != 0) state.s[mac_dest] = mac_val;
     if (mpy_dest != 0) state.s[mpy_dest] = mpy_val;
-    if (!x01) aSlot(state, bundle);
 }
 
 /// The s slot: s<w6[15:12]> by mux w6[3:1] and sub-mux w5[24:23].  A fresh Y read through sub-mux 11
@@ -338,24 +407,19 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     const sub: u32 = (w5 >> 23) & 3;
     const op: u32 = (w1 >> 7) & 0xF;
     if (x01 and op != 2 and !(sub == 2 and (src == 1 or src == 2))) return RunError.UnknownForm;
-    if (!x01 and op == 7 and sub == 2) {
-        const v = x00Diff(state, w4);
-        if (src == 1) return sx16To24(v);
-        if (src == 2) return v;
-    }
     const sub_val: u32 = switch (sub) {
         0 => imm,
         1 => 1,
         // 0x01 (508, 509): rows 10/11 are y + i, y - i (y = R<head[30:27]>, i = head[26:11]).
         // The rest is w5[11] = 1: AGU10 (x = e<w4[8:5]>), 0: 234's table (512).
-        2 => if (x01) try x01Table(state, h, w4, w5, op, imm) else try x00Op(x01, op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]),
+        2 => if (x01) try x01Table(state, h, w4, w5, op, imm) else try X00Units.of(state, bundle).ten,
         3 => if (x01) return RunError.UnknownForm else x00D(state, w4, w5, yd_new),
         else => unreachable,
     };
     return switch (src) {
         0, 7 => 0,
         // 726, 729: sub-mux D sign-extends on mux 1, zero-extends on mux 2.
-        1 => if (sub == 3) sx16To24(sub_val) else sub_val,
+        1 => if (sub == 3 or (sub == 2 and !x01)) sx16To24(sub_val) else sub_val,
         2 => sub_val,
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
@@ -517,7 +581,7 @@ fn control(state: *State, bundle: []const u32) RunError!void {
         // the return empties the link, and a return with the link empty lands at absolute
         // 0x2FB (a second return after a call, a return with no call, after an engine reset;
         // A and e seeds do not move it).
-        5 => if (!x01) returns(state, bundle),
+        5 => if (!x01) returns(state),
         // 759: 0x00 END: two delay slots run, then the normal halt; target fields inert, no link.
         6, 7 => {
             if (x01) return RunError.UnknownForm;
@@ -548,23 +612,11 @@ fn control(state: *State, bundle: []const u32) RunError!void {
 }
 
 /// 911's return.
-fn returns(state: *State, bundle: []const u32) void {
-    const w2 = bundle[2];
-    const w4 = bundle[4];
-    const w5 = bundle[5];
-    const called = state.link != null;
+fn returns(state: *State) void {
     const back: usize = state.link orelse empty_link;
     state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
     state.link = null;
     state.call_pending_moves = true;
-    // 938, 1697 (kit 576, ck142): with w4[5], w5[4] and w5[31] set the return clears p<w2[17:14]>
-    // when Y:[e1] is nonzero and leaves it when the cell is 0 (00000000 00000000 ..). Measured under
-    // a call only.
-    const tests_y = (w4 >> 5) & 1 == 1 and (w5 >> 4) & 1 == 1 and w5 >> 31 == 1;
-    if (called and tests_y and (state.getY(state.e[1] & 0xFFFF) orelse 0) != 0) {
-        const pd: u32 = (w2 >> 14) & 0xF;
-        if (pd != 0) state.p[pd] = 0;
-    }
 }
 
 /// The 0x01 R slot (fact 320, 321, 425, 505): R<{w4[0], w3[31:29]}> <- w5[21] = 1:
@@ -574,35 +626,42 @@ fn returns(state: *State, bundle: []const u32) void {
 /// immediate, 10 zero, and w5[25] = 1 in mode 4 the low 16 bits of s<w6[27:24]> *
 /// s<w6[31:28]>, doubled unless w1[17].  On 0x01 the product route holds too (522); the
 /// immediate and zero bits read Y there (505; OPEN).
-fn rValue(state: *State, bundle: []const u32) RunError!u32 {
+fn rValue(state: *State, bundle: []const u32, units: ?X00Units) RunError!u32 {
+    const h = bundle[0];
+    const w5 = bundle[5];
+    if (units) |u| return switch ((w5 >> 21) & 3) {
+        0 => dValue(state, bundle),
+        1 => try u.ten,
+        2 => u.three,
+        else => RunError.UnknownForm,
+    };
+    if ((w5 >> 21) & 1 == 0) return dValue(state, bundle);
+    const imm: u32 = (h >> 11) & 0xFFFF;
+    const y: u32 = state.r[(h >> 27) & 0xF];
+    return switch ((bundle[1] >> 7) & 0xF) {
+        0 => state.e[(bundle[4] >> 5) & 0xF] & 0xFFFF,
+        8 => imm,
+        10 => (y +% imm) & 0xFFFF,
+        11 => (y -% imm) & 0xFFFF,
+        14 => y & 0xFFFF,
+        else => RunError.UnknownForm,
+    };
+}
+
+/// The word 0x00 shares between its R, e and A slots, D: #head[26:11], the ALU's result, a product, a fresh Y
+/// or yd.
+fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     const h = bundle[0];
     const w1 = bundle[1];
     const w4 = bundle[4];
     const w5 = bundle[5];
     const w6 = bundle[6];
     const x01 = h & 0x1F == 0x01;
-    const imm: u32 = (h >> 11) & 0xFFFF;
-    const mode: u32 = (w1 >> 11) & 7;
-    if ((w5 >> 21) & 1 == 0) {
-        const sel: u32 = (w5 >> 25) & 3;
-        if (sel == 3 and !x01) return imm;
-        if (sel == 2 and !x01) return 0;
-        if (sel == 1 and mode == 4) {
-            return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
-        }
-    }
-    if ((w5 >> 21) & 1 == 1) {
-        const y: u32 = state.r[(h >> 27) & 0xF];
-        return switch ((w1 >> 7) & 0xF) {
-            // 969: fn 0 is x = e<w4[8:5]> on 0x00 too, as 509 has it on 0x01.
-            0 => state.e[(w4 >> 5) & 0xF] & 0xFFFF,
-            8 => imm,
-            10 => (y +% imm) & 0xFFFF,
-            11 => (y -% imm) & 0xFFFF,
-            14 => y & 0xFFFF,
-            else => return RunError.UnknownForm,
-        };
-    }
+    const sel: u32 = (w5 >> 25) & 3;
+    if (sel == 3 and !x01) return (h >> 11) & 0xFFFF;
+    // 1240, 1667, 1855: the ALU slot's result, whatever its dest; 0 with every ALU field 0.
+    if (sel == 2 and !x01) return try x00Alu(state, bundle) & 0xFFFF;
+    if (sel == 1 and (w1 >> 11) & 7 == 4) return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
     // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
     if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
     const ri: u32 = (w4 >> 5) & 0xF;
@@ -654,28 +713,6 @@ fn x01Words(state: *State, bundle: []const u32, r_dest: u32, r_val: u32, r_y_pre
         state.e[(w4 >> 5) & 0xF] = (if (fn_y == 10) r_y_pre +% imm else r_y_pre -% imm) & 0xFFFF;
 }
 
-/// 873: A<w3[23:20]> <- the immediate with w3[24] = 0, w4[21] = 1 and w5[26:25] = 11 (each flip stopped
-/// it; 1468's w4[22:21] = 01 loads it too); unmeasured on 0x01.  1527 (census t1): with w4[22:21] = 00 it
-/// takes R<w4[27:24]> after the R slot (00a729c0 .. A12 <- R12 = 0x300C; 000001c0 .. A5 <- R7's new 0);
-/// INFERRED from those two words.  873's w4[21] flip (10) writes nothing. 1546 (kit 395): the R form needs
-/// no w5[26:25] = 11 (00000000 24840060 .. 57100140 00000010: A5 <- R7 with w5[26:25] = 00, two seed
-/// sets).
-fn aSlot(state: *State, bundle: []const u32) void {
-    const h = bundle[0];
-    const w3 = bundle[3];
-    const w4 = bundle[4];
-    const w5 = bundle[5];
-    const imm: u32 = (h >> 11) & 0xFFFF;
-    const dest_a: u32 = (w3 >> 20) & 0xF;
-    if (dest_a != 0 and (w3 >> 24) & 1 == 0) {
-        if ((w4 >> 21) & 1 == 1) {
-            if ((w5 >> 25) & 3 == 3) state.setA(dest_a, imm);
-        } else if ((w4 >> 22) & 1 == 0) {
-            state.setA(dest_a, state.r[(w4 >> 24) & 0xF]);
-        }
-    }
-}
-
 test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {
     var state = State{};
     defer state.deinit(testing.allocator);
@@ -701,4 +738,61 @@ test "x00 ctl 0x0F falls through on p clear; in play a park resumes, or ends the
     on.packet_end_at = on.pc;
     try executeBundle(testing.allocator, &on, &b);
     try testing.expect(on.end_pending);
+}
+
+/// The kits' frame: e_k = 0x1000 + 0x10 k, R_k = 0x3000 + k, A_k = 0x200 + 0x10 k, s_k = 0x100 k + 0x23.
+fn kitFrame(state: *State) void {
+    for (1..16) |k| {
+        const n: u32 = @intCast(k);
+        state.e[k] = 0x1000 + 0x10 * n;
+        state.r[k] = 0x3000 + n;
+        state.setA(k, 0x200 + 0x10 * n);
+        state.s[k] = 0x100 * n + 0x23;
+    }
+}
+
+test "x00's e, R and count slots take AGU10Q, y from w4[27:24] (1855, kit 645)" {
+    const want = [16]u32{ 0x1040, 0x3006, 0x1060, 0xEFC0, 0xCFFA, 0x1061, 0x4046, 0xE03A, 0, 0, 0x3006, 0x3006, 0x1FA6, 0xE05A, 0x1FA7, 0x1FA5 };
+    for (want, 0..) |v, i| {
+        const op: u32 = @intCast(i);
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        kitFrame(&state);
+        // hy = 5 in the head changes nothing; e3, R1 and e2 (p3 its sign) take the same word.
+        try executeBundle(testing.allocator, &state, &.{ 0x28091800, op << 7 | 3 << 3, 3 << 14, 1 << 29, 6 << 24 | 2 << 9 | 4 << 5 | 6 << 1, 1 << 30 | 1 << 21, 0 });
+        try testing.expectEqual([4]u32{ v, v, v, @intFromBool(sx16(v) > 0) }, [4]u32{ state.e[3], state.r[1], state.e[2], state.p[3] });
+    }
+}
+
+test "x00's second A dest adds A<w3[14:10]> (1855, kit 645)" {
+    for ([_][3]u32{ .{ 0, 0x241, 0x4F1 }, .{ 2, 0x3246, 0x34F6 }, .{ 16, 0x240, 0x3D0 }, .{ 21, 0x240, 0x240 }, .{ 22, 0x3006, 0x32B6 }, .{ 30, 0xD23A, 0xD4EA } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        kitFrame(&state);
+        try executeBundle(testing.allocator, &state, &.{ 0, 0, c[0] << 27, 1 << 29 | 7 << 20 | 9 << 15 | 11 << 10 | 4 << 5, 6 << 24, 2 << 21, 0 });
+        try testing.expectEqual([3]u32{ c[1], c[2], c[1] }, [3]u32{ state.readA(7), state.readA(9), state.r[1] });
+    }
+}
+
+test "x00's p write by w5[31:30] (1855, kit 645)" {
+    const Row = struct { mode: u32, down: u32 = 0, r: u32 = 0, imm: u32 = 0, e: u32 = 0, p: u8 };
+    for ([_]Row{
+        .{ .mode = 0, .p = 1 },
+        .{ .mode = 0, .down = 1, .p = 1 },
+        .{ .mode = 1, .down = 1, .p = 0 },
+        .{ .mode = 1, .down = 1, .e = 6, .p = 1 },
+        .{ .mode = 2, .p = 1 },
+        .{ .mode = 2, .imm = 0x123, .r = 6, .e = 6, .p = 0 },
+        .{ .mode = 3, .imm = 0x123, .e = 6, .p = 0 },
+        .{ .mode = 3, .r = 6, .p = 1 },
+    }) |c| {
+        for ([_]u8{ 0, 1 }) |before| {
+            var state = State{};
+            defer state.deinit(testing.allocator);
+            kitFrame(&state);
+            state.p[3] = before;
+            try executeBundle(testing.allocator, &state, &.{ c.imm << 11, 0, 22 << 27 | 3 << 14, 0, c.r << 24 | c.e << 1, c.mode << 30 | 3 << 25 | c.down << 3, 0 });
+            try testing.expectEqual(c.p, state.p[3]);
+        }
+    }
 }

@@ -54,9 +54,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         state.pending_jmp_offset = @as(i14, @bitCast(off));
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x88A73804, 0x00C80508, 0x18040000, 0x08080000, 0x00000000, 0x03040000 }) and state.p[1] != 0) {
-        state.pending_jmp_offset = 0x1AF2 - 0x1AC0; // 1805
-    }
     // 1812 (kit 616, p1 to p15 one at a time): 00000016 01000040 20008a1c jumps q + S2[21:9] on p2: the short
     // windows' max_sfb and grouping.
     if (state.p[2] != 0 and wordsEq(bundle, &.{ 0x00000016, 0x01000040, 0x20008A1C })) {
@@ -379,20 +376,6 @@ pub fn scaleWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
             const f: u32 = (bundle[1] >> 18) & 0x7FF;
             state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
         }
-        return true;
-    }
-    // 1608 (kit 467, ck65): x04 88f00004 00000500 01560000 0808000a 00182810 03404000 writes s2 <- X:[A12],
-    // R1 <- Y:[e1], A11 <- A10 and e1 <- e1 + 2, operands read first; e3 is left (x17's generic put e1 + 2 in
-    // e3 and Y:[e1] in e1 / s2).  Only that word.
-    if (wordsEq(bundle, &.{ 0x88F00004, 0x00000500, 0x01560000, 0x0808000A, 0x00182810, 0x03404000 })) {
-        const e1 = state.e[1];
-        const x12 = (state.getX(state.readA(12)) orelse 0) & M24;
-        const y1 = (state.getY(e1) orelse 0) & 0xFFFF;
-        const a10 = state.readA(10);
-        state.s[2] = x12;
-        state.r[1] = y1;
-        state.setA(11, a10);
-        state.e[1] = (e1 +% 2) & 0xFFFF;
         return true;
     }
     return false;

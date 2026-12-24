@@ -57,10 +57,7 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
     // 8c000105 also writes e4 <- s6[23:8] beside the generic's s7 <- e8.  Only those words.
     if (wordsEq(bundle, &.{ 0xDC333031, 0x20240305 })) late.put(.s6_1666, satShl6_1641(state.s[6], state.s[7]));
     if (wordsEq(bundle, &.{ 0x06E00016, 0x00040002, 0x8C000105 })) late.put(.e4_1666, (state.s[6] >> 8) & 0xFFFF);
-    // 1667 (kit 540, mk108, mk109): 000001c0 b7840008 .. leaves e1 = s7, the value it stores at Y:[e1] (the
-    // output ring's ready flag on the route), not the cell's old value; 1ac29494 0a200600 then hands it to
-    // X:0x14A4.  00040230 40177000 00040230 40177000 steps e1 by 1.  Only those words.
-    if (wordsEq(bundle, &.{ 0x000001C0, 0xB7840008, 0x0000001F, 0x00000001, 0x0010C020, 0x14000030, 0x00000000 })) late.put(.e1_1667, state.s[7] & 0xFFFF);
+    // 1667 (kit 540, mk108, mk109): 00040230 40177000 .. steps e1 by 1.  Only that word.
     if (wordsEq(bundle, &.{ 0x00040230, 0x40177000 })) late.put(.e1_1667, (state.e[1] +% 1) & 0xFFFF);
     // 1668, 1782 (kits 541, 609): 4000000e 03748700 and 4000000e 08748700 4000000e 08748700 read an 8-bit
     // field when p<S[27:24]> is 0: s7 <- the stream's next byte (0x12 under the pattern, 0 with the stream
@@ -97,9 +94,6 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     }
     // 1671 (kit 542): 80000016 17040005 40016000 also steps A11 by 1.  Only that word.
     if (wordsEq(bundle, &.{ 0x80000016, 0x17040005, 0x40016000 })) late.put(.a11_1671, (state.readA(11) +% 1) & 0xFFFF);
-    // 1672 (kits 541, 543): 01766800 61cc0088 .. also writes s11 <- R8, read before the word (0x3008, 0x1188
-    // and a planted 0x77), p all 0.  With p all 1 it leaves the kit: OPEN. Only that word.
-    if (wordsEq(bundle, &.{ 0x01766800, 0x61CC0088, 0x00000000, 0x00000003, 0xC8100000, 0x07000008, 0x0000B004 })) late.put(.s11_1672, state.r[8]);
     // 1677 (kits 550 - 552): 00000419 53304000 81008701 81e78000 also writes p2 <- (A15 != 1), read before
     // the word: A15 is c0000016 00040007 ..'s three stream bits.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 })) late.put(.p2_1677, state.readA(15) & 0xFFFF != 1);
@@ -127,14 +121,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         const v = if (n > 16) 0 else streamBits(state, n) orelse return true;
         try executeSlotsImpl(false, gpa, state, bundle);
         state.s[r.dest] = v;
-        return true;
-    }
-    // 1700 (kit 565): d08691c4 00000505 .. writes e11 <- R10 + 0x10D2, R13 and A2 <- s4.
-    if (wordsEq(bundle, &.{ 0xD08691C4, 0x00000505, 0x00040000, 0x00680000, 0x10000000, 0x81040080 })) {
-        const v = state.s[4] & 0xFFFF;
-        state.e[11] = (state.r[10] +% 0x10D2) & 0xFFFF;
-        state.r[13] = v;
-        state.setA(2, v);
         return true;
     }
     // 1701 (kits 565, 566, 572): 2fa011d7 00060400 4400000a writes e6 <- s2 and p2 <- (R5 != s4): a section
@@ -169,14 +155,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         state.setA(6, state.r[13] & 0xFFFF);
         state.e[11] = v;
         state.r[7] = v;
-        return true;
-    }
-    // 1707 (kit 565): b8869004 00000507 .. writes s2 and R8 <- A5, e15 <- R7 + 0x10D2.
-    if (wordsEq(bundle, &.{ 0xB8869004, 0x00000507, 0x01400000, 0x78400005, 0x00000810, 0x1B002400 })) {
-        const v = state.readA(5) & 0xFFFF;
-        state.e[15] = (state.r[7] +% 0x10D2) & 0xFFFF;
-        state.s[2] = v;
-        state.r[8] = v;
         return true;
     }
     return false;

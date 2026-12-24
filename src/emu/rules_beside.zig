@@ -43,10 +43,6 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
     if (bundle.len == 6 and wordsEq(bundle[0..3], &.{ 0x00000002, 0x00000000, 0x0000A000 }) and
         bundle[3] & ~@as(u32, 0x07800000) == 0x90080000 and wordsEq(bundle[4..], &.{ 0x00004001, 0x00001800 }))
         late.put(.cnt1374, (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF);
-    // 1394 (mk167, mk168): the x04 189dd004 0002a504 0000006a 00180000 00000000 41000000 also
-    // writes e8 <- R3 as it stood before the bundle + 0x13BA (R3 0 / 0x100 / 0x3003; Y:[8] and e8
-    // do not feed it), beside its R3 write.  Where 0x13BA comes from is OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x189DD004, 0x0002A504, 0x0000006A, 0x00180000, 0x00000000, 0x41000000 })) late.put(.x04_1394, state.r[3]);
     // 1355-1357 (mk128; the cursor counts from a longer program's halts): three words that also
     // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
     // 1355, 1483 (mk317, mk318): 10a6a416 02504501 60002000 reads 6 bits into s2 (getb8 after it
@@ -152,11 +148,7 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
     // 0x43D4 / 0x2594 under two seed sets).  609e4004 0044053a .. also loads A12 <- Y:[old e4] and leaves e3
     // (x17's generic slot wrote it); 60a739d7 0d000500 .. sets p7 from p all 0 (its condition OPEN; p all 1
     // keeps it).  609e4004 0044053a ..'s jump from p all 0 is OPEN.  Only those words.
-    if (wordsEq(bundle, &.{ 0x60A739D7, 0x0D000500, 0x000E0010 })) late.put(.e6w, .{ .e4 = riSum(state, bundle) });
-    if (wordsEq(bundle, &.{ 0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000 })) late.put(.e6w, .{
-        .e4 = riSum(state, bundle),
-        .load = .{ .y = (state.getY(state.e[4]) orelse 0) & 0xFFFF, .e3 = state.e[3], .p7 = state.p[7] },
-    });
+    if (wordsEq(bundle, &.{ 0x60A739D7, 0x0D000500, 0x000E0010 })) late.put(.e6w, riSum(state, bundle));
     // 1584 (kit 439): bcc 61966890 46160000 writes R3 and A12 <- s5 (0x523 / 0x291); x03 00000003 00000000
     // 8694e000 0800000c 0004c000 00200120 loads A10 <- Y:[e1] and sets p7 <- (that value != 0) (kit 474: Y
     // planted at e1 gave A10 = 0x0A01 / 0x0D01 and p7 = 1 under every frame; ck76: the route's Y:[0x14E7] = 0
@@ -244,22 +236,7 @@ pub fn productsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32
         .a4 = state.readA(4),
     });
     if (wordsEq(bundle, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE60481D6 })) late.put(.w80600018_1612, y8_1610(state, state.e[3]));
-    if (wordsEq(bundle, &.{ 0x10003004, 0x4000ED00, 0x015204E6, 0x00180006, 0x00000000, 0x05000800 })) late.put(.w10003004_1612, .{
-        .a9 = state.readA(6),
-        .s2 = hi1748(pair1748(state, 2, 4) + mul1748(state.s[3], state.s[7])),
-    });
     if (wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x008C0000, 0x10380005, 0x00102820, 0xC1004A00 })) late.put(.w0000000200000110_1612, (state.e[2] +% 1) & 0xFFFF);
-    if (wordsEq(bundle, &.{ 0x98F00004, 0x00000501, 0x015C0000, 0x00000011, 0x00162810, 0x01404000 })) late.put(.w98f00004_1612, .{
-        .s2 = (state.getX(state.readA(11)) orelse 0) & M24,
-        .e3 = (state.r[3] +% 0x1E00) & 0xFFFF,
-        .e1 = state.e[1],
-        .a14 = state.readA(17),
-    });
-    if (wordsEq(bundle, &.{ 0x30F09064, 0x00000500, 0x01540000, 0x9830000A, 0x20042829, 0x02404086 })) late.put(.w30f09064_1612, .{
-        .s5 = (state.getX(state.readA(2)) orelse 0) & M24,
-        .s8 = @as(u32, @bitCast(sx24(state.s[8]) >> 1)) & M24,
-        .e2 = state.e[2],
-    });
     if (try patch1614(gpa, state, bundle)) |v| late.put(.p1614, v);
     // 1626 (kit 475, 1622's counter rule): 40000003 00000000 ..'s e1 count writes p7 <- (new e1 > 0), signed
     // 16-bit, as 00200019 12543003 ..'s e3 does; the generic left p7 at 1 past zero.  Only that word.
@@ -404,17 +381,9 @@ pub fn besideForms(state: *State, bundle: []const u32, late: *Late(true)) void {
         .e5 = (state.e[5] -% 1) & 0xFFFF,
         .e2 = (state.r[3] +% 1) & 0xFFFF,
     });
-    // 1116: the 7-syllable word below counts e5 down, sets p3 <- (new e5 > 0, signed 16) and steps A7 by
-    // one, beside its form's s3 <- 8; the ctl 0x0F transfer still reads the old p3.  Where it
-    // goes with p3 set is OPEN (1117: outside a kit's loaded P), so play keeps 987's park.
-    // 1534 (ck17, mk383): that ctl 0x0F transfer is 00004000 00340000 ..'s jump to q + w1[28:18] on the old
-    // p3 (x03's offset field); with it the route leaves c0000003 20000001 ..'s loop with silicon's A7 = 1 and
-    // e5 = 0xFFFD.  The other ctl 0x0F words keep 987's park.
-    if (wordsEq(bundle, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 })) late.put(.is_x00_7, .{
-        .e5 = (state.e[5] -% 1) & 0xFFFF,
-        .a7 = (state.readA(7) +% 1) & 0xFFFF,
-        .jump = state.p[3] != 0,
-    });
+    // 1534 (ck17, mk383): the 7-syllable word below jumps to q + w1[28:18] on the old p3. The other ctl 0x0F
+    // words keep 987's park.  Only that word.
+    if (state.p[3] != 0 and wordsEq(bundle, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 })) late.put(.x00_ctl15, {});
 }
 
 test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
