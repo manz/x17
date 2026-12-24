@@ -72,7 +72,13 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (try x16LoadWords(state, bundle)) return;
     const s1_class: u32 = bundle[1] >> 29;
     const s2_class: u32 = bundle[2] >> 29;
-    if ((bundle[1] >> 21) & 7 == 1 and bundle[2] >> 31 == 1 and s2_class & 1 == 0) return x16Call(state, bundle);
+    const calls = s2_class == 6 or (s2_class == 4 and (bundle[1] >> 19) & 3 == 0);
+    if ((bundle[1] >> 21) & 7 == 1 and calls) {
+        // 1659: class 100's e<{S1[2:0], h[31]}> <- #h[20:5] runs beside the call too.
+        const e_dest = (bundle[1] & 7) << 1 | bundle[0] >> 31;
+        if (s2_class == 4 and e_dest != 0) state.e[e_dest] = (bundle[0] >> 5) & 0xFFFF;
+        return x16Call(state, bundle);
+    }
     switch (s2_class) {
         0b000 => {
             if (s1_class == 0) return x16Class0(state, bundle);
@@ -137,7 +143,6 @@ fn x16Class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 
 /// Loop jumps and counts measured whole; true when the bundle was one.
 fn x16LoopWords(state: *State, bundle: []const u32) RunError!bool {
-    const head = bundle[0];
     // 1127-1131: 10000016 00000391 61fee001 writes e2 <- e2 - R2 (operands read first)
     // and jumps to q - 5 after two delay bundles if p2 (only p2 of p1..p15 decides); no p
     // moves.  Only that word.
@@ -156,15 +161,6 @@ fn x16LoopWords(state: *State, bundle: []const u32) RunError!bool {
         state.p[2] = 1;
         return true;
     }
-    // 1398 (mk177): 00000016 01181848 80012800 clears R3; every other s / e / R / A and p kept, with p all
-    // clear, all set and the program's.  A Y / X side effect is OPEN. 1399 (mk178): it also jumps to q + 0x94
-    // after two slots when p9 is set (p all set took it, p all clear and x17's p with p9 clear did not;
-    // silicon's program p differs only in p9 and lands at 60156610 4014012a).  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000016, 0x01181848, 0x80012800 })) {
-        state.r[3] = 0;
-        if (state.p[9] != 0) state.pending_jmp_offset = 0x94;
-        return true;
-    }
     // 1126: 00000016 54640000 4002e740 clears e6 and R7.  1388 (mk161): it also sets p1, from any
     // e6 (0x13CE, 0, 0x8000), R7 (0x3007, 0) and p (all set, all clear); no other p moves.  Only
     // that word.
@@ -173,19 +169,6 @@ fn x16LoopWords(state: *State, bundle: []const u32) RunError!bool {
         state.p[1] = @intFromBool(sx16(state.r[1]) >= sx16(state.readA(10)));
         state.e[6] = 0;
         state.r[7] = 0;
-        return true;
-    }
-    // 1114: 80025416 01180019 80004000 jumps q + 32 after two delay bundles on p3 only (p1, p2, p5, p9, p14,
-    // p15 inert), not unconditionally as 917's S1[8:5] = 0 reads.  The field holding 3 is not separated
-    // (S1[22:19] fits it and 917's word).  1491 (sweep of 8014206b .. 9ca07fd3 20000a03, 80025416 01180019
-    // ..): with p3 clear it writes e3 <- 0x12A0, its h[20:5], whatever e3, e0 and R4 held; nothing else
-    // moved.  Taken, it is given the same write (INFERRED: a run's band count loads through e3 in the
-    // second slot).  Only that word.
-    if (wordsEq(bundle, &.{ 0x80025416, 0x01180019, 0x80004000 })) {
-        if (state.p[3] != 0) {
-            state.pending_jmp_offset = 32;
-        }
-        state.e[3] = (head >> 5) & 0xFFFF;
         return true;
     }
     return false;

@@ -112,8 +112,8 @@ fn isX19Jump(bundle: []const u32) bool {
     return bundle[3] & 0xE1FFFFFF == 0xE0000001 and bundle[2] & 0xFFF0FFFE == 0;
 }
 
-/// 1868: a jump beside an AGU10 op, x16 class 100's layout.  q + {w2[0], w1[31:18]} on p<w1[6:3]> (0 always,
-/// INFERRED from x16's), and v = fn w1[10:7] (x = e<w3[28:25]>, y = R<h[30:27]>, i = h[26:11]) to
+/// 1868: a jump beside an AGU10 op, x16 class 100's layout.  q + {w2[0], w1[31:18]} on p<w1[6:3]> (0 is
+/// unmeasured, refused), and v = fn w1[10:7] (x = e<w3[28:25]>, y = R<h[30:27]>, i = h[26:11]) to
 /// e<{w1[2:0], h[31]}> and R<w2[19:16]>, taken or not.  Kits 319, 326, 411, 578, 582, 588: p1, p2, p3 and p5,
 /// fns 1, 4, 6, 7 and 10.  w1[17:11] is 0 in every word measured.
 fn execX19Jump(state: *State, bundle: []const u32) RunError!void {
@@ -133,8 +133,9 @@ fn execX19Jump(state: *State, bundle: []const u32) RunError!void {
     if (e_dest != 0) state.e[e_dest] = v;
     if (r_dest != 0) state.r[r_dest] = v;
     const ps = (w1 >> 3) & 0xF;
+    if (ps == 0) return RunError.UnknownForm;
     const off = (bundle[2] & 1) << 14 | w1 >> 18;
-    if (ps == 0 or state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
 
 /// The words whose fields are not split: only the exact words run.
