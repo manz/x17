@@ -43,9 +43,14 @@ pub const UnknownHook = struct {
 /// order syllable the host wrote to +0x988.
 pub const Arm = union(enum) { pass1, decode: usize };
 
-/// Run a host arm.  After a 0x08 / 0x0D the next arm is abnormal (block 1 never stores; what runs
-/// moves with layout, OPEN): reported as Parked, and the arm after it runs (315, 768, 769).
+/// Run a host arm to its end.
 pub fn arm(gpa: std.mem.Allocator, state: *State, syllables: []const u32, kind: Arm, max_bundles: usize) RunError!usize {
+    return runFrom(gpa, state, syllables, try armEntry(state, syllables, kind), max_bundles);
+}
+
+/// Where a host arm enters.  After a 0x08 / 0x0D the next arm is abnormal (block 1 never stores; what runs
+/// moves with layout, OPEN): reported as Parked, and the arm after it runs (315, 768, 769).
+pub fn armEntry(state: *State, syllables: []const u32, kind: Arm) RunError!usize {
     if (state.next_arm_parks) {
         state.next_arm_parks = false;
         return RunError.Parked;
@@ -60,7 +65,7 @@ pub fn arm(gpa: std.mem.Allocator, state: *State, syllables: []const u32, kind: 
     if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
     state.call4_base = entry;
-    return runFrom(gpa, state, syllables, entry, max_bundles);
+    return entry;
 }
 
 /// True when runFrom must stop before the bundle at pc `i`; uses up one skipped arrival.
@@ -75,63 +80,12 @@ fn atBreak(state: *State, i: usize) bool {
 /// runLinear from syllable `start`, with a bundle budget of `max_bundles`
 /// (a codec program runs far past runLinear's 256).
 pub fn runFrom(gpa: std.mem.Allocator, state: *State, syllables: []const u32, start: usize, max_bundles: usize) RunError!usize {
-    // 842: the doubling ends with the run's halt; the next run starts without it.
-    defer if (state.halted or state.silent_stop) {
-        state.x00_double = false;
-    };
-    state.halted = false;
-    state.silent_stop = false;
-    state.stop_now = false;
-    state.arm_now = false;
-    state.stream_starved = false;
-    state.cur_prog = syllables;
-    state.p_flow +%= 1;
-    if (state.map) |*t| if (memmap.pFetch(t, 0) == .stopped) {
-        // a = 1 with c = 1 in entry 0 or 1: fetch delivers nothing usable; the pc creeps some
-        // 18 syllables on, nothing stores and the run never completes.
-        state.silent_stop = true;
-        return 0;
-    };
-    var run = Run{
-        .gpa = gpa,
-        .state = state,
-        .syllables = syllables,
-        .p_len = pLen(state, syllables),
-        .stock = if (state.map) |*t| memmap.pStock(t) else true,
-        .lane0 = state.cur_lane,
-        .i = start,
-        .next_seq = start,
-    };
-    while (run.i < run.p_len) : (run.bundles += 1) {
-        if (run.bundles >= max_bundles) return RunError.RunawayProgram;
-        const at = run.i;
-        const bundle = try run.fetch() orelse return run.bundles;
-        try run.enter(bundle);
-        try run.execute(bundle);
-        if (try run.stopsWithin()) |n| return n;
-        const yields = try run.track(bundle);
-        run.i = at + bundle.len + state.skip_after - state.skip_back;
-        state.skip_after = 0;
-        state.skip_back = 0;
-        if (run.long_limit != null) {
-            if (try run.inLongShadow(bundle, at)) continue;
-        } else state.shadow_jr = .none;
-        if (run.shadow != null) {
-            if (run.shadowEnds()) return run.bundles + 1;
-            continue;
-        }
-        if (isHaltBundle(bundle)) {
-            if (try run.halt(yields)) return run.bundles + 1;
-            continue;
-        }
-        if (try run.stops()) continue;
-        try run.jumps(at);
-    }
-    return run.bundles;
+    var run = Run.begin(gpa, state, syllables, start) orelse return 0;
+    return try run.until(max_bundles) orelse RunError.RunawayProgram;
 }
 
-/// What runFrom carries from one bundle to the next.
-const Run = struct {
+/// A run under way: what it carries from one bundle to the next.
+pub const Run = struct {
     gpa: std.mem.Allocator,
     state: *State,
     syllables: []const u32,
@@ -155,6 +109,72 @@ const Run = struct {
     /// The gap since the latest halt-deadline armer (fact 98, 477, 484), null when none ran.
     since_armer: ?DeadlineGap = null,
     pbuf: [8]u32 = undefined,
+
+    /// A run about to enter at syllable `start`; null where fetch delivers nothing.
+    pub fn begin(gpa: std.mem.Allocator, state: *State, syllables: []const u32, start: usize) ?Run {
+        state.halted = false;
+        state.silent_stop = false;
+        state.stop_now = false;
+        state.arm_now = false;
+        state.stream_starved = false;
+        state.cur_prog = syllables;
+        state.p_flow +%= 1;
+        if (state.map) |*t| if (memmap.pFetch(t, 0) == .stopped) {
+            // a = 1 with c = 1 in entry 0 or 1: fetch delivers nothing usable; the pc creeps some
+            // 18 syllables on, nothing stores and the run never completes.
+            state.silent_stop = true;
+            return null;
+        };
+        return .{
+            .gpa = gpa,
+            .state = state,
+            .syllables = syllables,
+            .p_len = pLen(state, syllables),
+            .stock = if (state.map) |*t| memmap.pStock(t) else true,
+            .lane0 = state.cur_lane,
+            .i = start,
+            .next_seq = start,
+        };
+    }
+
+    /// Go on until the run ends or has run `max_bundles` since `begin`: its bundle count, or null when the budget
+    /// ran out first (a later call goes on from there).
+    pub fn until(r: *Run, max_bundles: usize) RunError!?usize {
+        const n = try r.steps(max_bundles);
+        // 842: the doubling ends with the run's halt; the next run starts without it.
+        if (n != null and (r.state.halted or r.state.silent_stop)) r.state.x00_double = false;
+        return n;
+    }
+
+    fn steps(r: *Run, max_bundles: usize) RunError!?usize {
+        const state = r.state;
+        while (r.i < r.p_len) : (r.bundles += 1) {
+            if (r.bundles >= max_bundles) return null;
+            const at = r.i;
+            const bundle = try r.fetch() orelse return r.bundles;
+            try r.enter(bundle);
+            try r.execute(bundle);
+            if (try r.stopsWithin()) |n| return n;
+            const yields = try r.track(bundle);
+            r.i = at + bundle.len + state.skip_after - state.skip_back;
+            state.skip_after = 0;
+            state.skip_back = 0;
+            if (r.long_limit != null) {
+                if (try r.inLongShadow(bundle, at)) continue;
+            } else state.shadow_jr = .none;
+            if (r.shadow != null) {
+                if (r.shadowEnds()) return r.bundles + 1;
+                continue;
+            }
+            if (isHaltBundle(bundle)) {
+                if (try r.halt(yields)) return r.bundles + 1;
+                continue;
+            }
+            if (try r.stops()) continue;
+            try r.jumps(at);
+        }
+        return r.bundles;
+    }
 
     /// The bundle at i, null where fetch has stopped.
     fn fetch(r: *Run) RunError!?[]const u32 {
@@ -212,7 +232,15 @@ const Run = struct {
     fn execute(r: *Run, slice: []const u32) RunError!void {
         const state = r.state;
         if (state.loop_mode) state.loop_p = .{ state.loop_p[1], state.p };
-        if (r.wedge_shadow) {
+        if (r.wedge_shadow and state.live != null) {
+            // The same on the host's SRAM.
+            const before = state.live.?.*;
+            try executeBundle(r.gpa, state, slice);
+            if (!std.mem.eql(u8, &before, state.live.?)) {
+                if (!state.resume_after_wait) return RunError.UnknownForm;
+                if (r.shadow == 1) state.live.?.* = before;
+            }
+        } else if (r.wedge_shadow) {
             var before = state.y_mem.clone(r.gpa) catch return RunError.OutOfMemory;
             defer before.deinit(r.gpa);
             try executeBundle(r.gpa, state, slice);

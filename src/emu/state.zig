@@ -187,6 +187,12 @@ pub const State = struct {
     /// x_mem / y_mem keep each address's word; a store also rewrites the word of every other X / Y
     /// address over the bytes it wrote, and the P syllables there (`p_patches`).
     sram: ?*Sram = null,
+    /// The host's own SRAM, set with `map`: X, Y and P then live there and nowhere else, so the host may change it
+    /// between any two bundles and sees each store at once.  x_mem, y_mem, sram and p_patches stay empty.
+    live: ?*[memmap.sram_bytes]u8 = null,
+    /// With `live`: the syllables stores rewrote just ahead of the run, as fetch-ahead still holds them (1191c).
+    live_old: [32]LiveOld = @splat(.{}),
+    live_old_at: u5 = 0,
     /// Off while a probe runs a bundle and undoes it (slots.zig): stores touch x_mem / y_mem only.
     sram_track: bool = true,
     /// The table `sram_shared` was worked out for, and whether its lines share SRAM bytes with
@@ -286,7 +292,7 @@ pub const State = struct {
             if (self.read_log) |l| l.add(.y, addr, 0);
             return 0;
         }
-        const v = self.y_mem.get(addr) orelse self.pWord(.y, addr);
+        const v = if (self.live) |m| self.liveWord(m, .y, addr) else self.y_mem.get(addr) orelse self.pWord(.y, addr);
         if (self.read_log) |l| l.add(.y, addr, v);
         if (v == null) if (self.unset_reads) |u| {
             u.y += 1;
@@ -319,7 +325,7 @@ pub const State = struct {
             if (self.read_log) |l| l.add(.x, addr, 0);
             return 0;
         }
-        const v = self.x_mem.get(addr) orelse self.pWord(.x, addr);
+        const v = if (self.live) |m| self.liveWord(m, .x, addr) else self.x_mem.get(addr) orelse self.pWord(.x, addr);
         if (self.read_log) |l| l.add(.x, addr, v);
         if (v == null) if (self.unset_reads) |u| {
             u.x += 1;
@@ -347,6 +353,7 @@ pub const State = struct {
 
     pub fn putX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         if (!self.xMapped(addr)) return;
+        if (self.live) |m| return self.liveStore(m, .x, addr, v);
         if (self.write_log) |l| l.add(.x, addr, self.x_mem.get(addr));
         try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
         try self.sramStore(gpa, .x, addr, v);
@@ -362,6 +369,7 @@ pub const State = struct {
 
     pub fn putY(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
         if (!self.yMapped(addr)) return;
+        if (self.live) |m| return self.liveStore(m, .y, addr, v);
         if (self.write_log) |l| l.add(.y, addr, self.y_mem.get(addr));
         try self.y_mem.put(gpa, addr, v);
         try self.sramStore(gpa, .y, addr, v);
@@ -510,6 +518,7 @@ pub const State = struct {
             .outside, .stopped => return RunError.NoFetch,
             .doubled => return RunError.RunawayProgram,
         };
+        if (self.live) |m| return self.liveSyllable(m, @intCast(pq));
         if (pq < prog.len) return self.fetch(prog, pq);
         // 1184, 1195: past q0x3FFF, bytes nothing wrote are zeros, and silicon runs away on them.
         return self.sramSyllable(@intCast(pq)) orelse if (pq >= 0x4000) RunError.RunawayProgram else null;
@@ -556,6 +565,34 @@ pub const State = struct {
         return null;
     }
 
+    /// The word a mapped X / Y load reads from the host's SRAM (fact 1191).
+    fn liveWord(self: *const State, m: *const [memmap.sram_bytes]u8, sp: memmap.Space, addr: u32) ?u32 {
+        const c = memmap.cell(&self.map.?, sp, addr) orelse return null;
+        var w: u32 = 0;
+        for (0..memmap.storeBytes(c.width)) |k|
+            w |= @as(u32, m[(c.off + @as(u32, @intCast(k))) % memmap.sram_bytes]) << @intCast(8 * k);
+        return w;
+    }
+
+    /// A mapped store into the host's SRAM (fact 1191); a syllable it rewrites inside the fetch-ahead window runs old.
+    fn liveStore(self: *State, m: *[memmap.sram_bytes]u8, sp: memmap.Space, addr: u32, v: u32) void {
+        const c = memmap.cell(&self.map.?, sp, addr) orelse return;
+        const q = pQ(c.off);
+        if (q > self.bundle_end and q - self.bundle_end - 1 <= fetch_ahead) {
+            self.live_old[self.live_old_at] = .{ .q = q, .value = self.liveSyllable(m, q), .store_end = self.bundle_end, .flow = self.p_flow };
+            self.live_old_at +%= 1;
+        }
+        for (0..memmap.storeBytes(c.width)) |k|
+            m[(c.off + @as(u32, @intCast(k))) % memmap.sram_bytes] = @truncate(v >> @intCast(8 * k));
+    }
+
+    fn liveSyllable(self: *const State, m: *const [memmap.sram_bytes]u8, q: u32) u32 {
+        for (&self.live_old) |*o| {
+            if (o.q == q and q != 0 and o.flow == self.p_flow and q - o.store_end - 1 <= fetch_ahead) return o.value;
+        }
+        return std.mem.readInt(u32, m[memmap.pSramByte(q)..][0..4], .little);
+    }
+
     /// Syllable q as the next fetch sees it: a store's rewrite once it lies past the fetch-ahead
     /// window (fact 1191c: 21 syllables or more after the store, or after the run left straight-line
     /// order), else the old word.
@@ -585,6 +622,9 @@ pub const Sram = struct {
 
 /// A P syllable a store rewrote: its new word, and where and when the store ran.
 pub const PPatch = struct { value: u32, store_end: usize, flow: u32 };
+
+/// A P syllable as it was before a store into the host's SRAM rewrote it; q 0 is never ahead of a run, so it marks none.
+const LiveOld = struct { q: u32 = 0, value: u32 = 0, store_end: usize = 0, flow: u32 = 0 };
 
 /// Syllables between a store and a P syllable it rewrote that still run old (fact 1191c: with 20
 /// between the old word runs, with 21 the new).
