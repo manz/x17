@@ -478,7 +478,8 @@ w2[26] = 1, w2[16] = 0); without its load it is the last one read.
 w5 sits four bits higher. *ten* is fn w1[10:7] of e<w3[30:27]>, y and i (8 is i, 10 y + i, 11 y - i), AGU10 with w5[24] = 1 and 0x00's
 other table with 0, q = e<w3[26:23]>; *three* is
 fn w2[26:22] of A<w3[4:0]> and y, wrapped modulo R<w3[18:15]> in fns 6 to 11. D is by w5[31:30] a Y read (0),
-the multiply's low half (1) or the ALU slot (2).
+the multiply's low half (1) or the ALU slot (2). The multiply adds a pair whose low half is s<w5[12:9]>, the same
+bits as on 0x03 (§1928).
 
 | dest | value |
 |---|---|

@@ -795,6 +795,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # st.y pair s copy (935): class-001 second with S[3:0] = 4, S[9] = 0: s<head[24:21]> <- e<S[8:5]> (pre-bundle); other S[3:0] OPEN.
 # x02 mode 1 p, fn 27 (1564, kits 411, 412): p<w2[16:13]> <- (R<w5[25:22]> == 0), 00001002 00000000 .. with R2 0 / 0x100 / 0x3002 / 0x1122; 930's "27 gives 0" fits if its R was nonzero.
 # x02 mode 1 p (930, 931, 936): p<w2[16:13]> <- R<w5[25:22]> != 0 with A fn w2[26:22] = 26; other fns not a function of the A result (OPEN, p left unwritten).
+# x04 product (1928): s<w2[12:9]>, s<w4[10:7]> <- 0x03's product; the low half it adds is s<w5[12:9]>, as on 0x03.
 # x04 control (940, 1585, 1685, 1805, 1856): w2[31:27] has x00's codes: 1 jumps, 2 and 12 on p<w1[6:3]> clear, 3 and 15 on it set; q + sx11(w1[28:18]), two delay slots.
 # x16agu p (942, 1895): p<S2[10:7]> with code h[10:5] = 0x0E: S1[23:20] = 10 sets it for v >= 0, 9 clears it for v > 0; v < 0 INFERRED.
 # x16agu (1895, kits 657, 658): S1[30:28] = 1 writes v to s<S2[6:3]> sign-extended and to e<{S1[2:0], head[31]}>; ALU code 1 with # shifts the sum left and saturates (negative side INFERRED), code 0x20 with m 0 reads # + 1 stream bits, code 0x33 with m 7 is b >> # while p<S1[6:3]>, else b.
