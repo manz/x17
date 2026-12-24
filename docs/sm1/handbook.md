@@ -273,10 +273,6 @@ exceptions are listed below.
 - **0x02's load slot, mode w4[13:11] = 3 (§1881)** gives the fresh Y word << 8: a 16-bit fraction as a 24-bit one.
   Measured with w5[31:30] = 11.
 - **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
-- **0x17's class-110 word (§1877)** loads, steps a pointer and counts beside that ALU word, everything read first:
-  s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>]; A<{S1[2:0], h[31]}> <- the AGU function S2[24:20] of A<h[30:26]> and
-  R<S1[21:18]>; A<S1[26:22]> <- that sum + A<S1[12:8]>. With S1[28:27] = 11, e<S2[9:6]> goes down by 1 and p<S1[7:4]>
-  says whether it is still above 0.
 - **max and min (§1443, §1878).** The class-05 ALU's code 0x2A is the signed min with m = 1 and the signed max with m = 5.
 - **Low products.** Every low-product slot measured (x02's second destination, x03's, x18's)
   holds 2P mod 2^24 (w1[17] = 0 on x02/x03) or P mod 2^24: signed 24-bit, not masked to 16
@@ -552,16 +548,11 @@ unknown.
   completes (fact 98's "next run wedges"). So a program that must restart at its entry each packet
   ends with a plain halt; one that yields continues where it stopped. x17 models the resume, and
   refuses a +0x984 arm after a yield (ArmAfterYield).
-- **Conditional stop:** an x17sty with S1[28:27] = 00 and S1[5] = 0 is a stop form keyed by
-  S1[2:0]: 1 stops after the store when p1 is set, 3 runs away, others always stop (§648, §667).
-  The k = 1 stop does not wedge: the engine stays running, cycling over the stop and its two
-  shadow bundles, with no completion; a queued packet and a +0x98C arm do not release it, a reset
-  does (§1254). x17's host reports it as `spin_at` and runs nothing until `reset`. What follows
-  the stop decides: with `bcc p4, #0x20`, a nop, `lde e2, #0x108e` and `bcc p12, #0` after it, the
-  stop stores four times (e walking), then the run goes on past those words whatever p12 holds,
-  with s1 = 1 (§1259). x17 models only that exact sequence. The store templates set S1[27] so no plain store is an exit.
-  Under R mux 2 (S2[3:1] = 2) its e side write takes the R slot's AGU result, the value R
-  gets; when that e is the store's own address, a stop stores a second time there (§801).
+- **A store that jumps to itself (§1965).** 0x17 with S2 class 011 and S1[27] = 0 is a jump (below). With offset 0 it runs
+  again with its two slots while p<S1[6:3]> is set, so a count in a slot makes it a fill loop: 0x10's `00000010 a0062220`
+  counts e1 into p1 (§1259). When nothing clears the p the engine stays there: no completion, and neither a queued packet nor
+  a +0x98C arm releases it, only a reset (§1254). x17's host reports that as `spin_at`. The store templates set S1[27], so a
+  plain store never jumps.
 - **Halt after halt.** A halt with a second halt 0 or 1 syllables after it never raises
   completion: the engine goes back to q0 (gap 0) or q1 (gap 1) and runs on until a reset; a gap of
   2..24 completes (§1196). Only a full halt does it: an x17.alu or a lone 0x17 syllable 0..2
@@ -592,13 +583,14 @@ index 0 means always, except where noted.
 | 0x04 | q + sx11(w1[28:18]) (§940) | p<w1[6:3]> | w2[31:27]: 1 always, 2 and 12 clear, 3 and 15 set |
 | 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set |
 | 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869) |
-| 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set |
+| 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set; on 0x17 only with S1[27] = 0 (§1965) |
 | 0x17 S1 class 000 or 011, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879, §1921) |
 | 0x17 S2 class 010 | q + sx11(S2[24:14]) | p<{S2[0], S1[31:29]}> | by S2[13:9], jmp's modes (§1873) |
 | 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
 | 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868) | p<w1[6:3]>, 0 open | set |
 
-An offset field of 0 means no jump in S2 classes 011 and 100. In bcc, 0x18 and 0x17's S2 class 010 it is a jump to itself:
+An offset field of 0 means no jump in 0x16's S2 classes 011 and 100 and 0x17's 100. In bcc, 0x18 and 0x17's S2 classes 010
+and 011 it is a jump to itself:
 the bundle and its two slots run again while p is set as the pass begins (§1916). So does 0x00 with control 0x16 (§1919).
 
 **jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3 and 12 to 31 are measured to
@@ -729,9 +721,6 @@ its count (§1853).
 - **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
 - **Step beside an immediate (§1898).** 0x14 with S class 101 writes R<S[3:0]> and e<S[12:9]> <- fn S[20:17] of e<S[24:21]>
   and R<S[16:13]> while s<h[24:21]> takes #h[20:5].
-- **0x17 reads the stream (§1897)** with S1 odd, S2 class 000 and code h[10:5] = 0x20: s<S1[22:19]> takes the next S1[26:23] + 1
-  bits.
-- **0x17 with S2 class 101 (§1897)** loads A<{S1[2:0], h[31]}> with #h[20:5] beside its other slots.
 - **0x16 class 101 (§1896)** also steps an address: R<S2[16:13]> and e<S1[25:22]> take AGU10[S1[29:26]] of e<S2[24:21]> and
   R<S1[21:18]>. In the same word p<S2[20:17]> takes 0x00's flag function h[24:19] of p<S2[12:9]> and p<S1[8:5]>: 3 and,
   4 or, 7 not both, 9 clear (§1923).
@@ -753,6 +742,26 @@ its count (§1853).
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
   S[19:16] = 6 and 0 when it is 4. s<head[24:21]> takes the immediate beside it. S[18] = 0 is
   another form, not modelled.
+
+### 0x17, slot by slot
+
+S2[31:29] is the class; it says which slots the bundle has and where their fields are (§1965). Every slot reads the
+registers as they were before the bundle, and a destination of 0 writes nothing.
+
+| S2 class | Address step | ALU slot | Beside them |
+|---|---|---|---|
+| 000 | v = AGU10[S1[10:7]] of e<S2[24:21]>, R<h[30:27]>, #h[26:11], into e<{S1[2:0], h[31]}>, R<S1[14:11]> and s<S2[13:10]> | code h[10:5], m S2[16:14], # S1[26:23], a s<S1[18:15]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]>, flag p<S2[20:17]> | a count, e<S2[5:2]>; S2[9:6] = 6 or 7 loads Y:[x] instead of v into the s |
+| 001 | none | code S1[28:23], m S1[14:12], # S1[11:8], a s<S1[18:15]>, b s<S2[28:25]>, p<{S2[0], S1[31:29]}>, into s<S1[22:19]> | A<{S1[3:0], h[31]}> and R<S2[8:5]> <- #h[20:5]; p<S1[7:4]> <- cond h[24:21] of R<S2[4:1]> - A<h[30:26]> |
+| 010 | v = function S1[27:24] of e<S1[8:5]>, R<S2[4:1]>, into s<S1[23:20]>, e<S1[19:16]>, R<S2[8:5]>; w = function h[26:22] of A<h[31:28]> and the same R, into A<h[19:15]>, and into the R with h[20] | with h[27], code h[10:5], m S1[11:9], b s<S2[28:25]>, into e<S1[19:16]> | a count, e<S1[15:12]>; p<h[14:11]>; a jump |
+| 011 | v = AGU10[S1[10:7]] of e<S1[18:15]>, R<h[30:27]>, #h[26:11] | code h[10:5], m S2[10:8], # S1[26:23], a s<S2[7:4]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]> | S2[12:11] = 10 loads Y:[e<S1[18:15]>], 11 stores s<{S2[0], S1[31:29]}> there; S2[3:1] picks v, the ALU or the Y word for e<{S1[2:0], h[31]}> and R<S1[14:11]>; a jump |
+| 100 | v = function S2[28:25] of e<S2[7:4]>, R<{S2[1:0], S1[31:30]}>, into e<S2[11:8]>; w = function S2[24:20] of A<S1[29:25]> and the same R, into A<h[29:25]> | none | #h[20:5] into e<S2[11:8]> with S1[18]; s<h[24:21]> takes the immediate, w or v by S2[3:2]; a count; a jump |
+| 101 | none | a flag only: code h[30:25], m S1[14:12], # S1[11:8], b s<S2[28:25]>, into p<S1[7:4]> (§1967) | the halt; Y load and store at e<S1[18:15]>; #h[20:5] into R<S2[8:5]>, e<{S2[0], S1[31:29]}> and A<{S1[3:0], h[31]}> |
+| 110 | w = function S2[24:20] of A<h[30:26]>, R<S1[21:18]>, into A<{S1[3:0], h[31]}>; w + A<S1[12:8]> into A<S1[26:22]> | the one-syllable word: code h[10:5], m h[25:23], # h[22:19], a s<h[14:11]>, b s<S2[28:25]>, into s<h[18:15]>, flag p<S1[7:4]> | an X load into s<S2[13:10]>; a count, whose flag then takes the p |
+| 111 | none | code h[10:5], m S1[13:11], # S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>, p<S2[12:9]> and p<S2[8:5]>, into s<S1[27:24]>, e<S1[6:3]>, R<S2[16:13]>, flag p<S2[20:17]> | S2[4:3] = 01 loads Y:[e<S2[24:21]>], 11 stores s<{S2[2:0], S1[31]}> there; s<S1[10:7]> <- #h[26:11] |
+
+- **What steers an ALU slot (§1966).** The codes that add or subtract by a predicate add while plog(#, pa, pb) is 0, plog
+  being code 0x0E's function. Class 111 names both predicates; the other classes name pb, and pa reads 1.
+- **The stream.** In classes 000 and 111 codes 0x20 and 0x22 read the stream as the one-syllable ALU does (chapter 11).
 
 ## 10. Writing fast code
 
@@ -1117,8 +1126,8 @@ For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bund
 follow each other with no gap, and sT keeps its value unless it is sD too (§1828). s0 on either side
 is unmeasured, and x17 refuses it.
 
-The three-syllable x17 class carries the decode too, with an e count-down beside it, which makes a
-loop over a run of symbols (§1737), and a read whose length is in an R register (§1736).
+The ALU slot of 0x17's S2 class 000 makes the same reads with an e count-down beside them, which makes a loop over a
+run of symbols (§1737) or of values of s<S1[18:15]> bits (§1736).
 
 **No way back** (§1829) past the current byte's first bit: a bit skip of 100, 1000 or any negative
 count moves nothing, and a negative byte skip waits like a read past the packet. Counts of 17 to 99
