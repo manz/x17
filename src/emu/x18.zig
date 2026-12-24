@@ -52,10 +52,10 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     else
         agu10bEval((w1 >> 28) & 0xF, xe_val, y);
     const st_val: u32 = state.s[(h >> 22) & 0xF] & 0xFFFF;
+    try execX18Q23c(gpa, state, bundle); // may refuse, so before the store
     if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
         state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     }
-    try execX18Q23c(gpa, state, bundle);
     if (dest_r != 0) state.r[dest_r] = r_val;
 }
 
@@ -846,14 +846,14 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
             break :blk @truncate(@as(u64, @bitCast(roundShr(sx24(r), n))) & 0xFFFF);
         } else (r << n) & 0xFFFF;
     }
-    if ((w2 >> 21) & 3 == 3) {
-        state.putY(gpa, state.e[(w3 >> 25) & 0xF], st_val) catch return RunError.OutOfMemory;
-    }
     const acc_u: u64 = @bitCast(acc);
     const hi_u: u64 = @bitCast(acc_hi);
     // The e slot (703): e<w1[23:20]> <- AGU10[w1[27:24]](e<w3[28:25]>); fn 2 (+1) measured.
     const dest_e: u32 = (w1 >> 20) & 0xF;
     if (dest_e != 0 and (w1 >> 24) & 0xF != 2) return RunError.UnknownForm;
+    if ((w2 >> 21) & 3 == 3) {
+        state.putY(gpa, state.e[(w3 >> 25) & 0xF], st_val) catch return RunError.OutOfMemory;
+    }
     if (xs_dest != 0) state.s[xs_dest] = xs_val;
     if (yd_new) |v| state.yd = v;
     if (dest_e != 0) state.e[dest_e] = (state.e[(w3 >> 25) & 0xF] +% 1) & 0xFFFF;
@@ -1251,4 +1251,13 @@ test "x18 class 000 branches on the old p, two slots behind it, none in an open 
     for ([_]u32{ 5, 10 }) |k| state.setA(k, 0x100);
     _ = try run_zig.runFrom(testing.allocator, &state, &(back ++ marks ++ end), 0, 200);
     try testing.expectEqual([3]u32{ 4, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
+}
+
+test "a refused x18 class 111 stores nothing" {
+    // w2[22:21] = 11 stores s<..> at Y:[e1]; the e slot's fn 3 is unmeasured.
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1100;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00000018, 0x03200000, 3 << 21, 0xE2000000 }));
+    try testing.expectEqual(@as(?u32, null), state.getY(0x1100));
 }

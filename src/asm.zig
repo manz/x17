@@ -580,8 +580,7 @@ const p_operand: RegOperand = .{
     .code = .e0011_expected_predicate,
     .want = "predicate",
     .hint = "predicates are written p0..p15 (p0 is always true)",
-    .hi = std.math.maxInt(u32),
-    .range = "",
+    .range = "predicate index must be 0..15",
 };
 
 fn regOperand(r: RegOperand, tok: Token, d: *Diagnostic) ?u32 {
@@ -2824,4 +2823,11 @@ test "program: call LABEL in a decoder pass encodes the label's distance from th
     defer p.deinit();
     // sub is the entry (q 0x18) + 8; the call's field holds 8.
     try testing.expectEqual(@as(u32, 0x4080000B | 8 << 5), p.passes[1].syllables[0]);
+}
+
+test "a predicate above p15 is refused, not wrapped" {
+    for ([_][]const u8{ "pcond p17, R4, A0, #0x1a", "x18.pset p16", "x18.pset p20" }) |src| {
+        try std.testing.expectError(error.AssemblyFailed, assembleOne(src));
+    }
+    _ = try assembleOne("x18.pset p15");
 }
