@@ -193,7 +193,8 @@ fn aluShift(op: AluOp, a_s: i32, b_s: i32) u32 {
     const n: i32 = a_s;
     const v: i64 = if (op == .lsr) @as(i64, @as(u32, @bitCast(b_s)) & M24) else @as(i64, b_s);
     if (n < 0) {
-        const amount: u6 = @intCast(@min(@as(i32, -n), 48));
+        // 24 already moves every bit out, and keeps the saturated form inside 64 bits.
+        const amount: u6 = @intCast(@min(@as(i32, -n), 24));
         const shifted: i64 = v << amount;
         if (op == .asrrs) {
             const sat: i64 = @max(@as(i64, -0x800000), @min(@as(i64, 0x7FFFFF), shifted));

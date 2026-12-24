@@ -732,6 +732,9 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # alu.m (870): code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b; code 0x28 with m = 5 is the signed max of #[22:19] and b (871; 779's move where b >= #).
 # x17 rsub op 0 (872): S1[3] = 0 writes A<{S1[2:0], head[31]}> <- #head[20:5]; s<S1[22:19]> <- 0, R<S2[8:5]> <- #head[20:5]; p<S1[7:4]> <- cond head[24:21] of R<S2[4:1]> (878, x19k's table; head[25] = 0 OPEN); Y (S2[31]) OPEN.
 # ealu (875): w[10:7] is an s index, not one-hot: s<w[10:7]> <- #sx16(head[26:11]) with w[24:22] = 001 (flips of w[22..24] stopped it).
+# pair (1885, kits 657, 658): s<h[24:21]> takes X:[A<{S[2:0], h[31:30]}>] when S[24:22] = 5, #h[20:5] when it is 1; 1307's A<h[29:25]> named the same register.
+# x15 class 101 (1883): S[24:21] = 1011 loads s<S[10:7]> <- X:[A<{S[2:0], h[31:30]}>]; S[20:19] = 01 is e<S[18:15]> <- e<S[14:11]> - 1, p<S[28:25]> <- (that > 0); the head is a whole class-05 word.
+# x16 (1884): the X loads of S2 classes 000 and 111 keep all 24 bits.
 # pair (876): with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits) beside the e write.
 # alu.m 0x20 (877): writes 0 under every m / # / b tried, as 0x22 (775).
 # x16 esa (879): S1 class 000 / S2 class 111, head code 0x0E, S1 mux 110: s<head[24:21]> <- #head[20:5]; e<S1[23:20]> (S2[20], else 0) and A<2*S1[2:0] + head[31]> (S1[3] = 0) <- X16_ALU op of the old s<S2[28:25]>, 16 bits.

@@ -48,7 +48,6 @@ const countsAndMoves = rules_words_zig.countsAndMoves;
 const jumpsOnFlags = rules_words_zig.jumpsOnFlags;
 const loadsBeside = rules_words_zig.loadsBeside;
 const scaleWords = rules_words_zig.scaleWords;
-const tailCounts = rules_words_zig.tailCounts;
 const transformWords = rules_words_zig.transformWords;
 
 const state_zig = @import("state.zig");
@@ -234,16 +233,11 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x00000002_3E540000,
         0x00000016_01000040,
         0x00100002_0000A288,
-        0x040091D5_A0098800,
-        0x048091D5_A0098800,
         0x00000019_B1000220,
         0x00000002_00000280,
         0x80400016_02043000,
         0x8021A016_02185000,
         0xB0A80001_0000A500,
-        0x40800010_61640000,
-        0x40800010_61640001,
-        0x80800010_61640000,
         0x50000016_8941A202,
         0x30100019_A6213500,
         0x8001DFF6_00040003,
@@ -251,8 +245,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x00000002_2000A118,
         0x10000016_9C040022,
         0x80829DF8_50243007,
-        0x40000015_A36A2181,
-        0xC0000015_A36A2403,
         0x9C000016_00000800,
         0x00000002_00002310,
         0x8040200F_A3708019,
@@ -260,11 +252,7 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x0040000F_A1008000,
         0x000009C2_80000028,
         0x8480B1F9_9F680002,
-        0x5C02D1F5_A1600082,
-        0x3805A9F5_A1600301,
-        0xC40631F5_A1600101,
         0x200279F7_4002A004,
-        0xC886E9F5_A1600102,
         0x000001E2_20002000,
         0x00000082_40002000,
         0x98154899_40000002,
@@ -320,9 +308,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x01768800_00580098,
         0x01A2F2B7_020C0000,
         0x026003F7_4283CA00,
-        0x050098F5_A60AA800,
-        0x050098F5_A80AA800,
-        0x050098F5_A96AA882,
         0x08856819_00004502,
         0x0A000019_081C0068,
         0x0E207FF6_00251230,
@@ -387,9 +372,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x9CA5D6F5_20A39400,
         0xA0200017_60300002,
         0xBE0411D6_140504A0,
-        0xC0000015_A36D5100,
-        0xC0000015_A36EE900,
-        0xC0000015_A56D5100,
         0xC40289D6_13004000,
         => true,
         else => false,
@@ -438,7 +420,6 @@ pub fn callWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     return try loadsBeside(state, bundle, late) or
         try countsAndMoves(state, bundle) or
-        try tailCounts(state, bundle) or
         try scaleWords(gpa, state, bundle) or
         try transformWords(gpa, state, bundle) or
         try crossedCounts(state, bundle);

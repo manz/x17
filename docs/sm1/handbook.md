@@ -644,6 +644,7 @@ its count (§1853).
 |---|---|---|
 | 0x00, 0x01, 0x03, 0x04, 0x19 | the second e slot (chapter 8) | the p slot's count row |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
+| 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[20:19] = 01 | p<S[28:25]> (§1883) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28:27] = 11 (§1877) |
@@ -695,6 +696,12 @@ its count (§1853).
   class-000 step without its store (x18.eagu, §1218, under the selector and 31 neighbours of it)
   run once, other forms are unmeasured; the next run starts single (§841, §842).
 - **b16 A17:** x16 b16 loading xa from head[20:5] (head[31], S1[3]) writes A17 too (§840).
+- **0x15 class 101 (§1883)** is three things at once: the head's whole class-05 ALU word (m and # included), s<S[10:7]> <-
+  X:[A<{S[2:0], h[31:30]}>] with S[24:21] = 1011, and a count (chapter 9's table). S[24:22] = 111 copies the ALU result
+  to s<S[10:7]> instead.
+- **0x10's pair and its s (§1885):** S[24:22] picks what s<h[24:21]> takes: 5 is X:[A<{S[2:0], h[31:30]}>], read before
+  A<h[29:25]> takes the immediate; 1 is the immediate.
+- **0x16's X loads are 24 bits wide (§1884)**, S1 mux 5, S2 classes 000 and 111.
 - **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
   S[19:16] = 6 and 0 when it is 4. s<head[24:21]> takes the immediate beside it. S[18] = 0 is
