@@ -35,6 +35,10 @@ const yAddrE = run_zig.yAddrE;
 
 const x16_zig = @import("x16.zig");
 
+const scalar_zig = @import("scalar.zig");
+const Jump = scalar_zig.Jump;
+const jumpMode = scalar_zig.jumpMode;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -78,8 +82,7 @@ pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (s1_class != 0b000 and s2_class == 0b010 and (s1 >> 28) & 1 == 1) return execX17Agu(gpa, state, bundle);
     // S1 classes 011, 101 (fact 551) and 111 (619) run as 001.
     if (s1_class & 1 == 1 and s2_class == 0b000) return execX17Agu2(gpa, state, bundle);
-    if (s1_class == 0b000 and s2_class == 0b100 and (s1 >> 18) & 0x3F == 0x3F) return x17EJump(state, bundle);
-    if (s1_class == 0b000 and s2_class == 0b100) return execX17E(gpa, state, bundle);
+    if (s1_class == 0b000 and s2_class == 0b100) return execX17E(state, bundle);
     if (s1_class == 0b000 and s2_class == 0b011) return execX17Ld(gpa, state, bundle);
     if (s2_class == 0b011) return execX17Sty(gpa, state, bundle);
     if (s1_class == 0b100 and s2_class == 0b100) return execX17Eagu(state, bundle);
@@ -152,19 +155,6 @@ fn x17JumpP8(state: *State, bundle: []const u32) RunError!void {
     const e_idx: u32 = ((bundle[2] & 1) << 3) | (bundle[1] >> 29);
     if (e_idx != 0) state.e[e_idx] = (bundle[0] >> 5) & 0xFFFF;
     if (state.p[8] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
-}
-
-/// 927: S1 class 000 / S2 class 100 with S1[23:18] all set jumps q + 0xE after two
-/// delay bundles iff p<S2[15:12]> (0: always).  Only h[16:13] = 0xE with S1[4:0] = 3 is
-/// measured; other values wedge (the encoding is OPEN), and the other slots are unmeasured.
-fn x17EJump(state: *State, bundle: []const u32) RunError!void {
-    if ((bundle[0] >> 13) & 0xF != 0xE or bundle[1] & 0x1F != 3) return RunError.UnknownForm;
-    const sel: u32 = (bundle[2] >> 12) & 0xF;
-    if (sel == 0 or state.p[sel] != 0) state.pending_jmp_offset = 0xE;
-    // 1332 (mk96): 80a5d7f7 00fc0003 84013108 also loads e1 <- #h[20:5] (0x2EBF), taken or
-    // not; e2 / e3 untouched.  Which field names e1 is OPEN (S1[16:15] is 0 here; S2[17:16] and
-    // S2[9:8] both read 1).  Only that word.
-    if (bundle[0] == 0x80A5D7F7 and bundle[1] == 0x00FC0003 and bundle[2] == 0x84013108) state.e[1] = (bundle[0] >> 5) & 0xFFFF;
 }
 
 fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -695,56 +685,64 @@ fn x17AStep(state: *const State, bundle: []const u32) RunError!u32 {
     };
 }
 
-fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    const head = bundle[0];
+/// 1879 (kits 96, 481, 629, 636, 657, 658): S1 class 000 with an S2 of class 100 counts, loads and jumps, reads first.
+///   s<h[24:21]> <- #h[20:5], or e<S2[19:16]> with S1[19]; e<S2[11:8]> <- #h[20:5] with S1[18]
+///   e<S1[16:13]> <- e<S2[19:16]> - 1 with S1[17], and p<S1[12:9]> <- that > 0, signed 16 bits
+///   A<h[29:25]> <- x17AStep
+///   a jump to q + sx11({S1[8:0], h[31:30]}) by S1[24:20], the plain jmp's mode, on p<S2[15:12]> (0 reads as set)
+fn execX17E(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
-
-    // S1[23:20] != 0: of 17 silicon rows 9 run, 4 arm the halt deadline and 4 stop, and no
-    // field predicts which (fact 481): refused.  1026: on 00023a97 0086ca00
-    // 80030300, 1, 4 and 8 stop and 2 runs with the slots of 0; a longer run goes past its 8, so play's
-    // wait reading (as 986) runs it as 0.  What releases it, and its shadow, are unmeasured.
-    const sel_word = head & 0xFFFFFFE0 == 0x00023A80 and s1 & 0xFF0FFFFF == 0x0006CA00 and s2 == 0x80030300;
-    const sel: u32 = (s1 >> 20) & 0xF;
-    // 1849 (kit 636): on d4000fd7 14340000 80007100 2 and 3 run, S1[22] or S1[23] set does not.  Its e slot's
-    // step beside them is not decoded.
-    const sel_runs = (sel == 2 or sel == 3) and (s1 >> 13) & 0xF == 0;
-    if (sel != 0 and !sel_runs and !(sel_word and (sel == 2 or (sel == 8 and state.resume_after_wait)))) return RunError.UnknownForm;
-    const dest_s: u32 = (head >> 21) & 0xF;
-    const imm: u32 = (head >> 5) & 0xFFFF;
+    const dest_s: u32 = (h >> 21) & 0xF;
+    const imm: u32 = (h >> 5) & 0xFFFF;
     // S2[3:0] = 4 stops the program one bundle later and loads s<h[24:21]> from a counter that
     // rises 9 a run (fact 448); its value is unmeasured, so a dest is refused.
     if (s2 & 0xF == 4) {
-        if (dest_s != 0 or (s1 >> 17) & 3 != 0) return RunError.UnknownForm;
+        if ((s1 >> 20) & 0xF != 0 or dest_s != 0 or (s1 >> 17) & 3 != 0) return RunError.UnknownForm;
         state.stop_pending = true;
         return;
     }
-    const dest_e_a: u32 = (s2 >> 8) & 0xF;
-    const dest_e_b: u32 = (s1 >> 13) & 0xF;
-    const src_e: u32 = (s2 >> 16) & 0xF;
-    const en1: bool = ((s1 >> 18) & 1) == 1;
-    const en2: bool = ((s1 >> 17) & 1) == 1;
-
-    const dest_a: u32 = (head >> 25) & 0x1F;
+    const go = try x17EJump(state, bundle);
+    const src: u32 = (s2 >> 16) & 0xF;
+    const src_val: u32 = if (src == 0) 0 else state.e[src];
+    const count: ?u32 = try x17ECount(s1, src, src_val);
+    const dest_a: u32 = (h >> 25) & 0x1F;
     const a_val: u32 = if (dest_a == 0) 0 else try x17AStep(state, bundle);
 
-    // Reads must happen BEFORE writes: "old e<S2[19:16]>" is the pre-state.
-    const src_val: u32 = if (src_e == 0) 0 else state.e[src_e];
-
-    if (en1) {
-        state.e[dest_e_a] = imm;
-        state.s[dest_s] = imm;
-    }
-    if (en2) {
-        state.e[dest_e_b] = (src_val -% 1) & 0xFF_FFFF;
-    } else if ((s1 >> 15) & 1 == 1 and dest_e_b != 0) {
-        // 1531 (census t1, ck17): 00600057 00048000 8a040300 (S1[17] = 0, S1[15] = 1) steps e<S1[16:13]> = e4
-        // <- e<S2[19:16]> + 1 (both seed sets; route e4 0x13C9). INFERRED from that word: the S1[17] = S1[15]
-        // = 1 words count down.
-        state.e[dest_e_b] = (src_val +% 1) & 0xFFFF;
+    const loads = (s1 >> 18) & 1 == 1;
+    if (loads and (s2 >> 8) & 0xF != 0) state.e[(s2 >> 8) & 0xF] = imm;
+    if (dest_s != 0) state.s[dest_s] = if ((s1 >> 19) & 1 == 1) src_val else if (loads) imm else 0;
+    if (count) |v| {
+        const dest_e: u32 = (s1 >> 13) & 0xF;
+        const dest_p: u32 = (s1 >> 9) & 0xF;
+        if (dest_e != 0) state.e[dest_e] = v;
+        if (dest_p != 0 and (s1 >> 17) & 1 == 1) state.p[dest_p] = @intFromBool(sx16(v) > 0);
     }
     if (dest_a != 0) state.setA(dest_a, a_val);
+    if (go.arms) state.arm_now = true;
+    if (go.taken) {
+        const off: u32 = (s1 & 0x1FF) << 2 | h >> 30;
+        state.pending_jmp_offset = @as(i32, @bitCast(off << 21)) >> 21;
+    }
+}
+
+/// Whether the word jumps.  1026: mode 8 of 00023a97 0086ca00 80030300 stops a kit but not a longer run, so play's
+/// wait reading (as 986) falls through it.  What releases it is unmeasured.
+fn x17EJump(state: *const State, bundle: []const u32) RunError!Jump {
+    const mode: u32 = (bundle[1] >> 20) & 0x1F;
+    if (mode == 8 and state.resume_after_wait) return .{ .taken = false };
+    const k: u32 = (bundle[2] >> 12) & 0xF;
+    return jumpMode(mode, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
+}
+
+/// The count slot's value.  Without S1[17], e0 gives 0 (kit 636) and 00600057 00048000 8a040300 steps up (1531): S1[15]
+/// is the only other bit seen set there, so the rest are refused.
+fn x17ECount(s1: u32, src: u32, v: u32) RunError!?u32 {
+    if ((s1 >> 17) & 1 == 1) return (v -% 1) & 0xFFFF;
+    if ((s1 >> 13) & 0xF == 0) return null;
+    if (src == 0) return 0;
+    return if ((s1 >> 15) & 1 == 1) (v +% 1) & 0xFFFF else RunError.UnknownForm;
 }
 
 /// The e walk op (fact 902, 908): 010 copy, 011 +1, 110 negate, 16 bits; others refused.
@@ -1057,6 +1055,50 @@ test "x17ms mux 1 loads 0, writes its A and sets its p (fact 1024)" {
     try testing.expectEqual(@as(?u32, 0x123), state.getY(0x1090));
     try testing.expectEqual(@as(u32, 0x14B0), state.a[6]);
     try testing.expectEqual(@as(u8, 1), state.p[9]);
+}
+
+test "S2 class 100 counts into a p and jumps to itself while it was set (1879, kit 658)" {
+    for ([_]struct { p6: u8, e8: u32, passes: u32, left: u32 }{
+        .{ .p6 = 0, .e8 = 0x1080, .passes = 1, .left = 0x107F },
+        .{ .p6 = 1, .e8 = 0x900, .passes = 0x901, .left = 0xFFFF },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[6] = c.p6;
+        state.e[8] = c.e8;
+        state.s[6] = 0x123;
+        var passes: u32 = 0;
+        while (true) {
+            passes += 1;
+            state.pending_jmp_offset = null;
+            try executeBundle(testing.allocator, &state, &.{ 0x00C00017, 0x01630C00, 0x80086000 });
+            if (state.pending_jmp_offset == null) break;
+            try testing.expectEqual(@as(?i32, 0), state.pending_jmp_offset);
+        }
+        try testing.expectEqual(c.passes, passes);
+        try testing.expectEqual(c.left, state.e[8]);
+        try testing.expectEqual(@as(u8, 1 - c.p6), state.p[6]);
+        try testing.expectEqual(@as(u32, 0), state.s[6]);
+    }
+}
+
+test "S2 class 100's other slots: s from an e, a count into p4, e0 with no count (1879, kits 636, 657)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    state.p[4] = 1;
+    try executeBundle(testing.allocator, &state, &.{ 0x80E5D7F7, 0x00FC0003, 0x84014108 });
+    try testing.expectEqual(@as(u32, 0x1010), state.s[7]);
+    try testing.expectEqual(@as(?i32, 0xE), state.pending_jmp_offset);
+    try testing.expect(state.arm_now);
+    state = .{};
+    state.e[2] = 0x1020;
+    try executeBundle(testing.allocator, &state, &.{ 0x0A008017, 0x02064800, 0x80520600 });
+    try testing.expectEqual(@as(u32, 0x101F), state.e[2]);
+    try testing.expectEqual(@as(u32, 0x400), state.e[6]);
+    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    try executeBundle(testing.allocator, &state, &.{ 0xD4000FD7, 0x14344000, 0x80007100 });
+    try testing.expectEqual(@as(u32, 0), state.e[2]);
 }
 
 test "x17e 00023a97 waits in play and writes e3 and e6 (fact 1026)" {

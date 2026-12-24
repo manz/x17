@@ -586,12 +586,18 @@ test "lde.arm passes the e0 latch through" {
     try testing.expectEqual(@as(?u32, 0x700), state.getY(0x700));
 }
 
-test "x17e with S1[23:20] set is refused: it may run, arm or stop" {
-    // fact 481: no field predicts which.
+test "x17e's S1[24:20] is a jump mode (1879): 4 to 11 are refused" {
+    // Of fact 481's rows, 1 with an offset of 0 jumps to itself for good, 2 (p0 reads set) runs on.
     const gpa = testing.allocator;
+    for ([_]struct { mode: u32, want: ?i32 }{ .{ .mode = 1, .want = 0 }, .{ .mode = 2, .want = null }, .{ .mode = 17, .want = 0 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        try emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x00060200 | c.mode << 20, 0x80000000 });
+        try testing.expectEqual(c.want, state.pending_jmp_offset);
+    }
     var state = emu.State{};
     defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x00000017, 0x00160200, 0x80000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
+    for (4..12) |m| try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x00060200 | @as(u32, @intCast(m)) << 20, 0x80000000 }));
 }
 
 test "x18 class 000 with w2[18] = 1 and w2[17] = 0 arms the halt deadline" {
@@ -11202,7 +11208,9 @@ test "x17 S1[23:18] = 0x3F jumps q + 0xE iff p<S2[15:12]> (927)" {
     }
     var state = emu.State{};
     defer state.deinit(gpa);
-    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x80A5D7F7, 0x00FC0007, 0x84010108 })); // S1[4:0] = 7 wedges
+    // S1[4:0] = 7 lands q + 0x1E (1879), past that kit's code, which hung.
+    try emu.executeBundle(gpa, &state, &.{ 0x80A5D7F7, 0x00FC0007, 0x84010108 });
+    try testing.expectEqual(@as(?i32, 0x1E), state.pending_jmp_offset);
 }
 
 test "xld10 writes head[20:5] to e<S[6:3]> (930)" {

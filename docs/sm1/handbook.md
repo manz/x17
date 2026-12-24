@@ -578,13 +578,14 @@ index 0 means always, except where noted.
 | 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set |
 | 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869) |
 | 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set |
+| 0x17 S1 class 000, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879) |
 | 0x17 S2 class 010 | q + sx11(S2[24:14]) | p<{S2[0], S1[31:29]}> | by S2[13:9], jmp's modes (§1873) |
 | 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
 | 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868) | p<w1[6:3]>, 0 open | set |
 
 An offset field of 0 means no jump in S2 classes 010, 011 and 100. In bcc and 0x18 it is a jump to itself.
 
-**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873).** On 0x17 only 0 to 3 and 12 to 31 are measured to
+**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3 and 12 to 31 are measured to
 follow this table; 4 to 11 do something else there and are open.
 
 | Mode | Jumps | Arms the halt deadline |
@@ -642,6 +643,7 @@ its count (§1853).
 | 0x00, 0x01, 0x03, 0x04, 0x19 | the second e slot (chapter 8) | the p slot's count row |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
+| 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28:27] = 11 (§1877) |
 | 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854) |
 

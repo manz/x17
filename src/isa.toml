@@ -169,7 +169,7 @@ mask = "0x0000001F"
 value = "0x00000014"
 evidence = "MEASURED"
 ref = "fact 107 pass 133: with a class-010/011 second S, S[25] = 1: p<S[7:4]> <- bit S[11:8] of a row picked by head[28:25] (0-10 0xFFFF, 11-13 0xF8E3, 14-15 0xFD1B; what it reads OPEN); s<head[24:21]> <- by S[28:27]: class 010 00 0, 01/10 head imm; class 011 00 0x2800? (0x680 with S[24]), 01 yd, 10 head imm; 11 untested.  own-p010-true, own-p010-false"
-# x17e with S1[23:20] != 0 (fact 481): some rows run, some arm the deadline, some stop; no predictor, so emu refuses them.
+# x17e with S1[23:20] != 0 (fact 481): a jump mode, 1879.
 # Halt deadline (fact 98, 477, 479): an x17 with S1[15] = 1 (S2 class 000/101/111, not the halt), an x02 with w2[30] = 1,
 # an x03 with w2[31:29] = 010, an lde with h[30] = 0, an rop with h[31] = 1 and an x18 class 000 with w2[18:17] = 10 (483) arm it. Measured on silicon (484): after an x02 or x18 armer 7 nops complete and 8 park, after a bare continuing x17 8 complete and 9 park (x03, lde and rop take 7 by analogy); the gap counts words (485: after an x18 armer 5 nops and a two-word st pair complete, 6 park). 98's x17 (4 nops, ldi, st pair complete, 5 nops park) is a store-carrying x17 that allows 7, a form emu does not separate yet. The unit is OPEN (cycles, probably). A parked halt is emu: HaltDeadline.  Store-class (011) x17s with an odd
 # e field also carry S1[15] and do not arm (479: x17sty with e5 halts 12 words out).
@@ -755,7 +755,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x03 counted jr (915, 922): the e counter writes p<w2[16:13]> <- (e_new > 0), after the jump reads it: e + 1 passes when that is the tested p; index 0 writes nothing.  A jr with no counter e write writes p8 = 1 whatever e0, s3, e8 hold: source OPEN, kept as 1.  902's w0[22] is inert beside a counted jr.
 # x17 p8 jump (922): S2 class 101 with S1[22:19] = 0001 jumps q + sx15(S2[23:9]) after two delays iff p8; no field moves the p.
 # x16 call (923, 924, 928): S1[23:21] = 001, S2[31] = 1, S2[29] = 0 calls base + S2[21:9] after two delays, linking past them.
-# x17 jump (927): S1 class 000, S2 class 100, S1[23:18] = 0x3F: q + 0xE after two delays iff p<S2[15:12]> (0 always); only h[16:13] = 0xE, S1[4:0] = 3 measured, the encoding OPEN.
+# x17 jump (927, 1879): S1 class 000, S2 class 100: q + sx11({S1[8:0], h[31:30]}) after two delays, S1[24:20] the plain jmp's mode on p<S2[15:12]> (0 reads set); 4 to 11 OPEN.  p<S1[12:9]> <- the S1[17] count > 0; S1[19] gives s<h[24:21]> <- e<S2[19:16]>.  Kits 96, 636, 657, 658.
 # xld10 e (930): e<S[6:3]> <- head[20:5] (e1 = 0x2EB6 measured), as 835's [7] = 0 pair; 130 read no e.
 # x16 Y save (933, 934): S2 = 0xE037000x, S1 only [23:16]: Y:[e1] <- s<S2[3:0]> (pre-bundle e1), e<S1[23:20]> <- head[20:5]; address field not found.
 # st.y pair s copy (935): class-001 second with S[3:0] = 4, S[9] = 0: s<head[24:21]> <- e<S[8:5]> (pre-bundle); other S[3:0] OPEN.
