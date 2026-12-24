@@ -193,6 +193,8 @@ pub const State = struct {
     /// With `live`: the syllables stores rewrote just ahead of the run, as fetch-ahead still holds them (1191c).
     live_old: [32]LiveOld = @splat(.{}),
     live_old_at: u5 = 0,
+    /// The straight-line stretch its newest entry belongs to: in any other, none counts.
+    live_old_flow: u32 = 0,
     /// Off while a probe runs a bundle and undoes it (slots.zig): stores touch x_mem / y_mem only.
     sram_track: bool = true,
     /// The table `sram_shared` was worked out for, and whether its lines share SRAM bytes with
@@ -581,15 +583,16 @@ pub const State = struct {
         if (q > self.bundle_end and q - self.bundle_end - 1 <= fetch_ahead) {
             self.live_old[self.live_old_at] = .{ .q = q, .value = self.liveSyllable(m, q), .store_end = self.bundle_end, .flow = self.p_flow };
             self.live_old_at +%= 1;
+            self.live_old_flow = self.p_flow;
         }
         for (0..memmap.storeBytes(c.width)) |k|
             m[(c.off + @as(u32, @intCast(k))) % memmap.sram_bytes] = @truncate(v >> @intCast(8 * k));
     }
 
     fn liveSyllable(self: *const State, m: *const [memmap.sram_bytes]u8, q: u32) u32 {
-        for (&self.live_old) |*o| {
+        if (self.live_old_flow == self.p_flow) for (&self.live_old) |*o| {
             if (o.q == q and q != 0 and o.flow == self.p_flow and q - o.store_end - 1 <= fetch_ahead) return o.value;
-        }
+        };
         return std.mem.readInt(u32, m[memmap.pSramByte(q)..][0..4], .little);
     }
 
