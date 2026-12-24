@@ -260,8 +260,7 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     }
     // 1730: a run of words.
     if (Pre1730.read(state, bundle)) |pre| switch (pre.k) {
-        15, 19, 23, 24, 33 => {
-            if (pre.k == 24 and state.p[1] != 0) return RunError.UnknownForm;
+        15, 19, 23, 33 => {
             pre.apply(state);
             return true;
         },

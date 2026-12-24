@@ -237,7 +237,7 @@ pub const Pre1715 = struct {
 /// 1719 (kits 578, 581): a run of words: what they write beside, or in place of, the generic. From 18002017
 /// a0020592 .. on the generic does not run.
 pub const words1719 = [_][]const u32{
-    &.{ 0x20000019, 0x3FA40088, 0x00050000, 0xE0000001 }, // 1
+    &.{ 0x18002017, 0xA0020592, 0x6025B800 }, // 1
     &.{ 0x00000019, 0x0002A3B8, 0x330000E2, 0xC4002200 }, // 2
     &.{ 0x0000C002, 0x0002A030, 0x00000024, 0x30180000, 0x00000808, 0x40000800 }, // 3
     &.{ 0x00040EF0, 0x40174000 }, // 4
@@ -255,7 +255,6 @@ pub const words1719 = [_][]const u32{
     &.{ 0xFFFFF9C2, 0x00000107, 0x00006000, 0x02180000, 0x00001038, 0xE0000024 }, // 16
     &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 17
     &.{ 0x05840017, 0x10390080, 0x40000006 }, // 18
-    &.{ 0x18002017, 0xA0020592, 0x6025B800 }, // 19
 };
 
 pub const Pre1719 = struct {
@@ -330,17 +329,13 @@ pub const Pre1719 = struct {
                 state.e[9] &= 0xFFFF;
                 state.p[1] = @intFromBool(sx16(state.e[9]) > 0);
             },
-            19 => {
+            1 => {
                 state.e[4] = (pre.r[3] -% 4) & 0xFFFF;
             },
             18 => {
                 state.s[3] = pre.e[4];
                 state.e[9] = pre.e[4];
                 state.setA(8, pre.r[3] & 0xFFFF);
-            },
-            1 => {
-                state.r[5] = pre.r[4] & 0xFFFF;
-                if (state.p[1] != 0) state.pending_jmp_offset = 0xFE9;
             },
             17 => {
                 const v = (pre.a8 -% pre.r[5]) & 0xFFFF;
@@ -378,7 +373,7 @@ pub const words1730 = [_][]const u32{
     &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 21
     &.{ 0x0C02FB4F, 0xA00C0210 }, // 22
     &.{ 0x9C00100E, 0x30060301 }, // 23
-    &.{ 0xA1538019, 0x37C4050D, 0x00000000, 0xE0000001 }, // 24
+    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 24
     &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 25
     &.{ 0x14000017, 0x01842205, 0xC0200000 }, // 26
     &.{ 0x14A29412, 0xA5906001 }, // 27
@@ -395,7 +390,6 @@ pub const words1730 = [_][]const u32{
     &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 38
     &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 39
     &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 40
-    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 41
 };
 
 pub const Pre1730 = struct {
@@ -484,7 +478,7 @@ pub const Pre1730 = struct {
             },
             // 1803: the scaled pass's 21 and 22, by the fields that name A7, A4 and A11 there (w2[9:5];
             // w1[25:22]; w1's 5 with h[31]).  INFERRED.
-            41 => {
+            24 => {
                 state.r[5] = pre.r[4];
                 state.setA(11, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
@@ -548,7 +542,6 @@ pub const Pre1730 = struct {
             // Kit 593.
             4 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
             // Kits 588, 593, 594.  a1538019 37c4050d .. jumps on p1, past the ladder: refused.
-            24 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
             // Kits 593, 595.
             25 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
             // 1743 (kits 593 .. 596), 1866: s1 was s3 & s5 in both frames, so they did not tell the two apart.  INFERRED:

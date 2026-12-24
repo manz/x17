@@ -10553,8 +10553,13 @@ test "408002aa, 00000016 54640000 .. and 3091d817 000001e0 .. compare signed (17
         state.setA(10, c[1]);
         try emu.executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x54640000, 0x4002E740 });
         try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[1]);
-        try emu.executeBundle(testing.allocator, &state, &.{ 0x10A28819, 0x48EC0513, 0, 0xE0000001 });
-        try testing.expectEqual(@as(?i32, if (c[2] != 0) 0x123B else null), state.pending_jmp_offset);
+        // 1868: the jump beside it goes by p2, not by the compare.
+        for ([_]u8{ 0, 1 }) |p| {
+            state.pending_jmp_offset = null;
+            state.p[2] = p;
+            try emu.executeBundle(testing.allocator, &state, &.{ 0x10A28819, 0x48EC0513, 0, 0xE0000001 });
+            try testing.expectEqual(@as(?i32, if (p != 0) 0x123B else null), state.pending_jmp_offset);
+        }
     }
     for ([_][2]u32{ .{ 0, 0 }, .{ 1, 1 }, .{ 0x8000, 0 } }) |c| {
         var state = emu.State{};

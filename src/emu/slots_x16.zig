@@ -376,16 +376,6 @@ pub fn runX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         state.p[6] = 0;
         return;
     }
-    // 1127, 1129: this word jumps to q + 0x123B (w1[30:18], relative: W 0x2000 and 0x2100 both)
-    // and loads e6, nothing else moving.  1321: e6 <- R2 + 0x1451 (1127's 0x4453 was the R2
-    // seed 0x3002 + 0x1451; R2 = 0, 7 and 0x10 give 0x1451, 0x1458, 0x1461).  Its
-    // delay slots are unmeasured: fact 94's two.  Only that word.
-    if (wordsEq(bundle, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 })) {
-        // 1721 (ck146, kit 582): it jumps when R2 >= A10 only (signed 16), the group loop's end.
-        if (sx16(state.r[2]) >= sx16(state.readA(10))) state.pending_jmp_offset = 0x123B;
-        state.e[6] = (state.r[2] +% 0x1451) & 0xFFFF;
-        return;
-    }
     return byForm(gpa, state, bundle);
 }
 
@@ -456,6 +446,7 @@ test "x19 10a28819 jumps +0x123B loading e6, 10000016 jumps -5 on p2 with e2 - R
     defer state.deinit(testing.allocator);
     state.e[6] = 0x1060;
     state.r[2] = 0x3002;
+    state.p[2] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x10A28819, 0x48EC0513, 0x00000000, 0xE0000001 });
     try testing.expectEqual(@as(?i32, 0x123B), state.pending_jmp_offset);
     try testing.expectEqual(@as(u32, 0x4453), state.e[6]); // 1127's seeded frame: R2 + 0x1451

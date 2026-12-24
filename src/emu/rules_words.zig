@@ -122,14 +122,6 @@ pub fn jumpsOnFlags(state: *State, bundle: []const u32) RunError!bool {
         if (state.p[8] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
         return true;
     }
-    // 1563 (kits 411, 412): x19 10000019 1b880318 00020000 ec000001 writes R2 <- R2 + e6 (16 bits, two seed
-    // sets) and jumps on p3 (p_k = bit 0 / 1 of k jumped, bits 2 / 3 did not) to q + w1[29:18] = q + 0x6E2
-    // (000000ef a0201058), 1562's field.  Only that word.
-    if (wordsEq(bundle, &.{ 0x10000019, 0x1B880318, 0x00020000, 0xEC000001 })) {
-        state.r[2] = (state.r[2] +% state.e[6]) & 0xFFFF;
-        if (state.p[3] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
-        return true;
-    }
     return false;
 }
 
