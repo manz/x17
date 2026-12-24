@@ -100,17 +100,15 @@ pub const words1715 = [_][]const u32{
     &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, // 1
     &.{ 0x00040CD0, 0x40172000 }, // 2
     &.{ 0x09390235, 0xA40EE810 }, // 3
-    &.{ 0x09821BF1, 0x20C01B00 }, // 4
-    &.{ 0x09821BF1, 0x34074100 }, // 5
-    &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, // 6
-    &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, // 7
-    &.{ 0x3C0F8123, 0, 0x01000000, 0x7800280A, 0x25880840, 0x20100100 }, // 8
-    &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, // 9
-    &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, // 10
-    &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, // 11
-    &.{ 0x2200000E, 0x22750200 }, // 12
-    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 13
-    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 14
+    &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, // 4
+    &.{ 0x3C0F8123, 0, 0x01000000, 0x6800280A, 0x25880850, 0x20100100 }, // 5
+    &.{ 0x3C0F8123, 0, 0x01000000, 0x7800280A, 0x25880840, 0x20100100 }, // 6
+    &.{ 0x00000017, 0xB7300040, 0x41FEEC0A }, // 7
+    &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, // 8
+    &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, // 9
+    &.{ 0x2200000E, 0x22750200 }, // 10
+    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 11
+    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 12
 };
 
 /// 1715: the registers those words read, taken before the generic runs.
@@ -132,16 +130,16 @@ pub const Pre1715 = struct {
 
     /// The two words that read a code from the stream.
     pub fn decodes(pre: Pre1715) bool {
-        return pre.k == 10 or pre.k == 13;
+        return pre.k == 8 or pre.k == 11;
     }
 
     /// 20003804 00000500 ..: Y:[e8] <- s3.
     pub fn stores(pre: Pre1715) bool {
-        return pre.k == 6;
+        return pre.k == 4;
     }
 
     pub fn alone(pre: Pre1715) bool {
-        return pre.k >= 9;
+        return pre.k >= 7;
     }
 
     /// A countdown: e<i> - 1, p<j> <- new e > 0, signed 16.
@@ -156,7 +154,7 @@ pub const Pre1715 = struct {
     /// the stream off they load the Y latch (INFERRED).
     pub fn apply(pre: Pre1715, state: *State) void {
         switch (pre.k) {
-            7, 8 => { // 0x12C4 - A10: what it counts is OPEN
+            5, 6 => { // 0x12C4 - A10: what it counts is OPEN
                 state.s[15] = (pre.s[15] +% 1) & M24;
                 state.setA(10, (0x12C4 -% pre.a10) & 0xFFFF);
             },
@@ -165,34 +163,31 @@ pub const Pre1715 = struct {
                 state.s[2] = if (pre.p2) pre.s[2] else (0 -% pre.s[2]) & M24;
                 pre.count(state, 13, 2);
             },
-            // 1740: the quad codes pack four values in one symbol, low bits first; s3 is the mask.
-            // The kits' s3 holds every bit of their s2, so they show a copy.
-            4, 5 => state.s[4] = pre.s[2] & pre.s[3],
             1 => pre.count(state, 9, 5),
-            6 => {
+            4 => {
                 state.s[3] = (pre.r[4] +% 7) & 0xFFFF;
                 state.r[4] = (pre.r[4] +% 7) & 0xFFFF;
                 state.e[7] = pre.e[7];
             },
-            12 => if (!pre.p2) {
+            10 => if (!pre.p2) {
                 state.s[2] = (0 -% pre.s[2]) & M24;
             },
-            11 => {
+            9 => {
                 state.e[12] = pre.s[4] & 0xFFFF;
                 state.r[10] = (pre.r[10] +% 1) & 0xFFFF;
             },
-            9 => state.s[3] = (pre.e[2] -% pre.r[5]) & M24,
-            13 => {
+            7 => state.s[3] = (pre.e[2] -% pre.r[5]) & M24,
+            11 => {
                 state.s[1] = pre.yd;
                 state.e[13] = pre.e[15];
                 pre.count(state, 11, 1);
             },
-            10 => {
+            8 => {
                 state.s[2] = pre.yd;
                 state.e[7] = (pre.r[10] +% pre.e[15]) & 0xFFFF;
                 pre.count(state, 11, 1);
             },
-            14 => {
+            12 => {
                 // 1740: on to the next value of the symbol.  INFERRED: the shift is s5, the width of
                 // one value; in the kits every register is past any shift.
                 state.s[2] = (pre.s[2] & M24) >> @intCast(@min(pre.s[5], 24));

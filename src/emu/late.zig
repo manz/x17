@@ -75,7 +75,6 @@ pub fn Late(comptime full: bool) type {
             if (full) {
                 routineWords(l, state, bundle);
                 blockWords(l, state);
-                groupLoop(l, state);
                 try ringAndEscape(l, gpa, state);
             }
         }
@@ -226,12 +225,6 @@ fn blockWords(l: *const Late(true), state: *State) void {
     if (l.get(.pre1708)) |v| v.apply(state);
 }
 
-/// 1677 to 1705: the group loop's registers and flags.
-fn groupLoop(l: *const Late(true), state: *State) void {
-    if (l.has(.w1c0278f4)) state.setA(8, 0x13C7);
-    if (l.get(.p2_1677)) |v| state.p[2] = @intFromBool(v);
-}
-
 /// 1650 to 1672 and 1784: the output ring's and the escape's.
 fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) error{OutOfMemory}!void {
     if (l.get(.a11_1671)) |v| state.setA(11, v);
@@ -243,7 +236,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e1_1667, e5_1669, a11_1671, p2_1677, w1c0278f4, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -257,7 +250,6 @@ const LateValues = struct {
     e6w: u32,
     not_p: u32,
     p1614: Patch1614,
-    p2_1677: bool,
     pre1708: Pre1708,
     pre1715: Pre1715,
     pre1719: Pre1719,

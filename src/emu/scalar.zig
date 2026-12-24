@@ -507,7 +507,8 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 882: class 011 (k = 8..15 under h[31:30] = 01) writes A<[25:21]> as well; the other
     // classes with h[29] = 1 (lde.arm, 111) are unmeasured and keep the e write alone.
     const a_idx: u32 = (head >> 21) & 0x1F;
-    if (head >> 29 == 0b011 and a_idx != 0) state.setA(a_idx, imm);
+    // 1898 (kit 657): and class 010 with k = 1 (45600006 clears A11); 829 saw k = 3 leave it.
+    if ((head >> 29 == 0b011 or (head >> 29 == 0b010 and k == 1)) and a_idx != 0) state.setA(a_idx, imm);
     state.e[k] = imm;
 }
 

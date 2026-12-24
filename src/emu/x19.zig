@@ -10,6 +10,12 @@ const agu10IEval = agu_zig.agu10IEval;
 const agu3Eval = agu_zig.agu3Eval;
 const aguXrEval = agu_zig.aguXrEval;
 
+const alu_zig = @import("alu.zig");
+const aluWord = alu_zig.aluWord;
+
+const x12_zig = @import("x12.zig");
+const tstCond = x12_zig.tstCond;
+
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
@@ -186,8 +192,10 @@ fn x19Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
 fn execX19Getb(state: *State, bundle: []const u32) RunError!void {
     const dest: u32 = (bundle[1] >> 24) & 0xF;
     const count: usize = ((bundle[1] >> 20) & 0xF) + 1;
+    const compared = x19Compared(state, bundle);
     const v = streamBits(state, count) orelse return;
     if (dest != 0) state.s[dest] = v;
+    x19Compare(state, bundle, compared);
 }
 
 /// The R condition table (862, 864, 865, 867; x17 rsub too, 878): 16-bit signed tests of y,
@@ -323,6 +331,7 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w2 = bundle[2];
     // head[9:5] = 23 (shift op), a = s<w2[21:18]>, b = s<w1[19:16]>
     // dest = s<w1[27:24]>.  Mode 0xB: the 32-op table (147, 699).
+    if ((head >> 10) & 1 == 0) return x19Alu05(state, bundle);
     const code: u32 = (head >> 5) & 0x1F;
     const dest_s: u32 = (w1 >> 24) & 0xF;
     const a_s: u32 = (w2 >> 18) & 0xF;
@@ -333,6 +342,7 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // ops on a, 9 writes nothing; w1[2:0] != 0 beside 8/9/0xA is OPEN.
     const mode: u32 = (w1 >> 11) & 0xF;
     const xw = try x19AluX(state, w2, dest_s);
+    const compared = x19Compared(state, bundle);
     // Mode 0xB's 32 ops, 24 bits wide (147, 699).
     const r: ?i64 = if (mode == 0xB) switch (code) {
         23 => shift23(a_val, b_val),
@@ -386,12 +396,46 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (writes) if (r) |x| {
         state.s[dest_s] = @truncate(@as(u64, @bitCast(x)) & M24);
     };
-    // 647: with w3[23:20] = 0xE the bundle sets p<w2[17:14]> <- 1, whatever the result; p15
-    // too (1222, op 23 under presets 0 and 1), and also when the p1 condition holds the ALU
-    // write back (a longer program: cond 7 at p1 = 0 left s5, set p10).  Other w3[23:20] values
-    // leave p alone (OPEN).
-    const pk = (w2 >> 14) & 0xF;
-    if ((bundle[3] >> 20) & 0xF == 0xE) state.p[pk] = 1;
+    x19Compare(state, bundle, compared);
+}
+
+/// 1898 (kits 551, 657; 647 and 1677 were rows of it): p<w2[17:14]> <- cond w3[24:20] of A<w3[19:15]> - {w3[14:0], w2[31]}, tst's
+/// 32 conditions.  Null below 16, where the field is an AGU function.
+fn x19Compared(state: *const State, bundle: []const u32) ?bool {
+    const w3 = bundle[3];
+    const sel: u5 = @intCast((w3 >> 20) & 0x1F);
+    if (sel < 16) return null;
+    const k: u32 = 2 * (w3 & 0x7FFF) | bundle[2] >> 31;
+    return tstCond(sel, @truncate(state.readA((w3 >> 15) & 0x1F) -% k));
+}
+
+fn x19Compare(state: *State, bundle: []const u32, compared: ?bool) void {
+    const pd = (bundle[2] >> 14) & 0xF;
+    if (pd != 0) if (compared) |v| {
+        state.p[pd] = @intFromBool(v);
+    };
+}
+
+/// 1898: with h[10] = 0 the slot is the 0x05 ALU, whatever p1: s<w1[27:24]> <- code h[10:5] of a = s<w1[19:16]>, b =
+/// s<w2[21:18]>, m = w1[13:11], # = w1[23:20], beside the X, Y and compare slots.
+fn x19Alu05(state: *State, bundle: []const u32) RunError!void {
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    if ((w1 >> 14) & 1 == 0) return RunError.UnknownForm;
+    const dest: u32 = (w1 >> 24) & 0xF;
+    const xw = try x19AluX(state, w2, dest);
+    const compared = x19Compared(state, bundle);
+    // 857: # 6 is inert with code 0x1F.
+    const n = if (bundle[0] & 0x7E0 == 0x3E0) 0 else (w1 >> 20) & 0xF;
+    const word = (bundle[0] & 0x7E0) | ((w1 >> 11) & 7) << 23 | n << 19;
+    const v: u32 = if (dest == 0) 0 else (try aluWord(word, sx24(state.s[(w1 >> 16) & 0xF]), sx24(state.s[(w2 >> 18) & 0xF]))) orelse return RunError.UnknownForm;
+    const ybit: ?PWrite = if ((bundle[3] >> 20) & 0x1F == 0) try x19AluYBit(state, bundle) else null;
+    if (w1 & 7 != 0) try x19AluE(state, bundle);
+    state.s[(w2 >> 4) & 0xF] = xw.x;
+    state.s[(w2 >> 27) & 0xF] = xw.muxed;
+    if (dest != 0) state.s[dest] = v;
+    if (ybit) |b| b.write(state);
+    x19Compare(state, bundle, compared);
 }
 
 /// x19alu's e slot (fact 851), mode 8 with w1[2:0] != 0: e<2*w1[2:0] + head[31]> <-

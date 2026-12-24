@@ -84,15 +84,9 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // e3 <- R1 - 3).  R<S[28:25]> takes the word. Other fns keep the Y word (OPEN).
     const fn_f = (h >> 17) & 0xF;
     const fn_read = (h >> 26) & 1 == 0 and !store_on and (fn_f == 10 or fn_f == 11);
-    const fn10_read = fn_read and fn_f == 10;
     const f_val: u32 = if (fn_f == 10) (y +% i) & 0xFFFF else (y -% i) & 0xFFFF;
     const side: u32 = (sw >> 21) & 0xF;
     const e_val: u32 = if (fn_read and side == 0) f_val else v;
-    // 925: on that fn 10 fresh-read form S[18] clears p1..p3 with h[28] = 1; 949: an h[28] = 0 word leaves p3
-    // set.  The clear is data dependent (907), rule OPEN. 1686 (kits 558, 559): f0142030 44660010 clears
-    // none, p all 1, over a zero, a positive and a negative Y word.  Only that word.
-    const wf0142030 = h == 0xF0142030 and sw == 0x44660010;
-    if (fn10_read and (sw >> 16) & 3 == 2 and (h >> 28) & 1 == 1 and !wf0142030) @memset(state.p[1..4], 0);
     // the fresh read only runs with the store off, so the order cannot show
     if (store_on) {
         state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
@@ -106,6 +100,22 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const dest_a: u32 = (h >> 21) & 0x1F;
     if (dest_a == 31) return RunError.UnknownForm;
     if (dest_a != 0) state.setA(dest_a, if (fn_read) v else e_val);
+}
+
+/// 1898 (kits 598, 657; 1801 was a row of it): p<S1[28:25]> beside code 0x0B with m 1, which gives b - a: the sign test
+/// h[22:19] of a - b, pc14's group 12.  Only # 6 and 10 are measured.
+fn aluFlag(state: *const State, h: u32) ?bool {
+    if ((h >> 5) & 0x3F != 0x0B or (h >> 23) & 7 != 1) return null;
+    const d = sx24(state.s[(h >> 11) & 0xF]) - sx24(state.s[(h >> 26) & 0xF]);
+    return switch ((h >> 19) & 0xF) {
+        0, 6 => d >= 0,
+        1, 7 => d <= 0,
+        2, 8 => d > 0,
+        3, 9 => d < 0,
+        4, 10 => d != 0,
+        5, 11 => d == 0,
+        else => null,
+    };
 }
 
 pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
@@ -123,8 +133,9 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     // 1713 (kit 574): 00800410 with S1[15:14] = 01 reads one stream bit while p<S1[20:17]> is clear,
     // p<S1[28:25]> <- its negation (00800410 84044000 p2, 00800410 82024000 p1, 00800410 8a0a4000 p5); set,
     // it does nothing.
-    if (h == 0x00800410 and (s1 >> 14) & 3 == 1) {
-        if (state.p[ps] != 0 and ps != 0) return;
+    // 1898 (kit 657): 40000410 84040003, S1[15:14] = 00 and m 0, sets p2 too; that it reads its bit, whatever p2, is INFERRED.
+    if ((h >> 5) & 0x3F == 0x20 and h & 0x3F7FF800 == 0) {
+        if ((s1 >> 14) & 3 == 1 and state.p[ps] != 0 and ps != 0) return;
         const bit = streamBits(state, 1) orelse return;
         if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(bit == 0);
         return;
@@ -144,6 +155,9 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     }
     const v = (try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 26) & 0xF]))) orelse return RunError.UnknownForm;
     if (dest != 0) state.r[dest] = v & 0xFFFF;
+    if ((s1 >> 25) & 0xF != 0) if (aluFlag(state, h)) |f| {
+        state.p[(s1 >> 25) & 0xF] = @intFromBool(f);
+    };
     // 846: the head word's own s dest takes it too (s15 <- s12 << 2 measured).
     if ((h >> 15) & 0xF != 0) state.s[(h >> 15) & 0xF] = v;
 }
