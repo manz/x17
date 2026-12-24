@@ -141,23 +141,12 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6 0x880 at 9c000016 00150000
     // .. is 0 at 80485fac, so 04003008 takes the band path again).
     if (wordsEq(bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
-    // 1774 (kit 563, ck154, ck155): 100031c1 4e54058a .. sets p9 (0 at 5ac0028a and 1 at 00000018 c0000005 ..
-    // for the second channel, 0 -> 1 with p all clear in the kit).  The loaded Y:[e4] was nonzero every time:
-    // a test on it is OPEN (kit 605).
-    if (wordsEq(bundle, &.{ 0x100031C1, 0x4E54058A, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0x00000000 })) state.p[9] = 1;
     // 1776 (kit 606, ck160): 005001d9 0002a038 .. sets p3 (both frames, p all 0 or 1, and the route), and
     // 4c402b0b then goes on into the noise-shaping block.  What it compares, if anything, is OPEN.
     if (wordsEq(bundle, &.{ 0x005001D9, 0x0002A038, 0x330060A6, 0xDA000280 })) state.p[3] = 1;
-    // 1517 (mk371): 1de00017 00000a90 a0000098 sets p9 from p all clear (0000000f a0202828's e5 is rimm's e
-    // slot, 1522).
-    if (wordsEq(bundle, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 })) state.p[9] = 1;
     // 1486 (mk329, mk331): 9c029c95 30004219 writes p8 <- p8 | p3 (p3 alone set gave p3 1, p8 1; p8 alone
     // left p3 0).  Only that word.
     if (wordsEq(bundle, &.{ 0x9C029C95, 0x30004219 })) state.p[8] |= state.p[3];
-    // 1487 (mk330, mk331): 882151c1 00000541 0380c0c0 40000000 00000060 00001800 00000000 writes p3 <- p7 &
-    // p8 (p3 alone cleared it; p7 and p8 set it; seed-independent).
-    if (wordsEq(bundle, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0 }))
-        state.p[3] = state.p[7] & state.p[8];
     // 1483 (mk318): 00a75c02 20000110 0 03000000 40021028 e0020604 reads 2 stream bits beside its own writes (getb8 after it: 0x48
     // on 12 34 56 ..).
     if (wordsEq(bundle, &.{ 0x00A75C02, 0x20000110, 0, 0x03000000, 0x40021028, 0xE0020604 })) {

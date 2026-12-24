@@ -77,9 +77,7 @@ const X00Units = struct {
 ///   e<w1[6:3]> <- D with w4[20], else ten
 ///   e<w4[12:9]> <- the count; both on one e write their OR
 ///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21)
-///   p<w2[17:14]> <- by w5[31:30]: 0 set with ALU code 0 (kit 646) or w2[9:6] = 0 (9 clears
-///   beside code 0x0E, 1427; the rest OPEN, no write), 1 the
-///   count > 0 (signed), 2 D = 0, 3 three's compare (aguFlag)
+///   p<w2[17:14]> <- by w5[31:30]: 0 setsP, 1 the count > 0 (signed), 2 D = 0, 3 three's compare (aguFlag)
 const X00Beside = struct {
     e: u32 = 0,
     count: u32 = 0,
@@ -104,7 +102,7 @@ const X00Beside = struct {
                 else => units.three +% z,
             } & 0xFFFF,
             .p = if (!flags) null else switch (w5 >> 30) {
-                0 => setsP(bundle),
+                0 => setsP(state, bundle),
                 1 => sx16(try units.count) > 0,
                 2 => (try dValue(state, bundle)) == 0,
                 else => aguFlag(fn_a, state.readA((bundle[3] >> 5) & 0x1F), state.r[(w4 >> 24) & 0xF], units.three),
@@ -130,12 +128,31 @@ const X00Beside = struct {
     }
 };
 
-/// The p write with w5[31:30] = 0: set with ALU code 0 or w2[9:6] = 0; 9 clears; the rest is OPEN, no write.
-pub fn setsP(bundle: []const u32) ?bool {
-    if ((bundle[0] >> 5) & 0x3F == 0) return true;
-    return switch ((bundle[2] >> 6) & 0xF) {
-        0 => true,
+/// The p write with w5[31:30] = 0: set with ALU code 0; with code 0x0E the function w2[9:6] of p<w2[26:23]> and the p the
+/// word's jump tests, p<w4[31:28]> on 0x00 and p<w1[6:3]> on 0x01 (1899); else set with w2[9:6] = 0, the rest OPEN, no write.
+pub fn setsP(state: *const State, bundle: []const u32) ?bool {
+    const n = (bundle[2] >> 6) & 0xF;
+    const code = (bundle[0] >> 5) & 0x3F;
+    if (code == 0 or n == 0) return true;
+    if (code != 0x0E) return if (n == 9) false else null;
+    const k = if (bundle[0] & 0x1F == 0x01) bundle[1] >> 3 else bundle[4] >> 28;
+    return flagLogic(n, pReads(state, bundle[2] >> 23), pReads(state, k));
+}
+
+/// p<k> as a condition: 0 reads as set.
+fn pReads(state: *const State, k: u32) bool {
+    return k & 0xF == 0 or state.p[k & 0xF] != 0;
+}
+
+/// 1899: the flag functions of code 0x0E, 921's and 1029's lut on 0x15.  7 is measured with a set only (NAND or XOR);
+/// null is not measured.
+pub fn flagLogic(n: u32, a: bool, b: bool) ?bool {
+    return switch (n) {
+        3 => a and b,
+        4 => a or b,
+        7 => !(a and b),
         9 => false,
+        10 => true,
         else => null,
     };
 }
@@ -436,16 +453,25 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
             if (x01) return RunError.UnknownForm;
-            const d = x00D(state, w4, w5, yd_new);
+            // 1899 (kit 657): with the X read on and the Y read off, D is the X word; on muxes 3 and 4 INFERRED.
+            const d = if (xRead(w5) and (w5 >> 4) & 1 == 0)
+                (state.readX(state.readA((bundle[2] >> 18) & 0x1F)) orelse 0) & M24
+            else
+                x00D(state, w4, w5, yd_new);
             break :blk2 switch (src) {
                 3 => (d << 8) & M24,
-                4 => d << 7,
+                4 => (d << 7) & M24,
                 else => d,
             };
         },
         6 => imm,
         else => unreachable,
     };
+}
+
+/// 0x00's X unit reads (w5[2:1] = 01; 11 stores).
+fn xRead(w5: u32) bool {
+    return (w5 >> 1) & 3 == 1;
 }
 
 /// A multiplier operand (1238): 0x00 multiplies full 24-bit operands (x00.mac, 0x3456AB x 0xD63C1F); 0x01
@@ -461,6 +487,7 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w4 = bundle[4];
+    const w5 = bundle[5];
     const w6 = bundle[6];
     const x01 = h & 0x1F == 0x01;
     const mode: u32 = (w1 >> 11) & 7;
@@ -472,11 +499,8 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
         // 1234: partly painted words land here; the full paint runs as execX00Painted
         // (1237), and the rest of this MAC row stays refused.
         if ((w4 >> 17) & 1 == 0) return RunError.UnknownForm;
-        // 1524 (mk378, mk379, ck11): with w4[31] set, the word X:[A<w2[22:18]>] the bundle reads, 24 bits
-        // (00000000 204c0008 .. s7 <- X:[A4]: 0x316240, 0xC50A40 from seeded X; w4[20] clear alike); with
-        // w4[31] clear, xd (own-x00xd; 00000000 00000000 ..'s jump word, s4 = 4 on the route).  Kit 379's
-        // w4[31]-clear 00000000 204c0008 .. jumped out of the kit, so the split rests on those words.
-        if ((w4 >> 31) & 1 == 1) return (state.readX(x_addr) orelse 0) & M24;
+        // 1899 (kits 378, 379, 657): w5[2:1] = 01 reads X:[A<w2[22:18]>], 24 bits; 00 leaves xd.
+        if (xRead(w5)) return (state.readX(x_addr) orelse 0) & M24;
         return state.xd & 0xFFFF;
     }
     if (mode == 0) return 0;

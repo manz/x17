@@ -683,6 +683,9 @@ its count (§1853).
 - **0x02's p (§1889):** w4[15:14] picks what p<w2[16:13]> takes: 00, the last X read was 0 (§1544); 01, the count is above
   0 (the table above); 10, the fresh Y word is even, and 0 without w5[12]; 11, the A slot's compare (§930, §1564): its fn 26
   is R<w5[25:22]> != 0, fn 27 the inverse.
+- **Logic on flags (§1899).** ALU code 0x0E on 0x00 and 0x01 with w5[31:30] = 0 writes p<w2[17:14]> <- f(a, b), f by w2[9:6]:
+  3 and, 4 or, 7 not (a and b) (seen with a set), 9 clears, 10 sets. a = p<w2[26:23]>; b = p<w4[31:28]> on 0x00,
+  p<w1[6:3]> on 0x01; index 0 reads as set. x15pt has the same functions in {S[10:8], S[7]}.
 - **Compare beside the ALU.** x19alu with w3[24] = 1 sets p<w2[17:14]> to tst's condition w3[24:20] of
   A<w3[19:15]> - {w3[14:0], w2[31]} (§1898; 29 <= 0, 30 != 0 and 31 == 0 measured), whatever the ALU slot does. The
   assembler's x19.alu carries p15 <- (A3 != 0x10) there, so do not keep a value in p15 across it.

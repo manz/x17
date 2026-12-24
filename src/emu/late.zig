@@ -177,27 +177,15 @@ fn routineWords(l: *const Late(true), state: *State, bundle: []const u32) void {
                 // ck52: e1 0x2EA5 before, 0x2E8D after (x17's generic wrote 0); e1 - 0x18 or a
                 // constant 0x2E8D, OPEN (the dump frames do not show e1).
                 state.e[1] = (v.e1 -% 0x18) & 0xFFFF;
-                // 1797 (kit 612): p5 <- p5 AND p1 (window sequence 1's p1 = 0 clears it).
-                state.p[5] = v.p[5] & v.p[1];
             },
-            // 1592 (kits 449-451), 1797 (kit 612): 017519c0 00000088 .. also writes p3 <- p3 AND p5 (p3 alone
-            // clear stayed clear, p5 alone set left it clear; no A, s, e or R the route holds at 0 mattered).
             2 => {
                 state.s[15] = v.r5 & M24;
-                state.p[3] = v.p[3] & v.p[5];
             },
             // 1590 (kit 445): 9c600018 00001007 ..'s x18 also clears s3 (both seeds, both p). 1593 (ck56, kit
             // 452), 1797 (kit 612): and writes p2 <- p2 AND p4 (p4 unchanged).
             3 => {
                 state.s[3] = 0;
                 state.p[2] = v.p[2] & v.p[4];
-            },
-            // 1590 (kit 445): 50144830 4416022c / 50344890 4016022c's bcc leave p1 .. p3 as they were (x17's
-            // generic cleared them; from p all 1 silicon kept 1, ck51 / ck52 had p1 = p3 = 1 after them).
-            4, 5 => {
-                state.p[1] = v.p[1];
-                state.p[2] = v.p[2];
-                state.p[3] = v.p[3];
             },
             else => {},
         }

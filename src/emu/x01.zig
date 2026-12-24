@@ -102,7 +102,7 @@ pub const X01Beside = struct {
             else
                 (units.three +% state.readA((w3 >> 10) & 0x1F)) & 0xFFFF,
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
-                0 => setsP(bundle),
+                0 => setsP(state, bundle),
                 1 => sx16(try units.count) > 0,
                 3 => try aguFlagImm(fn_a, x, state.r[(bundle[0] >> 27) & 0xF], units.three, i),
                 else => null,
