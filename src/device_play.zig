@@ -28,6 +28,7 @@ const Player = struct {
     sram: device_zig.Sram = @splat(0),
     table: memmap.Table,
     slot: u32 = 0,
+    packets: usize = 0,
     pcm: std.ArrayList(u8) = .empty,
 
     fn at(self: *Player, sp: memmap.Space, addr: u32, comptime T: type) ?*[@sizeOf(T)]u8 {
@@ -87,8 +88,15 @@ const Player = struct {
     }
 
     fn packet(self: *Player, gpa: std.mem.Allocator, bytes: []const u8) !void {
-        try self.dev.queue(bytes);
+        // A host may send the packet before the arm or after it: every other one each way.
+        const arm_first = self.packets % 2 == 1;
+        self.packets += 1;
+        if (!arm_first) try self.dev.queue(bytes);
         _ = self.dev.write(0x98C, 1);
+        if (arm_first) {
+            _ = self.dev.go(slice);
+            try self.dev.queue(bytes);
+        }
         try self.settle();
         if (self.dev.phase != .idle) return;
         if (!self.dev.irq() or self.dev.read(0xA98) != 4) return error.NoInterrupt;

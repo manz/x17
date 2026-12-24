@@ -29,8 +29,6 @@ const status_done: u32 = 1 << 2;
 const status_running: u32 = 1 << 26;
 /// +0xA98 while a read waits for bytes (784).
 const status_starved: u32 = 0x04C00206;
-/// +0x114 while a descriptor is still queued (797).
-const stream_queued: u32 = 4;
 
 pub const Phase = enum(u32) {
     idle = 0,
@@ -56,6 +54,8 @@ pub const Device = struct {
     /// Writing 1 to +0x400 during a run latches it until a reset (1194).
     latched: bool = false,
     bundles: u64 = 0,
+    /// The stream holds bytes queued for the next arm.
+    fresh: bool = false,
 
     /// In place: the run under way points at `self.state`.
     pub fn init(self: *Device, gpa: std.mem.Allocator, sram: *Sram) void {
@@ -70,7 +70,7 @@ pub const Device = struct {
     }
 
     /// An engine reset: ends a run, a wait or a wedge, and drops the stream and a yield (1194, 1196).  The registers
-    /// and the descriptor table stay (the table INFERRED).
+    /// and the descriptor table stay (the table 1864).
     pub fn reset(self: *Device) void {
         const old = self.state;
         self.state = .{ .live = old.live, .map = old.map, .s = old.s, .e = old.e, .r = old.r, .a = old.a, .p = old.p, .v = old.v, .z = old.z, .resume_after_wait = true };
@@ -86,7 +86,8 @@ pub const Device = struct {
 
     pub fn read(self: *const Device, off: u32) u32 {
         return switch (off) {
-            Reg.stream_status => if (self.state.stream_bit < 8 * self.state.stream.items.len) stream_queued else 0,
+            // 1864: the descriptors still to be taken, not the bytes unread; `queue` takes them all at once.
+            Reg.stream_status => 0,
             Reg.latch => if (self.latched) 2 else 0,
             Reg.latch_echo => if (self.latched) 0x140 else if (self.busy()) 0x100 else 0,
             Reg.table...Reg.table_end - 1 => self.state.map.?[(off - Reg.table) / 4],
@@ -115,14 +116,19 @@ pub const Device = struct {
         return true;
     }
 
-    /// A packet's bytes, as the descriptor chain at +0x100 names them.  The reader serves it from its byte 0 and drops
-    /// what the last one left unread (1173); a waiting read goes on (784).
+    /// The bytes a descriptor chain at +0x100 names, before the arm or after it.  A waiting read goes on, from the new
+    /// bytes' start (784, 1173).
     pub fn queue(self: *Device, packet: []const u8) error{OutOfMemory}!void {
+        if (self.phase == .waiting or (self.phase == .idle and !self.fresh)) self.dropStream();
+        if (self.phase == .idle) self.fresh = true;
+        try self.state.queueStream(self.gpa, packet);
+        if (self.phase == .waiting) self.enter(self.q);
+    }
+
+    fn dropStream(self: *Device) void {
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
         self.state.stream_skipped = 0;
-        try self.state.queueStream(self.gpa, packet);
-        if (self.phase == .waiting) self.enter(self.q);
     }
 
     /// Run at most `max_bundles` more; returns how many ran.
@@ -163,6 +169,9 @@ pub const Device = struct {
     /// An arm; a running engine takes none (1254).
     fn arm(self: *Device, kind: emu.Arm) void {
         if (self.phase != .idle) return;
+        // 1173: what the last packet left unread goes, whether the new one is here yet or not.
+        if (!self.fresh) self.dropStream();
+        self.fresh = false;
         const q = emu.armEntry(&self.state, &.{}, kind) catch |e| return self.fail(e);
         self.enter(@intCast(q));
     }
@@ -259,4 +268,38 @@ test "a store over P just ahead runs old within fetch-ahead, new past it (1191c)
         try testing.expectEqual(c.old, d.state.s[2] == 0x1234);
         try testing.expectEqual(@as(u32, 0xCA000005), std.mem.readInt(u32, sram[memmap.pSramByte(c.q)..][0..4], .little));
     }
+}
+
+test "an arm drops the last packet's unread bits, before the new packet comes or after (1173)" {
+    // Turn the stream on, A15 <- 4 bits, halt.
+    const prog = [_]u32{ 0xCB80002B, 0xCBC0008B, 0xC400000E, 0xE02500C0, 0xC0000016, 0x00040007, 0xE0000030, 0x00000017, 0x31308000, 0xA0000000 };
+    for ([_]bool{ false, true }) |arm_first| {
+        var sram: Sram = undefined;
+        var d: Device = undefined;
+        testDevice(&d, &sram, &prog);
+        defer d.deinit();
+        for ([_][]const u8{ &.{ 0xDE, 0xAD }, &.{ 0x5A, 0x77 } }, [_]u32{ 0xD, 0x5 }) |packet, want| {
+            if (!arm_first) try d.queue(packet);
+            _ = d.write(Reg.arm_packet, 0); // the value doesn't matter
+            if (arm_first) {
+                _ = d.go(100);
+                try testing.expectEqual(Phase.waiting, d.phase);
+                try d.queue(packet);
+            }
+            _ = d.go(100);
+            try testing.expectEqual(Phase.idle, d.phase);
+            try testing.expectEqual(want, d.state.a[15]);
+            try testing.expectEqual(@as(u32, 0), d.read(Reg.stream_status)); // 12 bits unread
+        }
+    }
+}
+
+test "bytes queued in two calls before an arm are one packet" {
+    var sram: Sram = undefined;
+    var d: Device = undefined;
+    testDevice(&d, &sram, &.{});
+    defer d.deinit();
+    try d.queue("ab");
+    try d.queue("c");
+    try testing.expectEqualStrings("abc", d.state.stream.items);
 }
