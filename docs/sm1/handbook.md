@@ -400,10 +400,11 @@ A shared word D is, by w5[26:25], the last or a fresh Y read (0), the multiply's
 | R<{w4[0], w3[31:29]}> | w5[22:21]: 0 D, 1 ten, 2 three |
 | A<w3[24:20]> | D with w4[21], else three |
 | A<w3[19:15]> | three + A<w3[14:10]> |
-| p<w2[17:14]> | w5[31:30]: 0 sets it (w2[9:6] = 0), 1 count > 0, 2 D = 0, 3 three != 0 |
+| p<w2[17:14]> | w5[31:30]: 0 sets it (ALU code 0), 1 count > 0, 2 D = 0, 3 three != 0 |
 
 **0x04's address units (§1856).** The same two, with y = R<h[30:27]>, i = #h[26:11] and an 0x03 layout whose
-w5 sits four bits higher. *ten* is AGU10 w1[10:7] of e<w3[30:27]>, y and i (10 is y + i, 11 y - i); *three* is
+w5 sits four bits higher. *ten* is fn w1[10:7] of e<w3[30:27]>, y and i (8 is i, 10 y + i, 11 y - i), AGU10 with w5[24] = 1 and 0x00's
+other table with 0, q = e<w3[26:23]>; *three* is
 fn w2[26:22] of A<w3[4:0]> and y, wrapped modulo R<w3[18:15]> in fns 6 to 11. D is by w5[31:30] a Y read (0),
 the multiply's low half (1) or the ALU slot (2).
 

@@ -74,7 +74,8 @@ const X00Units = struct {
 ///   e<w1[6:3]> <- D with w4[20], else ten
 ///   e<w4[12:9]> <- the count; both on one e write their OR
 ///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21)
-///   p<w2[17:14]> <- by w5[31:30]: 0 set (w2[9:6] = 0; 9 clears it, 1427; the rest OPEN, no write), 1 the
+///   p<w2[17:14]> <- by w5[31:30]: 0 set with ALU code 0 (kit 646) or w2[9:6] = 0 (9 clears
+///   beside code 0x0E, 1427; the rest OPEN, no write), 1 the
 ///   count > 0 (signed), 2 D = 0, 3 three != 0
 const X00Beside = struct {
     e: u32 = 0,
@@ -100,7 +101,7 @@ const X00Beside = struct {
                 else => units.three +% z,
             } & 0xFFFF,
             .p = if (!flags) null else switch (w5 >> 30) {
-                0 => switch ((bundle[2] >> 6) & 0xF) {
+                0 => if ((bundle[0] >> 5) & 0x3F == 0) true else switch ((bundle[2] >> 6) & 0xF) {
                     0 => true,
                     9 => false,
                     else => null,
@@ -594,17 +595,20 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             if (w1 | w2 | w4 | w5 | w6 | (h & ~@as(u32, 0x1F)) | (w3 & ~@as(u32, 0x1F)) == 0) return RunError.UnknownForm;
             state.next_arm_parks = true;
         },
-        // 987: 0x00 ctl 0x0F parks on p<w4[31:28]> (p13 measured: set parked with no done
-        // bit, clear fell through).  990: a measured run resumes a park at its fall-through
-        // (p7 set) and runs on.  Play resumes every park but the one at packet_end_at,
-        // which ends the packet as ctl 6's END; frames refuse the parked run.
+        // 1857 (kit 646, 1534): control 3's jump, taken on p<w4[31:28]> set, that also arms the halt deadline.
+        // Alone it stops 32 syllables on (987's park, the signature of 0x18's arming word), so a flat run
+        // refuses it.  Play runs it, but for the one at packet_end_at, which ends the packet as ctl 6's END.
         0xF => {
             if (x01) return RunError.UnknownForm;
             const c: u32 = w4 >> 28;
-            if (state.p[c] != 0 or c == 0) {
-                if (!state.resume_after_wait) return RunError.UnknownForm;
-                if (state.packet_end_at == state.pc) state.end_pending = true;
+            if (state.p[c] == 0 and c != 0) return;
+            if (!state.resume_after_wait) return RunError.UnknownForm;
+            if (state.packet_end_at == state.pc) {
+                state.end_pending = true;
+                return;
             }
+            const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
+            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         },
         0, 0xC, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
         else => return RunError.UnknownForm,
@@ -722,7 +726,7 @@ test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {
     try testing.expectEqual(@as(u32, 0x1010), state.s[6] & 0xFFFF);
 }
 
-test "x00 ctl 0x0F falls through on p clear; in play a park resumes, or ends the packet at packet_end_at (fact 987, 990)" {
+test "x00 ctl 0x0F falls through on p clear; in play it jumps, or ends the packet at packet_end_at (987, 1857)" {
     const b = [_]u32{ 0x00A55800, 0x00500000, 0x00443800, 0x00D0000F, 0xD021A020, 0x06000036, 0x00000000 };
     var off = State{};
     defer off.deinit(testing.allocator);
@@ -735,6 +739,7 @@ test "x00 ctl 0x0F falls through on p clear; in play a park resumes, or ends the
     on.resume_after_wait = true;
     try executeBundle(testing.allocator, &on, &b);
     try testing.expect(!on.end_pending);
+    try testing.expectEqual(@as(?i32, 0x14), on.pending_jmp_offset);
     on.packet_end_at = on.pc;
     try executeBundle(testing.allocator, &on, &b);
     try testing.expect(on.end_pending);

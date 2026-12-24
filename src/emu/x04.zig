@@ -4,6 +4,7 @@ const std = @import("std");
 
 const agu_zig = @import("agu.zig");
 const agu10IEval = agu_zig.agu10IEval;
+const agu10qIEval = agu_zig.agu10qIEval;
 const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
@@ -28,7 +29,8 @@ const x03_zig = @import("x03.zig");
 const productLow = x03_zig.productLow;
 
 /// 1856 (kit 643, one bit at a time), every slot reading before any writes:
-///   ten = AGU10[w1[10:7]](e<w3[30:27]>, R<h[30:27]>, #h[26:11])
+///   ten = fn w1[10:7] of e<w3[30:27]>, R<h[30:27]> and #h[26:11]: AGU10 with w5[24], else AGU10Q (kit 646), q =
+///     e<w3[26:23]> (index INFERRED: it was 0)
 ///   three = aguXrEval[w2[26:22]](A<w3[4:0]>, R<h[30:27]>), fns 6 to 11 modulo R<w3[18:15]>
 ///   D by w5[31:30]: 0 Y:[e<w3[30:27]>] with w5[25], else yd; 1 the product's low half in mode w1[13:11] = 4; 2 the ALU slot
 ///   e<{w1[2:0], h[31]}> <- D with w5[17], else ten
@@ -50,7 +52,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const y: u32 = state.r[(h >> 27) & 0xF];
     const alu = (try aluSlot(state, bundle)) orelse return;
     const v = Values{
-        .ten = agu10IEval((w1 >> 7) & 0xF, state.e[(w3 >> 27) & 0xF], y, (h >> 11) & 0xFFFF),
+        .ten = tenOf(state, bundle, y),
         .three = three(state, w2, w3, y),
         .d = dValue(state, bundle, alu),
     };
@@ -108,6 +110,15 @@ const Values = struct {
         return if (dest == 0) 0 else v;
     }
 };
+
+fn tenOf(state: *const State, bundle: []const u32, y: u32) RunError!u32 {
+    const w3 = bundle[3];
+    const fn_op: u32 = (bundle[1] >> 7) & 0xF;
+    const x: u32 = state.e[(w3 >> 27) & 0xF];
+    const i: u32 = (bundle[0] >> 11) & 0xFFFF;
+    if ((bundle[5] >> 24) & 1 == 1) return agu10IEval(fn_op, x, y, i);
+    return agu10qIEval(fn_op, x, y, state.e[(w3 >> 23) & 0xF], i);
+}
 
 fn three(state: *const State, w2: u32, w3: u32, y: u32) u32 {
     const fn_op: u32 = (w2 >> 22) & 0x1F;
@@ -230,5 +241,16 @@ test "x04's slots by field (1856, kit 643)" {
             .p => state.p[c.k],
         };
         try testing.expectEqual(c.v, got);
+    }
+}
+
+test "x04's ten with w5[24] = 0 is AGU10Q (1856, kit 646)" {
+    const testing = std.testing;
+    for ([16]u32{ 0, 0x3001, 0, 0, 0xCFFF, 1, 0x3001, 0xCFFF, 0x100, 0, 0x3101, 0x2F01, 0x3001, 0xCFFF, 0x3002, 0x3000 }, 0..) |want, op| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[1] = 0x3001;
+        try execX04Agu(testing.allocator, &state, &.{ 0x08080004, @as(u32, @intCast(op)) << 7, 0x00140001, 0x0008000A, 0x00140850, 0x24C00000 });
+        try testing.expectEqual(want, state.r[1]);
     }
 }
