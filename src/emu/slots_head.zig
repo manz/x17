@@ -174,14 +174,8 @@ pub fn run0C(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 /// The ptst words.
 pub fn run0D(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
-    // 1074, 1107: c923016d writes p2 <- (s4 <= 0, signed 16) and nothing else; s6, the
-    // e family and the other p do not feed it.  Only that word.
-    if (wordsEq(bundle, &.{0xC923016D})) {
-        state.p[2] = @intFromBool(sx16(state.s[4]) <= 0);
-        return;
-    }
-    // ptst at class 011: head[29] is the dest's bit 3 (fact 219).
-    if ((head >> 29) == 0b011) return execPtst(gpa, state, head);
+    // ptst: head[29] is the dest's bit 3 (219).  c923016d, head[31] set, tests s4 <= 0 by the same fields (1074, 1107).
+    if ((head >> 30) & 1 == 1) return execPtst(gpa, state, head);
     return byForm(gpa, state, bundle);
 }
 
