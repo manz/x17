@@ -110,12 +110,8 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
     // (x17's generic slot wrote it); 60a739d7 0d000500 .. sets p7 from p all 0 (its condition OPEN; p all 1
     // keeps it).  609e4004 0044053a ..'s jump from p all 0 is OPEN.  Only those words.
     if (wordsEq(bundle, &.{ 0x60A739D7, 0x0D000500, 0x000E0010 })) late.put(.e6w, riSum(state, bundle));
-    // 1584 (kit 439): bcc 61966890 46160000 writes R3 and A12 <- s5 (0x523 / 0x291); x03 00000003 00000000
-    // 8694e000 0800000c 0004c000 00200120 loads A10 <- Y:[e1] and sets p7 <- (that value != 0) (kit 474: Y
-    // planted at e1 gave A10 = 0x0A01 / 0x0D01 and p7 = 1 under every frame; ck76: the route's Y:[0x14E7] = 0
-    // left A10 = 0, p7 = 0; "> 0" OPEN); x16 00021fd6 07000006 00010a00 writes A12 <- #h[20:5] = 0x10FE
-    // beside its jump.  Only those words.
-    if (wordsEq(bundle, &.{ 0x61966890, 0x46160000 })) late.put(.w46, state.s[5] & 0xFFFF);
+    // 1584 (kit 439): x16 00021fd6 07000006 00010a00 writes A12 <- #h[20:5] = 0x10FE beside its jump.  Only that
+    // word.
     if (wordsEq(bundle, &.{ 0x00021FD6, 0x07000006, 0x00010A00 })) late.add(.w50);
 }
 

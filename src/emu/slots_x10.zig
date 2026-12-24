@@ -108,16 +108,6 @@ fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.e[1] = e1;
         return true;
     }
-    // 1396 (mk173): 80000010 30f87c05 (h[31] set, a class-001 second with S[14] = 1, which ldi2 refuses)
-    // jumps to q + 4 * sext14(S[13:0]) + 2 = q - 0xFEA after two slots, with x17's p at 80000010 30f87c05
-    // (p_prog only; kit 172 had it miss every other pad too). 966's rule without the + 2; whether the + 2
-    // holds for 966's words is OPEN.  Any other effect is OPEN.  Only that word.  1505 (mk357): it also
-    // stores s7 to Y:[e8], any p, e8 unmoved (Y:0x904 <- 0x723, the s7 seed): the packet-0 Y:0x13BA <- 1.
-    if (wordsEq(bundle[0..2], &.{ 0x80000010, 0x30F87C05 })) {
-        state.pending_jmp_offset = (@as(i32, @bitCast(bundle[1] << 18)) >> 18) * 4 + 2;
-        try state.putY(gpa, state.e[8], state.s[7] & 0xFFFF);
-        return true;
-    }
     return false;
 }
 

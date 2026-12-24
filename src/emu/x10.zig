@@ -342,26 +342,26 @@ pub fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 634: h[31:30] = 00 and a second with S[20:19] = 11, S[18:0] = 0, or one of the class-001
     // IMM10_SECONDS (74 pass 100: no extra write).  Other seconds wedge or are OPEN.  Whether
     // the A load runs with an IMM10 second is unmeasured: A<h[29:25]> != 0 refused there.
-    if (head >> 30 != 0) return RunError.UnknownForm;
+    // 1910 covers 966, 1396 and 1632: with S[14] = 1 the bundle also jumps to q + {S[13:0], h[31:30]}, signed, after
+    // two delay slots, beside the store or not; measured backward only, so a forward offset is refused.
+    const jumps = (sw >> 14) & 1 == 1;
+    if (head >> 30 != 0 and !jumps) return RunError.UnknownForm;
+    if (jumps and (sw >> 13) & 1 == 0) return RunError.UnknownForm;
     // 1247: S[15] = 1 beside the store second (S[16] = 0) stores and runs on; S[16:15] = 11
     // stores, then stops the run with completion like a halt (two shadow bundles assumed, as
     // the halt's); S[16:15] = 10 wedges (refused below).
-    const low: u32 = sw & 0x1FFFFF;
+    const low: u32 = if (jumps) sw & 0x1F8000 else sw & 0x1FFFFF;
     const store = low == 0x180000 or low == 0x188000 or low == 0x198000;
     if (low == 0x198000) state.end_pending = true;
     if (!store) {
-        // 914, 966: a class-001 second with S[28:15] = 0 and S[14] = 1 branches to q +
-        // 4 * sext14(S[13:0]) after two delay slots; measured backward only (-0x5E4, -2), so a
-        // forward offset is refused.  S[14] = 0 fell through with S[13:0] = 4, the one word
-        // measured.  p<S[18:15]> other than p0 is unmeasured.
+        // 914, 966: without the store S[28:15] is 0 (p<S[18:15]> other than p0 is unmeasured); S[14] = 0 fell through
+        // with S[13:0] = 4, the one word measured.
         if (std.mem.indexOfScalar(u32, &LDI2_IMM10_SECONDS, sw) == null) {
             if (sw & 0x1FFF_8000 != 0) return RunError.UnknownForm;
-            if ((sw >> 14) & 1 == 1) {
-                if ((sw >> 13) & 1 == 0) return RunError.UnknownForm;
-                state.pending_jmp_offset = (@as(i32, @bitCast(sw << 18)) >> 18) * 4;
-            } else if (sw != 0x20000004) return RunError.UnknownForm;
+            if (!jumps and sw != 0x20000004) return RunError.UnknownForm;
         } else if ((head >> 25) & 0x1F != 0) return RunError.UnknownForm;
     }
+    if (jumps) state.pending_jmp_offset = @as(i16, @bitCast(@as(u16, @truncate(sw << 2 | head >> 30))));
     const imm: u32 = (head >> 5) & 0xFFFF;
     // Y:[e<S[28:25]>] <- s<S[24:21]>, s read before the head's write (fact 89, 634).
     if (store) {
