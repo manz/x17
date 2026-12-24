@@ -205,7 +205,7 @@ name = "ypair"
 mask = "0xA000001F"
 value = "0x00000014"
 evidence = "MEASURED"
-ref = "fact 105 pass 131: with a class-110/111 second S, S[25] = 1: s<2*S[2:0]> (S[2:0] = 0 none) <- by class and S[28:27]: 110: 00 0, 01/10 e<head[8:5]>, 11 0xB600?; 111: 00 0x5B00?, 01 yd (the last Y word read), 10 head imm [20:5], 11 0; the head's own s<head[24:21]> load suppressed.  own-ypair"
+ref = "fact 105 pass 131: with a class-111 second S, S[25] = 1: s<2*S[2:0]> (S[2:0] = 0 none) <- by S[28:27]: 00 0x5B00?, 01 yd (the last Y word read), 10 head imm [20:5], 11 0; the head's own s<head[24:21]> load suppressed.  Class 110 (1859): e<h[12:9]>, s<{S[2:0], h[31]}>, A<S[7:3]> and R<S[16:13]> from two address-unit words.  own-ypair"
 
 [[form]]
 name = "yrm"
@@ -711,7 +711,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # agu_xr wrap by function (964): x02.vc fn 8 wraps like x02.aa (A2 0x002, A3 0x402); x16alu R slot fn 10 wraps (568's -A1 row), fn 4 and fn 2 never.
 # ytst (625, 635): head classes 0/2/4/6; S1[8] and S1[3] both set store X:[A<{S1[2:0], head[31:30]}>] <- sx24 s<S1[7:4]>; head s<h[24:21]> <- e<S1[24:21]>, A<h[28:25]> <- h[20:5] (A0 skipped, INFERRED); store A = head A dest refused.  own-x14st, own-ytst-e
 # jr2 (302, 303, 617): 0x11 + class-100 second with w1[23:21] = 001: head is a 0x05 ALU word (head[31:30] inert), and the bundle jumps unconditionally to q + 2*sx14(w1[18:5]) after two delay slots; w1[20:19] inert.  own-x11jr
-# ypair class 110 (616): head[30:29] inert, head[31:29] 0-3 admitted; head[31] = 1 leaves s unwritten, the rest unmeasured: refused.  Class 111 keeps head[31:29] 0/2.
+# 0x14 class 110 (1859, kit 647, replacing 616, 1107 and eight single words): ten = fn h[20:17] of e<h[8:5]>, R<h[16:13]> (AGU10 with S[18:17] = 1, AGU10Q with 0); three = agu_xr[h[25:21]](A<h[30:26]>, R<h[16:13]>).  e<h[12:9]> <- ten, or Y:[e<h[8:5]>] with S[18]; s<{S[2:0], h[31]}> <- S[28:27]: 0 zero, 1 / 2 ten, 3 Y << 8 (S[24:23] = 2; 0 and 3 give zero, 1 OPEN); A<S[7:3]> <- three + A<S[12:8]>; R<S[16:13]> <- three.  S[25] = 0 stops the engine.
 # x10alu (614, 615): head[31:30] inert, no w1[14] gate.
 # x19a3 X store (613): w2[13:9] = 01101 stores X:[A<{w1[2:0], head[31:30]}>] <- sx24 s<w2[8:5]>, the A read before the bundle's A write; other values store nothing seen.
 # x19a3 s mux (611): w1[17:15] = 5 X:[A<{w1[2:0], head[31:30]}>][15:0], read before the bundle's own A write (529's moving word); 4 its (<< 7)[15:0]; 7 zero (4/7 x99 only); 3 and 6 OPEN.

@@ -73,13 +73,11 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x0A028A8F,
         0x60898017,
         0x70000019,
-        0x08A00014,
         0x0000D000,
         0x00000019,
         0xC0000015,
         0xA4000017,
         0x1E000019,
-        0x08412014,
         => pointerWords(&t, state, bundle),
         0xC0000003,
         0x9C000012,
@@ -222,11 +220,6 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.a, 3, state.readA(6) +% 0x1455);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x08A00014, 0xC2000648 })) {
-        // 08a00014 c2000648: A9 <- A2 + A6.
-        t.put(.a, 9, state.readA(2) +% state.readA(6));
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x0000D000, 0x00940000, 0x104C0000, 0xE0E000A3, 0x29020001, 0x06000002, 0x0000800A })) {
         // 0000d000 00940000 ..: s8 <- X:[A19].
         t.put(.s, 8, load(state, state.readA(19)));
@@ -252,11 +245,6 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         // 1e000019 80078807 ..: A14 += 1, s8 <- -s8 (kit 607).
         t.put(.a, 14, state.readA(14) +% 1);
         t.put(.s, 8, sub1613(0, s[8]));
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x08412014, 0xC2000510 })) {
-        // 08412014 c2000510: A2 += A5 + R9 (1772's word, another band pointer).
-        t.put(.a, 2, state.readA(2) +% state.readA(5) +% r[9]);
         return true;
     }
     return false;

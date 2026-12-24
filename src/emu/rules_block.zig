@@ -239,7 +239,7 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     // 1715: the rest of those handlers.
     if (Pre1715.read(state, bundle)) |read| {
         var pre = read;
-        if (state.stream_on and (pre.k == 21 or pre.k == 23)) pre.yd = streamVlc(state, pre.s[7]) orelse return true;
+        if (state.stream_on and (pre.k == 21 or pre.k == 16)) pre.yd = streamVlc(state, pre.s[7]) orelse return true;
         // 1846 (kit 634): Y:[e8] <- s3, both as they were.  Its fields are not understood.
         if (pre.k == 11) try state.putY(gpa, pre.e[8], pre.s[3] & 0xFFFF);
         if (pre.alone()) {
