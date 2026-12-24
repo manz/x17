@@ -263,11 +263,11 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     // 1699, 1852: p<S2[20:17]> <- tst's cond of the sum, the fn's number naming both.
     const p_dest: u32 = (s2 >> 17) & 0xF;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(tstCond(@intCast(fn_op), @truncate(agu)));
-    if (wide) return;
-    // 1038, 1852: with S1[24] = 0 the sum goes to A<{S1[2:0], h[31]}> (00200016 42046001 40000080: A2 <- A1 + R1), and
-    // #h[20:5] to R<S2[16:13]> and e<S1[23:20]> (0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).
+    // 1038, 1852, 1876 (kit 656, every bit flipped): the sum also goes to A<{S1[2:0], h[31]}> unless S1[3], whichever
+    // value S1[24] gives R<S2[16:13]>, and #h[20:5] to e<S1[23:20]> (00200016 42046001 40000080: A2 <- A1 + R1;
+    // 0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).  That the A takes the wrapped sum too is INFERRED.
     const a_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
-    if (a_dest != 0) state.setA(a_dest, agu);
+    if (a_dest != 0 and (s1 >> 3) & 1 == 0) state.setA(a_dest, if (wide) rv else agu);
     if ((s1 >> 20) & 0xF != 0) state.e[(s1 >> 20) & 0xF] = imm;
 }
 
@@ -1277,4 +1277,22 @@ test "x16 class 100 jumps by S1[21:19] (fact 1869)" {
         try testing.expectEqual(@as(?i32, if (want) 8 else null), state.pending_jmp_offset);
         try testing.expectEqual(@as(u32, 0x2ED9), state.e[2]);
     };
+}
+
+test "0x16's class-010 sum goes to R and to A<{S1[2:0], h[31]}> (fact 1876)" {
+    const Case = struct { w: [3]u32, a: u5, a_want: u32, r_want: u32 };
+    for ([_]Case{
+        .{ .w = .{ 0x00000016, 0xD5040005, 0x40008080 }, .a = 10, .a_want = 0x32A3, .r_want = 0x32A3 },
+        .{ .w = .{ 0x80000016, 0xD5040005, 0x40008080 }, .a = 11, .a_want = 0x32A3, .r_want = 0x32A3 },
+        .{ .w = .{ 0x00000016, 0xD504000D, 0x40008080 }, .a = 10, .a_want = 0x2A0, .r_want = 0x32A3 }, // S1[3]
+        .{ .w = .{ 0x00000016, 0xD4040005, 0x40008080 }, .a = 10, .a_want = 0x32A3, .r_want = 0 }, // S1[24]
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[3] = 0x3003;
+        state.setA(10, 0x2A0);
+        try execX16Xs(&state, &c.w);
+        try testing.expectEqual(c.a_want, state.readA(c.a));
+        try testing.expectEqual(c.r_want, state.r[4]);
+    }
 }

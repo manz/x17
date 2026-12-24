@@ -462,6 +462,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x12.agu every head[31:29] (562, retracting 553): e<h[12:9]>, s<2*w1[2:0] + h[31]>, R<w1[24:21]> <- AGU10 all write; w1[28] unread.  own: cbe012d2 23780001 / 33780001, e6 = 0x760.
 # x18 class 000 e AGU fn 6 (1539, census t1, kit 361): with w2[15] = 1, e<w1[25:22]> <- e<w3[28:25]> + R<w3[14:11]> (00400018 19c28000 .., 00200018 1a828000 .., 00200018 1a828000 ..: e7 + R7), not x alone.
 # x16 class-100 jump with an s slot (1680, kit 556): s<head[24:21]> <- e<S1[18:15]> (fact 92, fn 0 only) beside the jump: 00600016 00b78008 81ffef00, s3 <- e15, q - 9 on p1.
+# x16 S2 class 010 (1876, kit 656, one bit flipped at a time): the AGU sum goes to A<{S1[2:0], h[31]}> too unless S1[3] = 1, with S1[24] = 1 as with 0, and #h[20:5] to e<S1[23:20]>.
 # x16 class-100 jump predicate (1551, kits 399, 400): p<S1[6:3]>, not S1[21:18] (0118000d jumps iff p1, whatever p6; 1007's 01180032 has both fields 6).
 # 0a000019 081c0068 .. (1552, kits 365, 401, 402): x19 0a000019 081c0068 (any w2) 75600000 also loads e13 <- Y:[e10]; word-scoped, fields OPEN; its p10 / p13 set OPEN (not the loaded word's sign).
 # x16 e -> R step (1553, kit 403): in 1548's pair plus (002001d6 08002040 a0e2a700: R5 <- e7 + 1), S1[27:24] picks the step (0 copy, 3 -1, 8 +1), S1[28] writes the e back; three words only.
