@@ -497,7 +497,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 10a00012 ae902006 (1577, kit 430): x12 10a00012 ae902006 also steps e4 -= 1 and sets p7 <- sx16(e4) > 0 (positive case measured).
 # 005001d7 8002a060 .. (1578, kits 431, 432): 005001d7 8002a060 c0005401 loads s5 <- X:[A12] and steps neither e4 nor A12.
 # 3282ad57 9802a076 .. (1579, kit 433): 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside e4 -= 1, A12 += 1.
-# 1ca00018 0013e306 .. (1580, kits 434-436): x18 1ca00018 0013e306 80000000 a006002b also jumps on p7 to q + w1[29:18] = q + 4 (predicate field OPEN: w1[30:27], else h[29:26]?).
+# 1ca00018 0013e306 .. (1580, kits 434-436): x18 1ca00018 0013e306 80000000 a006002b also jumps on p7 to q + w1[29:18] = q + 4 (predicate field OPEN: w1[30:27], else h[29:26]?).  s3 <- |s5|, 0x800000 unchanged, and s5 <- 0 (1501, 1930, kit 685: 18 rows with signed operands).
 # rop class 110 (1581, kit 437): h[31:29] = 110 decodes as rop's 011 / 100 (cc2c2107: s3 <- e8 + R1, AGU10 fn 6).
 # 60a739d7 0d000500 .. / 609e4004 0044053a .. (1582, kits 437, 438): e4 <- R<h[30:27]> + #h[26:11] as 1353's x04; 609e4004 0044053a .. also A12 <- Y:[old e4], e3 kept; 60a739d7 0d000500 .. sets p7 from p all 0 (condition OPEN).
 # x16 class-100 jump (1583, kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside it (00000036 01780838 80001000: R1 <- 1, q + 8 on p7); taken, unmeasured.
