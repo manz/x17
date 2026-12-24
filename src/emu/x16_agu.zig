@@ -11,6 +11,16 @@ const ALU05 = alu_zig.ALU05;
 const alu05Eval = alu_zig.alu05Eval;
 const aluWord = alu_zig.aluWord;
 
+const x00_zig = @import("x00.zig");
+const cond646 = x00_zig.cond646;
+const condAluOn = x00_zig.condAluOn;
+
+const flags_zig = @import("flags.zig");
+const aluFlag = flags_zig.aluFlag;
+const pReads = flags_zig.pReads;
+const ptstRel = flags_zig.ptstRel;
+const ptstValue = flags_zig.ptstValue;
+
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
@@ -32,10 +42,10 @@ const Write = struct { dest: u32, val: u32 };
 
 /// 1895 (kits 657, 658; takes in 207, 895, 942): v is the address unit's value, x = e<{S2[2:0], S1[31]}>, y = R<h[30:27]>,
 /// i = #h[26:11], the function S1[10:7].  Everything is read before the bundle writes.
-///   S1[30:28] = 0: e<{S1[2:0], h[31]}> <- v; no s
-///   S1[30:28] = 1: s<S2[6:3]> <- v, sign-extended, and e<{S1[2:0], h[31]}> <- v
+///   e<{S1[2:0], h[31]}> <- v with S1[30:28] below 4
+///   S1[30:28] = 0: s<S2[6:3]> <- 0; 1 and 2: v, sign-extended; 3: Y:[x] << 8 with S2[12] (1964)
 ///   S1[30:28] = 4, 5, 6: s<S2[6:3]> <- (Y:[x] << 7), Y:[x], i << 6, 16 bits each
-///   s<S1[27:24]> <- the ALU (aluSlot); p<S2[10:7]> <- S1[23:20] = 10 sets, 9 clears, with code 0x0E
+///   s<S1[27:24]> <- the ALU (aluSlot); p<S2[10:7]> <- its flag
 pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
@@ -46,25 +56,46 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     const y: u32 = state.r[(h >> 27) & 0xF];
     const i: u32 = (h >> 11) & 0xFFFF;
     const mux: u32 = (s1 >> 28) & 7;
-    if (mux == 0 and dest_s != 0) return RunError.UnknownForm;
     const v: u32 = switch (mux) {
         0 => try stepValue((s1 >> 7) & 0xF, x, y, i),
-        1 => try agu10ImmEval((s1 >> 7) & 0xF, x, y, i),
+        1, 2, 3 => try agu10ImmEval((s1 >> 7) & 0xF, x, y, i),
         4 => shl7((state.getY(x) orelse 0) & 0xFFFF),
         5 => (state.getY(x) orelse 0) & 0xFFFF,
         6 => (i << 6) & 0xFFFF,
-        // 488: 3 varies from run to run on silicon.
         else => return RunError.UnknownForm,
+    };
+    // 488: with S2[12] clear 3 varies from run to run on silicon.
+    if (mux == 3 and (s2 >> 12) & 1 == 0) return RunError.UnknownForm;
+    const flag_dest: u32 = (s2 >> 7) & 0xF;
+    const flag = if (flag_dest == 0 or mux > 1) null else slotFlag(state, bundle);
+    const s_val: u32 = switch (mux) {
+        0 => 0,
+        1, 2 => sx16To24(v),
+        3 => ((state.getY(x) orelse 0) << 8) & M24,
+        else => v,
     };
     const alu = if ((s1 >> 24) & 0xF != 0) try aluSlot(state, bundle) else null;
     if (alu) |w| if (dest_s != 0 and dest_s == w.dest) return RunError.UnknownForm;
-    if (dest_s != 0) state.s[dest_s] = if (mux == 1) sx16To24(v) else v;
-    if (dest_e != 0 and mux <= 1) state.e[dest_e] = v;
+    if (dest_s != 0) state.s[dest_s] = s_val;
+    if (dest_e != 0 and mux <= 3) state.e[dest_e] = v;
     if (alu) |w| state.s[w.dest] = w.val;
-    const flag_dest: u32 = (s2 >> 7) & 0xF;
-    // 942, 1132, 1687, 1722, 1899: code 0x0E's constants, 9 clears and 10 sets; the sources of the others are OPEN.
-    const n = (s1 >> 20) & 0xF;
-    if (flag_dest != 0 and mux <= 1 and (h >> 5) & 0x3F == 0x0E and (n == 9 or n == 10)) state.p[flag_dest] = @intFromBool(n == 10);
+    if (flag) |f| state.p[flag_dest] = @intFromBool(f);
+}
+
+/// 942, 1132, 1687, 1722, 1899, 1964: the ALU slot's flag, null where it writes none.  Code 0x20 at m 0 with no s to
+/// write reads its bits for the flag alone, 1 when they are 0 (one bit measured).  Which p plog's first operand names is
+/// OPEN: of its functions only 7 (as in the other units, INFERRED), 9 and 10 run.
+fn slotFlag(state: *State, bundle: []const u32) ?bool {
+    const s1 = bundle[1];
+    const code: u32 = (bundle[0] >> 5) & 0x3F;
+    const m: u32 = (s1 >> 11) & 7;
+    const n: u32 = (s1 >> 20) & 0xF;
+    if (code == 0x20 and m == 0 and (s1 >> 24) & 0xF == 0) return (streamBits(state, n + 1) orelse return null) == 0;
+    if (code == 0x0E and n < 9 and n != 7) return null;
+    const s = [2]u32{ state.s[(s1 >> 16) & 0xF], state.s[(bundle[2] >> 25) & 0xF] };
+    // Kit 687's one overflowing word reads the wrapped difference here, where ptst reads the whole one.
+    if (ptstValue(code, m, sx24(s[0]), sx24(s[1]))) |v| return ptstRel(n, sx24(@as(u32, @bitCast(v)) & M24));
+    return aluFlag(code, m, n, s, .{ true, pReads(state, s1 >> 3) });
 }
 
 /// AGU10 with the immediate, plus the functions measured beside no s: 2 gives 0, 8 the immediate, 11 y - i (895).
@@ -73,7 +104,7 @@ fn stepValue(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
         2 => 0,
         8 => i,
         11 => (y -% i) & 0xFFFF,
-        6, 7, 10, 14 => try agu10ImmEval(fn_op, x, y, i),
+        0, 1, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15 => try agu10ImmEval(fn_op, x, y, i),
         else => RunError.UnknownForm,
     };
 }
@@ -104,6 +135,8 @@ fn aluSlot(state: *State, bundle: []const u32) RunError!?Write {
         const sat: i32 = @intCast(std.math.clamp(sum, -0x800000, 0x7FFFFF));
         return .{ .dest = dest, .val = @as(u32, @bitCast(sat)) & M24 };
     }
+    // 1962 (kits 687, 688): p<S1[6:3]> steers here too.
+    if (condAluOn(code, m, cond646(n, pReads(state, s1 >> 3)), a, b)) |v| return .{ .dest = dest, .val = v };
     // m 2 left the other operations as they are at m 0 (592).
     if (m == 2 and n == 0 and ALU05[code] != .add and ALU05[code] != .sub) return .{ .dest = dest, .val = alu05Eval(ALU05[code], a, b) };
     const word: u32 = (code << 5) | (n << 19) | (m << 23);

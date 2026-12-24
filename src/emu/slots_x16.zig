@@ -27,6 +27,8 @@ const mul1748 = transform_zig.mul1748;
 const pair1748 = transform_zig.pair1748;
 const shift1757 = transform_zig.shift1757;
 
+const execX16C0 = @import("x16_c0.zig").execX16C0;
+
 const x16_zig = @import("x16.zig");
 const execX16Agu100 = x16_zig.execX16Agu100;
 const execX16Agu2 = x16_zig.execX16Agu2;
@@ -63,8 +65,6 @@ const x18PWrite = x18_zig.x18PWrite;
 pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
     if (bundle.len < 3) return byForm(gpa, state, bundle);
-    if (try x16LoopWords(state, bundle)) return;
-    if (try x16LoadWords(state, bundle)) return;
     const s1_class: u32 = bundle[1] >> 29;
     const s2_class: u32 = bundle[2] >> 29;
     // 1899: S1 class 001 with S2 class 110 is the MAC, not a call.
@@ -77,14 +77,12 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
     switch (s2_class) {
         0b000 => {
-            if (s1_class == 0) return x16Class0(state, bundle);
-            if (s1_class == 3) return execX16Xld(state, bundle);
+            return execX16C0(state, bundle);
         },
         0b001 => {
             // head[25:11] carrying an ALU05 payload → x16.hd (head-ALU).
-            const alu_code: u32 = (head >> 5) & 0x3F;
             const alu_dest: u32 = (head >> 15) & 0xF;
-            if (alu_dest != 0 and alu_code != 0) return execX16HdMul(gpa, state, bundle);
+            if (alu_dest != 0) return execX16HdMul(gpa, state, bundle);
             return execX16Mul2(gpa, state, bundle);
         },
         0b010 => {
@@ -92,71 +90,15 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         },
         0b011 => return execX16Agu(state, bundle),
         0b100 => return execX16Agu100(state, bundle),
-        0b101 => return if (s1_class == 0) execX16Agu2(state, bundle) else execX16AguMul(state, bundle),
+        0b101 => return execX16Agu2(state, bundle),
         0b110 => {
-            if (s1_class == 0 and (bundle[2] >> 16) & 0x1F <= 7) return execX16Mul(gpa, state, bundle);
+            const op = (bundle[2] >> 16) & 0x1F;
+            if (s1_class == 0 and (op <= 7 or op == 0x15)) return execX16Mul(gpa, state, bundle);
             if (s1_class == 1) return execX16Mac(state, bundle);
         },
         else => return execX16C7(gpa, state, bundle),
     }
     return byForm(gpa, state, bundle);
-}
-
-/// Both slot words of class 000: a jump, a shift or an X load.
-fn x16Class0(state: *State, bundle: []const u32) RunError!void {
-    const head = bundle[0];
-    if ((head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF != 0) return x16Jump(state, bundle);
-    // 1573: the offset-0 form with an X load into s<head[24:21]> (a 3-bundle loop with its
-    // two delay slots).
-    if ((head >> 25) & 3 != 3 and (bundle[2] >> 9) & 0x7FFF == 0 and (head >> 21) & 0xF != 0 and bundle[1] & 0xFFFFFF == 0x005000 and bundle[2] & 0xFFFFFF0F == 8) return x16Jump(state, bundle);
-    if ((bundle[2] >> 12) & 1 == 1) return execX16Sh(state, bundle);
-    return execX16Ld(state, bundle);
-}
-
-/// Loop jumps and counts measured whole; true when the bundle was one.
-fn x16LoopWords(state: *State, bundle: []const u32) RunError!bool {
-    // 1126: 00000016 54640000 4002e740 clears e6 and R7.  1388 (mk161): it also sets p1, from any
-    // e6 (0x13CE, 0, 0x8000), R7 (0x3007, 0) and p (all set, all clear); no other p moves.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x00000016, 0x54640000, 0x4002E740 })) {
-        // 1721 (kits 579, 582): p1 is R1 >= A10 (signed 16), kit 161's frame had it so.
-        state.p[1] = @intFromBool(sx16(state.r[1]) >= sx16(state.readA(10)));
-        state.e[6] = 0;
-        state.r[7] = 0;
-        return true;
-    }
-    return false;
-}
-
-/// Loads and sums measured whole; true when the bundle was one.
-fn x16LoadWords(state: *State, bundle: []const u32) RunError!bool {
-    const head = bundle[0];
-    // 1041: 44029536 00040052 e1a70019 writes A<2 * S1[2:0] + h[31]> = A4 <-
-    // #h[20:5] = 0x14A9 and nothing else, in any p.  Only that word is admitted.
-    if (wordsEq(bundle[0..3], &.{ 0x44029536, 0x00040052, 0xE1A70019 })) {
-        state.setA(4, (head >> 5) & 0xFFFF);
-        return true;
-    }
-    // mk42, mk44: 80025036 01300000 80000000 (S1[20] set) is no call: kits never reached its
-    // call target, and a longer program on silicon ran on (923's measured call has S1[20] = 0).  The
-    // longer-program readings come from halt probes that can catch a later arrival, so this is
-    // provisional.  Only that word.
-    if (wordsEq(bundle[0..3], &.{ 0x80025036, 0x01300000, 0x80000000 })) return true;
-    // 1039, 1073, 1076: x16 with S1 = 01005000 and p1 = 0 loads s<head[25:21]> <- X:[A<S2[8:4]>]
-    // (A kept): s1 / A3, s8 / A13, s3 / A1.  1767: p1 = 1 jumps to q + sx15(S2[23:9]) (-13, -2,
-    // -2) after two delay bundles, the load running too, and the load is 24 bits: INFERRED (the
-    // frames saw the jump leave, and read 16 bits).  Only those three words.
-    if (bundle[1] == 0x01005000 and ((bundle[0] == 0x00200016 and bundle[2] == 0x01FFE638) or
-        (bundle[0] == 0x01000016 and bundle[2] == 0x01FFFCD8) or
-        (bundle[0] == 0x00600016 and bundle[2] == 0x01FFFC18)))
-    {
-        const v: u32 = (state.readX(state.readA((bundle[2] >> 4) & 0x1F)) orelse 0) & M24;
-        const d: u32 = (bundle[0] >> 21) & 0x1F;
-        if (state.p[1] != 0) state.pending_jmp_offset = @as(i32, @bitCast((bundle[2] >> 9) << 17)) >> 17;
-        if (d != 0 and d < 16) state.s[d] = v;
-        return true;
-    }
-    return false;
 }
 
 /// The x17 bundles.

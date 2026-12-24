@@ -688,9 +688,9 @@ test "pc14 class-011 mux 10 writes the immediate, and group 0 code 0 sets its p"
     try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &c9, &.{ 0x40800574, 0x72000960, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
 }
 
-test "rimm's s write and x16 mux 3 are refused: they depend on state not yet found" {
-    // fact 488: rimm's s<head[24:21]> write read 0x0700 before any st.y and 0x5000 after;
-    // x16 mux 3 varies from run to run.
+test "rimm's s write is refused, x16 mux 3 is a Y word << 8" {
+    // fact 488: rimm's s<head[24:21]> write read 0x0700 before any st.y and 0x5000 after.
+    // 1964 (kit 688): x16 mux 3 varied from run to run because the program never wrote the cell it reads.
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
@@ -702,7 +702,10 @@ test "rimm's s write and x16 mux 3 are refused: they depend on state not yet fou
     defer gpa.free(prog);
     var m = emu.State{};
     defer m.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &m, prog, 0, 16));
+    m.e[2] = 0x700;
+    try m.putY(gpa, 0x700, 0xA05);
+    _ = try emu.runFrom(gpa, &m, prog, 0, 16);
+    try testing.expectEqual(@as(u32, 0x0A0500), m.s[3]);
 }
 
 test "x17 S2 class 101 with S1[28] = 0 loads yd through the mux" {
@@ -3177,7 +3180,6 @@ test "x16mul's immediate write and Y store" {
         .{ .s1 = 0x10046000, .imm = null },
         .{ .s2 = 0xc0200000, .y = null },
         .{ .s1 = 0x04046000, .y = null }, // S1[28] = 0: no store
-        .{ .s1 = 0x14046100, .imm = null }, // S1[11:8]: OPEN
         .{ .s2 = 0xc0200800, .imm = null }, // mul into s2 as well
     }) |c| {
         var state = emu.State{};
@@ -5320,6 +5322,7 @@ test "x16agu carries the 0x05 ALU word in S1 (fact 592)" {
         defer state.deinit(gpa);
         state.s[4] = 0x443;
         state.s[11] = 0xBB3;
+        state.p[6] = 1; // steers codes 0x10 and 0x23 (1962)
         const r = emu.runFrom(gpa, &state, &.{ 0x00000016 | k.code << 5, k.s1, 0x76000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         if (k.want) |v| {
             _ = try r;
