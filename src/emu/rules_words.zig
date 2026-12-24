@@ -142,7 +142,7 @@ pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
 }
 
 /// 1600 to 1608: the scale loops' loads and shifts.
-pub fn scaleWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+pub fn scaleWords(state: *State, bundle: []const u32) RunError!bool {
     // 1494 (mk336, mk337): 10808017 20000000 417e4611 jumps on p9 (p9 alone of p1..p15) and otherwise writes
     // A1 <- A1 + R8 and nothing else (gen.py and shifted seeds). 1496 (mk338, mk339): taken it jumps to q -
     // 0x207 (relative: q 0x3E00 and 0x3C00 alike), writing nothing kit 337 read. 1594 (kit 453): x16 80000136
@@ -168,22 +168,6 @@ pub fn scaleWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.s[3] = x7;
         state.setA(3, a5);
         state.r[1] = (r2 +% 2) & 0xFFFF;
-        return true;
-    }
-    // 1607 (kits 465, 466): x19 154118d9 1fc80003 80d80001 c0060000 writes s2 <- s5 << s3 (1749), X:[A12] <-
-    // s8 (INFERRED: 30000012 a0060526, 8c200012 a0018541 and 8c200012 a0018521 store the other three) and A12
-    // <- A12 + 1 and, on p1 alone (kit 466: only the p1 row jumped), jumps to q + sx11(w1[28:18]), the loop
-    // head counting e2 into p1 (1601).  The taken path's writes are read off the fall-through rows.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x154118D9, 0x1FC80003, 0x80D80001, 0xC0060000 })) {
-        const take = state.p[1] != 0;
-        try state.putX(gpa, state.readA(12), state.s[8] & M24);
-        state.s[2] = shift1749(state.s[5], state.s[3]);
-        state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
-        if (take) {
-            const f: u32 = (bundle[1] >> 18) & 0x7FF;
-            state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
-        }
         return true;
     }
     return false;

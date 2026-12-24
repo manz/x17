@@ -48,6 +48,7 @@ const transform_zig = @import("transform.zig");
 const add1613 = transform_zig.add1613;
 const sub1613 = transform_zig.sub1613;
 
+const x19_loop_zig = @import("x19_loop.zig");
 const x19_units_zig = @import("x19_units.zig");
 const execX19Units = x19_units_zig.execX19Units;
 
@@ -61,6 +62,8 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (try x19Words(gpa, state, bundle)) return;
     if (isX19Jump(bundle)) return execX19Jump(state, bundle);
     if (w3_class == 0) return execX19Units(gpa, state, bundle);
+    if (x19_loop_zig.isX19Loop(bundle)) return x19_loop_zig.execX19Loop(gpa, state, bundle);
+    if (try x19_loop_zig.execX19MulJump(state, bundle)) return;
     if (isX19SumStore(bundle)) return execX19SumStore(gpa, state, bundle);
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
         return execX19Ld(gpa, state, bundle);
@@ -73,6 +76,8 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (w1_class == 5 and w2_class == 0 and w3_class == 2) {
         return execX19Aagu(gpa, state, bundle);
     }
+    // The imm form with a jump: w1's top byte is the offset (1911).
+    if (w3_class == 1 and w2_class == 0 and (bundle[1] >> 5) & 0xF != 0) return execX19Imm(gpa, state, bundle);
     // w2 class 100 is inert on the imm form (fact 272 / own-x19imm4).
     if (w1_class == 0 and w2_class == 4 and w3_class == 1) {
         return execX19Imm(gpa, state, bundle);
@@ -150,17 +155,6 @@ fn x19Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.putX(gpa, state.readA(7), state.s[10] & M24) catch return RunError.OutOfMemory;
         state.s[10] = quarter1802(sx24(state.s[6]) - sx24(state.s[9]));
         state.setA(7, (state.a[7] +% 1) & 0xFFFF);
-        if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
-        return true;
-    }
-    // 1047, 1086: x19 9884b9f9 3f9c0002 80d40001 c0050001: s9 <- s6 - s7,
-    // A10 <- A10 + 1, and on p3 = 1 a jump to q - 0x19 (1046's e5 count sets p3) after
-    // two delay bundles.  Whether the writes also run when taken is unmeasured (run either way).
-    if (bundle[0] == 0x9884B9F9 and bundle[1] == 0x3F9C0002 and bundle[2] == 0x80D40001 and bundle[3] == 0xC0050001) {
-        // 1753 (INFERRED): X:[A10] <- s9, 000001e2 20002000 ..'s difference.
-        state.putX(gpa, state.readA(10), state.s[9] & M24) catch return RunError.OutOfMemory;
-        state.s[9] = sub1613(state.s[6], state.s[7]);
-        state.setA(10, (state.a[10] +% 1) & 0xFFFF);
         if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
         return true;
     }
@@ -594,6 +588,9 @@ fn execX19Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (dest_e != 0) state.e[dest_e] = ev;
     if (dest_s != 0) state.s[dest_s] = ev;
     if (r_on) state.r[dest_r] = r_val;
+    // 1911 (kits 583, 609, 615): a jump to q + w1[31:24] on p<w1[8:5]>, as it was before the flag's write.
+    const jump_p = (w1 >> 5) & 0xF;
+    if (jump_p != 0 and state.p[jump_p] != 0) state.pending_jmp_offset = @intCast(w1 >> 24);
     if (flag) |f| state.p[p_dest] = f;
 }
 
@@ -1097,4 +1094,16 @@ test "x19's jump carries an AGU op to an e and an R register, forward or back (f
         if (c.r != 0) try testing.expectEqual(c.v, state.r[c.r]);
         try testing.expectEqual(@as(?i32, if (p != 0) c.off else null), state.pending_jmp_offset);
     };
+}
+
+test "0x19's immediate form jumps by w1[31:24] on the old p<w1[8:5]> (1911, kits 583, 609, 615)" {
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[1] = p;
+        state.setA(2, 5);
+        try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0xB1000220, 0x00002000, 0x21A10001 });
+        try testing.expectEqual(if (p == 1) @as(?i32, 0xB1) else null, state.pending_jmp_offset);
+        try testing.expectEqual(@as(u8, 1), state.p[1]);
+    }
 }

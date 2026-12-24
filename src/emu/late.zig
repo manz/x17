@@ -126,10 +126,6 @@ fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
         state.s[7] = v.y;
         state.e[4] = v.e4;
     }
-    if (l.get(.w46)) |v| {
-        state.r[3] = v;
-        state.setA(12, v);
-    }
     if (l.has(.w50)) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
     if (l.get(.e6w)) |v| {
         state.e[4] = v;
@@ -220,11 +216,10 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.e1_1667)) |v| state.e[1] = @intCast(v);
     if (l.get(.s6_1666)) |v| state.s[6] = v;
     if (l.get(.a1662)) |v| state.setA(1, v & 0xFFFF);
-    if (l.has(.r1660)) state.r[6] = state.e[2] & 0xFFFF;
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -254,7 +249,6 @@ const LateValues = struct {
     w08856819: struct { p7: u8, y: u32, e4: u32 },
     w0a000019: u32,
     w10000019_y: u32,
-    w46: u32,
     w80600018_1612: u32,
     y1650: u32,
 };

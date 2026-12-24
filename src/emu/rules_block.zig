@@ -43,9 +43,6 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
     // 59a40287 adds 1, so silicon's second pass has R6 = s6 = s7 = 2 and packet 0 ends with Y:0x2EC5 = Y:0x2ED8
     // = 2.  INFERRED from the route.
     if (wordsEq(bundle, &.{ 0x20E5D8AF, 0x20E98024 })) late.put(.y1650, state.e[4]);
-    // 1660 (ck124, ck125; INFERRED placement): c0142430 40172109 (bcc c0142430 40172109) also writes R6 <-
-    // its new e2 (0x109C, 0x109D on the second pass), which silicon holds at b0003017 28000580 ...
-    if (wordsEq(bundle, &.{ 0xC0142430, 0x40172109 })) late.add(.r1660);
     // 1662 (kits 527, 529): 43e00019 08010000 00001b24 68580000 leaves A1 <- Y:[e4] (0xA04 / 0xD04 in kit
     // 463's frames, whatever A16, A1, A11, R2, s9 or e2 hold), not the AGU value A16; s15 <- A16 and X:[old
     // A1] <- s9 stand.  Only that word.

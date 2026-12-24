@@ -82,7 +82,7 @@ pub fn rev1758(a: u32, width: u32) u32 {
 
 pub fn aacLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     return try aac1610(gpa, state, bundle) or try aac1611(gpa, state, bundle) or
-        try aac1613(gpa, state, bundle) or try aac1616(gpa, state, bundle);
+        try aac1616(gpa, state, bundle);
 }
 
 /// 1610 (kit 467): 00000019 a000e810 .., 00000002 00002118 .., 1c400018 12373502 .., a4000017 2002a004 .. (=
@@ -168,28 +168,6 @@ pub fn sub1613(a: u32, b: u32) u32 {
 
 fn incA1613(state: *State, k: u5) void {
     state.setA(k, (state.readA(k) +% 1) & 0xFFFF);
-}
-
-/// 1613 (kits 469, 471): 080711f7 d802a011 .., 388729f7 c002a007 .., 2017e9f3 a8018000, 9e000019 400404d4 ..,
-/// 8480b1f9 9f680002 .. and 1e000019 40040478 .. (no x17 form), word-exact; operands read first, kit 471's
-/// one-bit seeds naming each s operand.  True when the bundle was one of them.
-fn aac1613(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
-    const s = &state.s;
-    // 1753: these x19 words store X:[A] <- s[w1[31:28]] (read first) at the A they step, as the
-    // generic's 9e000019 b0048bf1 .., 1e000019 e0048cd3 .. and 1D5F do.  Silicon: 1D57 left s14 at A6 and 1D63 s12 at A10 (kit 598,
-    // cells a later row read back); the others INFERRED from the field, kit 600 to read them.
-    if (wordsEq(bundle, &.{ 0x8480B1F9, 0x9F680002, 0x80D40001, 0xC0050000 })) {
-        // 8480b1f9 9f680002 ..: s1 <- s1 - s6, A10 += 1, and on p1 (inferred: 080711f7 d802a011 ..'s counter; kit 469 jumped with p all 1,
-        // not with p all 0) jumps q + sx11(w1[28:18]). X:[A10] <- s12.
-        try state.putX(gpa, state.readA(10), s[12] & M24);
-        s[1] = sub1613(s[1], s[6]);
-        incA1613(state, 10);
-        if (state.p[1] != 0) {
-            const f: u32 = (bundle[1] >> 18) & 0x7FF;
-            state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
-        }
-    } else return false;
-    return true;
 }
 
 /// 1614 (kits 469, 471): the s / A writes of ac8491f7 0002a005 .. to 9e000019 b00487a3 ..'s words that x17's
@@ -475,25 +453,6 @@ fn copyLoop1616(state: *State, bundle: []const u32) bool {
 /// The window loops: products with the old value stored, counts, the jumps on p7, and the END they leave by.
 fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x80000019, 0xFFE80002, 0x80C80000, 0xC0050003 })) {
-        // 1632 (kit 490), 1635 (ck97): 14C7 A4 <- A10 + 1, and an x03-style jr on p7 to q + sx11(w1[28:18])
-        // (1619's field): the route's e8 loop.  Kit 490's p-all-1 "writes" were that jump re-running the
-        // kit's own prefix.  1755 (kit 600): X:[A10] <- s7.
-        const a10 = state.readA(10);
-        try state.putX(gpa, a10, state.s[7] & M24);
-        state.setA(4, (a10 +% 1) & 0xFFFF);
-        jump1619(state, bundle, 7);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0xC0000010, 0x28B87F8D })) {
-        // 1632 (kit 490), 1633 (ck94), 1798: 14D1 leaves whatever p holds, not by a return, for 59e0014b,
-        // whose jump on p6 skips 1ae0000c .. 40400688 (packets 0 to 3: ck101, ck102 and mk90 miss them) or
-        // runs them (packet 4, p6 = 0: A4, e4 and R3 at b0003017 28000580 .. are theirs, ck167).
-        state.pending_jmp_offset = 0x1308 - 0x14D1;
-        // 1644 (ck104): s7 is 0 at b0003017 28000580 .. (c0000010 28b87f8d's delay bundles are nops).
-        state.s[7] = 0;
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
         // 0040000f a1008000: s2 <- y8(e1).
         s[2] = y8_1610(state, state.e[1]);
@@ -535,11 +494,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
 /// The overlap-add's pointers, loads and jumps, and the END that loads s1.
 fn overlap1616(state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x00000019, 0xB1000220, 0x00002000, 0x21A10001 })) {
-        // 1807 (kits 609, 615): 00000019 b1000220 ..'s p1 <- A2 > 1, whatever R2.
-        state.p[1] = @intFromBool(state.readA(2) > 1);
-        return true;
-    }
     if (adder1806(bundle)) |w| {
         // 1806 (kit 609): the overlap-add's x02, x03 and x16 words load the window and the overlap.
         const a = state.readA(w.a);

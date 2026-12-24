@@ -167,7 +167,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x00040230_40177000,
         0xDC333031_20240305,
         0x43E00019_08010000,
-        0xC0142430_40172109,
         0x06A00016_00B40034,
         0x001FF820_00000020,
         0x00001000_02C80000,
@@ -184,15 +183,12 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x06C00056_00856000,
         0x1C000015_2CE383B8,
         0x40429E6F_20438064,
-        0xC0000010_28B87F8D,
-        0x80000019_FFE80002,
         0x0045D099_48010008,
         0x0045D079_48010008,
         0x0045D0D9_48010008,
         0x0045D0B9_48010008,
         0x00400016_04043001,
         0x00000016_01000040,
-        0x00000019_B1000220,
         0x00000002_00000280,
         0x80400016_02043000,
         0x8021A016_02185000,
@@ -206,7 +202,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x8040200F_A3708019,
         0x9C01A038_02570103,
         0x0040000F_A1008000,
-        0x8480B1F9_9F680002,
         0x200279F7_4002A004,
         0x000001E2_20002000,
         0x00000082_40002000,
@@ -219,7 +214,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x10000013_A809A131,
         0x00000016_82040000,
         0x1C400018_12373307,
-        0x154118D9_1FC80003,
         0xC6600019_080A8D01,
         0x00800018_32243005,
         0x10002019_A4020800,
@@ -288,7 +282,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x4C054E17_C037281E,
         0x609E1017_00000D32,
         0x60A739D7_0D000500,
-        0x61966890_46160000,
         0x70848017_43000140,
         0x80000076_13000004,
         0x840410F6_00F50300,
@@ -349,7 +342,7 @@ pub fn callWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     return try loadsBeside(state, bundle, late) or
         try countsAndMoves(state, bundle) or
-        try scaleWords(gpa, state, bundle) or
+        try scaleWords(state, bundle) or
         try transformWords(gpa, state, bundle) or
         try crossedCounts(state, bundle);
 }
