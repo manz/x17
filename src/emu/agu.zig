@@ -59,6 +59,16 @@ pub fn agu10IEval(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
     };
 }
 
+/// AGU10Q with the same immediate entries (1856, kit 646).
+pub fn agu10qIEval(fn_op: u32, x: u32, y: u32, q: u32, i: u32) u32 {
+    return switch (fn_op & 0xF) {
+        8 => i & 0xFFFF,
+        10 => (y +% i) & 0xFFFF,
+        11 => (y -% i) & 0xFFFF,
+        else => agu10qEval(fn_op, x, y, q),
+    };
+}
+
 // ---------------------------------------------------------------------------
 // AGU10: address-generation ops indexed by a 4-bit FN field.  Ported from
 // the Python ISA model (fact 109).  Values compute over (x, y) and wrap at
