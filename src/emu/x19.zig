@@ -41,6 +41,7 @@ const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
 const transform_zig = @import("transform.zig");
+const add1613 = transform_zig.add1613;
 const sub1613 = transform_zig.sub1613;
 
 /// 4-syllable VLIW.  Today only the (000, 000, 111) triple is modelled
@@ -51,6 +52,7 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
     if (try x19Words(gpa, state, bundle)) return;
+    if (isX19SumStore(bundle)) return execX19SumStore(gpa, state, bundle);
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
         return execX19Ld(gpa, state, bundle);
     }
@@ -705,15 +707,70 @@ fn execX19Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // that word.
     const y_to_e = dest_r == 0 and (w2 >> 3) & 1 == 1 and (w2 >> 4) & 1 == 0 and (w2 >> 14) & 1 == 0;
     const ev: u32 = if (y_to_e) (state.getY(state.e[x_src]) orelse 0) & 0xFFFF else v;
+    const p_dest: u32 = (w1 >> 9) & 0xF;
+    const flag = try x19ImmFlag(state, bundle);
     const dest_s: u32 = (head >> 21) & 0xF;
     if (dest_e != 0) state.e[dest_e] = ev;
     if (dest_s != 0) state.s[dest_s] = ev;
     if (r_on) state.r[dest_r] = r_val;
-    // 1035, 1036: 6a000019 00070816 00022008 27d38000 clears p4 (R5 at 4 / 5 / 3 / 0 / 0x8004, Y set or not,
-    // p4 preset either way); 1532: a0000019 00040600 ..'s word sets p3 (both seed sets).  Read as p<w1[12:9]>
-    // <- w2[5] on the w2[3] = 1 words: INFERRED from those two.
-    const p_dest: u32 = (w1 >> 9) & 0xF;
-    if ((w2 >> 3) & 1 == 1 and p_dest != 0) state.p[p_dest] = @intCast((w2 >> 5) & 1);
+    if (flag) |f| state.p[p_dest] = f;
+}
+
+/// 1838 (kits 630, 632): p<w1[12:9]> <- a signed 16-bit compare, code w3[23:20], read before the bundle's writes.
+/// w2[13] = 1: A<w3[19:15]> against #{w3[4:0], w2[31]}, codes A to F as >= < > <= != ==, each at 20, 21, 22 and
+/// 0x8000 against 21.  w2[13] = 0: R<h[28:25]> against A<w3[19:15]>: 8 <= (632), A != (1488), B == (1811), D >=
+/// (1557: R2 against A4).  The other codes compare something else (632's rows: some read R<h[28:25]> with w2[13] = 1
+/// too) and constants over 63 are unmeasured: both refuse.  a0000019 00040600 .. rules out w1[17] as the selector:
+/// its p3 is A1 != 1 (1532 and the packets' saved flag, A1 0).
+/// w1[19:18] = 0 is no such write (00000019 08000a40 ..).
+fn x19ImmFlag(state: *State, bundle: []const u32) RunError!?u8 {
+    const w1 = bundle[1];
+    const w3 = bundle[3];
+    if ((w1 >> 9) & 0xF == 0 or (w1 >> 18) & 3 == 0) return null;
+    const code = (w3 >> 20) & 0xF;
+    const a = sx16(state.readA((w3 >> 15) & 0x1F));
+    if ((bundle[2] >> 13) & 1 == 1) {
+        if (w3 & 0x7FE0 != 0) return RunError.UnknownForm;
+        const c: i32 = @intCast((w3 & 0x1F) << 1 | bundle[2] >> 31);
+        return @intFromBool(switch (code) {
+            0xA => a >= c,
+            0xB => a < c,
+            0xC => a > c,
+            0xD => a <= c,
+            0xE => a != c,
+            0xF => a == c,
+            else => return RunError.UnknownForm,
+        });
+    }
+    const r = sx16(state.r[(bundle[0] >> 25) & 0xF]);
+    return @intFromBool(switch (code) {
+        0x8 => r <= a,
+        0xA => r != a,
+        0xB => r == a,
+        0xD => r >= a,
+        else => return RunError.UnknownForm,
+    });
+}
+
+/// 1839: the sum beside a store; h[25] = 0 is only seen with 1c000019 10048141 and its sister.
+fn isX19SumStore(bundle: []const u32) bool {
+    return bundle.len == 4 and bundle[0] & 0x7DFFFFFF == 0x1C000019 and bundle[1] & 0x0FFF7000 == 0x00040000 and
+        bundle[2] & ~@as(u32, 0x1F << 17) == 0x00C00000 and bundle[3] & ~@as(u32, 0x000F8078) == 0;
+}
+
+/// 1839 (kits 630, 631: 52 of 52, twelve register sets): X:[A<w2[21:17]>] <- s<w1[31:28]>; s<w1[11:8]> <-
+/// s<w3[6:3]> + s<w1[7:4]>, or minus it with w1[15] = 1, held to 24 bits (1750); A<{w1[3:0], h[31]}> <-
+/// A<w3[19:15]> + 1.  Every operand is read before the writes.
+fn execX19SumStore(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const w1 = bundle[1];
+    const w3 = bundle[3];
+    const a = state.s[(w3 >> 3) & 0xF];
+    const b = state.s[(w1 >> 4) & 0xF];
+    const sum = if ((w1 >> 15) & 1 == 1) sub1613(a, b) else add1613(a, b);
+    const next = (state.readA((w3 >> 15) & 0x1F) +% 1) & 0xFFFF;
+    state.putX(gpa, state.readA((bundle[2] >> 17) & 0x1F), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
+    state.s[(w1 >> 8) & 0xF] = sum;
+    state.setA((w1 & 0xF) << 1 | bundle[0] >> 31, next);
 }
 
 fn execX19RAgua(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -1016,9 +1073,65 @@ test "x19imm fn 11 is y - i, its R load from the old e (fact 1031)" {
     try testing.expectEqual(@as(u32, 0xE204), state.r[8]);
 }
 
+test "x19imm sets a flag from an A register against a constant (fact 1838)" {
+    // Kit 632: codes A to F at 20, 21, 22 and 0x8000 against 21.
+    const want = [6][4]u8{ .{ 0, 1, 1, 0 }, .{ 1, 0, 0, 1 }, .{ 0, 0, 1, 0 }, .{ 1, 1, 0, 1 }, .{ 1, 0, 1, 1 }, .{ 0, 1, 0, 0 } };
+    for (want, 0xA..) |row, code| for (row, [_]u32{ 20, 21, 22, 0x8000 }) |w, v| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(5, v);
+        state.p[1] = 1 - w;
+        try executeBundle(testing.allocator, &state, &.{ 0x2C000019, 0x00060216, 0x80022000, 0x2102800A | @as(u32, @intCast(code)) << 20 });
+        try testing.expectEqual(w, state.p[1]);
+    };
+}
+
+test "x19imm sets a flag from an R register against an A register (fact 1838)" {
+    const Case = struct { w: [4]u32, p: u4, r: u4, a: u5 = 0, av: u32 = 0, v: [3]u32, want: [3]u8 };
+    const cases = [_]Case{
+        .{ .w = .{ 0x06000019, 0x00046200, 0x00000008, 0x37800000 }, .p = 1, .r = 3, .v = .{ 0, 1, 0x8000 }, .want = .{ 1, 0, 1 } },
+        .{ .w = .{ 0x18000019, 0x00045000, 0x00000008, 0x27A00000 }, .p = 8, .r = 12, .v = .{ 0, 1, 0x8000 }, .want = .{ 0, 1, 1 } },
+        .{ .w = .{ 0x04000019, 0x00044400, 0x00000008, 0x27B00000 }, .p = 2, .r = 2, .v = .{ 0, 1, 0x8000 }, .want = .{ 1, 0, 0 } },
+        .{ .w = .{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 }, .p = 6, .r = 2, .a = 4, .av = 0x400, .v = .{ 0x3FF, 0x400, 0x8000 }, .want = .{ 0, 1, 0 } },
+        .{ .w = .{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 }, .p = 6, .r = 2, .a = 4, .av = 5, .v = .{ 0x3FF, 0x400, 0x8000 }, .want = .{ 1, 1, 0 } },
+    };
+    for (cases) |c| for (c.v, c.want) |v, w| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        if (c.a != 0) state.setA(c.a, c.av);
+        state.r[c.r] = v;
+        state.p[c.p] = 1 - w;
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(w, state.p[c.p]);
+    };
+}
+
+test "x19imm refuses a flag compare no kit has read (fact 1838)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x2C000019, 0x00060216, 0x80022000, 0x2132800A }));
+}
+
+test "x19 sum beside a store: the store, the sum and the step name their own registers (fact 1839)" {
+    // Kit 631's first set: X:[A13] <- s5, s7 <- s3 - s8, A10 <- A5 + 1.
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(5, 0x250);
+    state.setA(13, 0x2D0);
+    state.s[3] = 0x10;
+    state.s[5] = 0x123456;
+    state.s[8] = 0x30;
+    try executeBundle(testing.allocator, &state, &.{ 0x1E000019, 0x50048785, 0x00DA0000, 0x00028018 });
+    try testing.expectEqual(@as(?u32, 0x123456), state.getX(0x2D0));
+    try testing.expectEqual(@as(u32, 0xFFFFE0), state.s[7]);
+    try testing.expectEqual(@as(u32, 0x251), state.readA(10));
+    try testing.expectEqual(@as(u32, 0x250), state.readA(5));
+}
+
 test "x19imm 6a000019 clears p4 (fact 1036)" {
     var state = State{};
     defer state.deinit(testing.allocator);
+    state.setA(7, 1);
     state.p[4] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 });
     try testing.expectEqual(@as(u8, 0), state.p[4]);

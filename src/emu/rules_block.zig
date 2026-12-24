@@ -70,11 +70,6 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
         state.s[7] = if (state.p[bundle[1] >> 24] != 0) 0 else streamBits(state, 8) orelse return true;
         return true;
     }
-    // 1784 (ck164, ck165): 6a000019 000a0215 .. also writes p1 <- (R10 != #{w3[4:0], w2[31]} = 11), so
-    // codebook 11 falls through cd41a8d0 800203b4 into the escape loop (silicon has p1 = 0 at 5000d017
-    // 28000503 .. there, 1 on the other codebooks' route).  "!=" against "<" is OPEN, as is A10, equal to R10
-    // there.  Only that word.
-    if (wordsEq(bundle, &.{ 0x6A000019, 0x000A0215, 0x88EA2000, 0x21E50005 })) late.put(.p1_1784, @intFromBool(state.r[10] & 0xFFFF != 11));
     // 1785: 1c000016 00f50000 .. also stores the pair's first value, 214's Y:[e<w2[24:21]>] <- s<w2[3:0]>
     // (INFERRED: the escape loop's other store is 00041770 40172000).  Only that word.
     if (wordsEq(bundle, &.{ 0x1C000016, 0x00F50000, 0xE9750002 }))
@@ -115,9 +110,6 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     // 1691 (kit 560): 00000002 00000048 00006000 04900000 00007019 c0020800 also writes e2 <- e9 - 1, p3 <-
     // (that > 0, signed 16) and e9 <- 0, and its s3 is 0 (x17's X word read 0xE00000 there).  Only that word.
     if (wordsEq(bundle, &.{ 0x00000002, 0x00000048, 0x00006000, 0x04900000, 0x00007019, 0xC0020800 })) late.put(.e9_1691, (state.e[9] -% 1) & 0xFFFF);
-    // 1692 (kits 560 - 562): 42000019 00060614 0a6a2000 21d60000 also writes p3 <- (A12 == 0), read before
-    // the word: A12 alone zero sets it, every other A zero clears it.
-    if (wordsEq(bundle, &.{ 0x42000019, 0x00060614, 0x0A6A2000, 0x21D60000 })) late.put(.p3_1692, @intFromBool(state.readA(12) & 0xFFFF == 0));
     // 1693 (kit 560): 00000003 00400000 1d800000 10082800 278e0000 00a0c100 also writes A10 <- R2 + 0x13C7
     // (w4[31:17]; 0x3002 gave 0x43C9), R2 read before the word.
     if (wordsEq(bundle, &.{ 0x00000003, 0x00400000, 0x1D800000, 0x10082800, 0x278E0000, 0x00A0C100 })) late.put(.a10_1693, (state.r[2] +% 0x13C7) & 0xFFFF);
@@ -364,7 +356,7 @@ test "the escape: codebook 11 clears p1 at 6a000019 000a0215 .., the pair's stor
     for ([_]u32{ 10, 11 }) |book| {
         var state = State{};
         defer state.deinit(gpa);
-        state.r[10] = book;
+        state.setA(10, book);
         try executeBundle(gpa, &state, &.{ 0x6A000019, 0x000A0215, 0x88EA2000, 0x21E50005 });
         try testing.expectEqual(@as(u8, @intFromBool(book != 11)), state.p[1]);
     }

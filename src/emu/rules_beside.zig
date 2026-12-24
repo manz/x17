@@ -128,13 +128,6 @@ pub fn savedFlags(state: *State, bundle: []const u32, late: *Late(true)) void {
     // from the packet dumps: Y:0x2EAB, 0x2EAA, 0x2EAD, 0x2EAC, 0x2EA9 are !p2, !p4, !p1, !p3, !p5 and
     // Y:0x2E8B !p1 (0 for packets 0 to 2, 1 1 1 1 0 and 1 from packet 3 on).  Only those words.
     if (savesFlag(bundle)) late.put(.not_p, @intFromBool(state.p[(bundle[1] >> 11) & 0xF] == 0));
-    // 1811 (kits 611, 616): 04000019 00044400 00000008 27b00000 writes p2 <- (R2 == 0), R2 read before the
-    // word's own load (0, 1, 2, 0x7FFF, 0x8000, 0xFFFF): 1488's form, h[31:25] = 2. 0 is a short-window
-    // packet.
-    if (wordsEq(bundle, &.{ 0x04000019, 0x00044400, 0x00000008, 0x27B00000 })) late.put(.p2_1811, @intFromBool(state.r[2] & 0xFFFF == 0));
-    // 1793 (kit 611, ck170): 2c000019 00060c16 .. also writes p6 <- (A8 != 8), 1784's form: 8 is w3[4:0],
-    // w2[31], p6 w1[12:9].  A8 alone moved it.  Only that word.
-    if (wordsEq(bundle, &.{ 0x2C000019, 0x00060C16, 0x00022000, 0x21E40004 })) late.put(.p6_1793, @intFromBool(state.readA(8) & 0xFFFF != 8));
     // 1323: 1c629618 08010a42 c0030082 06000001 writes p4 <- 1 from all-zero and
     // seeded registers, p all 0 and all 1, p1..p3 untouched; x17's slots changed nothing.  It
     // may be a compare true in every measured frame: OPEN.  Only that word.
