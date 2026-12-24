@@ -67,7 +67,8 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (try x16LoadWords(state, bundle)) return;
     const s1_class: u32 = bundle[1] >> 29;
     const s2_class: u32 = bundle[2] >> 29;
-    const calls = s2_class == 6 or (s2_class == 4 and (bundle[1] >> 19) & 3 == 0);
+    // 1899: S1 class 001 with S2 class 110 is the MAC, not a call.
+    const calls = (s2_class == 6 and s1_class != 1) or (s2_class == 4 and (bundle[1] >> 19) & 3 == 0);
     if ((bundle[1] >> 21) & 7 == 1 and calls) {
         // 1659: class 100's e<{S1[2:0], h[31]}> <- #h[20:5] runs beside the call too.
         const e_dest = (bundle[1] & 7) << 1 | bundle[0] >> 31;

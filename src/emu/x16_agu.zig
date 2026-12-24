@@ -35,7 +35,7 @@ const Write = struct { dest: u32, val: u32 };
 ///   S1[30:28] = 0: e<{S1[2:0], h[31]}> <- v; no s
 ///   S1[30:28] = 1: s<S2[6:3]> <- v, sign-extended, and e<{S1[2:0], h[31]}> <- v
 ///   S1[30:28] = 4, 5, 6: s<S2[6:3]> <- (Y:[x] << 7), Y:[x], i << 6, 16 bits each
-///   s<S1[27:24]> <- the ALU (aluSlot); p<S2[10:7]> by v (flagOf)
+///   s<S1[27:24]> <- the ALU (aluSlot); p<S2[10:7]> <- S1[23:20] = 10 sets, 9 clears, with code 0x0E
 pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
@@ -62,9 +62,9 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     if (dest_e != 0 and mux <= 1) state.e[dest_e] = v;
     if (alu) |w| state.s[w.dest] = w.val;
     const flag_dest: u32 = (s2 >> 7) & 0xF;
-    if (flag_dest != 0 and mux <= 1) if (flagOf(h, s1, v)) |f| {
-        state.p[flag_dest] = f;
-    };
+    // 942, 1132, 1687, 1722, 1899: code 0x0E's constants, 9 clears and 10 sets; the sources of the others are OPEN.
+    const n = (s1 >> 20) & 0xF;
+    if (flag_dest != 0 and mux <= 1 and (h >> 5) & 0x3F == 0x0E and (n == 9 or n == 10)) state.p[flag_dest] = @intFromBool(n == 10);
 }
 
 /// AGU10 with the immediate, plus the functions measured beside no s: 2 gives 0, 8 the immediate, 11 y - i (895).
@@ -75,17 +75,6 @@ fn stepValue(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
         11 => (y -% i) & 0xFFFF,
         6, 7, 10, 14 => try agu10ImmEval(fn_op, x, y, i),
         else => RunError.UnknownForm,
-    };
-}
-
-/// 942, 1132, 1687, 1722: code h[10:5] = 0x0E with S1[23:20] = 10 sets p for v >= 0, with 9 it was clear for v > 0 (v < 0 is
-/// INFERRED, and that both are v's sign).
-fn flagOf(h: u32, s1: u32, v: u32) ?u8 {
-    if ((h >> 5) & 0x3F != 0x0E) return null;
-    return switch ((s1 >> 20) & 0xF) {
-        9 => @intFromBool(sx16(v) < 0),
-        10 => @intFromBool(sx16(v) >= 0),
-        else => null,
     };
 }
 

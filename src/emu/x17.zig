@@ -229,7 +229,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 }
 
 /// 1897 (kits 371, 593, 657): the other muxes load the same A, and p<S1[7:4]> by S1[11:8]: 10 sets it, 9 clears it while h[10:5]
-/// is 0 (it kept a set p at 0x20).  What the two compare is OPEN.
+/// is 0 (it kept a set p at 0x20): the constants of 0x00's flag functions (1899).
 fn msFlagAndA(state: *State, bundle: []const u32) void {
     const s1 = bundle[1];
     const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);

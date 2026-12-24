@@ -401,7 +401,7 @@ pub fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
 /// x16 S1 class 001 / S2 class 110, 40-bit MAC (fact 203, 213):
 /// acc = (s<{S2[0], S1[31:29]}> << 24) + s<S1[27:24]> + P, P =
 /// s<S2[4:1]> * s<S2[8:5]> << 1 under mode S2[15:14] = 01 (only one measured);
-/// acc[39:24] -> s<S2[13:10]>, acc[15:0] -> s<S1[23:20]>.
+/// acc[39:24] -> s<S2[13:10]>, acc[23:0] -> s<S1[23:20]>.
 pub fn execX16Mac(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
@@ -412,7 +412,8 @@ pub fn execX16Mac(state: *State, bundle: []const u32) RunError!void {
     const acc: u64 = @bitCast((x_hi << 24) + x_lo + p);
     const hi_dest: u32 = (s2 >> 10) & 0xF;
     const lo_dest: u32 = (s1 >> 20) & 0xF;
-    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc & 0xFFFF);
+    // 1899 (kit 657): 24 bits.
+    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc & M24);
     if (hi_dest != 0) state.s[hi_dest] = @truncate((acc >> 24) & 0xFFFF);
 }
 

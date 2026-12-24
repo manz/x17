@@ -13765,11 +13765,11 @@ test "00000000 204c0008 .. loads s7 from X:[A4] in x00's MAC slot (1524, mk378)"
     try st.putX(testing.allocator, 0x240, 0x316240);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x204C0008, 0x00100000, 0x00000003, 0x80920020, 0x00000012, 0x00000700 });
     try testing.expectEqual(@as(u32, 0x316240), st.s[7]);
-    // 00000000 00000000 .., w4[31] clear: xd, not X:[A1].
+    // 1899: w5[2:1] = 01 reads here too, with w4[31] clear.
     st.xd = 4;
     st.setA(1, 0x240);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x00000000, 0x00040000, 0x20000005, 0x00820020, 0x00000012, 0x00000400 });
-    try testing.expectEqual(@as(u32, 4), st.s[4]);
+    try testing.expectEqual(@as(u32, 0x316240), st.s[4]);
 }
 
 test "rimm's e and A slots (1522)" {
@@ -14116,4 +14116,43 @@ test "fields of fact 1898, one word each" {
         };
         try testing.expectEqual(c.want, got);
     }
+}
+
+test "code 0x0E's flag functions on 0x00 and 0x01 (1899)" {
+    const gpa = testing.allocator;
+    const Case = struct { w: []const u32, dest: u4, a: u4, b: u4, want: [4]u8 };
+    for ([_]Case{
+        .{ .w = &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0 }, .dest = 3, .a = 7, .b = 8, .want = .{ 0, 0, 0, 1 } },
+        .{ .w = &.{ 0x00A729C0, 0x00000018, 0xB380C100, 0x00C00000, 0x3C100000, 0x06000000, 0 }, .dest = 3, .a = 7, .b = 3, .want = .{ 0, 1, 1, 1 } },
+        .{ .w = &.{ 0x0175F9C0, 0x00000108, 0x00439DC0, 0, 0xE0100006, 0x07000006, 0x00006004 }, .dest = 14, .a = 0, .b = 14, .want = .{ 1, 0, 1, 0 } },
+        .{ .w = &.{ 0x989E59C1, 0x00000502, 0xA8010280, 0xC0500020, 0x00B40000, 0x00200900, 0 }, .dest = 4, .a = 0, .b = 0, .want = .{ 1, 1, 1, 1 } },
+    }) |c| {
+        for (c.want, 0..) |want, i| {
+            var state = emu.State{};
+            defer state.deinit(gpa);
+            if (c.a != 0) state.p[c.a] = @intCast(i >> 1);
+            if (c.b != 0) state.p[c.b] = @intCast(i & 1);
+            try emu.executeBundle(gpa, &state, c.w);
+            try testing.expectEqual(want, state.p[c.dest]);
+        }
+    }
+}
+
+test "0x00 reads X with w5[2:1] = 01, and 0x16's MAC keeps 24 low bits (1899)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.setA(4, 0x240);
+    state.setA(6, 0x260);
+    try state.putX(gpa, 0x240, 0x0E0004);
+    try state.putX(gpa, 0x260, 0x0E0006);
+    try emu.executeBundle(gpa, &state, &.{ 0x00845060, 0x00000038, 0x001180CC, 0, 0x00922DEC, 0x5600003A, 0x00000210 });
+    try testing.expectEqual(@as(u32, 0x0E0004), state.s[2]);
+    try emu.executeBundle(gpa, &state, &.{ 0x00140000, 0x001C0000, 0x00180000, 0x806000C3, 0x30020000, 0x06000002, 0x0000800A });
+    try testing.expectEqual(@as(u32, 0x0E0006), state.s[8]);
+    state.s[1] = 0x123;
+    state.s[2] = 0x223;
+    state.s[4] = 0x423;
+    try emu.executeBundle(gpa, &state, &.{ 0x00000016, 0x22240000, 0xC0034488 });
+    try testing.expectEqual(@as(u32, 0x223BB5), state.s[2]);
 }
