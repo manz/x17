@@ -22,6 +22,7 @@ const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
+const mac_zig = @import("mac.zig");
 const M24 = num_zig.M24;
 const asrRound = num_zig.asrRound;
 const in24 = num_zig.in24;
@@ -401,24 +402,24 @@ pub fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     state.s[dest] = v;
 }
 
-/// x16 S1 class 001 / S2 class 110, 40-bit MAC (fact 203, 213):
-/// acc = (s<{S2[0], S1[31:29]}> << 24) + s<S1[27:24]> + P, P =
-/// s<S2[4:1]> * s<S2[8:5]> << 1 under mode S2[15:14] = 01 (only one measured);
-/// acc[39:24] -> s<S2[13:10]>, acc[23:0] -> s<S1[23:20]>.
+/// x16 S1 class 001 / S2 class 110, 48-bit MAC (203, 213, 1925): the accumulator 0x03 and 0x18 have,
+/// acc = s<{S2[0], S1[31:29]}> : s<S1[27:24]> + 2 * s<S2[4:1]> * s<S2[8:5]>, all 24 bits, under mode
+/// S2[15:14] = 01 (only one measured); acc[47:24] -> s<S2[13:10]>, acc[23:0] -> s<S1[23:20]>.
 pub fn execX16Mac(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
     if ((s2 >> 14) & 3 != 1) return RunError.UnknownForm;
-    const x_hi: i64 = sx16(state.s[((s2 & 1) << 3) | (s1 >> 29)]);
-    const x_lo: i64 = sx16(state.s[(s1 >> 24) & 0xF]);
-    const p: i64 = sx16(state.s[(s2 >> 1) & 0xF]) * sx16(state.s[(s2 >> 5) & 0xF]) * 2;
-    const acc: u64 = @bitCast((x_hi << 24) + x_lo + p);
+    const x_hi = state.s[((s2 & 1) << 3) | (s1 >> 29)];
+    const x_lo = state.s[(s1 >> 24) & 0xF];
+    const acc: u64 = @bitCast(mac_zig.mac48(X16_MAC_MODE, x_hi, x_lo, state.s[(s2 >> 1) & 0xF], state.s[(s2 >> 5) & 0xF]));
     const hi_dest: u32 = (s2 >> 10) & 0xF;
     const lo_dest: u32 = (s1 >> 20) & 0xF;
-    // 1899 (kit 657): 24 bits.
     if (lo_dest != 0) state.s[lo_dest] = @truncate(acc & M24);
-    if (hi_dest != 0) state.s[hi_dest] = @truncate((acc >> 24) & 0xFFFF);
+    if (hi_dest != 0) state.s[hi_dest] = @truncate((acc >> 24) & M24);
 }
+
+/// mac48's running sum, X + 2ab.
+const X16_MAC_MODE = 5;
 
 const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, null, null, 0, null, null };
 
@@ -1100,4 +1101,17 @@ test "0x16 class 101's p is the flag function h[24:19] of p<S2[12:9]> and p<S1[8
         try executeBundle(testing.allocator, &state, &c.w);
         try testing.expectEqual(c.p5, state.p[5]);
     }
+}
+
+test "0x16's MAC keeps a 48-bit sum of 24-bit operands (1925)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x012345;
+    state.s[2] = 0xFEDCBA;
+    state.s[4] = 0xF4919D;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000016, 0x22240000, 0xC0034488 });
+    const x: i64 = 0x012345 << 24 | 0xFEDCBA;
+    const b: i64 = 0xF4919D - 0x1000000;
+    const want: u64 = @intCast(x + 2 * b * b);
+    try testing.expectEqual([2]u32{ @truncate(want >> 24), @truncate(want & M24) }, [2]u32{ state.s[1], state.s[2] });
 }

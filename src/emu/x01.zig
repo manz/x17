@@ -147,3 +147,13 @@ test "0x01 counts, sums and compares beside its s slots (fact 1870)" {
     try executeBundle(gpa, &state, &.{ 0x28001001, 0x0000A580, 0x2800C000, 0xA00100E0, 0x00FE0C0C, 0x40600900, 0xB8080000 });
     try testing.expectEqual(@as(u32, 0x3273), state.r[5]);
 }
+
+test "0x01's A slot takes the ALU's result: A9 <- s2 & 3 (1926, kit 657)" {
+    for ([_][2]u32{ .{ 0x223, 3 }, .{ 0x111, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[2] = c[0];
+        try executeBundle(testing.allocator, &state, &.{ 0x30001B81, 0x00000587, 0x280000C8, 0x00918060, 0x2F520000, 0x1C000920, 0x00000000 });
+        try testing.expectEqual(c[1], state.readA(9));
+    }
+}

@@ -689,7 +689,8 @@ its count (§1853).
 - **R zero test:** 0x0F with a class-001 second also sets p<w1[28:25]> when that index is
   nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
 - **0x02's p (§1889):** w4[15:14] picks what p<w2[16:13]> takes: 00, the last X read was 0 (§1544); 01, the count is above
-  0 (the table above); 10, the fresh Y word is even, and 0 without w5[12]; 11, the A slot's compare (§930, §1564): its fn 26
+  0 (the table above); 10, the word w5[31:30] picks is even: the Y word, 0 without
+  w5[12], or the third slot (§1927); 11, the A slot's compare (§930, §1564): its fn 26
   is R<w5[25:22]> != 0, fn 27 the inverse.
 - **Logic on flags (§1899).** ALU code 0x0E on 0x00 and 0x01 with w5[31:30] = 0 writes p<w2[17:14]> <- f(a, b), f by w2[9:6]:
   3 and, 4 or, 7 not (a and b) (seen with a set), 9 clears, 10 sets. a = p<w2[26:23]>; b = p<w4[31:28]> on 0x00,
