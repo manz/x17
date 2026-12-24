@@ -107,7 +107,9 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         } else if (dest_s != 0) state.s[dest_s] = 0;
         return true;
     }
-    if (w4_mode == 5) {
+    // 1881: mode 3 with w5[31:30] = 11.  Two words with 00 there have their own rules (1055, 1056), whose Y load is the
+    // same; what else 00 changes is OPEN.
+    if (w4_mode == 5 or (w4_mode == 3 and bundle[5] >> 30 == 3)) {
         // Slots are VLIW; all slot inputs latch before any write
         // commits (fact 182/184 / own-x02x3, own-x02coll).
         // Snapshot s-regs so x3 reads pre-slot values.
@@ -466,7 +468,12 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w5 = bundle[5];
     const mode: u32 = (w4 >> 11) & 7;
     const e_src: u32 = state.e[(w3 >> 27) & 0xF];
-    const v: u32 = if (mode == 5) blk: {
+    const v: u32 = if (mode == 3) blk: {
+        // 1881 (kit 658, three words, both frames): 011 is the Y side << 8, a 16-bit word as a 24-bit fraction.
+        // Measured fresh (w5[12]) with w5[29:28] = 00 and w5[14] = 0.
+        if ((w5 >> 12) & 1 == 0 or (w5 >> 28) & 3 != 0 or (w5 >> 14) & 1 == 1) return RunError.UnknownForm;
+        break :blk (x02YSide(state, bundle) & 0xFFFF) << 8;
+    } else if (mode == 5) blk: {
         if ((w5 >> 14) & 1 == 1) {
             // 739: w5[10:9] gates the read: 01 reads X memory; 00 / 10 / 11 (the store, 730) give xd.
             if ((w5 >> 9) & 3 != 1) break :blk state.xd;
@@ -489,6 +496,20 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // Read into s0, the word reaches no other slot of the bundle: s0 stays 0 (fact 652).
     const dest_s: u32 = (w4 >> 3) & 0xF;
     if (dest_s != 0) state.s[dest_s] = v;
+}
+
+test "mode 3 of the w4 slot loads the Y word << 8 (1881, kit 658)" {
+    for ([_]struct { w: [6]u32, d: u4, e: u4 }{
+        .{ .w = .{ 0x00010002, 0x00000008, 0x014C1000, 0x10000006, 0x00041858, 0xC00A1200 }, .d = 11, .e = 2 },
+        .{ .w = .{ 0x00020002, 0x0000A000, 0x00CC0442, 0x48080006, 0x00001808, 0xC0C01000 }, .d = 1, .e = 9 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[c.e] = 0x1000;
+        try state.putY(testing.allocator, 0x1000, 0x8A02);
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(@as(u32, 0x8A0200), state.s[c.d]);
+    }
 }
 
 test "x02.vc: the multiply reads the s its own X read overwrites as it was (fact 1167)" {

@@ -265,6 +265,8 @@ exceptions are listed below.
   X + P (5), P - X (6) or X - P (7); 0 gives 0. P is the product >> 23, rounded half up with w1[15]; w1[17] = 1 shifts 24
   instead and never rounds. X is s<w2[13:10]> with w1[14] = 1, else xd << 8 whatever that field holds. 72 rows match;
   modes 5 to 7 on s<w2[13:10]> past 16 bits are inferred.
+- **0x02's load slot, mode w4[13:11] = 3 (§1881)** gives the fresh Y word << 8: a 16-bit fraction as a 24-bit one.
+  Measured with w5[31:30] = 11.
 - **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
 - **0x17's class-110 word (§1877)** loads, steps a pointer and counts beside that ALU word, everything read first:
   s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>]; A<{S1[2:0], h[31]}> <- the AGU function S2[24:20] of A<h[30:26]> and
@@ -517,7 +519,7 @@ unknown.
   lands at Y:0xFDFF (§1262). A halt leaves no state of its own: yd reads 0 from reset and holds the last
   Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
-  with w2[18], jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
+  with w2[18] or class 001 with w1[26] = 0 (§1882), jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
   with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). A class-000 0x17 whose count writes a p
   (S2[20:17] nonzero) does not arm (§1874). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks

@@ -9028,26 +9028,23 @@ test "x18 class-101 branch: w1[18] is only the offset's bit 0 (fact 744)" {
     }
 }
 
-test "x18 class-001 multiply rounds on w3[0]; w1[26] = 0 refused (facts 745, 747)" {
+test "x18 class-001 multiply rounds on w3[0]; w1[26] = 0 keeps it (facts 745, 747, 1882)" {
     const gpa = testing.allocator;
     // 04000418 04000000 40B88000 2000000x: s8 <- s8 * s11 (mode P), product / 2^23 = 64.63.
-    for ([_]struct { w1: u32 = 0x04000000, w3lo: u32, want: ?u32 }{
+    for ([_]struct { w1: u32 = 0x04000000, w3lo: u32, want: u32 }{
         .{ .w3lo = 1, .want = 0x41 },
         .{ .w3lo = 0, .want = 0x40 },
         .{ .w3lo = 5, .want = 0x20 },
         .{ .w3lo = 4, .want = 0xFF4333 }, // 747: unsigned x unsigned >> 24
-        .{ .w1 = 0x00000000, .w3lo = 1, .want = null }, // w1[26] = 0 wedges
-        .{ .w1 = 0x08000000, .w3lo = 1, .want = null },
+        .{ .w1 = 0x00000000, .w3lo = 1, .want = 0x41 }, // arms the deadline, which this halt is inside
+        .{ .w1 = 0x08000000, .w3lo = 1, .want = 0x41 },
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
         state.s[8] = 0xFF8808; // -0x77F8
         state.s[11] = 0xFFBB0B; // -0x44F5
-        const r = emu.runFrom(gpa, &state, &.{ 0x04000418, k.w1, 0x40B88000, 0x20000000 | k.w3lo, 0x00000017, 0x31308000, 0xA0000000 }, 0, 8);
-        if (k.want) |v| {
-            _ = try r;
-            try testing.expectEqual(v, state.s[8]);
-        } else try testing.expectError(error.UnknownForm, r);
+        _ = try emu.runFrom(gpa, &state, &.{ 0x04000418, k.w1, 0x40B88000, 0x20000000 | k.w3lo, 0x00000017, 0x31308000, 0xA0000000 }, 0, 8);
+        try testing.expectEqual(k.want, state.s[8]);
     }
 }
 
