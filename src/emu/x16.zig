@@ -9,6 +9,7 @@ const aDest = agu_zig.aDest;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10bEval = agu_zig.agu10bEval;
 const aguWraps = agu_zig.aguWraps;
+const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
@@ -42,9 +43,6 @@ const State = state_zig.State;
 
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
-
-const x12_zig = @import("x12.zig");
-const tstCond = x12_zig.tstCond;
 
 pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
@@ -259,16 +257,17 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const y: u32 = state.r[((s2 & 3) << 2) | (s1 >> 30)];
     // S1[24] picks agu_xr for R<S2[16:13]>, wrapped once by R<S2[5:2]> (568).
     const imm: u32 = (h >> 5) & 0xFFFF;
-    const agu = aguXrEval(fn_op, state.readA((s1 >> 25) & 0x1F), y);
+    const x = state.readA((s1 >> 25) & 0x1F);
+    const agu = aguXrEval(fn_op, x, y);
     const rv: u32 = if (wide) wrapOnce(state, agu, if (aguWraps(fn_op)) (s2 >> 2) & 0xF else 0) else imm;
     const rd: u32 = (s2 >> 13) & 0xF;
     const sv = if ((h >> 21) & 0xF == 0) 0 else try x16XsLoad(state, bundle);
     try x16Alu(state, s1, s2);
     if ((h >> 21) & 0xF != 0) state.s[(h >> 21) & 0xF] = sv;
     if (rd != 0) state.r[rd] = rv;
-    // 1699, 1852: p<S2[20:17]> <- tst's cond of the sum, the fn's number naming both.
+    // 1699, 1852, 1905: p<S2[20:17]> <- the compare the AGU makes beside that sum.
     const p_dest: u32 = (s2 >> 17) & 0xF;
-    if (p_dest != 0) state.p[p_dest] = @intFromBool(tstCond(@intCast(fn_op), @truncate(agu)));
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(aguFlag(fn_op, x, y, agu));
     // 1038, 1852, 1876 (kit 656, every bit flipped): the sum also goes to A<{S1[3:0], h[31]}>, whichever
     // value S1[24] gives R<S2[16:13]>, and #h[20:5] to e<S1[23:20]> (00200016 42046001 40000080: A2 <- A1 + R1;
     // 0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).  That the A takes the wrapped sum too is INFERRED.
@@ -999,6 +998,17 @@ test "x16.mul's -1 x -1 saturates to 0x7FFFFF (1210)" {
         st.s[2] = 0x800000;
         try executeBundle(testing.allocator, &st, m.slice());
         try testing.expectEqual(@as(u32, 0x7FFFFF), st.s[3]);
+    }
+}
+
+test "x16's S2 class 010 compares R with 0 in fn 26, not the sum's sign (1905)" {
+    for ([_]struct { r: u32, p: u8 }{ .{ .r = 0, .p = 0 }, .{ .r = 1, .p = 1 }, .{ .r = 0x8001, .p = 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[3] = c.r;
+        state.p[7] = 1 - c.p;
+        try executeBundle(testing.allocator, &state, &.{ 0x0101A016, 0xC00C1000, 0x400E6680 });
+        try testing.expectEqual(c.p, state.p[7]);
     }
 }
 
