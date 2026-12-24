@@ -290,49 +290,32 @@ pub fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const rd: u32 = (s1 >> 11) & 0xF;
     const imm_or_y = try pairValue(state, head, s1);
     if (rd != 0) state.r[rd] = imm_or_y;
-    // 1023: with S[19:16] = 6, s<h[24:21]> <- #h[20:5] (s1 <- 1 measured; 828's word s10 <- 0).
-    // Its sign extension is unmeasured.
-    if ((s1 >> 16) & 0xF == 6) {
-        const sd6: u32 = (head >> 21) & 0xF;
-        if (sd6 != 0) state.s[sd6] = (head >> 5) & 0xFFFF;
-    }
+    const imm: u32 = (head >> 5) & 0xFFFF;
+    const a_load: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
+    // 1885: S[24:22] names what s<h[24:21]> takes: 5 is X:[A<{S[2:0], h[31:30]}>] through the old A (kits 657, 658),
+    // 1 the immediate (1023, 1342, 1367), whose sign extension is unmeasured; the rest run as 1 (6 and 2 seen).
+    const sd: u32 = (head >> 21) & 0xF;
+    if (sd != 0) state.s[sd] = if ((s1 >> 22) & 7 == 5) (state.readX(state.readA(a_load)) orelse 0) & M24 else imm;
     // 876: with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits),
     // xld10's load; flipping S[20] or S[21] stopped it.
     const ld_dest: u32 = (s1 >> 7) & 0xF;
     if (ld_dest != 0 and (s1 >> 20) & 3 == 2 and (s1 >> 18) & 1 == 1) {
-        const a_idx: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
-        state.s[ld_dest] = (state.readX(state.readA(a_idx)) orelse 0) & M24;
+        state.s[ld_dest] = (state.readX(state.readA(a_load)) orelse 0) & M24;
         // 900: head[25] = 1 steps that A down by one after the load (A1 0x1496 ->
         // 0x1495); head[25] = 0 leaves it.
-        if ((head >> 25) & 1 == 1) state.setA(a_idx, (state.a[a_idx] -% 1) & 0xFFFF);
+        if ((head >> 25) & 1 == 1) state.setA(a_load, (state.a[a_load] -% 1) & 0xFFFF);
     }
-    const imm: u32 = (head >> 5) & 0xFFFF;
     // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).  With S[6:3] = 0 the
     // immediate goes to A<h[29:25]> instead (mk65's three words into A1; 1305: d7233dd0
     // 61648002, A11 <- 0x19EE with e0 left 0).
     const e_dest: u32 = (s1 >> 3) & 0xF;
     if (e_dest != 0) {
         state.e[e_dest] = imm_or_y;
-        // 1367 (mk146): s<h[24:21]> <- # beside it (00600010 / 00600a10 6044d030: s3 = e6 = 0 / 0x50),
-        // as 1342's A-destination sibling.
-        const sd_e: u32 = (head >> 21) & 0xF;
-        if (sd_e != 0) state.s[sd_e] = imm;
         return;
     }
-    // 1307: beside that A load, s<h[24:21]> <- X:[A<h[29:25]>] read through the old A (1303's
-    // order): 4a203a70 61648001 loads s1 <- X:[A5], d66050b0 61648002 s3 <- X:[A11].
-    // S[19:16] = 6 keeps 1023's immediate there instead.
-    // h[29:25] = 0 (A0) is unmeasured, and 00800050 62466800 leaves A0 at 0: neither runs
-    // there.
+    // 1305, 1307: h[29:25] = 0 is unmeasured, and 00800050 62466800 leaves A0 at 0: it loads no A.
     const a_idx: u32 = (head >> 25) & 0x1F;
-    if (a_idx == 0) return;
-    const sd: u32 = (head >> 21) & 0xF;
-    // 1342 (mk111): with the second 60449000 the s write takes # too (s1 <- 0x50 beside A16 <- 0x50,
-    // not X:[old A16]).  Only that second.
-    if (sd != 0 and s1 == 0x60449000) {
-        state.s[sd] = imm;
-    } else if (sd != 0 and (s1 >> 16) & 0xF != 6) state.s[sd] = (state.readX(state.readA(a_idx)) orelse 0) & M24;
-    state.setA(a_idx, imm);
+    if (a_idx != 0) state.setA(a_idx, imm);
 }
 
 /// IMM10_SECONDS of class 001 (fact 74 pass 100); the class-011 ones decode elsewhere.

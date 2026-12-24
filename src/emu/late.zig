@@ -199,12 +199,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
 fn stepsAndLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
     if (l.get(.a8_1397)) |v| state.setA(8, v);
     if (l.has(.w12227916)) state.e[5] = (bundle[0] >> 5) & 0xFFFF;
-    if (l.get(.x15_step)) |v| {
-        const ei: u32 = (bundle[1] >> 13) & 0xF;
-        if (v) |x| state.s[1] = x;
-        state.e[ei] = (state.e[ei] -% 1) & 0xFFFF;
-        state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(sx16(state.e[ei]) > 0);
-    }
     if (l.get(.w00000017_y)) |v| state.e[2] = v;
     if (l.get(.w10000019_y)) |v| state.e[2] = v;
 }
@@ -297,7 +291,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, x15_step, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, e9w, w08856819, w0a000019, s4_1606, s1_1606, w0000000200000110_1612, w0000000200002000_1612, w80600018_1612, p1614, x17_jump, is_x02_e2, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, e9w, w08856819, w0a000019, s4_1606, s1_1606, w0000000200000110_1612, w0000000200002000_1612, w80600018_1612, p1614, x17_jump, is_x02_e2, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -339,7 +333,6 @@ const LateValues = struct {
     w1d201016: u32,
     w46: u32,
     w80600018_1612: u32,
-    x15_step: ?u32,
     y1650: u32,
 };
 

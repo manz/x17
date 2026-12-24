@@ -101,11 +101,6 @@ pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunErr
     // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
     // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) late.put(.w00000017_y, (state.getY(state.e[5]) orelse 0) & 0xFFFF);
-    // 80000015 a96aa882, 050098f5 a80aa800 and 050098f5 a60aa800: e<S[16:13]> (e5) <- e - 1 and p<S[28:25]>
-    // (p4, p4, p3) <- (new e > 0, signed 16; only positive counts measured), after the generic handler (0xC2E
-    // / 050098f5 a60aa800's s1 <- 0 is generic); 80000015 a96aa882 also loads s1 <- X:[A10] (0x7A0 from 402's X:[0xA00]).
-    if (wordsEq(bundle, &.{ 0x80000015, 0xA96AA882 })) late.put(.x15_step, (state.getX(state.readA(10)) orelse 0) & M24);
-    if (wordsEq(bundle, &.{ 0x050098F5, 0xA80AA800 }) or wordsEq(bundle, &.{ 0x050098F5, 0xA60AA800 })) late.put(.x15_step, null);
     // 12227916 00545500 e61a2830 also writes e5 <- #h[20:5] (0x13C8), after the generic handler (its s1 <-
     // X:[A8] and s5 <- s3 + 3 x17 already has).
     if (wordsEq(bundle, &.{ 0x12227916, 0x00545500, 0xE61A2830 })) late.add(.w12227916);
@@ -166,42 +161,6 @@ pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
         state.r[(bundle[2] >> 13) & 0xF] = v;
         return true;
     }
-    return false;
-}
-
-/// 1512, 1766 and 1770: the counts and loads that close the band tails and the reordering loops.
-pub fn tailCounts(state: *State, bundle: []const u32) RunError!bool {
-    // 1512 (mk363): the x15 words of the band tails step an e down and set a p, from p all clear (gen.py and
-    // shifted seeds; their s loads are OPEN): 80000015 a36ee900 80000015 a36ee900 p1, e13; c0000015 a56d5100
-    // c0000015 a56d5100 p2, e10; c0000015 a36d5100 c0000015 a36d5100 p1, e10.  Both seed sets left a positive
-    // count; p is read as count > 0, the counter rule (OPEN at 0 and below).
-    // 1770: they load s2 <- X:[A<{S[2:0], head[31:30]}>], 1766's fields: the first of the mid /
-    // side pair (INFERRED: silicon's channels are its sum and difference).
-    const t1512 = [_]struct { w: [2]u32, p: u8, e: u8, a: u8 }{
-        .{ .w = .{ 0x80000015, 0xA36EE900 }, .p = 1, .e = 13, .a = 2 },
-        .{ .w = .{ 0xC0000015, 0xA56D5100 }, .p = 2, .e = 10, .a = 3 },
-        .{ .w = .{ 0xC0000015, 0xA36D5100 }, .p = 1, .e = 10, .a = 3 },
-    };
-    inline for (t1512) |t| if (wordsEq(bundle, &t.w)) {
-        state.s[2] = (state.readX(state.readA(t.a)) orelse 0) & M24;
-        state.e[t.e] = (state.e[t.e] -% 1) & 0xFFFF;
-        state.p[t.p] = @intFromBool(sx16(state.e[t.e]) > 0);
-        return true;
-    };
-    // 1766: 40000015 a36a2181 and c0000015 a36a2403, the same count (e4, p1) of the two loops that put
-    // the block in time order (x swapped with x + 0x200, then reversed), load s<S[10:7]> <- X:[A<{S[2:0],
-    // head[31:30]}>]: s3 / A5 and s8 / A15.  INFERRED from the fields and the order 42400019 08028000 ..
-    // reads.
-    const l1766 = [_]struct { w: [2]u32, s: u8, a: u8 }{
-        .{ .w = .{ 0x40000015, 0xA36A2181 }, .s = 3, .a = 5 },
-        .{ .w = .{ 0xC0000015, 0xA36A2403 }, .s = 8, .a = 15 },
-    };
-    inline for (l1766) |t| if (wordsEq(bundle, &t.w)) {
-        state.s[t.s] = (state.readX(state.readA(t.a)) orelse 0) & M24;
-        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
-        state.p[1] = @intFromBool(sx16(state.e[4]) > 0);
-        return true;
-    };
     return false;
 }
 

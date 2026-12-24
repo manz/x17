@@ -4632,7 +4632,7 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x15alu",
-        // Pre s5 = 0x123, s3 = 0x18; code 0x0E add writes s5 and (mux 111) s3.
+        // Pre s5 = 0x123, s3 = 0x18; code 0x0E with m = 1 is b - a (cc82a9d5 a1600180, kit 593), to s5 and (mux 111) s3.
         .pre = &.{
             .{ .bank = .s, .index = 5, .value = 0x123 },
             .{ .bank = .s, .index = 3, .value = 0x18 },
@@ -4642,8 +4642,8 @@ const GATES = [_]Gate{
         \\x17.halt
         ,
         .post = &.{
-            .{ .s_reg = .{ .index = 5, .value = 0x13B } },
-            .{ .s_reg = .{ .index = 3, .value = 0x13B } },
+            .{ .s_reg = .{ .index = 5, .value = 0xFFFEF5 } },
+            .{ .s_reg = .{ .index = 3, .value = 0xFFFEF5 } },
         },
     },
     .{

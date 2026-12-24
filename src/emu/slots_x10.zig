@@ -71,7 +71,6 @@ pub fn runX10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 
 /// The x10 words measured whole; true when the bundle was one.
 fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    const head = bundle[0];
     // 1101, 1104: 00000010 a0064240 decrements e2 and writes p1 <- (new e2 > 0, signed
     // 16): 1 -> 0 clears p1, 0 -> 0xFFFF clears it.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000010, 0xA0064240 })) {
@@ -89,40 +88,14 @@ fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.setA(1, 0);
         return true;
     }
-    // 1060: 00400010 65660013, any p: e2 <- Y:[e2], s2 <- X:[A12].  Only that word.
-    if (wordsEq(bundle[0..2], &.{ 0x00400010, 0x65660013 })) {
-        const y: u32 = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
-        const x: u32 = (state.readX(state.readA(12)) orelse 0) & M24;
-        state.e[2] = y;
-        state.s[2] = x;
-        return true;
-    }
     // 1061, 1106: 00144610 401401e0, any p: e3 <- R2 + 0x1E00 (1061's frames
     // seeded R2 = 0x3002, hence 0x4E02 there; e3 itself and R3 do not feed it).  Only that word.
     if (wordsEq(bundle[0..2], &.{ 0x00144610, 0x401401E0 })) {
         state.e[3] = (state.r[2] +% 0x1E00) & 0xFFFF;
         return true;
     }
-    // mk65: 42029050 / 42029030 / 42029070 with 60248100 / 60248080 / 60248180 load A<h[29:25]> =
-    // A1 <- #h[20:5] (0x1482 / 0x1481 / 0x1483, whatever A1 held) and clear s<S2[8:7]> (s2 / s1 /
-    // s3), nothing else.  Only those three words.
-    if (wordsEq(bundle[0..2], &.{ 0x42029050, 0x60248100 }) or wordsEq(bundle[0..2], &.{ 0x42029030, 0x60248080 }) or
-        wordsEq(bundle[0..2], &.{ 0x42029070, 0x60248180 }))
-    {
-        state.setA((head >> 25) & 0x1F, (head >> 5) & 0xFFFF);
-        state.s[(bundle[1] >> 7) & 3] = 0;
-        return true;
-    }
-    // 1272: two words measured whole, any p: 00200010 60848030 (a class-011 pair) leaves
-    // s1 = 0 and e6 = 0; 00000010 a0062220 (class-101 agu10r) leaves e1 = old e1 - 1.
-    if (wordsEq(bundle[0..2], &.{ 0x00200010, 0x60848030 })) {
-        try execPair(gpa, state, bundle);
-        state.s[1] = 0;
-        state.e[6] = 0;
-        return true;
-    }
-    // 1320 (mk86): 00400010 a0076560 leaves e11 = old e11 - 1, as
-    // 1272's sibling does e1.  Only that word.
+    // 1320 (mk86): 00400010 a0076560 leaves e11 = old e11 - 1; 1272: 00000010
+    // a0062220 likewise e1.  Only those two.
     if (wordsEq(bundle[0..2], &.{ 0x00400010, 0xA0076560 })) {
         const e11: u32 = (state.e[11] -% 1) & 0xFFFF;
         try execAgu10r(gpa, state, bundle);

@@ -500,7 +500,7 @@ pub fn execX16AluX(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const xi = state.x16_xi orelse return RunError.UnknownForm;
     if (xi == 0) return RunError.UnknownForm;
     const dest: u32 = (bundle[0] >> 21) & 0xF;
-    if (dest != 0) state.s[dest] = (state.readX(state.readA(xi & 0x1F)) orelse 0) & 0xFFFF;
+    if (dest != 0) state.s[dest] = (state.readX(state.readA(xi & 0x1F)) orelse 0) & M24; // 1884
     // 1306: x16ld's A write rides along, after the X read (1303): head[31] = 1 and S1[3] = 0 give
     // A<2 * S1[2:0] + 1> <- #head[20:5] (9c206996 00045317 e64f2f04 reads X:[A15], then
     // A15 <- 0x34C).
@@ -568,7 +568,7 @@ pub fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
         5 => blk: {
             const xi = state.x16_xi orelse return RunError.UnknownForm;
             const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
-            break :blk (state.readX(addr) orelse 0) & 0xFFFF;
+            break :blk (state.readX(addr) orelse 0) & M24; // 1884
         },
         7 => 0,
         6 => if (imm_mux) (h >> 5) & 0xFFFF else return RunError.UnknownForm,
