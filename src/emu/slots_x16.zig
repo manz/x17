@@ -28,10 +28,10 @@ const pair1748 = transform_zig.pair1748;
 const shift1757 = transform_zig.shift1757;
 
 const x16_zig = @import("x16.zig");
-const execX16Agu = x16_zig.execX16Agu;
 const execX16Agu100 = x16_zig.execX16Agu100;
 const execX16Agu2 = x16_zig.execX16Agu2;
 const execX16AguMul = x16_zig.execX16AguMul;
+const execX16Agu = @import("x16_agu.zig").execX16Agu;
 const execX16C7 = @import("x16_c7.zig").execX16C7;
 const execX16HdMul = x16_zig.execX16HdMul;
 const execX16Ld = x16_zig.execX16Ld;
@@ -89,7 +89,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0b010 => {
             return execX16Xs(state, bundle);
         },
-        0b011 => return execX16Agu(gpa, state, bundle),
+        0b011 => return execX16Agu(state, bundle),
         0b100 => return execX16Agu100(state, bundle),
         0b101 => return if (s1_class == 0) execX16Agu2(state, bundle) else execX16AguMul(state, bundle),
         0b110 => {
@@ -114,24 +114,6 @@ fn x16Class0(state: *State, bundle: []const u32) RunError!void {
 
 /// Loop jumps and counts measured whole; true when the bundle was one.
 fn x16LoopWords(state: *State, bundle: []const u32) RunError!bool {
-    // 1127-1131: 10000016 00000391 61fee001 writes e2 <- e2 - R2 (operands read first)
-    // and jumps to q - 5 after two delay bundles if p2 (only p2 of p1..p15 decides); no p
-    // moves.  Only that word.
-    if (wordsEq(bundle, &.{ 0x10000016, 0x00000391, 0x61FEE001 })) {
-        if (state.p[2] != 0) state.pending_jmp_offset = -5;
-        state.e[2] = (state.e[2] -% state.r[2]) & 0xFFFF;
-        return true;
-    }
-    // 1132, 1133: 300001d6 00a04306 60002103 writes e12 <- e6 + R6 and sets p2; both measured sums were
-    // positive.  1726 (ck146): a sum of 0 sets it too, for 00000017 56000180 .. falls through after it; a
-    // negative sum is refused.  Only that word.
-    if (wordsEq(bundle, &.{ 0x300001D6, 0x00A04306, 0x60002103 })) {
-        const v: u32 = (state.e[6] +% state.r[6]) & 0xFFFF;
-        if (sx16(v) < 0) return RunError.UnknownForm;
-        state.e[12] = v;
-        state.p[2] = 1;
-        return true;
-    }
     // 1126: 00000016 54640000 4002e740 clears e6 and R7.  1388 (mk161): it also sets p1, from any
     // e6 (0x13CE, 0, 0x8000), R7 (0x3007, 0) and p (all set, all clear); no other p moves.  Only
     // that word.
@@ -182,17 +164,6 @@ fn x16LoadWords(state: *State, bundle: []const u32) RunError!bool {
         const d: u32 = (bundle[0] >> 21) & 0x1F;
         if (state.p[1] != 0) state.pending_jmp_offset = @as(i32, @bitCast((bundle[2] >> 9) << 17)) >> 17;
         if (d != 0 and d < 16) state.s[d] = v;
-        return true;
-    }
-    // 1065, 1084: 00000396 93100008 6609e012: s2 <- e5, s3 <- s3 ^ 1, and on p1 = 1 a
-    // jump to q + 0x27 after the two delay bundles (sled: p1 = 0 lands W + 5, p1 = 1 W + 0x27).
-    // Whether the writes also run when taken is unmeasured (the taken dump skips s1..s7).
-    // Only that word.
-    if (wordsEq(bundle[0..3], &.{ 0x00000396, 0x93100008, 0x6609E012 })) {
-        const e5: u32 = state.e[5];
-        state.s[3] ^= 1;
-        state.s[2] = e5;
-        if (state.p[1] != 0) state.pending_jmp_offset = 0x27;
         return true;
     }
     return false;

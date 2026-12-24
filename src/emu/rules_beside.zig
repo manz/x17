@@ -39,21 +39,11 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
     if (bundle.len == 6 and wordsEq(bundle[0..3], &.{ 0x00000002, 0x00000000, 0x0000A000 }) and
         bundle[3] & ~@as(u32, 0x07800000) == 0x90080000 and wordsEq(bundle[4..], &.{ 0x00004001, 0x00001800 }))
         late.put(.cnt1374, (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF);
-    // 1355-1357 (mk128; the cursor counts from a longer program's halts): three words that also
-    // read the stream, MSB first, their other slots running as x17 has them.  Only those words.
-    // 1355, 1483 (mk317, mk318): 10a6a416 02504501 60002000 reads 6 bits into s2 (getb8 after it
-    // 0x8D on 12 34 56 ..; s2 = 0x03 / 0x3C / 0 from 0c40 / f000 / 03c0); 1355's 10 counted
-    // three earlier words' 4 (1483).  1356: 40600034 4a000010 reads 1 bit
-    // (1389: into p1, inverted; s3 takes 1).  1357: 40000016 00940004 e0100010 (getb with h[31] = 0 and S1[23:20] = 9) reads
-    // S2[7:4] + 1 = 2 bits into A<2 * S1[3:0]> = A8 and e<S1[23:20]> = e9.
-    if (wordsEq(bundle, &.{ 0x10A6A416, 0x02504501, 0x60002000 })) late.put(.rd1355, streamBits(state, 6) orelse return true);
+    // 1356 (mk128): 40600034 4a000010 reads 1 stream bit (1389: into p1, inverted; s3 takes 1).
     // 1848 (kit 635): 00000400 c0a003c8 .. reads 3 bits into s2 beside its jump (1 from 1234 5678 .. after a
     // read of 4).
     if (state.stream_on and wordsEq(bundle, &.{ 0x00000400, 0xC0A003C8, 0x00000083, 0x00000001, 0x08000120, 0x01000008, 0x00003022 }))
         late.put(.rd1355, streamBits(state, 3) orelse return true);
-    // 1813 (kit 616): 18952416 03304501 60002000, the same word for short windows, reads S1[23:20] + 1 = 4
-    // bits into s3: max_sfb.  Its e2 is the generic's.
-    if (wordsEq(bundle, &.{ 0x18952416, 0x03304501, 0x60002000 })) late.put(.rd1813, streamBits(state, 4) orelse return true);
     if (wordsEq(bundle, &.{ 0x40600034, 0x4A000010 })) late.put(.rd1356, streamBits(state, 1) orelse return true);
     return false;
 }
