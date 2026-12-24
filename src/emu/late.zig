@@ -59,7 +59,7 @@ pub fn Late(comptime full: bool) type {
                 state.loop1379_seen = true;
             }
             if (full) besideForms(l, state);
-            if (l.has(.x17_jump)) x17Jump(state, bundle);
+            if (l.has(.x17_jump)) class3Jump(state, bundle);
             if (full) {
                 products(l, state);
                 bandLoads(l, state, bundle);
@@ -79,12 +79,18 @@ pub fn Late(comptime full: bool) type {
     };
 }
 
-/// 1007 to 1009, 1283: an x17 with S2[31:24] = 0x61 also jumps to q + sx10(S2[23:14]) on p<S1[6:3]>.
-fn x17Jump(state: *State, bundle: []const u32) void {
+/// 1007 to 1009, 1283, 1844: a 0x16 or 0x17 bundle whose S2 is of class 3 also jumps to q + sx11(S2[24:14]) on
+/// p<S1[6:3]> as it was before the bundle, always with that field 0.  An offset of 0 is no such jump: 648's stop
+/// form has it.
+pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
+    if (bundle.len != 3 or bundle[0] & 0x1E != 0x16 or bundle[2] >> 29 != 3) return false;
     const k: u32 = (bundle[1] >> 3) & 0xF;
-    if (k != 0 and state.p[k] == 0) return;
-    const f: u32 = (bundle[2] >> 14) & 0x3FF;
-    state.pending_jmp_offset = @as(i32, @bitCast(f << 22)) >> 22;
+    return (bundle[2] >> 14) & 0x7FF != 0 and (k == 0 or state.p[k] != 0);
+}
+
+fn class3Jump(state: *State, bundle: []const u32) void {
+    const f: u32 = (bundle[2] >> 14) & 0x7FF;
+    state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
 }
 
 /// 1566, 1569: x02's product into e<w1[6:3]> and its p<w2[16:13]>; `count` is w000000020002a010, whose e8

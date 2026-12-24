@@ -8,6 +8,7 @@ const form_handlers = bundle_zig.form_handlers;
 
 const late_zig = @import("late.zig");
 const Late = late_zig.Late;
+const class3Jumps = late_zig.class3Jumps;
 
 const num_zig = @import("num.zig");
 const sx24 = num_zig.sx24;
@@ -77,6 +78,7 @@ pub fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *Sta
 }
 
 fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(full)) RunError!void {
+    if (class3Jumps(state, bundle)) late.add(.x17_jump);
     if (full and try beforeAll(gpa, state, bundle, late)) return;
     // s0 always reads 0 and a write to it is discarded (fact 438).
     late.add(.s0);
@@ -111,7 +113,6 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
     state.setA(0, 0);
     late.add(.a0);
     startSlots(state);
-    if (bundle.len == 3 and bundle[0] & 0x1F == 0x17 and bundle[2] >> 24 == 0x61) late.add(.x17_jump);
     if (full and try besideSlots(gpa, state, bundle, late)) return;
     // 1379: the e6 count of c0400668's loop, and the word that arms its pass count (mk155).
     if (wordsEq(bundle, &.{ 0x00000018, 0x88C00050, 0x800380D9, 0x06000000 })) late.add(.cnt1379);

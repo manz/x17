@@ -355,7 +355,6 @@ pub const Pre1719 = struct {
             },
             19 => {
                 state.e[4] = (pre.r[3] -% 4) & 0xFFFF;
-                if (state.p[2] != 0) state.pending_jmp_offset = 0x96;
             },
             18 => {
                 state.s[3] = pre.e[4];
@@ -697,15 +696,12 @@ pub const Pre1722 = struct {
             3 => if (p[11] != 0) -8 else null,
             2 => if (p[11] != 0) 0x1A else null,
             16 => if (p[5] != 0) 0x0E else null,
-            19 => if (p[2] != 0) -0x14 else null,
             20, 21 => if (p[1 + 4 * (k - 20)] != 0) 0 else null,
-            28 => if (p[2] != 0) 0x0A else null,
             // 1735: the p is {w2[0], w1[31:29]}, the offset w2[24:14].
             26 => if (p[11] == 0) 6 else null,
             24 => if (p[2] != 0) -3 else null,
             22 => if (p[1] != 0) -0x2C else null,
             23 => if (p[9] != 0) -0x3A else null, // kit 596
-            27 => if (p[1] != 0) 6 else null, // past the quads' count (ck147: e15 is 1 for pairs)
             else => null,
         };
     }

@@ -428,10 +428,8 @@ pub fn transformWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32
         return true;
     }
     if (wordsEq(bundle, &.{ 0x10808017, 0x20000000, 0x417E4611 })) {
-        if (state.p[9] != 0) {
-            state.pending_jmp_offset = -0x207;
-            return true;
-        }
+        // 1845 (kit 634): A1 steps whether it jumps or not.
+        if (state.p[9] != 0) state.pending_jmp_offset = -0x207;
         state.setA(1, (state.readA(1) +% state.r[8]) & 0xFFFF);
         return true;
     }
@@ -562,7 +560,7 @@ test "10808017 20000000 .. adds R8 into A1 or jumps - 0x207 on p9, 00000017 9633
     state.p[9] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x10808017, 0x20000000, 0x417E4611 });
     try testing.expectEqual(@as(?i32, -0x207), state.pending_jmp_offset);
-    try testing.expectEqual(@as(u32, 0x3218), state.readA(1));
+    try testing.expectEqual(@as(u32, 0x6220), state.readA(1));
     state.pending_jmp_offset = null;
     state.p[4] = 0;
     try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x96330060, 0x41794408 });

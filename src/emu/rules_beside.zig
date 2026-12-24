@@ -55,6 +55,10 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
     // (1389: into p1, inverted; s3 takes 1).  1357: 40000016 00940004 e0100010 (getb with h[31] = 0 and S1[23:20] = 9) reads
     // S2[7:4] + 1 = 2 bits into A<2 * S1[3:0]> = A8 and e<S1[23:20]> = e9.
     if (wordsEq(bundle, &.{ 0x10A6A416, 0x02504501, 0x60002000 })) late.put(.rd1355, streamBits(state, 6) orelse return true);
+    // 1848 (kit 635): 00000400 c0a003c8 .. reads 3 bits into s2 beside its jump (1 from 1234 5678 .. after a
+    // read of 4).
+    if (state.stream_on and wordsEq(bundle, &.{ 0x00000400, 0xC0A003C8, 0x00000083, 0x00000001, 0x08000120, 0x01000008, 0x00003022 }))
+        late.put(.rd1355, streamBits(state, 3) orelse return true);
     // 1813 (kit 616): 18952416 03304501 60002000, the same word for short windows, reads S1[23:20] + 1 = 4
     // bits into s3: max_sfb.  Its e2 is the generic's.
     if (wordsEq(bundle, &.{ 0x18952416, 0x03304501, 0x60002000 })) late.put(.rd1813, streamBits(state, 4) orelse return true);

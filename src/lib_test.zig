@@ -13969,3 +13969,44 @@ test "a pair writes one value to its e and R, by S[19:15] (1836, kit 626)" {
         } else try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, &w));
     }
 }
+
+test "a class-3 third syllable jumps by S2[24:14] on p<S1[6:3]> (1844)" {
+    for ([_]struct { w: [3]u32, p: u4, to: i32 }{
+        .{ .w = .{ 0x11365016, 0x0000051B, 0x6001A000 }, .p = 3, .to = 6 },
+        .{ .w = .{ 0xC0A7A016, 0x00000513, 0x6002A000 }, .p = 2, .to = 10 },
+        .{ .w = .{ 0x609E1017, 0x00000D32, 0x6001E004 }, .p = 6, .to = 7 },
+        .{ .w = .{ 0xC8000016, 0x00000397, 0x61FB2003 }, .p = 2, .to = -20 },
+        .{ .w = .{ 0x18002017, 0xA0020592, 0x6025B800 }, .p = 2, .to = 0x96 },
+    }) |c| for ([_]u8{ 0, 1 }) |set| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.p[c.p] = set;
+        try emu.executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(if (set == 1) @as(?i32, c.to) else null, state.pending_jmp_offset);
+    };
+}
+
+test "18002017 a0020592 .. stores s5 and 20003804 00000500 .. the old s3 (kit 634)" {
+    for ([_]struct { w: []const u32, e: usize, want: u32 }{
+        .{ .w = &.{ 0x18002017, 0xA0020592, 0x6025B800 }, .e = 4, .want = 0x0523 },
+        .{ .w = &.{ 0x20003804, 0x00000500, 0, 0x40200000, 0x00000818, 0x27002600 }, .e = 8, .want = 0x0323 },
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.s[3] = 0x030323;
+        state.s[5] = 0x050523;
+        state.e[c.e] = 0x1000;
+        try emu.executeBundle(testing.allocator, &state, c.w);
+        try testing.expectEqual(@as(?u32, c.want), state.getY(0x1000));
+    }
+}
+
+test "x00 w1[10:7] = 7 is e<w4[8:5]> - R<w4[27:24]> (1847, kit 635)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    state.e[9] = 0x1090;
+    state.r[8] = 0x3008;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x00000400, 0xC0A003C8, 0x00000083, 0x00000001, 0x08000120, 0x01000008, 0x00003022 });
+    try testing.expectEqual(@as(u32, 0xE088), state.e[9]);
+    try testing.expectEqual(@as(u32, 0xFFE088), state.s[3]);
+}
