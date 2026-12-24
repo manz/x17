@@ -930,6 +930,10 @@ Offsets are from the sm1 block's MMIO base.
     for a read already waiting past the end, which takes the new bytes (§784).
   - The x16 pair 10a6a416 02504501 60002000 and 18952416 03304501 60002000 reads S1[23:20] + 1 bits,
     6 into s2 and 4 into s3, beside its e load (§1355, §1813).
+  - The channel takes descriptors ahead of the program's reads (§1864, 7G): with a list of 100 and 300 bytes, +0x100
+    already held the second right after the write, with +0x114 = 4; it still did after 50 bytes read, and was 0 after
+    250. So it buffers at least 150 bytes. +0x114 follows the list, not the bytes unread: 0 once the list is
+    taken. The buffer's size is open.
   - A read with too few bits left stops the program at that read: +0xA98 = 0x04C00206, +0xC10 =
     0x10000 | the read's q. Arming the next packet resumes it, with no feed answer (§784).
 - **Output:** a two-slot ring in Y, filled alternately per packet (§785):
@@ -1006,7 +1010,7 @@ Some limits belong to the silicon, and some are choices the host makes and could
 | Limit | Who sets it | Status |
 |---|---|---|
 | P, 32,768 syllables | the engine's: q0..0x3FFF are the SRAM's first 64 KB and q0x4000..0x7FFF its second, the same lane layout in each, so code past q0x3FFF shares the SRAM with X and Y (§1195). +0x988 keeps 15 bits. Fact 1184's runaway at q0x4000 was zeros there, not a missing window. Entries 0 and 1 of the table can move and restrict fetch (chapter 12). | measured |
-| X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table, and a table the host writes itself takes effect (fact 1185). | measured |
+| X and Y maps | the host: the descriptor table it writes at +0x938 (chapter 12). The mode number is the host's own label for a table, and a table the host writes itself takes effect (fact 1185). An engine reset keeps it (§1864). | measured |
 | The SRAM behind P, X and Y | the engine: one 128 KB SRAM at 0x22020000. P's q0..0x3FFF are its first 64 KB, and the stock modes put X in the next 32 KB (4 bytes a word) and Y in the last 32 KB (2 bytes a word), where P's q0x4000..0x7FFF also lie (§1195). A table reaching past a space's own 32 KB wraps onto the others mod 128 KB (fact 1186); where each line lands is the table's choice (fact 1188, chapter 12) | measured |
 | Output rate | the host: the engine writes samples into the Y ring; the host copies them to the I2S transmitter and sets the DAC clock for each track. No codec-table or parameter word carries a rate to the program. | measured: the host's rate chain takes 32, 44.1 and 48 kHz, and 48 kHz sound plays on silicon |
 | Ring layout | the program: slots, slot size and the entry words (chapter 11, Output) are the program's to declare; the rate does not change them | measured (§785, fact 788) |

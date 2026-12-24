@@ -49,9 +49,9 @@ int main(void) {
     CHECK(st.state == X17_WAITING && !st.irq && x17_read(d, 0xC10) == (0x10000 | st.q));
     CHECK(x17_read(d, 0xA98) == 0x04C00206);
     CHECK(sram[0x10000 / 4 + 0x100] == 0);
-    CHECK(x17_queue(d, "\x5A", 1) && x17_read(d, 0x114) == 4);
+    CHECK(x17_queue(d, "\x5A", 1) && x17_read(d, 0x114) == 0);
     st = run(d, 100);
-    CHECK(st.state == X17_IDLE && st.irq && st.reason == NULL && x17_read(d, 0x114) == 0);
+    CHECK(st.state == X17_IDLE && st.irq && st.reason == NULL);
     CHECK(sram[0x10000 / 4 + 0x100] == 0x1234);
     CHECK(x17_read(d, 0xA98) == 4);
     CHECK(x17_write(d, 0xC48, 4) && !run(d, 0).irq);

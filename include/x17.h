@@ -48,7 +48,7 @@ void x17_reset(x17_device *d);
 
 /* A 32-bit register by its offset from the block's base.  A register x17 doesn't model reads 0, and writing it returns
  * 0 and does nothing.  Modelled:
- *   +0x114 stream status     +0x400..+0x45C            +0x938 + 4i descriptor table, 18 words
+ *   +0x114 always 0          +0x400..+0x45C            +0x938 + 4i descriptor table, 18 words
  *   +0x984 pass-1 arm        +0x988 entry              +0x98C per-packet arm
  *   +0xA98 status            +0xC10 running and q      +0xC48 acknowledge
  * An arm starts the engine whatever the value; the program runs in x17_run.  A write can change the interrupt line:
@@ -56,8 +56,10 @@ void x17_reset(x17_device *d);
 uint32_t x17_read(const x17_device *d, uint32_t off);
 int x17_write(x17_device *d, uint32_t off, uint32_t value);
 
-/* One packet's bytes, copied.  The caller follows the descriptor chain at +0x100 through its own memory and passes the
- * bytes it names, before or after the arm.  Drops what the last packet left unread.  0 without memory. */
+/* Bytes for the input stream, copied.  The caller follows the descriptor chain at +0x100 through its own memory and
+ * passes the bytes it names, before the arm or after it; a chain of several may take several calls before the arm, one
+ * call after it.  x17 takes them all at once, so the chain is done when this returns: +0x114 reads 0.  An arm drops what
+ * the last packet left unread.  Returns 0 without memory. */
 int x17_queue(x17_device *d, const void *packet, size_t len);
 
 /* Run at most max_bundles more.  The engine keeps its place between calls, inside delay slots too.  out may be NULL. */
