@@ -178,7 +178,7 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         return true;
     }
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
-    const bit_1720: u32 = if (wordsEq(bundle, words1719[8])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[13])) 3 else 0;
+    const bit_1720: u32 = if (wordsEq(bundle, words1719[7])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[12])) 3 else 0;
     if (bit_1720 != 0) late.put(.bit_1720, .{ .to = bit_1720, .bit = streamBits(state, 1) orelse return true });
     if (wordsEq(bundle, &.{ 0xC0000416, 0x92404384, 0x6000201C })) late.put(.s2_1720, streamBits(state, 5) orelse return true);
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.

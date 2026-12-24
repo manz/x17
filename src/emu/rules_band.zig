@@ -58,16 +58,6 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.r[2] = (0 -% state.e[10]) & 0xFFFF;
         return true;
     }
-    // 1408 (mk187): 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5] (0x2A70), e4 <- e4 - 1 and
-    // p9 <- 1, with p all clear and the program's.  No ladder was run, so it is taken not to jump (the
-    // program falls into 00000003 00300120 ..).  Only that word.
-    if (wordsEq(bundle, &.{ 0x0C054E17, 0x18069200, 0x80540300 })) {
-        state.setA(6, state.readA(12));
-        state.e[3] = (bundle[0] >> 5) & 0xFFFF;
-        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
-        state.p[9] = @intFromBool(sx16(state.e[4]) > 0); // 1747
-        return true;
-    }
     return false;
 }
 
