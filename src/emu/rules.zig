@@ -93,7 +93,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0xFFFC01E0_0000E837,
         0x00400018_00042080,
         0x00BF5802_00000080,
-        0x80A00019_02045004,
         0x00000018_21040000,
         0x00008002_00000000,
         0x0C02FB4F_A00C0210,
@@ -103,7 +102,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x80000018_A1040001,
         0x000021C2_00000008,
         0x080001D7_130D0400,
-        0x00600019_30041003,
         0x00004002_00000000,
         0x4F0281D5_A1600301,
         0x409DD001_0002A502,
@@ -117,7 +115,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x20000017_224AA500,
         0x00000002_0000A0B8,
         0x00000162_0000A0B8,
-        0x9C000019_23040111,
         0x1C200016_00E55000,
         0xA0955417_68202506,
         0xB0000417_0C033B06,
@@ -214,7 +211,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0xD8002819_00004502,
         0x4000000E_03748700,
         0x4000000E_08748700,
-        0x00000FF9_00240000,
         0x9C45D175_20438C00,
         0x9DE5D575_21E39400,
         0x00040230_40177000,
@@ -231,12 +227,10 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x00001000_02C80000,
         0x08E10010_62460000,
         0x20E5D8AF_20E98024,
-        0x01E5D379_E8010008,
         0x9DE5D535_21E3AC00,
         0x9DE5D595_21E39C00,
         0x9DE5D5B5_21E38C00,
         0x9DE5D555_21E3A400,
-        0x00E5DB19_01442000,
         0x02C00058_00046562,
         0x06A00016_00040004,
         0x02E00016_02185560,
@@ -269,7 +263,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x40800010_61640001,
         0x80800010_61640000,
         0x50000016_8941A202,
-        0x00202019_00345003,
         0x30100019_A6213500,
         0x8001DFF6_00040003,
         0x98A80019_00004500,
@@ -279,11 +272,9 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x40000015_A36A2181,
         0xC0000015_A36A2403,
         0x850198F7_00002006,
-        0x00200019_00045000,
         0x9C000016_00000800,
         0x00000002_00002310,
         0x8040200F_A3708019,
-        0x00200019_12543003,
         0x9C01A038_02570103,
         0x0040000F_A1008000,
         0x000009C2_80000028,
@@ -314,7 +305,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x10000013_A809A131,
         0x00000016_82040000,
         0x1C400018_12373307,
-        0x80E00019_30043004,
         0x154118D9_1FC80003,
         0xB54418D7_A002A006,
         0x094218D7_4002A001,
@@ -339,7 +329,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x000001D7_2003005B,
         0x00000D40_001C0140,
         0x00004000_00340000,
-        0x00007FF9_00540005,
         0x000101C2_00000000,
         0x00021FD6_07000006,
         0x001801D6_00002160,
@@ -352,8 +341,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x005001D7_8002A060,
         0x00800036_36006000,
         0x0084FC42_00000008,
-        0x00C00019_66041006,
-        0x00C5D899_02142000,
         0x00E02FF8_48010004,
         0x00E268D6_02845006,
         0x0102F2D7_020C0000,
@@ -398,7 +385,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x1CA01016_00145590,
         0x1D201016_00145350,
         0x1D201016_00145590,
-        0x1E000019_500D0603,
         0x20001817_68000501,
         0x20001817_68000581,
         0x300000F6_17065380,
@@ -484,7 +470,7 @@ pub fn callWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 }
 
 pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    return try loadsBeside(gpa, state, bundle, late) or
+    return try loadsBeside(state, bundle, late) or
         try countsAndMoves(state, bundle) or
         try tailCounts(state, bundle) or
         try scaleWords(gpa, state, bundle) or
@@ -494,9 +480,9 @@ pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
 
 pub fn bandWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     return try quantLoops(gpa, state, bundle) or
-        try bandLimits(gpa, state, bundle) or
+        try bandLimits(state, bundle) or
         try bandWidth(gpa, state, bundle) or
-        try shiftWords(gpa, state, bundle) or
+        try shiftWords(state, bundle) or
         try repeatStores(gpa, state, bundle) or
         try bandStarts(state, bundle, late);
 }

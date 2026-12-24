@@ -73,15 +73,8 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     return false;
 }
 
-/// 1405, 1406 and 1433 to 1443: the band's limits.
-pub fn bandLimits(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1405 (mk184): 1e000019 500d0603 00cc0000 00030030 does A6 <- A6 + 1, nothing else moving, with p all
-    // clear and the program's.  Only that word.
-    if (wordsEq(bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) {
-        try state.putX(gpa, state.readA(6), state.s[5]); // 1742
-        state.setA(6, (state.readA(6) +% 1) & 0xFFFF);
-        return true;
-    }
+/// 1406 and 1433 to 1443: the band's limits.
+pub fn bandLimits(state: *State, bundle: []const u32) RunError!bool {
     // 1434 (mk222, mk223): x00 00000d40 001c0140 28010018 80800183 40000231 4f800018 00707062 writes e1 <- e8
     // - 1, e8 <- e1 + 1 (both old), A8 <- A12 and p4 <- (new e1 > 0), and on p4 alone (before its write)
     // jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots. s7 (0x10AA with the seeds, 0 with e zero) is
@@ -141,20 +134,6 @@ pub fn bandWidth(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.setA(12, state.r[11]);
         return true;
     }
-    // 1473 (mk294 - mk299, mk303): 00c5d899 02142000 25010016 09c63001 stores Y[e4] <- the old s6 (s6 7: 7;
-    // after 18c5daf7 c00e0000 .., R11), then writes e1 <- 0x2EC4, s6 <- the old e1 and p4 <- (A12 > R6) (A12
-    // 0, 1: 0; 2, 5, 0x2C0: 1 at R6 1; 1773, kit 603: A12 0x2C0 against R6 0x3006, 0x160 against 0x1166: 0;
-    // e1, e4, X / Y[A12] do not enter).  Either with bit 15 set is unmeasured (signed or not): refused.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x00C5D899, 0x02142000, 0x25010016, 0x09C63001 })) {
-        const a12 = state.readA(12);
-        if ((a12 | state.r[6]) & 0x8000 != 0) return RunError.UnknownForm;
-        try state.putY(gpa, state.e[4], state.s[6] & 0xFFFF);
-        state.s[6] = state.e[1];
-        state.e[1] = 0x2EC4;
-        state.p[4] = @intFromBool(a12 > state.r[6]);
-        return true;
-    }
     // 1472 (mk294 - mk296, mk300): 1c000015 26c383a0 stores Y[e1] <- s6 (e1 0x2EC4, s6 7: 7; the pass count
     // 005001c3 00480008 .. reloads) and writes p3 <- !p4 (p4 set: 0; p3, p4 clear: 1). Only that word.
     if (wordsEq(bundle, &.{ 0x1C000015, 0x26C383A0 })) {
@@ -166,7 +145,7 @@ pub fn bandWidth(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 }
 
 /// 1454 to 1475: the flags and the shifts of a line.
-pub fn shiftWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+pub fn shiftWords(state: *State, bundle: []const u32) RunError!bool {
     // 1474 (mk305 - mk307): 618000eb jumps + 7 (two delay bundles) when p8 is clear (p all clear and p8 alone
     // clear of the program's p: taken; p8 alone set: not) and writes nothing.  Which field names p8 is OPEN.
     // Only that word. 1475 (mk305, mk306, mk308): 6040d9eb, the same form with [31:21] 0x302, jumps + 0x6CF
@@ -191,15 +170,6 @@ pub fn shiftWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (wordsEq(bundle, &.{ 0x300000F6, 0x17065380, 0x6E002034 })) {
         state.s[7] = shiftRound(state.s[7], sx24(state.s[6]));
         state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[8]) - sx16(state.r[6]))))) & M24;
-        return true;
-    }
-    // 1460 (mk269, mk270): 00c00019 66041006 02d80000 06543000 reads no p and stores the incoming s6 at
-    // X[A12] (old A12: 00000122 00000108 .. after it read the old s6 0x55 back at 0x480), then writes s6 <-
-    // e3 + R6 (R6 sign-extended: 0x1F + -0x1C = 3) and A12 <- A8.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00C00019, 0x66041006, 0x02D80000, 0x06543000 })) {
-        try state.putX(gpa, state.readA(12), state.s[6] & M24);
-        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[3]) + sx16(state.r[6]))))) & M24;
-        state.setA(12, state.readA(8));
         return true;
     }
     // 1456 (mk258, the 00000122 00000108 .. fingerprint): 1c007ff6 10870606 4c000140 reads no p and writes s6
@@ -239,17 +209,6 @@ pub fn shiftWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
 
 /// 1422 to 1451: a band's repeated stores.
 pub fn repeatStores(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1424 (mk215, mk216): 00000019 00040000 ae010ee3 15201980 writes R3 <- R3 + 1 (R3 5 -> 6 under its
-    // marker) and p5 <- 1, no jump.  Only that word. 1447 (mk234, mk235): it also writes e14 <- e14 - 1 (0x55
-    // -> 0x54; 3 -> 2 in sequence). 1450 (mk249, mk250): and stores s3 at Y[e10] (alone: e10 0x2A73, s3 0x55;
-    // after 0x1770: 0x1F at 0x2A70), the band's line 0.
-    if (wordsEq(bundle, &.{ 0x00000019, 0x00040000, 0xAE010EE3, 0x15201980 })) {
-        try state.putY(gpa, state.e[10], state.s[3] & 0xFFFF);
-        state.r[3] = (state.r[3] +% 1) & 0xFFFF;
-        state.e[14] = (state.e[14] -% 1) & 0xFFFF;
-        state.p[5] = 1;
-        return true;
-    }
     // 1425 (mk215, mk216), 1436 (mk224): 1142a817 b20ce19c 40002c00 writes A5 <- A1 (seeds 0x210 and 0x300),
     // e12 <- e12 + 1 (0x123 -> 0x124, R 0) and p5 <- 1, no jump.  Only that word. 1448 (mk233, mk235): on p5
     // (00000019 00040000 .. sets it) e12 <- e12 + e14 + 1 (sequence: 0 + 2 + 1 = 3; e14 0x10E0: 0x10E1) and
@@ -789,10 +748,13 @@ test "a run of words: the 14012808 fall-through (1424 - 1428, mk215, mk216)" {
     state.e[3] = 0x2000;
     state.e[7] = 0x20;
     state.p[2] = 1;
+    state.e[14] = 0x55;
     try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0x00040000, 0xAE010EE3, 0x15201980 });
+    try testing.expectEqual(@as(u32, 0x54), state.e[14]);
     try testing.expectEqual(@as(u32, 6), state.r[3]);
     try testing.expectEqual(@as(u8, 1), state.p[5]);
     state.p[5] = 0;
+    state.e[14] = 0;
     try executeBundle(testing.allocator, &state, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
     try testing.expectEqual(@as(u32, 0x300), state.readA(5));
     try testing.expectEqual(@as(u8, 0), state.p[5]); // 1523: e14 0 -> 0xFFFF, not > 0

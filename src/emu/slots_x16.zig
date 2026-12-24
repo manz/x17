@@ -362,31 +362,6 @@ fn x18ScaleWords(state: *State, bundle: []const u32) RunError!bool {
 
 /// The x19 words measured whole, then the x19 form.
 pub fn runX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const head = bundle[0];
-    // 1136, 1137: 00000ff9 00240000 17010993 04000000 loads e2 <- 0x7F, steps e9 -= 1
-    // and writes p2 <- (new e9 > 0, signed 16), the loop counter 10000016 00000391 61fee001's jump reads.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 })) {
-        const e9n: u32 = (state.e[9] -% 1) & 0xFFFF;
-        state.e[2] = 0x7F;
-        state.e[9] = e9n;
-        state.p[2] = @intFromBool(sx16(e9n) > 0);
-        return;
-    }
-    // 1336 (mk101, mk101b, mk102, mk103): 9c034359 00080595 52000110 0000002c (x19 classes
-    // (0, 2, 0)) lets q + 4 .. q + 0x1B run once (a bundle starting there and running past
-    // completes; one starting at q + 0x1C does not), then the core stalls: in kits for good
-    // (stream fed or not, R8 / e8 / s8 0 or 3, an x02 at the end), while a longer program went on
-    // past it.  What releases it is OPEN; x17 runs on, as that program did.  1340 (mk105-mk109): the
-    // word itself writes s5 <- s5 + s9, p10 <- 1 and A<2 * S1[2:0] + h[31]> = A11 <- #h[20:5] =
-    // 0x1A1A (the next bundle's X:[A11] load then read that cell), s9 left alone; with it in
-    // front, a longer program's counted jump (1337) ran its full count.  Only that word.
-    if (wordsEq(bundle, &.{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C })) {
-        state.s[5] = (state.s[5] +% state.s[9]) & M24;
-        state.p[10] = 1;
-        state.setA(11, (head >> 5) & 0xFFFF);
-        return;
-    }
     // 1124 (1120): this word jumps to q - 0xE8A after two delay bundles in every clean frame;
     // what condition, if any, it tests is OPEN (1120's blocked runs had carried-over state).
     if (wordsEq(bundle, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 })) {

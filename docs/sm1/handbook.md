@@ -420,6 +420,24 @@ w5[8]. D is by w5[31:30] a Y read (0: fresh with w5[21], else the last), the mul
 The compare looks at the inputs of *three*: fns 22 to 27 are y >, >=, <=, <, !=, == 0 and 28 to 31 y <, >=, !=, == x;
 with i, fns 26 to 31 are x >=, <, >, <=, !=, == i; the others test three > 0. 0x00, 0x04 and 0x0C share it.
 
+**0x19's address units (§1863).** With w3[31:29] = 0. y = R<w3[14:11]>. *ten* is fn w1[27:24] of e<w3[28:25]> and y,
+AGU10 with w2[25] = 1 and 0x00's other table with 0, q = e<w2[7:4]>; *three* is fn w3[24:20] of A<w3[19:15]> and y.
+The word read is X:[A<w2[21:17]>] with w3[1] (loaded with w2[23:22] = 1), else Y:[e<w3[28:25]>] (loaded with
+w2[26] = 1, w2[16] = 0); without its load it is the last one read.
+
+| dest | value |
+|---|---|
+| e<w1[23:20]> | #h[20:5] with w2[24], else ten |
+| e<w2[11:8]> | e<w2[7:4]> - 1 with w2[25], else ten |
+| R<w3[10:7]> | three with w2[31], else ten |
+| A<{w1[3:0], h[31]}> | #h[20:5] with w3[2], else three |
+| s<h[24:21]> | w1[14:12]: 0, 7 zero, 1 (signed) or 2 ten, 3 the word << 8, 4 << 7, 5 as it is |
+| s<w1[11:8]> | the ALU slot, code h[30:25], m w1[17:15], of s<w1[7:4]> and s<w3[6:3]> |
+| s<w2[15:12]> | the Y word |
+| p<w2[30:27]> | 0x03's compare with w3[0], else count > 0 |
+| X:[A<w2[21:17]>] | s<w1[31:28]> with w2[23:22] = 3 |
+| Y:[e<w3[28:25]>] | s<w2[3:0]> with w2[26] = w2[16] = 1 |
+
 **0x04's address units (§1856).** The same two, with y = R<h[30:27]>, i = #h[26:11] and an 0x03 layout whose
 w5 sits four bits higher. *ten* is fn w1[10:7] of e<w3[30:27]>, y and i (8 is i, 10 y + i, 11 y - i), AGU10 with w5[24] = 1 and 0x00's
 other table with 0, q = e<w3[26:23]>; *three* is
@@ -448,8 +466,7 @@ A<h[30:26]> and R<h[16:13]>.
 | A<S[7:3]> | three + A<S[12:8]> |
 | R<S[16:13]> | three |
 
-**Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
-its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
+**Byte loads.** x16agu's s mux 3 loads Y[7:0] << 8 (§638); 0x19's shifts the whole word (§1863). x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
 10 zero-extends (§800), 11 shifts it left 8.
 
 **Immediates into A.** ldi2 and ytst heads also load their immediate into an A register (§634,

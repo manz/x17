@@ -1939,12 +1939,12 @@ test "psel also performs shape A's head write" {
 
 test "x19agu writes s<head[24:21]> through its w1[14:12] mux" {
     // fact 532: own-x19agx, X:[A3 = 0x310] = 0x567: mux 5 gives s5 = 0x567, mux 4
-    // 0xB380, w3[1] = 0 the stale yd (0xA050); mux 0 zero, mux 1 the AGU value (R5's, e6 + 1);
+    // 0x2B380 (its low 16 bits read), w3[1] = 0 the stale yd (0xA050); mux 0 zero, mux 1 the AGU value (R5's, e6 + 1);
     // mux 2 with w2[25] = 1 is AGU10 again (636).
     const gpa = testing.allocator;
     for ([_]struct { w1: u32, w3: u32, s5: ?u32, w2: u32 = 0x02460000 }{
         .{ .w1 = 0x02045004, .w3 = 0x0c232a82, .s5 = 0x567 },
-        .{ .w1 = 0x02044004, .w3 = 0x0c232a82, .s5 = 0xB380 },
+        .{ .w1 = 0x02044004, .w3 = 0x0c232a82, .s5 = 0x2B380 },
         .{ .w1 = 0x02045004, .w3 = 0x0c232a80, .s5 = 0xA050 },
         .{ .w1 = 0x02040004, .w3 = 0x0c232a82, .s5 = 0 },
         .{ .w1 = 0x02041004, .w3 = 0x0c232a82, .s5 = 0x101 },
@@ -6501,15 +6501,15 @@ test "x19agu s mux 2 runs AGU10Q with q = e<w2[7:4]> (fact 636)" {
     try testing.expectEqual(@as(u32, 0x3103), a.s[9]);
 }
 
-test "x19agu s mux 3 loads Y[7:0] << 8 under w2[26] (fact 637)" {
+test "x19 s mux 3 is the read word << 8: Y with w2[26], else the last one (facts 637, 1863)" {
     const gpa = testing.allocator;
     // own-x19m3 01200019 00043000 04000000 0a000000: s9 <- Y:[e5 = 0x710][7:0] << 8.
     for ([_]struct { y: u32, w2: u32 = 0x04000000, w3: u32 = 0x0a000000, want: ?u32 }{
-        .{ .y = 0x12AB, .want = 0xAB00 },
-        .{ .y = 0x3471, .want = 0x7100 },
-        .{ .y = 0x12AB, .w2 = 0x00000000, .want = null }, // w2[26] = 0
-        .{ .y = 0x12AB, .w2 = 0x04010000, .want = null }, // w2[16] = 1
-        .{ .y = 0x12AB, .w3 = 0x0a000002, .want = null }, // w3[1] = 1
+        .{ .y = 0x12AB, .want = 0x12AB00 },
+        .{ .y = 0x3471, .want = 0x347100 },
+        .{ .y = 0x12AB, .w2 = 0x00000000, .want = 0 }, // w2[26] = 0
+        .{ .y = 0x12AB, .w2 = 0x04010000, .want = 0 }, // w2[16] = 1, a store
+        .{ .y = 0x12AB, .w3 = 0x0a000002, .want = 0 }, // w3[1] = 1, the last X word
     }) |c| {
         var st = emu.State{};
         defer st.deinit(gpa);
@@ -12986,6 +12986,7 @@ test "1336's word adds s9 into s5, sets p10 and A11 <- 0x1A1A (1340, mk105-mk109
     st.s[5] = 0x263DD;
     st.s[9] = 0x6015;
     st.setA(11, 0x19F0);
+    st.e[1] = 0x80; // the kits' count: p10 is e1 - 1 > 0 (1863)
     try emu.executeBundle(testing.allocator, &st, &.{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C });
     try testing.expectEqual(@as(u32, 0x2C3F2), st.s[5]);
     try testing.expectEqual(@as(u32, 0x6015), st.s[9]);

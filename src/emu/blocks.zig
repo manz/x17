@@ -372,13 +372,13 @@ pub const words1730 = [_][]const u32{
     &.{ 0x00008002, 0x00000000, 0x00060A00, 0x00000000, 0x00062830, 0xC00C4200 }, // 11
     &.{ 0x00041110, 0x40173000 }, // 12
     &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 }, // 13
-    &.{ 0x00600019, 0x30041003, 0x02C60000, 0x1B600800 }, // 14
+    &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 14
     &.{ 0x00BF5802, 0x00000080, 0x00060600, 0x30200000, 0x00121808, 0xC50C1A00 }, // 15
     &.{ 0x040238AF, 0xA00C0048 }, // 16
     &.{ 0xCC82A9D5, 0xA1600180 }, // 17
     &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 18
     &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 19
-    &.{ 0x9C000019, 0x23040111, 0x02C60000, 0x00515D98 }, // 20
+    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 20
     &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 21
     &.{ 0x0C02FB4F, 0xA00C0210 }, // 22
     &.{ 0x9C00100E, 0x30060301 }, // 23
@@ -400,11 +400,8 @@ pub const words1730 = [_][]const u32{
     &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 39
     &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 40
     &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 41
-    &.{ 0x80A00019, 0x02045004, 0x02460000, 0x0C232A82 }, // 42
+    &.{ 0x98421813, 0x2BE0AF02 }, // 42
     &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 43
-    &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 44
-    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 45
-    &.{ 0x98421813, 0x2BE0AF02 }, // 46
 };
 
 pub const Pre1730 = struct {
@@ -465,12 +462,6 @@ pub const Pre1730 = struct {
                 state.e[7] = pre.r[1] & 0xFFFF;
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
-            20 => {
-                // 1741: the coefficient's exponent plus its band's.  In the kits' seeds that sum is
-                // also 2 * s2.
-                state.s[1] = (pre.s1 +% pre.s3) & M24;
-                state.setA(3, pre.a[2]);
-            },
             28 => {
                 state.s[1] = pre.x[3];
                 state.e[14] = pre.s1 & 0xFFFF;
@@ -487,14 +478,13 @@ pub const Pre1730 = struct {
                 state.e[13] = pre.s3 & 0xFFFF;
                 state.r[11] = (pre.r[11] +% 1) & 0xFFFF;
             },
-            14 => state.setA(6, pre.r[1] & 0xFFFF),
             9 => state.p[12] = 0, // in every row of kit 592; what it tests is not known
             // Kit 588.
             40 => {
                 state.r[3] = pre.r[4];
                 state.setA(7, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
-            44 => {
+            14 => {
                 state.setA(4, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
                 state.setA(11, (pre.r[1] +% pre.a[5]) & 0xFFFF);
             },
@@ -516,7 +506,6 @@ pub const Pre1730 = struct {
                 state.r[5] = pre.r[5];
                 state.setA(3, (pre.a[3] -% pre.r[5] +% pre.a[6]) & 0xFFFF);
             },
-            42 => state.setA(9, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             15 => {
                 state.s[1] = pre.y6 << 8;
                 state.s[3] = pre.x9;
@@ -539,7 +528,7 @@ pub const Pre1730 = struct {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
-            45 => {
+            20 => {
                 state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF;
                 if (state.p[4] != 0) state.pending_jmp_offset = -0x48; // kit 596
             },
@@ -551,7 +540,7 @@ pub const Pre1730 = struct {
             },
             21 => state.e[6] = pre.y5,
             // Kit 593.
-            46 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            42 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
             27 => {
                 state.setA(2, pre.a[5]);

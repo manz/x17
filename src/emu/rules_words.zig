@@ -134,33 +134,18 @@ pub fn jumpsOnFlags(state: *State, bundle: []const u32) RunError!bool {
 }
 
 /// 1485 and 1567 to 1572: loads and counts beside the generic decode, and 1500's load.
-pub fn loadsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
+pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     // 1567 (kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2] (0x520 from
     // Y:[0x200] with 402's presets, R 0 / 0x100), after the generic handler. Only that word.
     if (wordsEq(bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 })) late.put(.w10000019_y, (state.getY(state.e[2]) orelse 0) & 0xFFFF);
     // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
     // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) late.put(.w00000017_y, (state.getY(state.e[5]) orelse 0) & 0xFFFF);
-    // 1572 (kit 417): a run of words words, each measured alone on two seed sets and with 402's presets, p
-    // all 0 and all 1.  Their jumps (00200016 04005000 .., 00200016 03005000 .. at p all 1) are OPEN. x19
-    // 00007ff9 00540005 05010001 0c560000: e5 <- #h[20:5] (0x3FF), A10 <- A12. 1769 (ck149): and
-    // Y:[e<w3[28:25]>] <- s1 (8014206b found 0x12, the first channel's exponent, at Y:0x13C9 = e6; the source
-    // is INFERRED: s1 alone held it).
-    if (wordsEq(bundle, &.{ 0x00007FF9, 0x00540005, 0x05010001, 0x0C560000 })) {
-        const a12 = state.readA(12);
-        try state.putY(gpa, state.e[(bundle[3] >> 25) & 0xF], state.s[1] & 0xFFFF);
-        state.e[5] = (bundle[0] >> 5) & 0xFFFF;
-        state.setA(10, a12);
-        return true;
-    }
     // 80000015 a96aa882, 050098f5 a80aa800 and 050098f5 a60aa800: e<S[16:13]> (e5) <- e - 1 and p<S[28:25]>
     // (p4, p4, p3) <- (new e > 0, signed 16; only positive counts measured), after the generic handler (0xC2E
     // / 050098f5 a60aa800's s1 <- 0 is generic); 80000015 a96aa882 also loads s1 <- X:[A10] (0x7A0 from 402's X:[0xA00]).
     if (wordsEq(bundle, &.{ 0x80000015, 0xA96AA882 })) late.put(.x15_step, (state.getX(state.readA(10)) orelse 0) & M24);
     if (wordsEq(bundle, &.{ 0x050098F5, 0xA80AA800 }) or wordsEq(bundle, &.{ 0x050098F5, 0xA60AA800 })) late.put(.x15_step, null);
-    // x19 00000019 20040004 1ed10521 0a040000: A8 <- A8 + 1 (0x281 / 0x141 / 0x801), where the generic
-    // handler wrote 0.
-    if (wordsEq(bundle, &.{ 0x00000019, 0x20040004, 0x1ED10521, 0x0A040000 })) late.put(.w00000019_a8, state.readA(8));
     // 12227916 00545500 e61a2830 also writes e5 <- #h[20:5] (0x13C8), after the generic handler (its s1 <-
     // X:[A8] and s5 <- s3 + 3 x17 already has).
     if (wordsEq(bundle, &.{ 0x12227916, 0x00545500, 0xE61A2830 })) late.add(.w12227916);

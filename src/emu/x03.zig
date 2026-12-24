@@ -125,11 +125,11 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 }
 
 /// s writes of one bundle: two on one register leave their OR (kit 648).
-const SPut = struct {
+pub const SPut = struct {
     state: *State,
     done: u16 = 0,
 
-    fn word(self: *SPut, dest: u32, value: u32) void {
+    pub fn word(self: *SPut, dest: u32, value: u32) void {
         if (dest == 0) return;
         const bit = @as(u16, 1) << @intCast(dest);
         self.state.s[dest] = if (self.done & bit != 0) self.state.s[dest] | value else value;
