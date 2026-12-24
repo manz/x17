@@ -34,6 +34,8 @@ pub const runLinear = run.runLinear;
 pub const UnknownHook = run.UnknownHook;
 pub const Arm = run.Arm;
 pub const arm = run.arm;
+pub const armEntry = run.armEntry;
+pub const Run = run.Run;
 pub const runFrom = run.runFrom;
 pub const bundleLen = run.bundleLen;
 

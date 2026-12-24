@@ -54,6 +54,7 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
       asm.zig, image.zig    assembler and image writer
       emu.zig, emu/         emulator
       host.zig              host model
+      device.zig, capi.zig  the engine behind its registers, and its C interface (include/x17.h)
       play.zig              x17 play
     docs/sm1/
       handbook.md           programmer's handbook
@@ -103,6 +104,9 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
   `play --stop-at Q` dump. Q should start a bundle.
 - `x17 disasm`: decodes syllables back to source.
 - `x17 fmt`: canonical layout for .sm sources; `--check` in CI.
+- `include/x17.h`: x17 as a device for a machine emulator: registers, the caller's own SRAM, packets, the
+  interrupt line and runs in slices. `zig build lib -Doptimize=ReleaseFast` puts `libx17.a` and the header in
+  `zig-out`.
 - `src/host.zig`: the host around a codec program, one packet per run:
   parameter block, packet staging, the output ring drain and its owned-buffer
   rule.  Interface facts are measured; packet reads and
