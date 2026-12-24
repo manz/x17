@@ -30,11 +30,15 @@ const streamBits = stream_zig.streamBits;
 /// ystm, low5 0x10 with a class-010 second (fact 109, 110): Y:[e<head[8:5]>]
 /// <- s<S[15:12]> when S[17:16] = 11; v = head[26] = 1: AGU10[head[20:17]](x =
 /// e<head[8:5]>, y = R<head[16:13]>, i = {S[11:0], head[31:28]}), else yd;
-/// e<head[12:9]> and R<S[28:25]> <- v.  S[18] = 0 wedges.
+/// e<head[12:9]> and R<S[28:25]> <- v.  S[18] = 0 arms the halt deadline (kits 650, 651).
 pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
-    if ((sw >> 18) & 1 == 0) return RunError.UnknownForm;
+    // 1872: four stores, about 20 bundles, still run after it; what it writes is INFERRED to be the same.
+    if ((sw >> 18) & 1 == 0) {
+        if ((sw >> 19) & 1 == 0) return RunError.UnknownForm;
+        state.arm_now = true;
+    }
     const x: u32 = state.e[(h >> 5) & 0xF];
     const y: u32 = state.r[(h >> 13) & 0xF];
     // h[26] = 0 (514): s[17:16] = 10 reads Y:[e<h[8:5]>] fresh (and latches it); s[17] = 0

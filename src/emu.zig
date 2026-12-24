@@ -79,6 +79,7 @@ test {
     _ = @import("emu/stream.zig");
     _ = @import("emu/transform.zig");
     _ = @import("emu/x00.zig");
+    _ = @import("emu/x01.zig");
     _ = @import("emu/x02.zig");
     _ = @import("emu/x03.zig");
     _ = @import("emu/x04.zig");
