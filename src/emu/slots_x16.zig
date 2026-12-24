@@ -259,17 +259,10 @@ pub fn runX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 
 /// The x18 bundles, by the last word's class.
 pub fn runX18(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    if (try x18LoopWords(state, bundle)) return;
     if (bundle.len < 4) return byForm(gpa, state, bundle);
     if (try x18ScaleWords(state, bundle)) return;
     return switch (bundle[3] >> 29) {
-        0b000 => {
-            // 485, 487: with w2[17], w2[18] and w3[7] all clear a class-000 bundle may stop two
-            // slots later or run on (own-x18e2nd-w17 of 180 runs, the template wedges with w3[8]
-            // set or clear); no field decides yet.
-            if (bundle[2] & 0x60000 == 0 and bundle[3] & 0x80 == 0) return RunError.UnknownForm;
-            return execX18C0(gpa, state, bundle);
-        },
+        0b000 => execX18C0(gpa, state, bundle),
         0b001 => execX18C1(gpa, state, bundle),
         0b010 => execX18C2(gpa, state, bundle),
         0b011 => if (bundle[3] & 0x101 == 0x100) execX18Br(gpa, state, bundle) else execX18C3(gpa, state, bundle),
@@ -321,48 +314,8 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (a110 != 0) state.setA(a110, (bundle[0] >> 5) & 0xFFFF);
 }
 
-/// Loop counts measured whole; true when the bundle was one.
-fn x18LoopWords(state: *State, bundle: []const u32) RunError!bool {
-    // 1132, 1133: the x18 words 00000018 c9800020 (004180ee / 002180ee / 000180ee) 0c000101
-    // step e6 += 1 and e11 -= 1 and set p2, from p clear and on both seed sets.  Every result
-    // was positive, so p2 may be a test on one: other signs are refused.  Only those words.
-    if (bundle.len == 4 and bundle[0] == 0x00000018 and bundle[1] == 0xC9800020 and bundle[3] == 0x0C000101 and
-        (bundle[2] == 0x004180EE or bundle[2] == 0x002180EE or bundle[2] == 0x000180EE))
-    {
-        const e6n: u32 = (state.e[6] +% 1) & 0xFFFF;
-        const e11n: u32 = (state.e[11] -% 1) & 0xFFFF;
-        // 1383 (mk158): the 000180ee word measured e11 down through 0 to negative; its p2 is set
-        // by rules_beside's x18_rep.
-        const c_word = bundle[2] == 0x000180EE;
-        if (sx16(e6n) <= 0 or (!c_word and sx16(e11n) <= 0)) return RunError.UnknownForm;
-        state.e[6] = e6n;
-        state.e[11] = e11n;
-        state.p[2] = 1;
-        return true;
-    }
-    // 1113: 00200018 40030030 00028055 00000000 counts e5 down, sets p3 <- (new e5 > 0,
-    // signed 16) and s1 <- 0, the 1110 counter writing p3.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00200018, 0x40030030, 0x00028055, 0x00000000 })) {
-        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
-        state.p[3] = @intFromBool(sx16(state.e[5]) > 0);
-        state.s[1] = 0;
-        return true;
-    }
-    return false;
-}
-
 /// The scaled pass's and the transform's words, each whole; true when the bundle was one.
 fn x18ScaleWords(state: *State, bundle: []const u32) RunError!bool {
-    // 1066: 80a00018 01430001 00028000 0c528000, any p: s5 <- 0, e5 <- e6, A3 <- A5.
-    // Only that word.
-    if (wordsEq(bundle[0..4], &.{ 0x80A00018, 0x01430001, 0x00028000, 0x0C528000 })) {
-        const e6: u32 = state.e[6];
-        const a5: u32 = state.readA(5);
-        state.s[5] = 0;
-        state.e[5] = e6;
-        state.setA(3, a5);
-        return true;
-    }
     // 1802 (kit 601): 08200018 80005790 .., 1075's of the scaled pass: s9 <- s12:s11 + 2 * s1 * s4, s7 <-
     // (s7 + s9) / 4.
     if (wordsEq(bundle, &.{ 0x08200018, 0x80005790, 0x00501229, 0xC4742C39 })) {
@@ -390,14 +343,6 @@ fn x18ScaleWords(state: *State, bundle: []const u32) RunError!bool {
         state.s[8] = shift1757(state.s[4], state.s[3]);
         return true;
     }
-    // 1688 (kit 560): 00600038 80030040 00028048 00000000: s3 <- #1 (head), e2 <- e2 - 1, p4 <- (new e2 >
-    // 0, signed 16).  Only that word.
-    if (wordsEq(bundle, &.{ 0x00600038, 0x80030040, 0x00028048, 0x00000000 })) {
-        state.s[3] = 1;
-        state.e[2] = (state.e[2] -% 1) & 0xFFFF;
-        state.p[4] = @intFromBool(sx16(state.e[2]) > 0);
-        return true;
-    }
     // 1054: 8e000018 42250831 28110635 ec0781d2, any p: s2 <- s4:s5 + 2 * s2 * s8 (1759), s8 <- s1 >> s3 (1757),
     // e2 <- e6 + 1, e6 <- e3 - 1, A3 <- A15 + 1, operands read first.  Only that word.
     if (wordsEq(bundle[0..4], &.{ 0x8E000018, 0x42250831, 0x28110635, 0xEC0781D2 })) {
@@ -410,16 +355,6 @@ fn x18ScaleWords(state: *State, bundle: []const u32) RunError!bool {
         state.e[2] = e2;
         state.e[6] = e6;
         state.setA(3, a3);
-        return true;
-    }
-    // 1040: 80800018 80028024 0000a97b 00048100 loads s4 <- X:[A9 + e14] (old
-    // values), A9 <- A9 + e14 + 1, e14 <- 0xFFFF and p2 <- 0; no p gate.  Only that word.
-    if (wordsEq(bundle[0..4], &.{ 0x80800018, 0x80028024, 0x0000A97B, 0x00048100 })) {
-        const addr: u32 = (state.readA(9) +% state.e[14]) & 0xFFFF;
-        state.s[4] = (state.readX(addr) orelse 0) & M24;
-        state.setA(9, (addr +% 1) & 0xFFFF);
-        state.e[14] = 0xFFFF;
-        state.p[2] = 0;
         return true;
     }
     return false;
@@ -504,20 +439,6 @@ test "x16 with S1 01005000 loads s1 from X:[A3] under p1 clear (fact 1039)" {
     state.p[1] = 1;
     try executeBundle(testing.allocator, &state, &w);
     try testing.expectEqual(@as(?i32, -13), state.pending_jmp_offset); // 1767
-}
-
-test "x18 80800018 loads s4 from X:[A9 + e14] and steps A9 past it (fact 1040)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.a[9] = 0x290;
-    state.e[14] = 0x10E0;
-    state.p[2] = 1;
-    try state.putX(testing.allocator, 0x1370, 0x4444);
-    try executeBundle(testing.allocator, &state, &.{ 0x80800018, 0x80028024, 0x0000A97B, 0x00048100 });
-    try testing.expectEqual(@as(u32, 0x4444), state.s[4]);
-    try testing.expectEqual(@as(u32, 0x1371), state.a[9]);
-    try testing.expectEqual(@as(u32, 0xFFFF), state.e[14]);
-    try testing.expectEqual(@as(u8, 0), state.p[2]);
 }
 
 test "x16 44029536 loads A4 with its immediate (fact 1041)" {

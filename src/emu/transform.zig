@@ -700,16 +700,6 @@ fn copyLoop1616(state: *State, bundle: []const u32) bool {
         state.e[8] = @intCast((s5 >> 8) & 0xFFFF);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x00E00018, 0x08428066, 0x0002A451, 0x02060000 })) {
-        // 1643 (kit 501): 1373 s7 <- X:[A4], e1 += 1, e4 -= 1, A12 += 1; 1676 (kit 548): p6 <- (new e4 > 0),
-        // signed 16-bit as 00200019 12543003 ..'s (kit 501's frames had it true).
-        state.s[7] = (state.getX(state.readA(4)) orelse 0) & M24;
-        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
-        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
-        incA1613(state, 12);
-        state.p[6] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[4])))) > 0);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
         // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
         state.s[6] = 2;

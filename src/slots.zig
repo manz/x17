@@ -164,7 +164,7 @@ fn ctlHash(st: *const emu.State) u64 {
     std.hash.autoHash(&h, .{
         st.pending_jmp_offset, st.jump_delay,  st.jump_target,    st.call_pending,   st.link,
         st.x00_double,         st.halted,      st.stop_pending,   st.wedge_pending,  st.end_pending,
-        st.stop_now,           st.silent_stop, st.next_arm_parks, st.x18_t,          st.stream_bit,
+        st.stop_now,           st.silent_stop, st.next_arm_parks, st.loop_mode,      st.stream_bit,
         st.stream_starved,     st.stream_on,   st.x16_xi,         st.stream_skipped,
     });
     return h.final();

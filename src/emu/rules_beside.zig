@@ -101,19 +101,6 @@ pub fn immediates(state: *State, bundle: []const u32, late: *Late(true)) RunErro
     // that keeps s9 saw 1 -> 0 here).
     if (wordsEq(bundle, &.{ 0xC40289D6, 0x13004000, 0x8000000C })) late.add(.wc40289d6);
     if (wordsEq(bundle, &.{ 0x20001817, 0x68000501, 0x00140066 }) or wordsEq(bundle, &.{ 0x40041817, 0x68000581, 0x00140066 })) late.add(.e9_count);
-    // 1320 (mk86, provisional): the x18 00000018 c9800020 000180ee 0c000101 (e6 += 1, e11 -= 1)
-    // repeats when directly after k >= 1 bundles that counted e11 down (the agu10r 00400010
-    // a0076560, the 004180ee / 002180ee x18s): N = e11 on entry + k passes in all, so e11 ends at -k (k = 1, 2,
-    // 3 and e11 0x10 / 0x7B..0x7D measured).  After anything else it runs once.  The mechanism
-    // is OPEN.  Only that word.
-    // 1383 (mk158): that word leaves p2 <- (e11 > 0, signed) from the e11 its last pass wrote
-    // (0xFFFF, 0xFFFD, 0xFFFE gave 0; 2 gave 1), from p all set and all clear.  It is added before
-    // the repeat, so it runs after it.  With p all set it also ran one pass more than 1320
-    // gives (4 from e11 3 alone, 4 after A + B from e11 1); which p arms that is OPEN.
-    if (wordsEq(bundle, &.{ 0x00000018, 0xC9800020, 0x000180EE, 0x0C000101 })) {
-        late.add(.x18_rep);
-        late.put(.x18_rep_b, sx16(state.e[11]) + state.e11_dec_run);
-    }
     return false;
 }
 
@@ -132,13 +119,6 @@ pub fn savedFlags(state: *State, bundle: []const u32, late: *Late(true)) void {
     // from the packet dumps: Y:0x2EAB, 0x2EAA, 0x2EAD, 0x2EAC, 0x2EA9 are !p2, !p4, !p1, !p3, !p5 and
     // Y:0x2E8B !p1 (0 for packets 0 to 2, 1 1 1 1 0 and 1 from packet 3 on).  Only those words.
     if (savesFlag(bundle)) late.put(.not_p, @intFromBool(state.p[(bundle[1] >> 11) & 0xF] == 0));
-    // 1323: 1c629618 08010a42 c0030082 06000001 writes p4 <- 1 from all-zero and
-    // seeded registers, p all 0 and all 1, p1..p3 untouched; x17's slots changed nothing.  It
-    // may be a compare true in every measured frame: OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x1C629618, 0x08010A42, 0xC0030082, 0x06000001 })) late.add(.x18_p4);
-    // mk67: 00000018 48800010 000380c4 04000001 (e1 -= 1, e2 += 1) also writes p1 <- (new e1 > 0,
-    // signed 16): set from e1 = 2, clear from 1 and 0.  Its other slots run as x17 has them.
-    if (wordsEq(bundle, &.{ 0x00000018, 0x48800010, 0x000380C4, 0x04000001 })) late.add(.x18_cnt);
 }
 
 /// R<h[30:27]> + #h[26:11] (1582, 1353).
@@ -463,6 +443,7 @@ test "the x18 c9800020 trio, 300001d6 and e848e1ac on both seed sets (facts 1132
             st.r[k] = if (rs) (0x500 + 0x23 * kk) else (0x3000 + kk);
         }
         var a = st;
+        defer a.deinit(testing.allocator);
         try executeBundle(testing.allocator, &a, &.{ 0x00000018, 0xC9800020, 0x002180EE, 0x0C000101 });
         try testing.expectEqual(st.e[6] + 1, a.e[6]);
         try testing.expectEqual(st.e[11] - 1, a.e[11]);
