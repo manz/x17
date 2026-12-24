@@ -265,6 +265,8 @@ exceptions are listed below.
   X + P (5), P - X (6) or X - P (7); 0 gives 0. P is the product >> 23, rounded half up with w1[15]; w1[17] = 1 shifts 24
   instead and never rounds. X is s<w2[13:10]> with w1[14] = 1, else xd << 8 whatever that field holds. 72 rows match;
   modes 5 to 7 on s<w2[13:10]> past 16 bits are inferred.
+- **0x02's full product (§1891):** w1[17:15] = 000 is 2ab, signed, 48 bits, saturated, its high half in s<w2[12:9]> and its
+  low half in s<w4[10:7]>, neither rounded.
 - **0x02's load slot, mode w4[13:11] = 3 (§1881)** gives the fresh Y word << 8: a 16-bit fraction as a 24-bit one.
   Measured with w5[31:30] = 11.
 - **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
@@ -369,8 +371,11 @@ fn 8 is x+r with the wrap and fn 2 is x+r without it. The same rule holds in the
 (x02.vc, §962, §964) and on x16alu's R slot (§964). On x02, fn 16..31 (§1219) are
 x for 16, 17 and 21, r + 1 for 18, r - 1 for 19, -r for 20, r for 22..27 and x - r for 28..31,
 none wrapping: the same table agu_xr has elsewhere. The assembler refuses a `#k` on an x02 form
-whose fn never wraps. No bit-reversed mode exists among x02's 32 functions (§1219), whatever
-the OptimoDE family offers elsewhere.
+whose fn never wraps.
+
+**Bit-reversed addressing (§1758, §1892).** With fn 12 or 17, x02's second A write, A<w3[14:10]>, is A<w3[9:5]> plus the
+sum with its low n bits reversed, n = R<w3[18:15]>. The first write keeps the plain sum, so one bundle steps a counter and
+forms the reversed address from it. Fns 13 to 15 are inferred to do the same. n seems to be the register's low 4 bits: 0x40 reversed nothing (§963).
 
 **x10 class-101 AGU10 (§1559).** y is R<h[28:25]>. Fn 6 with S[20] = 0 is a post-modify:
 e<S[28:25]> += y and R<S[24:21]> <- #h[20:5], one bundle stepping a pointer and reloading its
@@ -643,12 +648,14 @@ its count (§1853).
 | Counting form | Count | p |
 |---|---|---|
 | 0x00, 0x01, 0x03, 0x04, 0x19 | the second e slot (chapter 8) | the p slot's count row |
+| 0x02 | e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1, in every row of w4[15:14] | p<w2[16:13]>, with w4[15:14] = 01 (§1889) |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
 | 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[20:19] = 01 | p<S[28:25]> (§1883) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28:27] = 11 (§1877) |
 | 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854) |
+| 0x18 class 100 | e<w2[11:8]> <- e<w2[7:4]> - 1, with w2[20] = 1 | p<w2[30:27]> (§1888) |
 
 - **Back-jump on 0x17.** The class-011 row of the jump table, beside the bundle's other slots, runs on under p1 with no
   stop (§968, §1283).
@@ -673,10 +680,9 @@ its count (§1853).
   (§632, §633).
 - **R zero test:** 0x0F with a class-001 second also sets p<w1[28:25]> when that index is
   nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
-- **x02 mode-1 predicate (§930, §936, §1564).** With A-slot fn w2[26:22] = 26,
-  p<w2[16:13]> <- (R<w5[25:22]> != 0); with fn 27 the inverse, (R == 0). Fn 0 writes 1, or,
-  with w5[18] = 1, whether the last X read returned 0 (§1544), or, under §1566's multiply, the
-  product test. Other fns are open.
+- **0x02's p (§1889):** w4[15:14] picks what p<w2[16:13]> takes: 00, the last X read was 0 (§1544); 01, the count is above
+  0 (the table above); 10, the fresh Y word is even, and 0 without w5[12]; 11, the A slot's compare (§930, §1564): its fn 26
+  is R<w5[25:22]> != 0, fn 27 the inverse.
 - **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
   index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
   The 1 is not a constant: in one x19 word with a bit read, the same field writes
@@ -701,6 +707,11 @@ its count (§1853).
   to s<S[10:7]> instead.
 - **0x10's pair and its s (§1885):** S[24:22] picks what s<h[24:21]> takes: 5 is X:[A<{S[2:0], h[31:30]}>], read before
   A<h[29:25]> takes the immediate; 1 is the immediate.
+- **0x02 writes one word to three places (§1890).** w5[31:30] picks it: 00 the Y side, 01 the product's low half, 10 the
+  third slot, 11 #head[26:11]. R<w3[22:19]> takes it with w5[27:26] = 00, e<w1[6:3]> with w5[17], A<w2[21:17]> with w5[18].
+- **0x02 jumps too (§1893):** w2[27] = 1 is a jump to q + the signed w1[28:18]. Do not set it by accident: with offset 0
+  the bundle runs forever. Its p is open.
+- **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
 - **0x16's X loads are 24 bits wide (§1884)**, S1 mux 5, S2 classes 000 and 111.
 - **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
@@ -1366,7 +1377,7 @@ guessing.
 - How pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
-- Modulo or bit-reversed modes outside agu_xr's wrap-once (none among x02's fns, §1219).
+- Modulo modes outside agu_xr's wrap-once, and bit reversal outside x02's second A write (§1892).
 - An x + r step whose 16-bit sum carries out of bit 15, such as A = 0x1B8B plus R = 0xFFFB:
   §962 measured only a sum that does not carry. x17 drops the carry.
 - x16alu post-op cells outside the six measured (op, S1[15]) rows.

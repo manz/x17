@@ -11,7 +11,6 @@ const Pre1722 = blocks_zig.Pre1722;
 const Pre1730 = blocks_zig.Pre1730;
 const routine444 = blocks_zig.routine444;
 const sectionRead = blocks_zig.sectionRead;
-const words1719 = blocks_zig.words1719;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -95,14 +94,11 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     if (wordsEq(bundle, &.{ 0x000001D6, 0x90904000, 0x600021AC })) late.add(.w000001d6);
     // 1689 (kit 560): 1c0278f4 42000934 also writes A8 <- #head[20:5] = 0x13C7.
     if (wordsEq(bundle, &.{ 0x1C0278F4, 0x42000934 })) late.add(.w1c0278f4);
-    // 1691 (kit 560): 00000002 00000048 00006000 04900000 00007019 c0020800 also writes e2 <- e9 - 1, p3 <-
-    // (that > 0, signed 16) and e9 <- 0, and its s3 is 0 (x17's X word read 0xE00000 there).  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00000048, 0x00006000, 0x04900000, 0x00007019, 0xC0020800 })) late.put(.e9_1691, (state.e[9] -% 1) & 0xFFFF);
     return false;
 }
 
 /// 1700 to 1710: the group loop's section data.
-pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
+pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     // 1710 (kit 572): the group loop's section data.  d0869416 02304507 .. reads s2 <- 4 stream bits (the
     // codebook), 000a2451 34c41b00 s4 <- s4 bits (the length; 5 measured) and c4000018 00000242 .. s2 <- s4
     // bits (the length after an escape; by analogy).  A width over 16, as the kits' frames have, read 0
@@ -132,11 +128,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         state.r[10] = v;
         return true;
     }
-    // 1705 (kits 565, 567): 00000002 00000110 .. also writes e2 <- e2 + 1 and A5 <- A5 + A7 - R6.
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x00C00000, 0x106814A7, 0x00000810, 0x05800800 })) late.put(.w0000000200000110, .{
-        .e2 = (state.e[2] +% 1) & 0xFFFF,
-        .a5 = (state.readA(5) +% state.readA(7) -% state.r[6]) & 0xFFFF,
-    });
     // 1706 (kit 565): 05830017 120b00c0 .. writes e11 and R7 <- e6 + 1, A6 <- R13.
     if (wordsEq(bundle, &.{ 0x05830017, 0x120B00C0, 0x400000FA })) {
         const v = (state.e[6] +% 1) & 0xFFFF;
@@ -178,7 +169,7 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         return true;
     }
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
-    const bit_1720: u32 = if (wordsEq(bundle, words1719[7])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[12])) 3 else 0;
+    const bit_1720: u32 = if (wordsEq(bundle, &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 })) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, &.{ 0xA897D417, 0x08002D03, 0x60002002 })) 3 else 0;
     if (bit_1720 != 0) late.put(.bit_1720, .{ .to = bit_1720, .bit = streamBits(state, 1) orelse return true });
     if (wordsEq(bundle, &.{ 0xC0000416, 0x92404384, 0x6000201C })) late.put(.s2_1720, streamBits(state, 5) orelse return true);
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.
@@ -227,9 +218,9 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     // 1715: the rest of those handlers.
     if (Pre1715.read(state, bundle)) |read| {
         var pre = read;
-        if (state.stream_on and (pre.k == 19 or pre.k == 16)) pre.yd = streamVlc(state, pre.s[7]) orelse return true;
+        if (state.stream_on and pre.decodes()) pre.yd = streamVlc(state, pre.s[7]) orelse return true;
         // 1846 (kit 634): Y:[e8] <- s3, both as they were.  Its fields are not understood.
-        if (pre.k == 11) try state.putY(gpa, pre.e[8], pre.s[3] & 0xFFFF);
+        if (pre.stores()) try state.putY(gpa, pre.e[8], pre.s[3] & 0xFFFF);
         if (pre.alone()) {
             pre.apply(state);
             return true;
@@ -248,20 +239,20 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     // 1722: a run of words (whose store is here).
     if (Pre1722.read(state, bundle)) |pre| {
         if (pre.alone()) {
-            if (pre.k == 20) try state.putY(gpa, pre.e[5], pre.s[7] & 0xFFFF);
+            if (pre.stores()) try state.putY(gpa, pre.e[5], pre.s[7] & 0xFFFF);
             pre.apply(state);
             return true;
         }
         late.put(.pre1722, pre);
     }
     // 1730: a run of words.
-    if (Pre1730.read(state, bundle)) |pre| switch (pre.k) {
-        14, 18, 22, 27 => {
+    if (Pre1730.read(state, bundle)) |pre| {
+        if (pre.alone()) {
             pre.apply(state);
             return true;
-        },
-        else => late.put(.pre1730, pre),
-    };
+        }
+        late.put(.pre1730, pre);
+    }
     return false;
 }
 

@@ -804,15 +804,18 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // AGU10[w1[27:24]](e<w3[28:25]>, R<w3[14:11]>), and A<w2[9:5]> <- A<w2[4:0]> + the AGU3 sum (00028a38
     // 66740000 ..: e7 <- 0x1451, R7 <- e7 + R2, A5 <- A6 + A5 + R2 under two seed sets; 80829df8 50243007
     // 0600018d 4cc78000: e2 <- 0x14EF, A12 <- A13 + A15 + 1).
+    // 1887 (kits 586, 658): without w1[30] the AGU takes the same R<w3[14:11]>.  R<w3[10:7]> takes its result with
+    // w1[18:16] = 4, the A slot's sum with 0 or 5.
     const imm_e = (w1 >> 30) & 1 == 1;
+    const y_r_val: u32 = state.r[(w3 >> 11) & 0xF];
     const e_val: u32 = if (dest_e == 0) 0 else if (imm_e) (h >> 5) & 0xFFFF else blk: {
         if ((w1 >> 29) & 1 == 0) return RunError.UnknownForm;
-        break :blk try agu10Eval((w1 >> 24) & 0xF, x_e_val, 0);
+        break :blk try agu10Eval((w1 >> 24) & 0xF, x_e_val, y_r_val);
     };
     // w2[27:24] != 0 can offset the R write (598: 1, 6 and F measured, no rule yet): OPEN.
     if (dest_r != 0 and (w2 >> 24) & 0xF != 0) return RunError.UnknownForm;
     const sum3: u32 = x18RSlot(state, w3);
-    const r_val: u32 = if (imm_e and dest_r != 0) try agu10Eval((w1 >> 24) & 0xF, x_e_val, state.r[(w3 >> 11) & 0xF]) else sum3;
+    const r_val: u32 = if ((w1 >> 16) & 7 == 4 and dest_r != 0) try agu10Eval((w1 >> 24) & 0xF, x_e_val, y_r_val) else sum3;
     const dest_a2: u32 = if (imm_e) (w2 >> 5) & 0x1F else 0;
     const a2_val: u32 = (state.readA(w2 & 0x1F) +% sum3) & 0xFFFF;
     if (((w2 >> 28) & 7) == 4) try execX18Q23(gpa, state, bundle);
@@ -886,7 +889,9 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const ry: u32 = state.r[(w3 >> 11) & 0xF];
     const eop: u32 = (if ((w2 >> 15) & 1 == 1) switch (f) {
         6 => x +% ry,
-        0, 7, 13 => x,
+        // 1886 (kit 657): 81000018 dec28032 .. e11 <- e6 - R2.
+        7 => x -% ry,
+        0, 13 => x,
         2 => x +% 1,
         3 => 1,
         4 => x -% 1,
@@ -980,7 +985,10 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const src_e_val: u32 = state.e[(w2 >> 4) & 0xF];
     const e_val: u32 = if ((w2 >> 20) & 1 == 1) (src_e_val -% 1) & 0xFFFF else (src_e_val +% 1) & 0xFFFF;
     const dest_r: u32 = ((w3 & 7) << 1) | (w2 >> 31);
-    const r_val: u32 = if (dest_r == 0) 0 else blk: {
+    // 1888 (kit 658): the R slot's value also goes to e<{w1[2:0], h[31]}>, and the count to p<w2[30:27]>.
+    const dest_e2: u32 = ((w1 & 7) << 1) | (h >> 31);
+    const dest_p: u32 = (w2 >> 27) & 0xF;
+    const r_val: u32 = if (dest_r == 0 and dest_e2 == 0) 0 else blk: {
         if ((w2 >> 20) & 1 == 0) return RunError.UnknownForm;
         break :blk try agu10Eval((w1 >> 7) & 0xF, xe_val, state.r[(w2 >> 23) & 0xF]);
     };
@@ -1007,6 +1015,8 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (ysel == 3) state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_r != 0) state.r[dest_r] = r_val;
+    if (dest_e2 != 0) state.e[dest_e2] = r_val;
+    if (dest_p != 0) state.p[dest_p] = @intFromBool(sx16(e_val) > 0);
     if (dest_m != 0) state.s[dest_m] = m_val;
     if (dest_sh != 0) state.s[dest_sh] = sh_val;
     if (dest_x != 0) state.s[dest_x] = x_val;
@@ -1136,6 +1146,22 @@ test "class 001 with w1[26] = 0 multiplies and arms the halt deadline (1882, kit
     defer state.deinit(testing.allocator);
     try executeBundle(testing.allocator, &state, &.{ 0x04000418, 0x08000000, 0x40B88000, 0x20000001 });
     try testing.expect(state.arm_now);
+}
+
+test "class 100 copies its R value to an e and its count to a p (1888, kit 658)" {
+    for ([_]u32{ 1, 2 }) |count| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[1] = 0x1000;
+        state.e[2] = count;
+        state.r[4] = 0x20;
+        state.p[3] = @intFromBool(count == 1);
+        // e6 <- e2 - 1, p3 <- e6 > 0, R9 and e5 <- one AGU10 value.
+        const w = [4]u32{ 0x80000018, 2 | 4 << 16, @as(u32, 1) << 31 | 3 << 27 | 4 << 23 | 1 << 20 | 2 << 4 | 6, 0x80000004 };
+        try executeBundle(testing.allocator, &state, &w);
+        try testing.expectEqual(state.r[9], state.e[5]);
+        try testing.expectEqual(@as(u8, @intFromBool(count == 2)), state.p[3]);
+    }
 }
 
 test "a refused x18 class 111 stores nothing" {

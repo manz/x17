@@ -82,12 +82,9 @@ pub fn immediates(state: *State, bundle: []const u32, late: *Late(true)) RunErro
     // X cell, and in a longer program it loaded X:[0x19EE] = 0x6015 (silicon s9 at the next
     // bundle).  Only that word.
     if (wordsEq(bundle, &.{ 0x1D201016, 0x00145590, 0xEA1A2B00 })) late.put(.w1d201016, (state.s[5] +% state.s[9]) & M24);
-    // mk57: 0084fc42 00000008 00000000 00200000 02562848 c0024204 also writes e1 <- the value it
-    // writes R4 (0x109F under two seed sets).  mk57, mk59: 20001817 68000501 00140066 and 40041817
-    // 68000581 00140066 count e9 down into p10 (e9 0x1090 -> 0x108F set it, as 1046 / 1263's
-    // counters; a count reaching 0 is unmeasured).  Their other slots run as x17 has them.  Only
-    // those words.
-    if (wordsEq(bundle, &.{ 0x0084FC42, 0x00000008, 0x00000000, 0x00200000, 0x02562848, 0xC0024204 })) late.add(.x02_31c);
+    // mk57, mk59: 20001817 68000501 00140066 and 40041817 68000581 00140066 count e9 down into p10 (e9 0x1090 ->
+    // 0x108F set it, as 1046 / 1263's counters; a count reaching 0 is unmeasured).  Their other slots run as x17 has
+    // them.  Only those words.
     // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).  Its s9
     // stays as x17 has it: 1327's s9 <- 0x144E was a probe reading e1 through s9 (a later probe
     // that keeps s9 saw 1 -> 0 here).
@@ -148,9 +145,6 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
     // beside its jump.  Only those words.
     if (wordsEq(bundle, &.{ 0x61966890, 0x46160000 })) late.put(.w46, state.s[5] & 0xFFFF);
     if (wordsEq(bundle, &.{ 0x00021FD6, 0x07000006, 0x00010A00 })) late.add(.w50);
-    // 1587 (kits 437, 441): x02 000101c2 00000000 0000e000 00080000 00000808 c0000024 leaves p7 = 0 from p
-    // all 0 and all 1 (x17's generic p write set it).  Only that word.
-    if (wordsEq(bundle, &.{ 0x000101C2, 0x00000000, 0x0000E000, 0x00080000, 0x00000808, 0xC0000024 })) late.add(.e9w);
 }
 
 /// 1575, 1579, 1595 to 1609 and 1756: a block's peak and the loads the generic decode misses.
@@ -190,12 +184,7 @@ pub fn productsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32
     //           also put R3 + 0x1E00 in e1).
     //   30f09064 00000500 ..: s5 <- X:[A2], s8 <- s8 >> 1 (arithmetic), and the generic's e2 value goes to e3
     //           with e2 kept.
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x00082A6E, 0x01000004, 0x00126A09, 0x00004A00 })) late.put(.w0000000200002000_1612, .{
-        .m = mul1748(state.s[3], state.s[7]),
-        .e2 = (state.e[2] -% 1) & 0xFFFF,
-    });
     if (wordsEq(bundle, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE60481D6 })) late.put(.w80600018_1612, y8_1610(state, state.e[3]));
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00000110, 0x008C0000, 0x10380005, 0x00102820, 0xC1004A00 })) late.put(.w0000000200000110_1612, (state.e[2] +% 1) & 0xFFFF);
     if (try patch1614(gpa, state, bundle)) |v| late.put(.p1614, v);
 }
 
@@ -294,14 +283,8 @@ pub fn orsAndCounts(state: *State, bundle: []const u32) RunError!bool {
     return false;
 }
 
-/// 1106 to 1158 and 1534: counts and flags over a form's own writes.
-pub fn besideForms(state: *State, bundle: []const u32, late: *Late(true)) void {
-    // 1106: the 6-syllable word below sets e3 <- R1 and s4:s5 <- 2 * s3 * s4 (1759) on top of what its
-    // form does.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00002098, 0x00000868, 0x18100000, 0x00000280, 0x00401800 })) late.put(.is_x02_e2, .{
-        .m = mul1748(state.s[3], state.s[4]),
-        .e3 = state.r[1] & 0xFFFF,
-    });
+/// 1157 to 1158 and 1534: counts and flags over a form's own writes.
+pub fn besideForms(bundle: []const u32, late: *Late(true)) void {
     // 1157, 1158: x18.min s5, s5, s0 and x18.min s4, s4, s0 (class 011 code 0x26) also set p1,
     // whatever s5 / s4 and p held.  The field naming p1 is OPEN.  Only those words.
     if (wordsEq(bundle, &.{ 0x4C000018, 0x00010500, 0x00004014, 0x61D53805 }) or

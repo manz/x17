@@ -5384,8 +5384,8 @@ test "0x02's R slot takes the third slot's value with w5[31:30] = 10 (fact 594)"
         .{ .code = 0xE, .m = 4, .want = 0x552 }, // b - 1
         .{ .code = 0xE, .m = 6, .want = 0xFAAD }, // -b
         .{ .code = 0xE, .m = 7, .b = 0xFFF553, .want = 0x0AAD }, // |b|
-        .{ .code = 3, .m = 0, .sh = 2, .want = null }, // shift with code 3: unmeasured
-        .{ .code = 0x10, .m = 0, .want = null }, // other code
+        .{ .code = 3, .m = 0, .sh = 2, .want = 0x221 }, // the third slot's own shift (1890)
+        .{ .code = 0x10, .m = 0, .want = 0xFDE0 }, // a - b, the third slot's (1165, 1890)
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -6292,7 +6292,7 @@ test "x02's third slot: code 6 asr, codes 22/31 XOR_M, codes 32/34 clear (fact 6
         .{ .code = 22, .w5lo = 3 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0x0204 },
         .{ .code = 32, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = 0 },
         .{ .code = 34, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = 0 },
-        .{ .code = 9, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = null },
+        .{ .code = 9, .w5lo = 3 << 2, .a = 0x1234, .b = 0x0F0F, .want = 0x0F12 }, // b + #n (1454, 1892)
         .{ .code = 0x17, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = null }, // other xor codes
         .{ .code = 31, .w5lo = 0x10000, .a = 0x1234, .b = 0x0F0F, .want = null }, // w5[16]
     }) |c| {
@@ -11746,7 +11746,7 @@ test "ret (jmp mode 5) returns past a mode-4 call's delay slots; 17 / 19 / 23 / 
     }
 }
 
-test "x02 mode 1 sets p1 with fn 0 on A0, stores X:[A1] <- s3 and loads head[26:11] sign-extended (1249)" {
+test "x02 mode 1 counts e1 into p1, stores X:[A1] <- s3 and loads head[26:11] sign-extended (1249)" {
     const w = [_]u32{ 0xFFFFF802, 0x60000007, 0x00002000, 0x80800000, 0x00024808, 0x00000E00 };
     // The kit's A0 values never landed: A0 reads 0 (lda A0 is dropped), so only R0 and p varied.
     for ([_]struct { a0: u32, r0: u32, p: u8 }{ .{ .a0 = 0, .r0 = 0, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 0 }, .{ .a0 = 0x1480, .r0 = 0, .p = 0 }, .{ .a0 = 0, .r0 = 1, .p = 0 }, .{ .a0 = 0xFFFF, .r0 = 0, .p = 1 } }) |c| {
@@ -11757,6 +11757,7 @@ test "x02 mode 1 sets p1 with fn 0 on A0, stores X:[A1] <- s3 and loads head[26:
         st.setA(1, 0x14A4);
         st.s[1] = 0x123;
         st.s[3] = 4;
+        st.e[1] = 0x1010; // the count p1 follows (1889)
         st.p[1] = c.p;
         try emu.executeBundle(testing.allocator, &st, &w);
         try testing.expectEqual(@as(u8, 1), st.p[1]);

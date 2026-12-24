@@ -97,15 +97,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         const a8 = (state.r[4] +% state.readA(7)) & 0xFFFF;
         state.e[2] = state.e[4];
         state.setA(8, a8);
-    } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002118, 0x008C0262, 0x18001CE5, 0x00001B18, 0x00401800 })) {
-        // 00000002 00002118 ..: s1:s6 <- 2 * s1 * s3 (1759), s3 <- y8(e3), e3 += 1, A6 <- R1 + A5, A7 <- A7 + R1 + A5.
-        const a6 = (state.r[1] +% state.readA(5)) & 0xFFFF;
-        const a7 = (state.readA(7) +% a6) & 0xFFFF;
-        put1748(state, 1, 6, mul1748(s[1], s[3]));
-        s[3] = y8_1610(state, state.e[3]);
-        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
-        state.setA(6, a6);
-        state.setA(7, a7);
     } else if (wordsEq(bundle, &.{ 0x1C400018, 0x12373502, 0x24350226, 0xE65301E4 })) {
         // 1c400018 12373502 ..: s2 <- y8(e3), s4 <- 2 * s2 * s4 - s1:s6 (1759), s5 <- -s5, e2 -= 1, e3 += 1, A4 <- A6.
         const s4 = hi1748(mul1748(s[2], s[4]) - pair1748(state, 1, 6));
@@ -116,11 +107,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         state.e[2] = (state.e[2] -% 1) & 0xFFFF;
         state.e[3] = (state.e[3] +% 1) & 0xFFFF;
         state.setA(4, state.readA(6));
-    } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x000002E4, 0x00000000, 0x80120280, 0x00010201 })) {
-        // 00000002 00002000 ..: s1:s5 <- 2 * s2 * s7, s6 <- X:[A9].
-        const m = mul1748(s[2], s[7]);
-        s[6] = (state.getX(state.readA(9)) orelse 0) & M24;
-        put1748(state, 1, 5, m);
     } else if (wordsEq(bundle, &.{ 0x10000013, 0xA809A131 })) {
         // 10000013 a809a131: s4:s2 <- 2 * s2 * s6, X:[A4] <- the old s4 (1755, kits 600, 602), the round before's 1c400018 52373502 ...
         try state.putX(gpa, state.readA(4), s[4] & M24);
@@ -155,24 +141,6 @@ fn aac1611(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         s[5] = s5;
         state.e[3] = (state.e[3] +% 1) & 0xFFFF;
         state.setA(4, (state.readA(4) +% 1) & 0xFFFF);
-    } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x008002E4, 0x001840A8, 0x40120300, 0x09010201 })) {
-        // 00000002 00002000 ..: s5 <- X:[A9], s1:s6 <- 2 * s2 * s7 (1759), R3 <- R4 + A8.
-        const m = mul1748(s[2], s[7]);
-        const r3 = (state.r[4] +% state.readA(8)) & 0xFFFF;
-        s[5] = (state.getX(state.readA(9)) orelse 0) & M24;
-        put1748(state, 1, 6, m);
-        state.r[3] = r3;
-    } else if (wordsEq(bundle, &.{ 0x00000002, 0x80002028, 0x00A204A4, 0x08000006, 0x00080200, 0x00C00E00 })) {
-        // 00000002 80002028 ..: X:[A4] <- s4 (1755, INFERRED: 10000013 a809a131's store after the loop; 00000002 00002000 .. has none), s2:s4 <- 2 * s2 *
-        // s5 (1759), e5 <- e1, A17 <- R3 + A6 (kit 473, ck72: 0x800 on the route, where 18f001c4 2000f501 ..
-        // / 98f00004 00000501 .. read it).
-        state.setA(17, (state.r[3] +% state.readA(6)) & 0xFFFF);
-        // 1761: A16 <- R3 + A13 (0x600, the radix-8 loop's one pointer no word was seen to set).
-        // INFERRED: the word and which A holding 0x480 are OPEN.
-        state.setA(16, (state.r[3] +% state.readA(13)) & 0xFFFF);
-        try state.putX(gpa, state.readA(4), s[4] & M24);
-        put1748(state, 2, 4, mul1748(s[2], s[5]));
-        state.e[5] = state.e[1];
     } else if (wordsEq(bundle, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 })) {
         // 08600019 081f0011 ..: X:[A4] <- s2 (1780, INFERRED from ck162: silicon's transform has the middle sample),
         // s3 <- 0, e2 <- Y:[e2], A4 <- R7 + A6.
@@ -257,7 +225,6 @@ pub fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std
     if (stageWords(state, bundle)) |pt| return pt;
     if (groupWords(state, bundle)) |pt| return pt;
     if (passWords(state, bundle)) |pt| return pt;
-    if (overlapWords(bundle)) |pt| return pt;
     if (copyWords(state, bundle)) |pt| return pt;
     if (try butterflyWords(gpa, state, bundle)) |pt| return pt;
     if (windowWords(state, bundle)) |pt| return pt;
@@ -278,14 +245,6 @@ fn nextA(state: *State, k: u5) u32 {
 
 /// A radix stage's table, its group test, its block shift and the bit-reversed pointer.
 fn stageWords(state: *State, bundle: []const u32) ?Patch1614 {
-    const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00002310, 0x00000248, 0x10000000, 0x000A2B18, 0x01C04A00 })) {
-        // 1759 (kit 601): 00000002 00002310 ..'s s1:s6 <- 2 * s2 * s4.
-        const w: u64 = @bitCast(sat48(mul1748(s[2], s[4])));
-        // 1804 (ck166): e2 += R7, the passes scaled so far off the block's shift (s3 is 0xF - 2 at 850198f7
-        // 00002006 .. after one; R7 was 0 in the kit).  INFERRED: R7 from w5[25:22].
-        return .{ .s = 1, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .e = 2, .ev = (state.e[2] +% state.r[7]) & 0xFFFF };
-    }
     if (wordsEq(bundle, &.{ 0x80829DF8, 0x50243007, 0x0600018D, 0x4CC78000 })) {
         // 1758 (kit 601): 80829df8 50243007 ..'s A12 <- A13 + rev(A15 + 1).
         return .{ .a = 12, .av = (state.readA(13) +% rev1758((state.readA(15) +% 1) & 0xFFFF, state.r[6])) & 0xFFFF };
@@ -347,18 +306,6 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
         const w: u64 = @bitCast(sat48(mul1748(s[1], s[7])));
         return .{ .s = 6, .sv = @truncate((w >> 24) & M24), .s2 = 1, .s2v = @truncate(w & M24) };
     }
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x000C156A, 0x00000006, 0x00142B38, 0x00004200 })) {
-        // 1752 (kit 598): 00000002 00002000 ..'s s10:s6 <- 2 * s5 * s11 (1748), s7 <- X:[A10].
-        const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
-        return .{ .s = 10, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .s3 = 7, .s3v = loadX(state, 10) };
-    }
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x00081368, 0x00000004, 0x000E2B38, 0x00004200 })) {
-        // 1802 (kit 601): 00000002 00002000 .. to 98154899 40000002 .., the pass scaled by 4, are 00000002
-        // 00002000 .. to 9e000019 90040975 .. with other registers and each sum and difference a rounded
-        // quarter.  00000002 00002000 ..'s s9:s6 <- 2 * s4 * s11, s7 <- X:[A7].
-        const w: u64 = @bitCast(sat48(mul1748(s[4], s[11])));
-        return .{ .s = 9, .sv = @truncate((w >> 24) & M24), .s2 = 6, .s2v = @truncate(w & M24), .s3 = 7, .s3v = loadX(state, 7) };
-    }
     if (wordsEq(bundle, &.{ 0x00000082, 0x40002000, 0x000C196B, 0x00000006, 0x9E4C0580, 0x0000064A })) {
         // 00000082 40002000 ..'s s10 <- (s7 - s9) / 4, s12:s11 <- 2 * s5 * s11.
         const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
@@ -381,26 +328,11 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
     return null;
 }
 
-/// The overlap-add's pointers and loop counts.
-fn overlapWords(bundle: []const u32) ?Patch1614 {
-    if (wordsEq(bundle, &.{ 0x00100002, 0x0000A288, 0x40000224, 0x00100000, 0x00082810, 0xC4824A00 })) {
-        // 1810: 00100002 0000a288 ..'s e1 <- #head[20:11], the pass's length (0x200), as the generic does for 00100002 0000a008 ... INFERRED:
-        // 040091c3 00000000 .. makes it e3's 0x1FF, the rounds silicon ran (ck173's 1b24).
-        return .{ .e = 1, .ev = (bundle[0] >> 11) & 0x3FF };
-    }
-    return null;
-}
-
 /// The output copy loop's loads, counts and exits.
 fn copyWords(state: *State, bundle: []const u32) ?Patch1614 {
-    const s = &state.s;
     if (wordsEq(bundle, &.{ 0x001FF820, 0x00000020, 0x00300194, 0x00400080, 0x0012E080, 0x06000032, 0x0060507A })) {
         // 1653 (kit 513): 1356's s5 <- X:[A12], e4 <- 0x3FF (both frames), A4 += 1.
         return .{ .s = 5, .sv = loadX(state, 12), .e = 4, .ev = 0x3FF, .a = 4, .av = nextA(state, 4) };
-    }
-    if (wordsEq(bundle, &.{ 0x00000062, 0x00000040, 0x00180000, 0x0200000C, 0x1C08283A, 0x80024AA0 })) {
-        // 1653 (kit 513): 00000062 00000040 .. also e4 -= 1 and e8 <- old s7[23:8] (7 / 3 from 0x723 / 0x391).
-        return .{ .e = 4, .ev = (state.e[4] -% 1) & 0xFFFF, .e2 = 8, .e2v = (s[7] >> 8) & 0xFFFF };
     }
     if (wordsEq(bundle, &.{ 0x08E10010, 0x62460000 })) {
         // 1652 (kit 512): 1339's A4 is Y:[e1] (0xA01 / 0xD01), not the generic's 0x800; s7 0x800 is.
@@ -428,10 +360,6 @@ fn butterflyWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) st
 /// The window loops and the copies beside them.
 fn windowWords(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x000009C2, 0x80000028, 0x00040000, 0x00200000, 0x20103040, 0x80060680 })) {
-        // 000009c2 80000028 .. (kit 472): e5 <- s8, A2 <- s8, s8 <- 1 (every seed frame; the generic's R4 <- s8 is right).
-        return .{ .s = 8, .sv = 1, .a = 2, .av = s[8] & 0xFFFF, .e = 5, .ev = s[8] & 0xFFFF };
-    }
     if (wordsEq(bundle, &.{ 0x98A80019, 0x00004500, 0x0840220A, 0x80000000 })) {
         // 1457 (1616, kit 476): e1 <- R3 + 0x1500.
         return .{ .e = 1, .ev = (state.r[3] +% 0x1500) & 0xFFFF };
@@ -513,7 +441,7 @@ pub fn satShl6_1641(a: u32, b: u32) u32 {
 fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     return copyLoop1616(state, bundle) or
         try window1616(gpa, state, bundle) or
-        try overlap1616(gpa, state, bundle);
+        try overlap1616(state, bundle);
 }
 
 /// The output copy loop: saturating sums, the saved half words, its branch and its end.
@@ -610,16 +538,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         state.e[3] = 0x100;
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x00000002, 0x2000A118, 0x00080284, 0x18000004, 0x00081810, 0x00001E00 })) {
-        // 00000002 2000a118 ..: s1 <- 2 * s2 * s4 rounded (1754, kit 598), s2 <- y8(e3), e3 += 1, A4 += 1, X:[A4] <-
-        // the old s1 (1755, kit 600).
-        try state.putX(gpa, state.readA(4), s[1] & M24);
-        s[1] = hi1748(mul1748(s[2], s[4]));
-        s[2] = y8_1610(state, state.e[3]);
-        state.e[3] = (state.e[3] +% 1) & 0xFFFF;
-        incA1613(state, 4);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 })) {
         // 1617 (kit 475): b0a80001 0000a500 .. ends the program like 759's END: s1 <- 0, then two more
         // bundles run on and it halts (18 bundles, kit 477, 1618), in every frame and p state.  On the route
@@ -638,17 +556,11 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
 }
 
 /// The overlap-add's pointers, loads and jumps, and the END that loads s1.
-fn overlap1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
+fn overlap1616(state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x00000019, 0xB1000220, 0x00002000, 0x21A10001 })) {
         // 1807 (kits 609, 615): 00000019 b1000220 ..'s p1 <- A2 > 1, whatever R2.
         state.p[1] = @intFromBool(state.readA(2) > 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000002, 0x3E540000, 0x08000000, 0x00000000, 0x00020000, 0x00000600 })) {
-        // 1808: 1B41 X:[A1] <- s1 and the jump q + sx11(w1[28:18]).  INFERRED.
-        try state.putX(gpa, state.readA(1), s[1] & M24);
-        state.pending_jmp_offset = 0x1AD6 - 0x1B41;
         return true;
     }
     if (adder1806(bundle)) |w| {
