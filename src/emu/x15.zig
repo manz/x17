@@ -14,6 +14,8 @@ const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
 
+const condAlu = @import("x00.zig").condAlu;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -40,8 +42,11 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const one_op = lut == 5 and (s >> 7) & 1 == 0 and p_idx == 0 and p_b == 0;
     // 1029: lut 010 with S[7] = 0 is OR (p3 <- p8 | p7, all four pairs).
     const or_op = lut == 2 and (s >> 7) & 1 == 0;
-    if (dest_p != 0 and !and_op and !one_op and !or_op) return RunError.UnknownForm;
-    const p_and: u8 = if (one_op) 1 else if (or_op) state.p[p_idx] | state.p[p_b] else state.p[p_idx] & state.p[p_b];
+    // 1116, 1946 (kit 688): lut 011 with S[7] = 1 is NOT p<S[6:3]> beside p0; lut 100 with S[7] = 1 and both p0 is 0.
+    const not_op = lut == 3 and (s >> 7) & 1 == 1 and p_b == 0;
+    const zero_op = lut == 4 and (s >> 7) & 1 == 1 and p_idx == 0 and p_b == 0;
+    if (dest_p != 0 and !and_op and !one_op and !or_op and !not_op and !zero_op) return RunError.UnknownForm;
+    const p_and: u8 = if (one_op) 1 else if (zero_op) 0 else if (not_op) 1 - state.p[p_idx] else if (or_op) state.p[p_idx] | state.p[p_b] else state.p[p_idx] & state.p[p_b];
     if (y_on) state.putY(gpa, y_addr, y_val) catch return RunError.OutOfMemory;
     if (dest_e != 0) state.e[dest_e] = (head >> 5) & 0xFFFF;
     if (dest_p != 0) state.p[dest_p] = p_and;
@@ -61,14 +66,11 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const head = bundle[0];
     const s1 = bundle[1];
     const loaded = state.readX(state.readA(((s1 & 7) << 2) | (head >> 30))) orelse 0;
-    const a_s: u32 = (head >> 11) & 0xF;
     const dest_s: u32 = (head >> 15) & 0xF;
-    const b_s: u32 = (head >> 26) & 0xF;
     const mux: u32 = (s1 >> 22) & 0x7;
     const dest_s2: u32 = (s1 >> 7) & 0xF;
     // 1883: the whole class-05 word, m h[25:23] and # h[22:19] included.
-    const v = if (negatesOnP2(head)) signOf(state, b_s) else (try aluWordOv(head, sx24(state.s[a_s]), sx24(state.s[b_s]), true)) orelse
-        return RunError.UnknownForm;
+    const v = try aluSlot(state, head, s1);
     if (dest_s != 0) state.s[dest_s] = v;
     if (mux == 0b111 and dest_s2 != 0) state.s[dest_s2] = v;
     // 1883 (kits 657, 658): S1[24:21] = 1011 loads s<S1[10:7]> <- X:[A<{S1[2:0], h[31:30]}>], the whole 24 bits.
@@ -76,13 +78,15 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if ((s1 >> 19) & 3 == 1) countE(state, s1);
 }
 
-/// 1715 (kit 575): code 0x11 with m 2 and # 7 gives b while p2 is set, else -b.  How # names p2 is not understood.
-fn negatesOnP2(head: u32) bool {
-    return (head >> 5) & 0x3F == 0x11 and (head >> 19) & 0x7F == 0x27;
-}
-
-fn signOf(state: *const State, b_s: u32) u32 {
-    return if (state.p[2] != 0) state.s[b_s] & M24 else (0 -% state.s[b_s]) & M24;
+/// The class-05 word, condAlu's codes on cond646[h[22:19]] of p<S[6:3]> (1942).
+fn aluSlot(state: *const State, h: u32, s: u32) RunError!u32 {
+    const a = sx24(state.s[(h >> 11) & 0xF]);
+    const b = sx24(state.s[(h >> 26) & 0xF]);
+    const code = (h >> 5) & 0x3F;
+    const k = (s >> 3) & 0xF;
+    if (condAlu(state, code, (h >> 23) & 7, (h >> 19) & 0xF, k, a, b)) |v| return v;
+    const word = if (k != 0 and (code == 0x10 or code == 0x11)) h & ~@as(u32, 0xF << 19) else h;
+    return (try aluWordOv(word, a, b, true)) orelse RunError.UnknownForm;
 }
 
 /// 1883: S1[20:19] = 01 counts, e<S1[18:15]> <- e<S1[14:11]> - 1, and p<S1[28:25]> <- (that > 0, signed).

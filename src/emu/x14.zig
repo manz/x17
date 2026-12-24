@@ -49,9 +49,8 @@ pub fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
 /// measured pair sets p6 from 0 and from 1).
 pub fn pc14C3PMeasured(bundle: []const u32) bool {
     if ((bundle[1] >> 4) & 0xF == 0) return true;
-    // 1275: 16604014 72182cb0 (group 11, code 12 into p11, mode 2) wrote s3 <- #0x200 and p11 = 0
-    // from odd s3 seeds, as the class-010 rule gives (v = -s3, p <- v even).  Only that word.
-    if (bundle[0] == 0x16604014 and bundle[1] == 0x72182CB0) return true;
+    // 1275 (16604014 72182cb0), kit 688 (16600054 72082c10): group 11's even test.
+    if ((bundle[0] >> 25) & 0xF == 11 and (bundle[1] >> 8) & 0xF == 12) return true;
     return (bundle[0] >> 25) & 0xF == 0 and (bundle[1] >> 8) & 0xF == 0;
 }
 
@@ -71,9 +70,10 @@ fn pc14Operand(m: u32, raw: u32) i32 {
 fn pc14Cond(g: u32, c: u32, v: i32) RunError!u8 {
     switch (g) {
         0 => if (c < 8 or c == 9) return 1,
-        11 => if (c == 12) return @intFromBool(v & 1 == 0),
-        12 => {
+        // Group 11 has 12's relations at codes 6 and 12 (kit 688), the others INFERRED.
+        11, 12 => {
             if (c == 15) return 1;
+            if (g == 11 and c == 12) return @intFromBool(v & 1 == 0);
             if (c < 12) return @intFromBool(switch (c % 6) {
                 0 => v >= 0,
                 1 => v <= 0,

@@ -694,7 +694,7 @@ test "rimm's s write and x16 mux 3 are refused: they depend on state not yet fou
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x0060000F, 0xA1008000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
+    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x0060000F, 0xA0008000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
     var r = emu.State{};
     defer r.deinit(gpa);
     _ = try emu.runFrom(gpa, &r, &.{ 0x0000000F, 0xA1008000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -3213,13 +3213,15 @@ test "x17agu2 writes its AGU value to R<S1[14:11]> too" {
     }
 }
 
-test "yld10's S[6:3] is an OPEN s write, not 123's clears" {
-    // fact 542: own-yld10k (1c026ff0 e00c2299, S[6:3] = 3) leaves s1 and s2 intact on
-    // silicon, and writes some s from an OPEN source: refused.  S[6:3] = 0 still loads.
+test "yld10's S[6:3] takes the ALU slot, S[10:8] picking the operation (542, 1945)" {
+    // s3 <- s3 - s2, s1 and s2 intact.
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x1c026ff0, 0xe00c2299, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
+    state.s[2] = 0x223;
+    state.s[3] = 0x323;
+    _ = try emu.runFrom(gpa, &state, &.{ 0x1c026ff0, 0xe00c2299, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+    try testing.expectEqual(@as(u32, 0x100), state.s[3]);
     var ok = emu.State{};
     defer ok.deinit(gpa);
     _ = try emu.runFrom(gpa, &ok, &.{ 0x1c026ff0, 0xe00c2281, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5876,10 +5878,9 @@ test "ld0e has psel shape A's ALU word and head mux (fact 607)" {
         .{ .mux = 6, .imm = 0x0BCD, .alu = 0xBB2, .hd = 0x0BCD },
         .{ .mux = 0, .alu = 0xBB2, .hd = 0 }, // p0, modifier 0 (own-0e)
         .{ .code = 16, .alu = null }, // 569's override set: OPEN
-        .{ .code = 35, .alu = null },
-        .{ .m = 3, .alu = null },
+        .{ .m = 3, .alu = 0x0662 },
         .{ .mux = 0, .sp = 4 << 21, .alu = null }, // cond modifier 4: OPEN
-        .{ .mux = 2, .alu = null },
+        .{ .mux = 2, .alu = 0xBB2 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -14188,4 +14189,52 @@ test "0x00 reads X with w5[2:1] = 01, and 0x16's MAC keeps 24 low bits (1899)" {
     state.s[4] = 0x423;
     try emu.executeBundle(gpa, &state, &.{ 0x00000016, 0x22240000, 0xC0034488 });
     try testing.expectEqual(@as(u32, 0x223BB5), state.s[2]);
+}
+
+test "words of low5 0x03, 0x05, 0x0F, 0x10, 0x13, 0x14 and 0x15 over kit 688's first frame (1942-1946)" {
+    const Want = struct { f: enum { s, e, a, r }, k: usize, v: u32 };
+    for ([_]struct { w: []const u32, p: u8 = 0, want: []const Want }{
+        // 1942: a steered ALU, with its p clear, then set.
+        .{ .w = &.{ 0x05398203, 0, 0x02120000, 0x00008829, 0, 0x0140C000 }, .want = &.{ .{ .f = .s, .k = 3, .v = 0xFFFEDD }, .{ .f = .a, .k = 2, .v = 0x4A4 }, .{ .f = .a, .k = 9, .v = 0x294 } } },
+        .{ .w = &.{ 0x85398215, 0xA1600118 }, .want = &.{ .{ .f = .s, .k = 2, .v = 0xE0002 }, .{ .f = .s, .k = 3, .v = 0xFFFEDD } } },
+        .{ .w = &.{ 0x85398215, 0xA1600118 }, .p = 1, .want = &.{.{ .f = .s, .k = 3, .v = 0x123 }} },
+        .{ .w = &.{ 0xAC3DCC75, 0xA1600668 }, .want = &.{ .{ .f = .s, .k = 11, .v = 0x923 }, .{ .f = .s, .k = 12, .v = 0xE0002 } } },
+        .{ .w = &.{ 0xAC3DCC75, 0xA1600668 }, .p = 1, .want = &.{.{ .f = .s, .k = 11, .v = 0x1446 }} },
+        // 1943: s <- the Y word << 8 beside rimm's registers.
+        .{ .w = &.{ 0x0100080F, 0xA1045000 }, .want = &.{ .{ .f = .s, .k = 8, .v = 0xA0800 }, .{ .f = .r, .k = 10, .v = 0x40 } } },
+        .{ .w = &.{ 0x0102936F, 0xA1238038 }, .want = &.{ .{ .f = .s, .k = 8, .v = 0xA0700 }, .{ .f = .e, .k = 7, .v = 0x149B } } },
+        // 1944: the low product, whole.
+        .{ .w = &.{ 0x1C000013, 0xA4A98151 }, .want = &.{.{ .f = .s, .k = 2, .v = 0x15A8C9 }} },
+        .{ .w = &.{ 0x80000013, 0xA0A805D9 }, .want = &.{.{ .f = .s, .k = 11, .v = 0x22EEC9 }} },
+        // 1945: yld10's ALU slot, ystm's e - 1.
+        .{ .w = &.{ 0x1D6252F0, 0xE86672B2 }, .want = &.{ .{ .f = .s, .k = 6, .v = 0x200 }, .{ .f = .s, .k = 11, .v = 0xA04 }, .{ .f = .e, .k = 4, .v = 0x1297 } } },
+        .{ .w = &.{ 0x1C02E170, 0xE02804B1 }, .want = &.{ .{ .f = .s, .k = 6, .v = 0xA23 }, .{ .f = .e, .k = 2, .v = 0x170B } } },
+        .{ .w = &.{ 0x5405DB10, 0xE00C5A9A }, .want = &.{ .{ .f = .s, .k = 3, .v = 0x523 }, .{ .f = .e, .k = 4, .v = 0x2ED8 } } },
+        .{ .w = &.{ 0x00081770, 0x40178000 }, .want = &.{.{ .f = .e, .k = 11, .v = 0x10AF }} },
+        // 1946: pc14's group 11, class 110's ALU.
+        .{ .w = &.{ 0x16600054, 0x72082C10 }, .want = &.{.{ .f = .s, .k = 3, .v = 2 }} },
+        .{ .w = &.{ 0x16000014, 0x42102645 }, .want = &.{.{ .f = .a, .k = 10, .v = 0 }} },
+        .{ .w = &.{0xC9190065}, .want = &.{.{ .f = .s, .k = 2, .v = 0x44 }} },
+    }) |c| {
+        const gpa = testing.allocator;
+        var st = emu.State{};
+        defer st.deinit(gpa);
+        for (1..16) |k| {
+            const n: u32 = @intCast(k);
+            st.s[k] = 0x100 * n + 0x23;
+            st.e[k] = 0x1000 + 0x10 * n;
+            st.r[k] = 0x3000 + n;
+            st.p[k] = c.p;
+            st.setA(k, 0x200 + 0x10 * n);
+            try st.putY(gpa, st.e[k], 0xA00 + n);
+            try st.putX(gpa, 0x200 + 0x10 * n, 0xE0000 + n);
+        }
+        try emu.executeBundle(gpa, &st, c.w);
+        for (c.want) |x| try testing.expectEqual(x.v, switch (x.f) {
+            .s => st.s[x.k],
+            .e => st.e[x.k],
+            .a => st.readA(x.k),
+            .r => st.r[x.k],
+        });
+    }
 }
