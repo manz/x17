@@ -19,12 +19,11 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
-/// 1710's words: the s register read into, and the bit count (0: s4).
-pub fn sectionRead(bundle: []const u32) ?struct { dest: usize, fixed: usize } {
+/// 1710's words: the s register that takes the next s4 stream bits.
+pub fn sectionRead(bundle: []const u32) ?usize {
     // 1710 (kit 572): the section data's reads.
-    if (wordsEq(bundle, &.{ 0xD0869416, 0x02304507, 0x60002000 })) return .{ .dest = 2, .fixed = 4 };
-    if (wordsEq(bundle, &.{ 0x000A2451, 0x34C41B00 })) return .{ .dest = 4, .fixed = 0 };
-    if (wordsEq(bundle, &.{ 0xC4000018, 0x00000242, 0x20000010, 0xA022AB80 })) return .{ .dest = 2, .fixed = 0 };
+    if (wordsEq(bundle, &.{ 0x000A2451, 0x34C41B00 })) return 4;
+    if (wordsEq(bundle, &.{ 0xC4000018, 0x00000242, 0x20000010, 0xA022AB80 })) return 2;
     return null;
 }
 
@@ -234,9 +233,8 @@ pub const words1719 = [_][]const u32{
     &.{ 0xA3EE60B2, 0x36780000 }, // 10
     &.{ 0xA8008001, 0x00000583, 0xF802C000, 0x000000E0, 0x000040E0, 0xC0003900, 0 }, // 11
     &.{ 0xA897D417, 0x08002D03, 0x60002002 }, // 12
-    &.{ 0xC0000416, 0x92404384, 0x6000201C }, // 13
-    &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 14
-    &.{ 0x05840017, 0x10390080, 0x40000006 }, // 15
+    &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 13
+    &.{ 0x05840017, 0x10390080, 0x40000006 }, // 14
 };
 
 pub const Pre1719 = struct {
@@ -256,7 +254,7 @@ pub const Pre1719 = struct {
     }
 
     pub fn alone(pre: Pre1719) bool {
-        return pre.k == 1 or pre.k >= 14;
+        return pre.k == 1 or pre.k >= 13;
     }
 
     fn signed(v: u32) u32 {
@@ -280,10 +278,6 @@ pub const Pre1719 = struct {
                 if (state.p[5] != 0) state.pending_jmp_offset = 0x6C;
             },
             2 => state.r[4] = (pre.e[2] -% pre.r[4]) & 0xFFFF,
-            13 => {
-                state.s[3] = signed(state.s[3]);
-                state.e[9] = state.s[3] & 0xFFFF;
-            },
             11 => {
                 state.e[7] = (pre.r[5] -% 0x10) & 0xFFFF;
                 state.p[11] = @intFromBool(pre.a7 == 0);
@@ -308,12 +302,12 @@ pub const Pre1719 = struct {
             1 => {
                 state.e[4] = (pre.r[3] -% 4) & 0xFFFF;
             },
-            15 => {
+            14 => {
                 state.s[3] = pre.e[4];
                 state.e[9] = pre.e[4];
                 state.setA(8, pre.r[3] & 0xFFFF);
             },
-            14 => {
+            13 => {
                 const v = (pre.a8 -% pre.r[5]) & 0xFFFF;
                 state.s[2] = signed(v);
                 state.e[13] = pre.s[4] & 0xFFFF;
@@ -488,27 +482,23 @@ pub const words1722 = [_][]const u32{
     &.{ 0x00000017, 0x760001A0, 0x400686AB }, // 1
     &.{ 0x00000017, 0x760701A0, 0x41FE2C1D }, // 2
     &.{ 0x00000019, 0x08000A40, 0x80002000, 0x21E48007 }, // 3
-    &.{ 0x000001D6, 0x90904000, 0x6000211E }, // 4
-    &.{ 0x00001017, 0xB10FB016, 0x4005061A }, // 5
-    &.{ 0x00041990, 0x40172000 }, // 6
-    &.{ 0xC0A7A016, 0x00000513, 0x6002A000 }, // 7
-    &.{ 0x1202E20F, 0xA00E0050 }, // 8
-    &.{ 0x14429ED3, 0x2000EE07 }, // 9
-    &.{ 0x1C000017, 0x00000940, 0xA0000040 }, // 10
-    &.{ 0x1C629614, 0x42000997 }, // 11
-    &.{ 0x19538016, 0x0000050B, 0x6001A000 }, // 12
-    &.{ 0x389E7019, 0x00004506, 0x2240220A, 0x80000000 }, // 13
-    &.{ 0x00000017, 0xA600C1E0, 0x4003860A }, // 14
-    &.{ 0x04D48017, 0x120B00C0, 0x400001B4 }, // 15
-    &.{ 0x3091D817, 0x000001E0, 0x400001EA }, // 16
-    &.{ 0xC8000016, 0x00000397, 0x61FB2003 }, // 17
-    &.{ 0x80000017, 0xE002810A, 0x60003800 }, // 18
-    &.{ 0x00000017, 0x8003012B, 0x60003800 }, // 19
-    &.{ 0x00000017, 0x360000E0, 0x41F50622 }, // 20
-    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 21
-    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 22
-    &.{ 0x00000017, 0x56000180, 0x400598EA }, // 23
-    &.{ 0x00000017, 0x76000120, 0x40018467 }, // 24
+    &.{ 0x00001017, 0xB10FB016, 0x4005061A }, // 4
+    &.{ 0x00041990, 0x40172000 }, // 5
+    &.{ 0x1202E20F, 0xA00E0050 }, // 6
+    &.{ 0x14429ED3, 0x2000EE07 }, // 7
+    &.{ 0x1C000017, 0x00000940, 0xA0000040 }, // 8
+    &.{ 0x1C629614, 0x42000997 }, // 9
+    &.{ 0x389E7019, 0x00004506, 0x2240220A, 0x80000000 }, // 10
+    &.{ 0x00000017, 0xA600C1E0, 0x4003860A }, // 11
+    &.{ 0x04D48017, 0x120B00C0, 0x400001B4 }, // 12
+    &.{ 0x3091D817, 0x000001E0, 0x400001EA }, // 13
+    &.{ 0x80000017, 0xE002810A, 0x60003800 }, // 14
+    &.{ 0x00000017, 0x8003012B, 0x60003800 }, // 15
+    &.{ 0x00000017, 0x360000E0, 0x41F50622 }, // 16
+    &.{ 0x00000017, 0x36040080, 0x41F18623 }, // 17
+    &.{ 0x00000017, 0x520B0160, 0x41FF6C00 }, // 18
+    &.{ 0x00000017, 0x56000180, 0x400598EA }, // 19
+    &.{ 0x00000017, 0x76000120, 0x40018467 }, // 20
 };
 
 pub const Pre1722 = struct {
@@ -532,18 +522,18 @@ pub const Pre1722 = struct {
     fn jump(k: usize, p: *const [16]u8) ?i32 {
         return switch (k) {
             3 => if (p[2] != 0) 8 else null,
-            18, 19 => if (p[1 + 4 * (k - 18)] != 0) 0 else null,
+            14, 15 => if (p[1 + 4 * (k - 14)] != 0) 0 else null,
             else => null,
         };
     }
 
     /// 80000017 e002810a ..: Y:[e5] <- s7.
     pub fn stores(pre: Pre1722) bool {
-        return pre.k == 18;
+        return pre.k == 14;
     }
 
     pub fn alone(pre: Pre1722) bool {
-        return pre.k >= 14 and pre.k <= 18;
+        return pre.k >= 11 and pre.k <= 14;
     }
 
     fn above(v: u32) u8 {
@@ -553,33 +543,31 @@ pub const Pre1722 = struct {
     pub fn apply(pre: Pre1722, state: *State) void {
         if (pre.to) |q| state.pending_jmp_offset = q;
         switch (pre.k) {
-            9 => state.setA(14, (pre.r[7] +% pre.a[5]) & 0xFFFF),
-            11 => state.setA(14, 0x14B0),
-            10 => state.p[4] = 0,
-            4 => state.p[2] = 0,
-            8 => state.e[10] = pre.e[12],
-            13 => state.e[12] = (pre.r[7] +% 0x13CE) & 0xFFFF,
-            6 => state.e[12] = (pre.e[12] +% 1) & 0xFFFF,
-            5 => {
+            7 => state.setA(14, (pre.r[7] +% pre.a[5]) & 0xFFFF),
+            9 => state.setA(14, 0x14B0),
+            8 => state.p[4] = 0,
+            6 => state.e[10] = pre.e[12],
+            10 => state.e[12] = (pre.r[7] +% 0x13CE) & 0xFFFF,
+            5 => state.e[12] = (pre.e[12] +% 1) & 0xFFFF,
+            4 => {
                 state.e[11] = (pre.e[11] -% 1) & 0xFFFF;
                 state.e[15] = pre.r[13] & 0xFFFF;
                 state.p[2] = above(state.e[11]);
             },
             2 => state.e[7] = (pre.e[13] +% pre.r[14]) & 0xFFFF,
-            14 => state.e[12] = (pre.e[15] +% pre.r[5]) & 0xFFFF,
-            15 => {
+            11 => state.e[12] = (pre.e[15] +% pre.r[5]) & 0xFFFF,
+            12 => {
                 state.e[11] = (pre.e[6] +% 1) & 0xFFFF;
                 state.r[13] = (pre.r[10] -% 1) & 0xFFFF;
                 state.setA(9, (pre.r[10] -% 1) & 0xFFFF);
             },
-            16 => {
+            13 => {
                 const v = (pre.r[5] +% pre.a[3]) & 0xFFFF;
                 state.r[15] = v;
                 state.setA(3, v);
                 state.p[11] = above(pre.e[15]);
             },
-            17 => state.e[15] = (pre.e[6] -% pre.r[9]) & 0xFFFF,
-            18 => { // repeats, its two slots with it, while p1 is set
+            14 => { // repeats, its two slots with it, while p1 is set
                 state.e[5] = (pre.e[5] +% 1) & 0xFFFF;
             },
             else => {},

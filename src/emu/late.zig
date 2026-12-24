@@ -149,7 +149,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
     if (l.has(.e9_count)) state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;
     if (l.get(.rd1355)) |v| state.s[2] = v;
-    if (l.get(.rd1813)) |v| state.s[3] = v;
     if (l.get(.rd1356)) |v| {
         // 1389 (mk162): s3 <- 1 whatever the bit (the #0x1), and p1 <- NOT the bit over the yagu's
         // p1 <- 1 (00, FF, 6a streams; p1 seeded 0 and 1).  The one-bit cursor step is 1356's.
@@ -218,7 +217,6 @@ fn blockWords(l: *const Late(true), state: *State) void {
     if (l.get(.pre1722)) |v| v.apply(state);
     if (l.get(.pre1719)) |v| v.apply(state);
     if (l.get(.pre1715)) |v| v.apply(state);
-    if (l.get(.s2_1720)) |v| state.s[2] = v;
     if (l.get(.bit_1720)) |v| {
         switch (v.to) {
             1 => state.r[3] = v.bit,
@@ -232,7 +230,6 @@ fn blockWords(l: *const Late(true), state: *State) void {
 /// 1677 to 1705: the group loop's registers and flags.
 fn groupLoop(l: *const Late(true), state: *State) void {
     if (l.has(.w1c0278f4)) state.setA(8, 0x13C7);
-    if (l.has(.w000001d6)) state.p[3] = 0;
     if (l.get(.p2_1677)) |v| state.p[2] = @intFromBool(v);
 }
 
@@ -248,7 +245,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w1c0278f4, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -272,10 +269,8 @@ const LateValues = struct {
     r444: struct { k: u8, r3: u32, r5: u32, e1: u32, p: [6]u8 },
     rd1355: u32,
     rd1356: u32,
-    rd1813: u32,
     s1_1606: u32,
     s1_r1p3: u32,
-    s2_1720: u32,
     s4_1606: u32,
     s6_1666: u32,
     w00000017_y: u32,

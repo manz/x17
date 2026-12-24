@@ -259,7 +259,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 /// The accumulator loops that close a line, 1780's store, 1781's window shape and 1786's escape jump.
 fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const s = &state.s;
-    const e = &state.e;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x0E0288F4, 0x8406AF00 })) {
@@ -280,14 +279,6 @@ fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         // 1780 (ck162): the transform's 10004019 a4641d00 .., here for its store: all 24 bits of s3 at
         // X:[A14], where the generic keeps 16.
         t.x = .{ .a = state.readA(14), .v = s[3] };
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000016, 0x90000008, 0x61F9E017 })) {
-        // 1786 (kits 569, 571): 00000016 90000008 .. is s2 <- e15 and, on p1, a jump by w2[24:14] =
-        // -25 to 40993c45, the escape loop's top (every p1 = 1 row left the kit).
-        t.own = true;
-        t.put(.s, 2, @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx16(e[15])))))) & M24);
-        if (state.p[1] != 0) t.jump = -25;
         return true;
     }
     return false;

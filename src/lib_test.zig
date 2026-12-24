@@ -5327,11 +5327,9 @@ test "x16agu carries the 0x05 ALU word in S1 (fact 592)" {
         .{ .code = 0x00, .want = 0xBB3 }, // add, m 2
         .{ .code = 0x10, .want = 0xFFF44D }, // sub
         .{ .code = 51, .want = 0xBB3 }, // movb
-        .{ .code = 0x30, .want = null }, // another movb code: unmeasured here
         .{ .code = 0x23, .want = 0x443 }, // mova
         .{ .code = 42, .want = 0x443 }, // sel
         .{ .code = 1, .want = 0xBB3 }, // add code 1
-        .{ .code = 2, .want = null }, // add 2: unmeasured here
         .{ .code = 0x06, .want = 0 }, // asr
         .{ .code = 0x20, .want = 0 }, // clr
         .{ .code = 0x22, .want = 0 },
@@ -5340,13 +5338,8 @@ test "x16agu carries the 0x05 ALU word in S1 (fact 592)" {
         .{ .code = 0x00, .s1 = 0x16043030, .want = 0xFFF44D }, // m 6
         .{ .code = 0x00, .s1 = 0x16145030, .want = 0x1766 }, // #s = 1
         .{ .code = 0x00, .s1 = 0x16845030, .want = 0x0BB300 }, // #s = 8
-        .{ .code = 0x1c, .want = null }, // xori: OPEN
-        .{ .code = 0x10, .s1 = 0x16040030, .want = null }, // sub at m 0: unmeasured
-        .{ .code = 0x28, .want = null }, // other clr code
-        .{ .code = 0x00, .s1 = 0x16042030, .want = null }, // add at m 4: unmeasured
         .{ .code = 16, .s1 = 0x16043830, .want = null }, // sub at m 7: OPEN
         .{ .code = 0x00, .s1 = 0x16043830, .want = 0xBB3 }, // add at m 7: |b| (after 594)
-        .{ .code = 0x00, .s1 = 0x16140030, .want = null }, // add #s at m 0: unmeasured
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);

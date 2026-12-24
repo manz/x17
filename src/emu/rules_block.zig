@@ -90,8 +90,6 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     // 1677 (kits 550 - 552): 00000419 53304000 81008701 81e78000 also writes p2 <- (A15 != 1), read before
     // the word: A15 is c0000016 00040007 ..'s three stream bits.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 })) late.put(.p2_1677, state.readA(15) & 0xFFFF != 1);
-    // 1687 (kit 559): 000001d6 90904000 600021ac also clears p3 (frames A and B, p all 1).
-    if (wordsEq(bundle, &.{ 0x000001D6, 0x90904000, 0x600021AC })) late.add(.w000001d6);
     // 1689 (kit 560): 1c0278f4 42000934 also writes A8 <- #head[20:5] = 0x13C7.
     if (wordsEq(bundle, &.{ 0x1C0278F4, 0x42000934 })) late.add(.w1c0278f4);
     return false;
@@ -99,15 +97,15 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
 
 /// 1700 to 1710: the group loop's section data.
 pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1710 (kit 572): the group loop's section data.  d0869416 02304507 .. reads s2 <- 4 stream bits (the
-    // codebook), 000a2451 34c41b00 s4 <- s4 bits (the length; 5 measured) and c4000018 00000242 .. s2 <- s4
+    // 1710 (kit 572): the group loop's section data.  000a2451 34c41b00 reads s4 <- s4
+    // stream bits (the length; 5 measured) and c4000018 00000242 .. s2 <- s4
     // bits (the length after an escape; by analogy).  A width over 16, as the kits' frames have, read 0
     // (565).
-    if (sectionRead(bundle)) |r| {
-        const n: usize = if (r.fixed != 0) r.fixed else state.s[4];
+    if (sectionRead(bundle)) |dest| {
+        const n: usize = state.s[4];
         const v = if (n > 16) 0 else streamBits(state, n) orelse return true;
         try executeSlotsImpl(false, gpa, state, bundle);
-        state.s[r.dest] = v;
+        state.s[dest] = v;
         return true;
     }
     // 1701 (kits 565, 566, 572): 2fa011d7 00060400 4400000a writes e6 <- s2 and p2 <- (R5 != s4): a section
@@ -171,7 +169,6 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
     const bit_1720: u32 = if (wordsEq(bundle, &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 })) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, &.{ 0xA897D417, 0x08002D03, 0x60002002 })) 3 else 0;
     if (bit_1720 != 0) late.put(.bit_1720, .{ .to = bit_1720, .bit = streamBits(state, 1) orelse return true });
-    if (wordsEq(bundle, &.{ 0xC0000416, 0x92404384, 0x6000201C })) late.put(.s2_1720, streamBits(state, 5) orelse return true);
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.
     if (wordsEq(bundle, &.{0xC0C006E8})) {
         try state.putY(gpa, state.e[7], state.s[3] & 0xFFFF);
