@@ -52,9 +52,8 @@ const x11_zig = @import("x11.zig");
 const execJr2 = x11_zig.execJr2;
 
 const x13_zig = @import("x13.zig");
-const execMul13 = x13_zig.execMul13;
+const execX13Alu = x13_zig.execX13Alu;
 const execX13Agu = x13_zig.execX13Agu;
-const execX13St = x13_zig.execX13St;
 
 /// The class-05 words.
 pub fn run05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -253,14 +252,7 @@ pub fn run13(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         // S class 011 runs as 001 (621).
         if (s_class == 0b001 or s_class == 0b011) return execX13Agu(gpa, state, bundle);
-        if (s_class == 0b101) {
-            const h13 = bundle[0];
-            const code13: u32 = (h13 >> 5) & 0x3F;
-            if ((bundle[1] >> 19) & 1 == 1) return execMul13(gpa, state, bundle);
-            if (code13 != 0) return execX13St(gpa, state, bundle);
-            // mul13 dest field location still open; not yet modelled.
-            return RunError.UnknownForm;
-        }
+        if (s_class == 0b101) return execX13Alu(gpa, state, bundle);
     }
     return byForm(gpa, state, bundle);
 }

@@ -8,7 +8,7 @@ const agu10Eval = agu_zig.agu10Eval;
 const agu3Eval = agu_zig.agu3Eval;
 
 const alu_zig = @import("alu.zig");
-const aluWord = alu_zig.aluWord;
+const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -22,14 +22,11 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// mul13, low5 0x13, S class 101 with S[19] (fact 128):
-/// s<S[14:11]> <- round(s<S[6:3]> * s<2*S[2:0] + head[31]> / 2^23).
-/// mul13, low5 0x13 with S class 101 and S[19] (fact 128, 535): s<S[14:11]> <-
-/// round(s<S[6:3]> * s<2*S[2:0] + head[31]> / 2^23) over 24-bit operands (697); the head ALU slot,
-/// s<h[18:15]> <- alu_word(h, a = s<h[14:11]>, b = s<h[22:19]>); and with S[16:15] = 11
-/// X:[A<h[30:26]>] <- s<S[28:25]>.  Everything reads before anything writes.  Refused:
-/// S[18:17], S[23:22], S[10:7] (unmodelled), S[16:15] = 01/10 and one s for both writes.
-pub fn execMul13(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+/// S class 101, reads before writes: the ALU slot, s<h[18:15]> <- code h[10:5] of s<h[14:11]> and s<h[22:19]>,
+/// which leaves the slot no # field (own-x13st); with S[19] a multiply, s<S[14:11]> <- round(s<S[6:3]> * s<{S[2:0], h[31]}> / 2^23) over 24-bit operands (128, 697);
+/// with S[16:15] = 3 a store, X:[A<h[30:26]>] <- s<S[28:25]> (535), the multiply or not (1865, INFERRED).  Refused: S[18:17],
+/// S[23:22], S[10:7] (unmodelled), S[16:15] = 1 / 2, one s for both writes.
+pub fn execX13Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
     if ((sw >> 17) & 3 != 0 or (sw >> 22) & 3 != 0 or (sw >> 7) & 0xF != 0) return RunError.UnknownForm;
@@ -38,30 +35,16 @@ pub fn execMul13(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         3 => true,
         else => return RunError.UnknownForm,
     };
-    const dest: u32 = (sw >> 11) & 0xF;
+    const dest: u32 = if ((sw >> 19) & 1 == 1) (sw >> 11) & 0xF else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
     if (dest != 0 and dest == alu_dest) return RunError.UnknownForm;
     // 24x24 operands (697: 0x400000 * 0x400000 gives 0x200000).
     const prod: i64 = @as(i64, sx24(state.s[(sw >> 3) & 0xF])) * sx24(state.s[2 * (sw & 7) + (h >> 31)]);
-    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF])) orelse
+    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWordOv(h & ~@as(u32, 0xF << 19), sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF]), true) orelse
         return RunError.UnknownForm;
     if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
-    state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
+    if (dest != 0) state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
     if (alu_v) |v| state.s[alu_dest] = v;
-}
-
-pub fn execX13St(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    const head = bundle[0];
-    const dest_s: u32 = (head >> 15) & 0xF;
-    const a_s: u32 = (head >> 19) & 0xF;
-    // Only the sub (code 0x10) with m0 is modelled: s_dest <- 0 - s<a_s>.
-    const code: u32 = (head >> 5) & 0x3F;
-    if (code != 0x10) return RunError.UnknownForm;
-    const a_val: u32 = state.s[a_s] & M24;
-    const v: u32 = (0 -% a_val) & M24;
-    if (dest_s != 0) state.s[dest_s] = v;
-    // The X store side of this form is not modelled (needs address units).
 }
 
 pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -105,4 +88,15 @@ test "a class-001 x13 moves an A register beside its R and e writes (1850)" {
         try executeBundle(testing.allocator, &state, &c.w);
         try testing.expectEqual([3]u32{ c.a10, c.r6, 0x3FF }, [3]u32{ state.readA(10), state.r[6], state.e[1] });
     }
+}
+
+test "a class-101 x13 stores X beside its sum, no multiply needed (1865)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(10, 0x240);
+    state.s[2] = 0xCB;
+    state.s[4] = 0x80;
+    state.s[10] = 3;
+    try executeBundle(testing.allocator, &state, &.{ 0x282151D3, 0xA4018000 });
+    try testing.expectEqual([2]?u32{ 0xCB, 0x83 }, [2]?u32{ state.getX(0x240), state.s[2] });
 }
