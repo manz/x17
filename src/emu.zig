@@ -52,7 +52,7 @@ const x02 = @import("emu/x02.zig");
 pub const x3RunsAlu = x02.x3RunsAlu;
 
 const x16 = @import("emu/x16.zig");
-pub const x16PostForTest = x16.x16PostForTest;
+pub const x16AluForTest = x16.postAlu;
 
 test {
     _ = @import("emu/agu.zig");

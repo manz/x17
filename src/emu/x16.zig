@@ -17,6 +17,7 @@ const alu_zig = @import("alu.zig");
 const ALU05 = alu_zig.ALU05;
 const alu05Eval = alu_zig.alu05Eval;
 const aluWord = alu_zig.aluWord;
+const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -46,6 +47,8 @@ const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
 const x00_zig = @import("x00.zig");
+const cond646 = x00_zig.cond646;
+const condAluOn = x00_zig.condAluOn;
 const flagLogic = x00_zig.flagLogic;
 
 pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -490,217 +493,22 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     if (alu_dest != 0) state.s[alu_dest] = alu_val;
 }
 
-/// The class-100 row's s ALU (fact 517, 518), gated on S2 & 0x01FFFFF8 = 0 alone:
-/// s<S1[28:25]> <- cell (head[29:27], S2[2:0]) of (a = s<S2[28:25]>, n = S1[31:29]), 24-bit
-/// wrapping.  Mux 0 even codes but 6 give a << n, odd but 7 a << (n + 8) (589); mux 1 even codes
-/// a >> n (arithmetic, rounded half up, 589); mux 2 a + n, a - n, a, a + 1 by code pairs.  The rest is OPEN.  Outside
-/// the gate X16_EXTRA (583) applies.
-const X16Op = enum { b, add, sub, add1, a, inc, dec, asr8, xor, xnor, or_, and_, xor8, xnor8, or8, and8, rsh_rnd, lsh, inc_lsh, rsh, nrsh, nlsh, add_rsh, sub_rsh, inc_rsh, rsh_rnd_pos, add_asr8, sub_asr8, inc_asr8, rsub, neg, neg_rsh_rnd, not_b, zero };
-
-/// The class-100 s ALU outside its gate by (head[30], head[29:27], S2[2:0]): fact 583
-/// (head[30] = 0) and 584 (head[30] = 1).
-const X16_EXTRA = [2][8][8]X16Op{ .{
-    .{ .add, .add_asr8, .sub, .sub_asr8, .a, .asr8, .inc, .inc_asr8 },
-    .{ .rsh_rnd, .lsh, .rsh_rnd, .lsh, .rsh_rnd, .lsh, .rsh_rnd, .inc_lsh },
-    .{ .add, .add, .sub, .sub, .a, .a, .inc, .inc },
-    .{ .add, .add, .sub, .sub, .a, .a, .inc, .inc },
-    .{ .sub, .sub, .add1, .add1, .a, .a, .dec, .dec },
-    .{ .xor, .xor8, .xnor, .xnor8, .or_, .or8, .and_, .and8 },
-    .{ .rsh, .lsh, .nrsh, .nlsh, .rsh, .lsh, .zero, .zero },
-    .{ .xor, .xor, .xnor, .xnor, .or_, .or_, .and_, .and_ },
-}, .{
-    .{ .b, .b, .b, .b, .b, .b, .b, .b },
-    .{ .b, .b, .b, .b, .b, .b, .b, .b },
-    .{ .b, .b, .b, .b, .b, .b, .b, .b },
-    .{ .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero },
-    .{ .a, .a, .a, .a, .a, .asr8, .a, .a },
-    .{ .a, .a, .lsh, .lsh, .rsh_rnd_pos, .rsh_rnd_pos, .a, .a },
-    .{ .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero },
-    .{ .add, .add_rsh, .sub, .sub_rsh, .a, .rsh, .inc, .inc_rsh },
-} };
-
-/// fact 588: cells 8-15 (S2[3] set) by (head[30], head[29:27], S2[2:0]); null is OPEN.
-const X16_EXTRA_HI = blk: {
-    var t: [2][8][8]?X16Op = @splat(@splat(@splat(null)));
-    for ([_]u32{ 0, 2 }) |mx| {
-        t[0][mx][0] = .dec;
-        t[0][mx][2] = .rsub;
-    }
-    t[0][0][4] = .neg;
-    t[0][3][4] = .neg;
-    t[0][0][6] = .a;
-    t[0][1][4] = .neg_rsh_rnd;
-    t[0][5][0] = .not_b;
-    t[0][7][4] = .b;
-    t[0][7][6] = .b;
-    t[1][0][4] = .b;
-    break :blk t;
-};
-
-/// fact 588: S2[8] measured inert, alone and with n = 0, at these (head[30], mx, cell).
-fn x16S2b8Inert(h30: u32, mx: u32, c: u32) bool {
-    const k = h30 * 64 + mx * 8 + c;
-    return switch (k) {
-        // 5: 1655, 1666
-        0, 5, 1 * 8 + 4, 3 * 8 + 2, 7 * 8 + 4, 64 + 4 => true,
-        else => false,
-    };
-}
-
-/// One X16_EXTRA cell on 24-bit operands, 24-bit result (586, 587).  Rounded >> is arithmetic,
-/// half up; >> 8 is arithmetic, truncating; every truncating >> b is logical in 24 bits; a
-/// signed amount b below 0 on head[30] = 0's rounded >> shifts left, saturating at 0x7FFFFF
-/// (582).  OPEN, so refused: other negative amounts, amounts of 0x20 or more, amounts of 15 or
-/// more on a negative value, and a signed result outside 24 bits.
-fn x16Extra(op: X16Op, a_raw: u32, b_raw: u32) RunError!u32 {
-    if (op == .b) return b_raw; // 586: all 24 bits, raw
-    const a: i64 = sx24(a_raw);
-    const b: i64 = sx24(b_raw);
-    const big_neg = a < 0 and b >= 15;
-    const r: i64 = switch (op) {
-        .b => unreachable,
-        .add => a + b,
-        .sub => a - b,
-        .add1 => a + b + 1,
-        .a => a,
-        .inc => a + 1,
-        .dec => a - 1,
-        .asr8 => a >> 8,
-        .add_asr8 => (a + b) >> 8,
-        .sub_asr8 => (a - b) >> 8,
-        .inc_asr8 => (a + 1) >> 8,
-        .xor => a ^ b,
-        .xnor => ~(a ^ b),
-        .or_ => a | b,
-        .and_ => a & b,
-        .xor8 => (a ^ b) << 8,
-        .xnor8 => ~(a ^ b) << 8,
-        .or8 => (a | b) << 8,
-        .and8 => (a & b) << 8,
-        .rsh_rnd => if (b < 0) try satShl(a, -b) else try rshRound(a, b, big_neg),
-        .rsh_rnd_pos => if (b < 0) return RunError.UnknownForm else try rshRound(a, b, big_neg),
-        .lsh => if (b < 0 or b >= 0x20) return RunError.UnknownForm else try satShl(a, b),
-        .inc_lsh => if (b < 0 or b >= 0x20) return RunError.UnknownForm else try satShl(a + 1, b),
-        .rsh => try lsr24(a, b),
-        .nrsh => try lsr24(~a, b),
-        .nlsh => if (b < 0 or b >= 0x20) return RunError.UnknownForm else try satShl(~a, b),
-        .add_rsh => try lsr24(a + b, b),
-        .sub_rsh => try lsr24(a - b, b),
-        .inc_rsh => try lsr24(a + 1, b),
-        .rsub => b - a,
-        .neg => -a,
-        .neg_rsh_rnd => if (b < 0) return RunError.UnknownForm else try rshRound(-a, b, -a < 0 and b >= 15),
-        .not_b => ~b,
-        .zero => 0,
-    };
-    return in24(r);
-}
-
-/// fact 585: the X16_EXTRA cells (head[30] = 0) measured with n = S1[31:29] != 0.
-fn x16ExtraN(cell: u32, a_raw: u32, b_raw: u32, n: u32) RunError!u32 {
-    const a: i64 = sx24(a_raw);
-    const b: i64 = sx24(b_raw);
-    const r: i64 = switch (cell) {
-        0 => (a + b) >> @intCast(n), // mx 0 c 0, arithmetic (586)
-        8 * 5 => try satShl(a ^ b, n), // mx 5 c 0
-        8 * 1 + 1 => if (b < 0) return RunError.UnknownForm else try satShl(a + n, b), // mx 1 c 1
-        8 * 2 + 2 => a - b, // mx 2 c 2: n ignored
-        else => return RunError.UnknownForm,
-    };
-    return in24(r);
-}
-
+/// The class-100 s ALU (517, 518, 580-591, 1947): the class-05 word, code h[30:25], m S2[3:1], # {S2[0], S1[31:29]},
+/// a = s<S2[7:4]>, b = s<S2[28:25]>, the steered codes on p<S1[6:3]>, p0 reading 1.  S2[8] is inert (588).
 fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
-    // S1[4:3] = 01 (623): head[30] = 1's mx 0 cell 4 move reads a instead of b; every other cell
-    // is unmeasured there and refuses.  S1[2] is inert.
-    if ((s1 >> 3) & 3 == 1) {
-        const move = (h >> 30) & 1 == 1 and (h >> 25) & 0x1F == 3 and s2 & 0x01FFFF0F == 4 and s1 >> 29 == 0;
-        if (!move) return RunError.UnknownForm;
-        return state.s[(s2 >> 25) & 0xF] & M24;
-    }
-    if (s2 & 0x01FFFFF8 != 0) return x16Agu100Extra(state, h, s1, s2);
-    // The row is head[29:25] (590); the gate grid holds at head[26:25] = 0 and head[30] = 0
-    // only (with head[30] = 1 its R feed read 0, 589).  591 measured two more cells giving a:
-    // head[26:25] = 2 mx 3 c 4 n 0, and head[26:25] = 0 mx 4 c 4 n 7.
-    if ((h >> 30) & 1 == 0 and s2 & 7 == 4) {
-        const row: u32 = (h >> 25) & 0x1F;
-        if ((row == 3 * 4 + 2 and s1 >> 29 == 0) or (row == 4 * 4 and s1 >> 29 == 7))
-            return state.s[(s2 >> 25) & 0xF] & M24;
-    }
-    // 589: s0 gives 0 there with head[30] = 1.
-    if ((h >> 25) & 3 == 0 and (h >> 30) & 1 == 1 and (s2 >> 25) & 0xF == 0) return 0;
-    if ((h >> 25) & 3 != 0 or (h >> 30) & 1 == 1) return RunError.UnknownForm;
-    const a: u32 = state.s[(s2 >> 25) & 0xF] & M24;
-    const n: u5 = @intCast(s1 >> 29);
-    const code: u32 = s2 & 7;
-    const r: u32 = switch ((h >> 27) & 7) {
-        // 589: odd cells are a << (n + 8); mx 1's >> rounds half up.
-        0 => if (code == 6 or code == 7) return RunError.UnknownForm else if (code & 1 == 0) a << n else a << (n + 8),
-        1 => if (code & 1 == 0) @truncate(@as(u64, @bitCast(try rshRound(sx24(a), n, false)))) else return RunError.UnknownForm,
-        2 => switch (code >> 1) {
-            0 => a +% n,
-            1 => a -% n,
-            2 => a,
-            else => a +% 1,
-        },
-        // 1896 (kit 657, correcting 517): mux 7 codes 6 and 7 give a & n (n = 7 measured, the others INFERRED).
-        7 => if (code == 6 or code == 7) a & n else return RunError.UnknownForm,
-        else => return RunError.UnknownForm,
-    };
-    return r & M24;
-}
-
-/// With S2 bits in 0x01FFFFF8 (580-588): b = s<S2[7:4]>, cell S2[3:0].  Cells 0-7 are
-/// X16_EXTRA[head[30]][head[29:27]][c], 8-15 X16_EXTRA_HI (refused where null); n =
-/// S1[31:29] != 0 only in 585's and 588's cells; S2[8] only alone at X16_S2B8_INERT.
-fn x16Agu100Extra(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
-    // The row is head[29:25] (590): X16_EXTRA was measured at head[26:25] = 3, a few cells at
-    // 2 (591).  The rest OPEN.
-    if (s2 & 0x01FFFE00 != 0) return RunError.UnknownForm;
-    const src: u32 = (s2 >> 4) & 0xF;
-    const b: u32 = if (src == 0) 0 else state.s[src] & M24;
-    const h30: u32 = (h >> 30) & 1;
-    const mx: u32 = (h >> 27) & 7;
-    const c: u32 = s2 & 0xF;
-    const a: u32 = state.s[(s2 >> 25) & 0xF] & M24;
-    const n: u32 = s1 >> 29;
-    if ((h >> 25) & 3 == 2) {
-        if (n != 0) return RunError.UnknownForm;
-        return x16Agu100Row2(h30 * 128 + mx * 16 + c, (s2 >> 8) & 1 == 1, a, b);
-    }
-    if ((h >> 25) & 3 != 3) return RunError.UnknownForm;
-    if ((s2 >> 8) & 1 == 1) {
-        if (s2 & 0x01FFFFF8 != 0x100 or n != 0) return RunError.UnknownForm;
-        if (!x16S2b8Inert(h30, mx, c)) return RunError.UnknownForm;
-    }
-    if (c >= 8) {
-        if (n != 0) return RunError.UnknownForm;
-        return x16Extra(X16_EXTRA_HI[h30][mx][c - 8] orelse return RunError.UnknownForm, a, b);
-    }
-    if (n == 0) return x16Extra(X16_EXTRA[h30][mx][c], a, b);
-    if (h30 == 1) {
-        // 588: mx 0 c 2/4/6 with n in {2, 5, 6, 7} runs mx 2's cell, else the move.
-        if (mx != 0 or c & 1 == 1 or c == 0) return RunError.UnknownForm;
-        const alu = n == 2 or n >= 5;
-        return x16Extra(if (alu) X16_EXTRA[0][2][c] else .b, a, b);
-    }
-    return x16ExtraN(mx * 8 + c, a, b, n);
-}
-
-/// head[26:25] = 2 (581, 591), n = 0: the move (head[30] = 1, mx 0, c 0 / 4),
-/// a << b (mx 1 c 5), a (mx 3 c 4, S2[8] inert there), 0 (head[30] = 1, mx 0 c 12).
-fn x16Agu100Row2(cell: u32, b8: bool, a: u32, b: u32) RunError!u32 {
-    const op: X16Op = switch (cell) {
-        128, 128 + 4 => .b,
-        // 1738: an amount past 24 gives 0.
-        16 + 4 => if (b >= 24) .zero else .rsh_rnd,
-        16 + 5 => .lsh,
-        3 * 16 + 4 => .a,
-        128 + 12 => .zero,
-        else => return RunError.UnknownForm,
-    };
-    if (b8 and op != .a) return RunError.UnknownForm;
-    return x16Extra(op, a, b);
+    const code = (h >> 25) & 0x3F;
+    const m = (s2 >> 1) & 7;
+    const n = (s2 & 1) << 3 | s1 >> 29;
+    const a = sx24(state.s[(s2 >> 4) & 0xF]);
+    const b = sx24(state.s[(s2 >> 25) & 0xF]);
+    const k = (s1 >> 3) & 0xF;
+    // 1729's stream read, # + 1 bits (kit 688: 1 and 5 bits, the kit's stream unknown).
+    if (code == 0x20 and m == 0 and state.stream_on) return streamBits(state, n + 1) orelse RunError.UnknownForm;
+    // 581, 591: code 0x22 at # 0 moves a here, where the one-syllable word gives 0 (775).
+    if (code == 0x22 and n == 0 and (m == 0 or m == 2)) return state.s[(s2 >> 4) & 0xF] & M24;
+    if (condAluOn(code, m, cond646(n, k == 0 or state.p[k] != 0), a, b)) |v| return v;
+    const spent = code == 0x10 or code == 0x11;
+    return (try aluWordOv(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b, true)) orelse RunError.UnknownForm;
 }
 
 /// x16 shifter, S1 / S2 class 000 with S2[12] (fact 91): s<head[24:21]> <-
@@ -726,206 +534,20 @@ pub fn execX16Sh(state: *State, bundle: []const u32) RunError!void {
     if (dest != 0 and n != 0) state.s[dest] = sh;
 }
 
-/// The ALU with its post-op code (fact 563, 564): codes 11, 15, 63, and 3 with n = 0, keep the plain ALU; any other code runs
-/// X16_POST's cell for (op, S1[15]), refused where unmeasured.
+/// The class-111 ALU (563, 564, 1947): the class-05 word, code h[30:25], m S1[17:15], # S2[7:4], a = s<S1[7:4]>,
+/// b = s<S2[28:25]>.  No p is known to steer it: its codes ran unsteered.
 pub fn x16PostValue(state: *const State, code: u32, s1: u32, s2: u32) RunError!u32 {
-    const n: u32 = (s2 >> 4) & 0xF;
-    const a_raw = state.s[(s2 >> 25) & 0xF];
-    const b_raw = state.s[(s1 >> 4) & 0xF];
-    const plain = code == 11 or code == 15 or code == 63 or (code == 3 and n == 0);
-    if (plain) return (try x16AluOp(s1, a_raw, b_raw)) & M24;
-    const v = x16Post((s1 >> 16) & 7, (s1 >> 15) & 1, code, sx24(a_raw), sx24(b_raw), @intCast(n)) orelse return RunError.UnknownForm;
-    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;
+    if ((s1 >> 18) & 1 == 0) return RunError.UnknownForm;
+    return postAlu(code, (s1 >> 15) & 7, (s2 >> 4) & 0xF, state.s[(s1 >> 4) & 0xF], state.s[(s2 >> 25) & 0xF]);
 }
 
-const PostShift = enum { none, shl, asr, asr_rnd, imm_n, b_is_n };
-const PostFn = enum { a, b, zero, neg1, add, sub, rsub, a_or_b, a_xor_b, a_and_b, xnor, neg_a, neg_a2, neg_ab2, a1, a_m1, not_a, not_ab, ab1 };
-const PostCell = struct { sh: PostShift, f: PostFn };
-const PostRow = [64]?PostCell;
-const PostTable = struct { o50: PostRow, o40: PostRow, o51: PostRow, o41: PostRow, o70: PostRow, o61: PostRow };
-
-fn postFn(f: PostFn, a: i64, b: i64) i64 {
-    return switch (f) {
-        .a => a,
-        .b => b,
-        .zero => 0,
-        .neg1 => -1,
-        .add => a + b,
-        .sub => a - b,
-        .rsub => b - a,
-        .a_or_b => a | b,
-        .a_xor_b => a ^ b,
-        .a_and_b => a & b,
-        .xnor => ~(a ^ b),
-        .neg_a => -a,
-        .neg_a2 => -a - 2,
-        .neg_ab2 => -a - b - 2,
-        .a1 => a + 1,
-        .a_m1 => a - 1,
-        .not_a => ~a,
-        .not_ab => ~(a + b),
-        .ab1 => a + b + 1,
-    };
+pub fn postAlu(code: u32, m: u32, n: u32, a_raw: u32, b_raw: u32) RunError!u32 {
+    const a = sx24(a_raw);
+    const b = sx24(b_raw);
+    if (condAluOn(code, m, false, a, b)) |v| return v;
+    const spent = code == 0x10 or code == 0x11;
+    return (try aluWordOv(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b, true)) orelse RunError.UnknownForm;
 }
-
-/// The post-op on 16-bit signed operands; the shift sees the exact value (0x5505 + 0x4404 asr 4
-/// = 0x0990).  null: unmeasured.
-fn x16Post(op: u32, s15: u32, code: u32, a: i64, b: i64, n: u6) ?i64 {
-    const row: *const PostRow = switch (op << 1 | s15) {
-        5 << 1 => &X16_POST.o50,
-        4 << 1 => &X16_POST.o40,
-        5 << 1 | 1 => &X16_POST.o51,
-        4 << 1 | 1 => &X16_POST.o41,
-        7 << 1 => &X16_POST.o70,
-        6 << 1 | 1 => &X16_POST.o61,
-        else => return null,
-    };
-    const c = row[code] orelse return null;
-    return switch (c.sh) {
-        .none => postFn(c.f, a, b),
-        .shl => postFn(c.f, a, b) << n,
-        .asr => postFn(c.f, a, b) >> n,
-        .asr_rnd => asrRound(postFn(c.f, a, b), n),
-        .imm_n => n,
-        .b_is_n => postFn(c.f, a, n),
-    };
-}
-
-pub const x16PostForTest = x16Post;
-
-/// fact 563/564, one row per (op, S1[15]) the sweeps covered; missing codes are OPEN.
-const X16_POST: PostTable = blk: {
-    @setEvalBranchQuota(20000);
-    const G = struct { codes: []const u6, sh: PostShift, f: PostFn };
-    const fill = struct {
-        fn row(groups: []const G) PostRow {
-            var r: PostRow = @splat(null);
-            for (groups) |g| for (g.codes) |c| {
-                r[c] = .{ .sh = g.sh, .f = g.f };
-            };
-            return r;
-        }
-        // The groups ops 4 and 5 share at S1[15] = 0, over (native, logic).
-        fn base0(nat: PostFn, lg: PostFn) [13]G {
-            return .{
-                .{ .codes = &.{ 0, 1, 2 }, .sh = .shl, .f = nat },
-                .{ .codes = &.{58}, .sh = .shl, .f = .a },
-                .{ .codes = &.{ 3, 5 }, .sh = .asr, .f = nat },
-                .{ .codes = &.{4}, .sh = .asr_rnd, .f = nat },
-                .{ .codes = &.{ 11, 12, 13, 14, 15, 60, 61, 63 }, .sh = .none, .f = nat },
-                .{ .codes = &.{ 22, 23 }, .sh = .shl, .f = lg },
-                .{ .codes = &.{ 24, 25 }, .sh = .asr, .f = lg },
-                .{ .codes = &.{ 29, 30, 31, 37 }, .sh = .none, .f = lg },
-                .{ .codes = &.{ 32, 33, 34, 59 }, .sh = .none, .f = .zero },
-                .{ .codes = &.{ 35, 36, 38, 39, 42, 43 }, .sh = .none, .f = .b },
-                .{ .codes = &.{ 40, 41 }, .sh = .imm_n, .f = .zero },
-                .{ .codes = &.{44}, .sh = .shl, .f = .b },
-                .{ .codes = &.{45}, .sh = .asr_rnd, .f = .b },
-            };
-        }
-        // The groups ops 4 and 5 share at S1[15] = 1.
-        fn base1(nat: PostFn, lg: PostFn) [12]G {
-            return .{
-                .{ .codes = &.{ 0, 1, 2 }, .sh = .shl, .f = nat },
-                .{ .codes = &.{ 3, 5 }, .sh = .asr, .f = nat },
-                .{ .codes = &.{4}, .sh = .asr_rnd, .f = nat },
-                .{ .codes = &.{ 11, 12, 13, 14, 15, 60, 61, 63 }, .sh = .none, .f = nat },
-                .{ .codes = &.{ 22, 23 }, .sh = .shl, .f = lg },
-                .{ .codes = &.{ 24, 25 }, .sh = .asr, .f = lg },
-                .{ .codes = &.{ 29, 30, 31, 37 }, .sh = .none, .f = lg },
-                .{ .codes = &.{ 6, 7, 8, 27, 32, 33, 34, 46, 47, 57, 59, 62 }, .sh = .none, .f = .zero },
-                .{ .codes = &.{ 35, 36 }, .sh = .none, .f = .b },
-                .{ .codes = &.{ 40, 41 }, .sh = .imm_n, .f = .zero },
-                .{ .codes = &.{ 48, 49, 50, 51, 52, 53 }, .sh = .none, .f = .a },
-                .{ .codes = &.{58}, .sh = .shl, .f = .a },
-            };
-        }
-        // The groups ops 7 (S1[15] = 0) and 6 (S1[15] = 1) share.
-        fn base67(nat: PostFn) [9]G {
-            return .{
-                .{ .codes = &.{ 0, 1, 2 }, .sh = .shl, .f = nat },
-                .{ .codes = &.{ 3, 5 }, .sh = .asr, .f = nat },
-                .{ .codes = &.{4}, .sh = .asr_rnd, .f = nat },
-                .{ .codes = &.{ 11, 12, 13, 14, 15, 60, 61, 63 }, .sh = .none, .f = nat },
-                .{ .codes = &.{6}, .sh = .none, .f = .neg1 },
-                .{ .codes = &.{ 7, 8, 26, 27, 32, 33, 34, 46, 47, 57 }, .sh = .none, .f = .zero },
-                .{ .codes = &.{ 35, 36 }, .sh = .none, .f = .b },
-                .{ .codes = &.{ 48, 49, 50 }, .sh = .shl, .f = .a },
-                .{ .codes = &.{ 51, 52, 53, 58, 62 }, .sh = .asr, .f = .a },
-            };
-        }
-    };
-    const t: PostTable = .{
-        .o50 = fill.row(&(fill.base0(.a, .a_or_b) ++ [_]G{
-            .{ .codes = &.{ 48, 49, 50 }, .sh = .shl, .f = .a },
-            .{ .codes = &.{ 51, 53 }, .sh = .asr, .f = .a },
-            .{ .codes = &.{52}, .sh = .asr_rnd, .f = .a },
-            .{ .codes = &.{ 9, 10, 18, 19 }, .sh = .none, .f = .a },
-            .{ .codes = &.{28}, .sh = .b_is_n, .f = .a_or_b },
-            .{ .codes = &.{ 16, 17 }, .sh = .none, .f = .neg_a },
-            .{ .codes = &.{ 20, 21 }, .sh = .none, .f = .neg_a2 },
-        })),
-        .o40 = fill.row(&(fill.base0(.add, .a_xor_b) ++ [_]G{
-            .{ .codes = &.{ 48, 49, 50, 51, 52, 53, 54, 55, 56 }, .sh = .none, .f = .a },
-            .{ .codes = &.{ 6, 7, 8, 26, 27, 46, 47, 57, 62 }, .sh = .none, .f = .zero },
-            .{ .codes = &.{ 9, 10 }, .sh = .b_is_n, .f = .add },
-            .{ .codes = &.{28}, .sh = .b_is_n, .f = .a_xor_b },
-            .{ .codes = &.{ 16, 17 }, .sh = .none, .f = .rsub },
-            .{ .codes = &.{ 18, 19 }, .sh = .none, .f = .sub },
-            .{ .codes = &.{ 20, 21 }, .sh = .none, .f = .neg_ab2 },
-        })),
-        .o51 = fill.row(&(fill.base1(.a1, .a_and_b) ++ [_]G{
-            .{ .codes = &.{ 9, 10 }, .sh = .none, .f = .a1 },
-            .{ .codes = &.{ 54, 55, 56 }, .sh = .none, .f = .a },
-            .{ .codes = &.{ 16, 17 }, .sh = .none, .f = .neg_a },
-            .{ .codes = &.{ 18, 19 }, .sh = .none, .f = .a_m1 },
-            .{ .codes = &.{ 20, 21 }, .sh = .none, .f = .not_a },
-            .{ .codes = &.{26}, .sh = .none, .f = .zero },
-            .{ .codes = &.{28}, .sh = .b_is_n, .f = .a_and_b },
-            .{ .codes = &.{ 38, 39, 42, 43 }, .sh = .none, .f = .b },
-            .{ .codes = &.{44}, .sh = .shl, .f = .b },
-            .{ .codes = &.{45}, .sh = .asr_rnd, .f = .b },
-        })),
-        // 38, 39, 42, 43 and 44 OPEN.
-        .o41 = fill.row(&(fill.base1(.sub, .xnor) ++ [_]G{
-            .{ .codes = &.{ 9, 10 }, .sh = .b_is_n, .f = .sub },
-            .{ .codes = &.{ 16, 17 }, .sh = .none, .f = .not_ab },
-            .{ .codes = &.{ 18, 19 }, .sh = .none, .f = .ab1 },
-            .{ .codes = &.{ 20, 21 }, .sh = .none, .f = .rsub },
-            .{ .codes = &.{ 26, 55 }, .sh = .none, .f = .neg1 },
-            .{ .codes = &.{28}, .sh = .b_is_n, .f = .xnor },
-            .{ .codes = &.{45}, .sh = .asr_rnd, .f = .a },
-            .{ .codes = &.{ 54, 56 }, .sh = .none, .f = .zero },
-        })),
-        .o70 = fill.row(&(fill.base67(.neg_a) ++ [_]G{
-            .{ .codes = &.{ 9, 10 }, .sh = .none, .f = .neg_a },
-            .{ .codes = &.{ 16, 17 }, .sh = .none, .f = .a1 },
-            .{ .codes = &.{ 18, 19 }, .sh = .none, .f = .not_a },
-            .{ .codes = &.{ 20, 21, 38, 39, 40, 41, 42, 43, 54, 55, 56 }, .sh = .none, .f = .a },
-            .{ .codes = &.{ 22, 23 }, .sh = .shl, .f = .b },
-            .{ .codes = &.{ 24, 25 }, .sh = .asr, .f = .b },
-            .{ .codes = &.{ 29, 30, 31, 37 }, .sh = .none, .f = .b },
-            .{ .codes = &.{28}, .sh = .imm_n, .f = .zero },
-            .{ .codes = &.{44}, .sh = .shl, .f = .a },
-            .{ .codes = &.{45}, .sh = .asr_rnd, .f = .a },
-            .{ .codes = &.{59}, .sh = .none, .f = .zero },
-        })),
-        // The logic codes (22-25, 28-31, 37) are OPEN.
-        .o61 = fill.row(&(fill.base67(.rsub) ++ [_]G{
-            .{ .codes = &.{ 9, 10 }, .sh = .b_is_n, .f = .rsub },
-            .{ .codes = &.{ 16, 17 }, .sh = .none, .f = .ab1 },
-            .{ .codes = &.{ 18, 19 }, .sh = .none, .f = .not_ab },
-            .{ .codes = &.{ 20, 21 }, .sh = .none, .f = .sub },
-            .{ .codes = &.{ 38, 39, 42, 43, 59 }, .sh = .none, .f = .b },
-            .{ .codes = &.{ 40, 41 }, .sh = .none, .f = .a },
-            .{ .codes = &.{44}, .sh = .shl, .f = .b },
-            .{ .codes = &.{45}, .sh = .asr_rnd, .f = .b },
-            .{ .codes = &.{ 54, 56 }, .sh = .none, .f = .zero },
-            .{ .codes = &.{55}, .sh = .none, .f = .neg1 },
-        })),
-    };
-    break :blk t;
-};
 
 test "x16 mux 7 code 6 at n 7: s5 <- s3 & 7 (517, 1896)" {
     var state = State{};

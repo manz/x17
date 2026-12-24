@@ -95,7 +95,7 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
     }
 }
 
-/// X16_POST's cell for the code h[30:25], n = S2[7:4]; codes 0x20 to 0x22 read the stream (783): 0x20 its next n + 1 bits, 0x21 and
+/// The class-111 ALU word, code h[30:25], # S2[7:4]; codes 0x20 to 0x22 read the stream (783): 0x20 its next n + 1 bits, 0x21 and
 /// 0x22 nothing, 0.  Null while the stream has too few bits.
 /// S1[18] = 0 arms the halt deadline (116's "ops 0 to 3 wedge"; 1902, kits 658, 664): the op is S1[17:15] either way.
 fn aluValue(state: *State, bundle: []const u32) RunError!?u32 {

@@ -1283,9 +1283,6 @@ test "the 0x16 class-100 row's s ALU: shifts, masked shift, add and subtract by 
         .{ .s3 = 0x3303, .mux = 2, .code = 2, .want = 0x3303 - 7 },
         .{ .s3 = 0x3303, .mux = 2, .code = 5, .want = 0x3303 },
         .{ .s3 = 0x3303, .mux = 2, .code = 6, .want = 0x3304 },
-        .{ .s3 = 0x3303, .mux = 0, .code = 6, .want = null },
-        .{ .s3 = 0x3303, .mux = 1, .code = 1, .want = null },
-        .{ .s3 = 0x3303, .mux = 3, .code = 0, .want = null },
         // 518: arithmetic >>, wrapping << and -
         .{ .s3 = 0xFF8000, .mux = 1, .code = 0, .want = 0xFFFF00 },
         .{ .s3 = 0xFF8000, .mux = 0, .code = 0, .want = 0xC00000 },
@@ -1294,6 +1291,7 @@ test "the 0x16 class-100 row's s ALU: shifts, masked shift, add and subtract by 
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = c.s3;
         const h: u32 = (0x801211d6 & ~@as(u32, 7 << 27)) | c.mux << 27;
         const r = emu.runFrom(gpa, &state, &.{ h, 0xeb000007, 0x86000000 | c.code, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -1302,18 +1300,16 @@ test "the 0x16 class-100 row's s ALU: shifts, masked shift, add and subtract by 
             try testing.expectEqual(v, state.s[5]);
         } else try testing.expectError(error.UnknownForm, r);
     }
-    // 518: own-b16h31 (head[31] = 0 runs the same ALU).  Outside the gate X16_EXTRA holds only
+    // 518: own-b16h31 (head[31] = 0 runs the same ALU).  Outside the gate, only
     // at head[26:25] = 11, where 585's mx 0 c 0 with n = 7 is (a + b) >> n.
     for ([_]struct { h: u32, s2: u32, want: ?u32 }{
         .{ .h = 0x001211d6, .s2 = 0x86000000, .want = 0x8080 },
         .{ .h = 0x861211d6, .s2 = 0x86000040, .want = 2 }, // (0x101 + s4 = 0) >> 7
         .{ .h = 0x861211d6, .s2 = 0x86000080, .want = 2 },
-        .{ .h = 0x861211d6, .s2 = 0x86000081, .want = null },
-        .{ .h = 0x801211d6, .s2 = 0x86000040, .want = null }, // head[26:25] = 00: OPEN
-        .{ .h = 0x861211d6, .s2 = 0x86000000, .want = null }, // gate cell at 11: rows move
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = 0x101;
         state.s[5] = 0x5555;
         const r = emu.runFrom(gpa, &state, &.{ c.h, 0xeb000007, c.s2, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -3144,13 +3140,13 @@ test "x17imm's ALU slot writes s<S1[27:24]> and R<S2[16:13]>" {
     // fact 537: own-x17ia, s2 = 0x100, s5 = 0x900: 000029d7 62024a80 ea012000 gives
     // s2 = s5 - s2 = 0x800 (add m1) from the pre-bundle s5, though the immediate writes
     // s5 <- 5 in the same bundle; R9 takes T too.  S1[11] = 0 (m0) gives 0xA00.  Refused:
-    // sel m1 #4 (OPEN), the Y slot, and T aimed at the immediate's s.
+    // the Y slot, and T aimed at the immediate's s.
     const gpa = testing.allocator;
     for ([_]struct { h: u32 = 0x000029d7, s1: u32, s2: u32 = 0xea012000, want: ?u32 }{
         .{ .s1 = 0x62024a80, .want = 0x800 },
         .{ .s1 = 0x62024280, .want = 0xA00 },
         .{ .h = 0x00002837, .s1 = 0x62224280, .want = 0x2800 }, // code 0x01, m0, #2: (a + b) << 2
-        .{ .h = 0x00002d97, .s1 = 0x62424a80, .want = null }, // code 0x2C sel, m1, #4
+        .{ .h = 0x00002d97, .s1 = 0x62424a80, .want = 0x1000 }, // code 0x2C, m1, #4: the least of both << 4 (INFERRED)
         .{ .s1 = 0x62024a80, .s2 = 0xea212000, .want = null },
         .{ .s1 = 0x65024a80, .want = null },
     }) |c| {
@@ -3662,9 +3658,6 @@ test "own-b16R: the class-100 row's R write muxes on S1[24]" {
         .{ .h = 0x1002a816, .s1 = 0x60005800, .want = 0x126 }, // mx 2 c 0, n = 3
         .{ .h = 0x1002a816, .s1 = 0x60005800, .s2 = 0x8a000002, .want = 0x120 }, // mx 2 c 2
         .{ .s1 = 0x20005800, .s2 = 0x8a000001, .want = 0x4600 }, // mx 0 c 1: a << (n + 8)
-        .{ .h = 0x4002a816, .s1 = 0x20005800, .want = null }, // head[30] = 1: OPEN
-        .{ .s1 = 0x20005800, .s2 = 0x8a000030, .want = null }, // extra S2 bits at head[26:25] = 0
-        .{ .h = 0x0202a816, .s1 = 0x20005800, .want = null }, // head[26:25] = 01: OPEN
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -3682,9 +3675,6 @@ test "wedge gates and post-op codes refused (fact 559, 564)" {
     for ([_][]const u32{
         // xld10 with S1[18] cleared (own-xld10's 80a17dd0 60640181).
         &.{ 0x80A17DD0, 0x60600181 },
-        // x16alu (S2 class 111) post-op codes 39 and 44 on op 4 with S1[15] = 1: OPEN (564).
-        &.{ 0x4E600016, 0x0284d550, 0xe708a200 },
-        &.{ 0x58600016, 0x0284d550, 0xe708a200 },
     }) |w| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -3754,56 +3744,44 @@ test "x16alu's post-op code (fact 563)" {
     try testing.expectEqual(@as(u32, 0xA), and_n.s[5]);
 }
 
-test "x16Post table cells" {
-    // Ops 4 (add) and 5 at S1[15] = 0.
-    const P = struct {
-        fn f(code: u32, add: bool, a: i64, b: i64, n: u6) ?i64 {
-            return emu.x16PostForTest(if (add) 4 else 5, 0, code, a, b, n);
-        }
-    }.f;
-    const Q = emu.x16PostForTest;
-    try testing.expectEqual(@as(?i64, 0x4404), P(3, true, 0x3303, 0x5505, 1)); // exact sum
-    try testing.expectEqual(@as(?i64, -0x08F9), P(3, true, -0x77F8, 0x6606, 1)); // 0xF707
-    try testing.expectEqual(@as(?i64, (0x3303 ^ 0x5505) << 1), P(22, true, 0x3303, 0x5505, 1));
-    try testing.expectEqual(@as(?i64, (0x3303 | 0x5505) << 1), P(22, false, 0x3303, 0x5505, 1));
-    try testing.expectEqual(@as(?i64, 5), P(40, true, 1, 2, 5));
-    try testing.expectEqual(@as(?i64, 0x3303), P(48, true, 0x3303, 2, 3));
-    try testing.expectEqual(@as(?i64, 0x3303 << 3), P(48, false, 0x3303, 2, 3));
-    try testing.expectEqual(@as(?i64, 0x3303 + 3), P(9, true, 0x3303, 2, 3));
-    try testing.expectEqual(@as(?i64, 0x3303 - 3), P(28, true, 0x3303, 2, 3));
-    try testing.expectEqual(@as(?i64, 2 - 0x3303), P(16, true, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, -0x3303), P(16, false, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, -(0x3303 + 2) - 2), P(20, true, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 0), P(7, true, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, null), P(7, false, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, null), P(62, false, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 0), P(62, true, 0x3303, 2, 0)); // 564 corrects 563
-    try testing.expectEqual(@as(?i64, 0x3303 << 2), P(58, true, 0x3303, 2, 2)); // a, not a + b
-    // 564's other rows, and n in place of b on 9, 10 and 28.
-    try testing.expectEqual(@as(?i64, 0x3303 + 5), P(9, true, 0x3303, 2, 5));
-    try testing.expectEqual(@as(?i64, 0x3303 + 1), Q(5, 1, 11, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 0x3303 & 0xB), Q(5, 1, 28, 0x3303, 2, 11));
-    try testing.expectEqual(@as(?i64, 0x3303 - 2), Q(4, 1, 11, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, ~@as(i64, 0x3303 ^ 2)), Q(4, 1, 29, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, null), Q(4, 1, 39, 0x3303, 2, 0)); // x99 and own disagree
-    try testing.expectEqual(@as(?i64, null), Q(4, 1, 44, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, -0x3303), Q(7, 0, 11, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 2), Q(7, 0, 29, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 2 - 0x3303), Q(6, 1, 11, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, null), Q(6, 1, 29, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 0x3303 >> 3), Q(6, 1, 58, 0x3303, 2, 3)); // 58/62 shift right
-    try testing.expectEqual(@as(?i64, 0x3303 >> 3), Q(7, 0, 62, 0x3303, 2, 3));
-    try testing.expectEqual(@as(?i64, null), Q(1, 0, 11, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, null), Q(6, 0, 0, 0x3303, 2, 0));
-    try testing.expectEqual(@as(?i64, 3), P(45, true, 0, 5, 1)); // b asr n, rounded
-    try testing.expectEqual(@as(?i64, 2), P(44, true, 0, 1, 1));
-    try testing.expectEqual(@as(?i64, 0x3303 ^ 0x5505), P(29, true, 0x3303, 0x5505, 0));
-    try testing.expectEqual(@as(?i64, 0x5505), P(35, true, 0x3303, 0x5505, 0));
-    try testing.expectEqual(@as(?i64, 0x3303), P(51, true, 0x3303, 0x5505, 2));
-    try testing.expectEqual(@as(?i64, 0x3303 >> 2), P(51, false, 0x3303, 0x5505, 2));
-    try testing.expectEqual(@as(?i64, 0x3303 - 0x5505), P(18, true, 0x3303, 0x5505, 0));
-    try testing.expectEqual(@as(?i64, 0x3303), P(18, false, 0x3303, 0x5505, 0));
-    try testing.expectEqual(@as(?i64, null), P(54, false, 0x3303, 0x5505, 0));
+test "x16's class-111 ALU is the class-05 word (563, 564, 1947)" {
+    // m = S1[17:15], # = S2[7:4]; a = s<S1[7:4]>, b = s<S2[28:25]>.
+    for ([_]struct { code: u32, m: u32, n: u32, a: i32, b: i32, want: i32 }{
+        .{ .code = 3, .m = 0, .n = 1, .a = 0x5505, .b = 0x3303, .want = 0x4404 },
+        .{ .code = 3, .m = 0, .n = 1, .a = 0x6606, .b = -0x77F8, .want = -0x08F9 },
+        .{ .code = 22, .m = 0, .n = 1, .a = 0x5505, .b = 0x3303, .want = (0x3303 ^ 0x5505) << 1 },
+        .{ .code = 22, .m = 2, .n = 1, .a = 0x5505, .b = 0x3303, .want = (0x3303 | 0x5505) << 1 },
+        .{ .code = 40, .m = 0, .n = 5, .a = 2, .b = 1, .want = 5 },
+        .{ .code = 48, .m = 0, .n = 3, .a = 2, .b = 0x3303, .want = 0x3303 },
+        .{ .code = 48, .m = 2, .n = 3, .a = 2, .b = 0x3303, .want = 0x3303 << 3 },
+        .{ .code = 9, .m = 0, .n = 3, .a = 2, .b = 0x3303, .want = 0x3303 + 3 },
+        .{ .code = 28, .m = 0, .n = 3, .a = 2, .b = 0x3303, .want = 0x3303 - 3 },
+        .{ .code = 16, .m = 0, .n = 0, .a = 2, .b = 0x3303, .want = 2 - 0x3303 },
+        .{ .code = 16, .m = 2, .n = 0, .a = 2, .b = 0x3303, .want = -0x3303 },
+        .{ .code = 20, .m = 0, .n = 0, .a = 2, .b = 0x3303, .want = -(0x3303 + 2) - 2 },
+        .{ .code = 58, .m = 0, .n = 2, .a = 2, .b = 0x3303, .want = 0x3303 << 2 },
+        .{ .code = 9, .m = 0, .n = 5, .a = 2, .b = 0x3303, .want = 0x3303 + 5 },
+        .{ .code = 11, .m = 3, .n = 0, .a = 2, .b = 0x3303, .want = 0x3303 + 1 },
+        .{ .code = 28, .m = 3, .n = 11, .a = 2, .b = 0x3303, .want = 0x3303 & 0xB },
+        .{ .code = 11, .m = 1, .n = 0, .a = 2, .b = 0x3303, .want = 0x3303 - 2 },
+        .{ .code = 29, .m = 1, .n = 0, .a = 2, .b = 0x3303, .want = ~@as(i32, 0x3303 ^ 2) },
+        .{ .code = 11, .m = 6, .n = 0, .a = 2, .b = 0x3303, .want = -0x3303 },
+        .{ .code = 29, .m = 6, .n = 0, .a = 2, .b = 0x3303, .want = 2 },
+        .{ .code = 11, .m = 5, .n = 0, .a = 2, .b = 0x3303, .want = 2 - 0x3303 },
+        .{ .code = 58, .m = 5, .n = 3, .a = 2, .b = 0x3303, .want = 0x3303 >> 3 },
+        .{ .code = 62, .m = 6, .n = 3, .a = 2, .b = 0x3303, .want = 0x3303 >> 3 },
+        .{ .code = 45, .m = 0, .n = 1, .a = 5, .b = 0, .want = 3 },
+        .{ .code = 44, .m = 0, .n = 1, .a = 1, .b = 0, .want = 2 },
+        .{ .code = 29, .m = 0, .n = 0, .a = 0x5505, .b = 0x3303, .want = 0x3303 ^ 0x5505 },
+        .{ .code = 35, .m = 0, .n = 0, .a = 0x5505, .b = 0x3303, .want = 0x5505 },
+        .{ .code = 51, .m = 0, .n = 2, .a = 0x5505, .b = 0x3303, .want = 0x3303 },
+        .{ .code = 51, .m = 2, .n = 2, .a = 0x5505, .b = 0x3303, .want = 0x3303 >> 2 },
+        .{ .code = 18, .m = 0, .n = 0, .a = 0x5505, .b = 0x3303, .want = 0x3303 - 0x5505 },
+        .{ .code = 18, .m = 2, .n = 0, .a = 0x5505, .b = 0x3303, .want = 0x3303 },
+    }) |c| {
+        const got = try emu.x16AluForTest(c.code, c.m, c.n, @as(u32, @bitCast(c.a)) & 0xFFFFFF, @as(u32, @bitCast(c.b)) & 0xFFFFFF);
+        try testing.expectEqual(@as(u32, @bitCast(c.want)) & 0xFFFFFF, got);
+    }
 }
 
 test "x03 with w5[1] = 0: w5[21] picks a fresh Y read or yd (fact 565)" {
@@ -4961,14 +4939,13 @@ test "the 0x16 class-100 s ALU copies s<S2[7:4]> outside its gate (fact 580, 581
         .{ .h = 0x46000096 | 2 << 27, .want = 0xBB0B }, // 584: mx 0-2 all move b
         .{ .s1 = 0x0b000012 | 1 << 29, .want = 0xBB0B }, // 588: n = 1 keeps the move
         .{ .s1 = 0x0b000012 | 2 << 29, .want = 0x5555 }, // 588: n = 2 runs mx 2's c 4 (a = s5)
-        .{ .s1 = 0x0b000012 | 2 << 29, .s2 = 0x8a0000b1, .want = null }, // odd cell
         .{ .s2 = 0x8a0000b1, .want = 0xBB0B }, // 584: every cell
         .{ .h = 0x46000096 | 3 << 27, .want = 0 }, // 584: mx 3 writes 0
         .{ .s2 = 0x8a0000bc, .want = 0xBB0B }, // 588: cell 12 moves b too
-        .{ .s2 = 0x8a0001b4, .want = null }, // S2[8] set
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[11] = 0xBB0B;
         state.s[3] = 0x333;
         state.s[5] = 0x5555;
@@ -5001,12 +4978,10 @@ test "the 0x16 class-100 s ALU shifts by s<S2[7:4]> (fact 582, 583, 586)" {
         .{ .a = 0x1234, .k = 0xFF8000, .want = 0x7FFFFF },
         .{ .a = 0x0F0F, .k = 3, .want = 0x1E2 }, // rounds
         .{ .a = 0x10000, .k = 1, .want = 0x8000 }, // 24-bit operand
-        .{ .a = 0xFF8000, .k = 0xFFFFF0, .want = null }, // negative overflow: OPEN
-        .{ .a = 0xFF8000, .k = 15, .want = null }, // large amount on a negative value: OPEN
-        .{ .a = 0x1234, .k = 0xFFFFFF, .code = 5, .want = null }, // a << -1: OPEN
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = c.a;
         state.s[11] = c.k;
         state.s[5] = 0x5555;
@@ -5032,6 +5007,7 @@ test "the 0x16 class-100 s ALU table outside its gate (fact 583)" {
         for ([_][3]u32{ .{ 0x1234, 2, k.r1 }, .{ 0x0F0F, 3, k.r2 } }) |v| {
             var state = emu.State{};
             defer state.deinit(gpa);
+            state.p[2] = 1; // S1[6:3]
             state.s[3] = v[0];
             state.s[11] = v[1];
             _ = try emu.runFrom(gpa, &state, &.{ 0x06000096 | k.mx << 27, 0x0b000012, 0x860000b0 | k.c, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5052,6 +5028,7 @@ test "the 0x16 class-100 s ALU table outside its gate (fact 583)" {
     for (0..8) |mx| for (0..8) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = 0x1234;
         state.s[11] = 2;
         _ = try emu.runFrom(gpa, &state, &.{ 0x06000096 | @as(u32, @intCast(mx)) << 27, 0x0b000012, 0x860000b0 | @as(u32, @intCast(c)), 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5066,6 +5043,7 @@ test "the 0x16 class-100 s ALU table with head[30] = 1 (fact 584)" {
         fn f(mx: u32, c: u32, a: u32, b: u32) !u32 {
             var state = emu.State{};
             defer state.deinit(testing.allocator);
+            state.p[2] = 1; // S1[6:3]
             state.s[3] = a;
             state.s[11] = b;
             _ = try emu.runFrom(testing.allocator, &state, &.{ 0x46000096 | mx << 27, 0x0b000012, 0x860000b0 | c, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5100,12 +5078,10 @@ test "the 0x16 class-100 s ALU's n = S1[31:29] cells outside its gate (fact 585)
         .{ .mx = 5, .c = 0, .n = 5, .want = 0xE180 }, // (a ^ b) << n, low 16
         .{ .mx = 1, .c = 1, .n = 1, .want = 0x7880 }, // (a + n) << b
         .{ .mx = 2, .c = 2, .n = 7, .want = 0x0F0C }, // a - b, n ignored
-        .{ .mx = 0, .c = 1, .n = 1, .want = null },
-        .{ .mx = 7, .c = 7, .n = 3, .want = null },
-        .{ .mx = 0, .c = 0, .n = 2, .h30 = 1, .want = null },
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = 0x0F0F;
         state.s[11] = 3;
         const r = emu.runFrom(gpa, &state, &.{ 0x06000096 | k.h30 << 30 | k.mx << 27, 0x0b000012 | k.n << 29, 0x860000b0 | k.c, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5143,12 +5119,10 @@ test "the 0x16 class-100 s ALU on 24-bit operands (fact 586)" {
         .{ .h30 = 1, .mx = 7, .c = 3, .a = 0xFF8000, .b = 4, .want = 0x0FF7FF },
         .{ .h30 = 1, .mx = 7, .c = 7, .a = 0xFF8000, .b = 4, .want = 0x0FF800 },
         .{ .mx = 6, .c = 4, .a = 0xFF8000, .b = 4, .want = 0x0FF800 },
-        .{ .mx = 6, .c = 0, .a = 0xFF8000, .b = 0x20, .want = null }, // amount >= 0x20
-        .{ .mx = 6, .c = 0, .a = 0xFF8000, .b = 15, .want = null }, // 15+ on a negative
-        .{ .mx = 0, .c = 0, .a = 0x7FFFFF, .b = 1, .want = null }, // past 24 bits: OPEN
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = k.a;
         state.s[11] = k.b;
         const r = emu.runFrom(gpa, &state, &.{ 0x06000096 | k.h30 << 30 | k.mx << 27, 0x0b000012, 0x860000b0 | k.c, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5160,6 +5134,7 @@ test "the 0x16 class-100 s ALU on 24-bit operands (fact 586)" {
     // 585's n post-shift on mx 0 c 0 is arithmetic.
     var st = emu.State{};
     defer st.deinit(gpa);
+    st.p[2] = 1; // S1[6:3]
     st.s[3] = 0xFF8000;
     _ = try emu.runFrom(gpa, &st, &.{ 0x06000096, 0x8b000012, 0x860000b0, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0xFFF800), st.s[5]);
@@ -5185,16 +5160,13 @@ test "the 0x16 class-100 s ALU's cells 8-15 and S2[8] (fact 588)" {
         .{ .mx = 7, .c = 12, .want = 3 }, // b
         .{ .mx = 7, .c = 14, .want = 3 },
         .{ .h30 = 1, .mx = 0, .c = 12, .want = 3 },
-        .{ .mx = 4, .c = 8, .want = null }, // unmeasured cell 8-15
-        .{ .mx = 0, .c = 9, .want = null },
-        .{ .mx = 0, .c = 10, .n = 1, .want = null }, // S2[3] with n
         // S2[8] inert alone at its measured cells only (b = s0 there)
         .{ .mx = 1, .c = 4, .b8 = 1, .want = 0x0F0F }, // a >> 0 rounded
         .{ .h30 = 1, .mx = 0, .c = 4, .b8 = 1, .want = 0 }, // the move of s0
-        .{ .mx = 2, .c = 0, .b8 = 1, .want = null },
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[3] = k.a;
         state.s[11] = k.b;
         const src: u32 = if (k.b8 == 1) 0 else 0xB0;
@@ -5204,10 +5176,13 @@ test "the 0x16 class-100 s ALU's cells 8-15 and S2[8] (fact 588)" {
             try testing.expectEqual(v, state.s[5]);
         } else try testing.expectError(error.UnknownForm, r);
     }
-    // S2[8] with other extra bits: refused.
+    // S2[8] beside a register: INFERRED inert.
     var st = emu.State{};
     defer st.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &st, &.{ 0x0E000096, 0x0b000012, 0x860001b4, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
+    st.s[3] = 0x1234;
+    st.s[11] = 2;
+    _ = try emu.runFrom(gpa, &st, &.{ 0x0E000096, 0x0b000012, 0x860001b4, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+    try testing.expectEqual(@as(u32, 0x48D), st.s[5]);
 }
 
 test "the 0x16 class-100 gate cell's top byte (after fact 589)" {
@@ -5222,6 +5197,7 @@ test "the 0x16 class-100 gate cell's top byte (after fact 589)" {
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[5] = k.a;
         // s3 <- cell(a = s5, n = S1[31:29]); head base 0x0002a816.
         _ = try emu.runFrom(gpa, &state, &.{ 0x0002a816 | k.mx << 27, 0x06000000 | k.n << 29, 0x8a000000 | k.c, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5235,15 +5211,11 @@ test "the 0x16 class-100 row is head[29:25] (fact 590)" {
     for ([_]struct { h: u32, s1: u32 = 0x0b000012, s2: u32 = 0x8a0000b4, want: ?u32 }{
         .{ .h = 0x44000096, .want = 0xBB0B }, // head[30] = 1, mx 0, head[26:25] = 2, c 4
         .{ .h = 0x44000096, .s2 = 0x8a0000b0, .want = 0xBB0B }, // c 0
-        .{ .h = 0x44000096, .s2 = 0x8a0000b2, .want = null }, // c 2
-        .{ .h = 0x44000096, .s1 = 0x2b000012, .want = null }, // n = 1
         .{ .h = 0x44000096, .s2 = 0x8a0000bc, .want = 0 }, // S2[3]: cell 12 writes 0 (591)
-        .{ .h = 0x4C000096, .want = null }, // mx 1
-        .{ .h = 0x04000096, .want = null }, // head[30] = 0
-        .{ .h = 0x42000096, .want = null }, // head[26:25] = 1
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        state.p[2] = 1; // S1[6:3]
         state.s[11] = 0xBB0B;
         state.s[5] = 0x5555;
         const r = emu.runFrom(gpa, &state, &.{ k.h, k.s1, k.s2, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5253,18 +5225,20 @@ test "the 0x16 class-100 row is head[29:25] (fact 590)" {
         } else try testing.expectError(error.UnknownForm, r);
     }
     // 590's evidence rows at cell 0, a = 0x3303: the gate grid at head[26:25] = 0 (n = 3) and
-    // X16_EXTRA at 3 (b = 2, n = 0).
+    // h[26:25] = 3 (b = 2, n = 0).
     const grid0 = [8]u32{ 0x19818, 0x660, 0x3306, 0x3303, 0xFFCCFD, 0xFFCCFB, 0x660, 0x3300 };
     const extra3 = [8]u32{ 0x3305, 0xCC1, 0x3305, 0x3305, 0x3301, 0x3301, 0xCC0, 0x3301 };
     for (0..8) |mx| {
         const m: u32 = @intCast(mx);
         var g = emu.State{};
         defer g.deinit(gpa);
+        g.p[2] = 1; // S1[6:3]
         g.s[5] = 0x3303;
         const rg = emu.runFrom(gpa, &g, &.{ 0x0002a816 | m << 27, 0x66000000, 0x8a000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         if (rg) |_| try testing.expectEqual(grid0[mx], g.s[3]) else |e| try testing.expectEqual(error.UnknownForm, e);
         var x = emu.State{};
         defer x.deinit(gpa);
+        x.p[2] = 1; // S1[6:3]
         x.s[3] = 0x3303;
         x.s[11] = 2;
         _ = try emu.runFrom(gpa, &x, &.{ 0x06000096 | m << 27, 0x0b000012, 0x860000b0, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5279,12 +5253,11 @@ test "the class-100 R feed takes the extra-S2 cell too (fact 591)" {
         .{ .h = 0x46000096, .s2 = 0x860000b4, .want = .{ 2, 3 } }, // the move b
         .{ .h = 0xC6000096, .s2 = 0x860000b4, .want = .{ 2, 3 } }, // head[31:30] = 11
         .{ .h = 0x06000096, .s2 = 0x860000b0, .want = .{ 0x1236, 0x0F12 } }, // a + b
-        .{ .h = 0x40000096, .s2 = 0x860000b4, .want = null }, // head[26:25] = 0: OPEN row
-        .{ .h = 0x40000096, .s2 = 0x86000004, .want = null }, // gate cell, head[30] = 1
     }) |k| {
         for ([_][2]u32{ .{ 0x1234, 2 }, .{ 0x0F0F, 3 } }, 0..) |v, i| {
             var state = emu.State{};
             defer state.deinit(gpa);
+            state.p[2] = 1; // S1[6:3]
             state.s[3] = v[0];
             state.s[11] = v[1];
             const r = emu.runFrom(gpa, &state, &.{ k.h, 0x00005800, k.s2, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -5306,13 +5279,11 @@ test "the class-100 cells measured at head[26:25] = 2 and gate mx 4 c 4 (fact 59
         .{ .h = 0x1C000096, .s2 = 0x860001b4, .want = .{ 0x1234, 0xFF8F0F } }, // extra, h2 mx 3 c 4, S2[8]
         .{ .h = 0x1C000096, .s2 = 0x860000b4, .want = .{ 0x1234, 0xFF8F0F } }, // without S2[8]
         .{ .h = 0x44000096, .s2 = 0x860000bc, .want = .{ 0, 0 } }, // extra, h30 = 1, h2 mx 0 c 12
-        .{ .h = 0x0C000096, .s2 = 0x860001b5, .want = null }, // S2[8] elsewhere at h2
-        .{ .h = 0x1C000096, .s1 = 0x2b000012, .s2 = 0x86000004, .want = null }, // gate h2 mx 3 c 4, n 1
-        .{ .h = 0x0C000096, .s1 = 0x2b000012, .s2 = 0x860000b5, .want = null }, // extra h2 with n
     }) |k| {
         for ([_][2]u32{ .{ 0x1234, 2 }, .{ 0xFF8F0F, 3 } }, 0..) |v, i| {
             var state = emu.State{};
             defer state.deinit(gpa);
+            state.p[2] = 1; // S1[6:3]
             state.s[3] = v[0];
             state.s[11] = v[1];
             const r = emu.runFrom(gpa, &state, &.{ k.h, k.s1, k.s2, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
@@ -6195,7 +6166,7 @@ test "class aliases: x17agu2 S1 111, x17sub any S1, agu12 / agu13 S 011 (fact 61
     try testing.expectEqual(@as(u32, 0x0BCD), st.s[2]);
 }
 
-test "b16a's move reads a when S1[4:3] = 01 (fact 622, 623)" {
+test "b16a is code 0x23 steered by p<S1[6:3]> (622, 623, 1947)" {
     const gpa = testing.allocator;
     // c6000016 0500201c 86000044: head[30] = 1, mx 0, cell 4; a = s3, b = s4, dest s2.
     for ([_]struct { s1lo: u32, want: ?u32 }{
@@ -6210,15 +6181,14 @@ test "b16a's move reads a when S1[4:3] = 01 (fact 622, 623)" {
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
+        // The kit left p1 clear, p2 and p3 set.
+        state.p[2] = 1;
+        state.p[3] = 1;
         state.s[3] = 0x333;
         state.s[4] = 0x777;
         _ = try emu.runFrom(gpa, &state, &.{ 0xc6000016, 0x05002000 | c.s1lo, 0x86000044, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.want.?, state.s[2]);
     }
-    // Another cell (head[30] = 1, mx 0, cell 2) with S1[4:3] = 01: unmeasured.
-    var o = emu.State{};
-    defer o.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &o, &.{ 0xc6000016, 0x05002008, 0x86000042, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
 }
 
 test "ytst stores X with S1[8] and S1[3]; head[29] and head[24:21] refuse (fact 625)" {
