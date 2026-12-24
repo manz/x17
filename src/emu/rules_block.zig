@@ -356,6 +356,16 @@ test "the fill element: p8 on a count of 15, then an 8-bit read (1782, 1783)" {
     try testing.expectEqual(@as(usize, 8), state.stream_bit);
 }
 
+test "1ca00018 0013e306 .. takes s5 without its sign (1930, kit 685)" {
+    for ([_][2]u32{ .{ 0xFA466C, 0x05B994 }, .{ 0x012346, 0x012346 }, .{ 0x800000, 0x800000 }, .{ 0xFFFFFF, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[5] = c[0];
+        try executeBundle(testing.allocator, &state, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B });
+        try testing.expectEqual([2]u32{ c[1], 0 }, [2]u32{ state.s[3], state.s[5] });
+    }
+}
+
 test "1ca00018 0013e306 .. moves s5 to s3, clears s5 and steps A12 (1501)" {
     var state = State{};
     defer state.deinit(testing.allocator);

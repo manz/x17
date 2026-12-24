@@ -117,11 +117,11 @@ pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunErr
 
 /// 1501 to 1553 and 1766: moves, counted loads and the band tails' steps.
 pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
-    // 1501 (mk345): x18 1ca00018 0013e306 80000000 a006002b writes s3 <- s5, s5 <- 0 and A12 <- A12 + 1,
+    // 1501 (mk345): x18 1ca00018 0013e306 80000000 a006002b writes s3 <- |s5| (1930, kit 685), s5 <- 0 and A12 <- A12 + 1,
     // whatever p, and never jumps.  A memory access through A12 (its post-increment suggests one) is OPEN:
     // none is modelled.
     if (wordsEq(bundle, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B })) {
-        state.s[3] = state.s[5];
+        state.s[3] = @abs(sx24(state.s[5])) & M24;
         state.s[5] = 0;
         state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
         return true;
