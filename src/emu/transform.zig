@@ -421,12 +421,6 @@ fn overlapWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 1810 (kit 615): 040091d5 a0098800, 040091d5 a0098800 and 1B8F set the count, e3 <- e1 - 1.
         return .{ .e = 3, .ev = (state.e[1] -% 1) & 0xFFFF };
     }
-    if (wordsEq(bundle, &.{ 0x22000019, 0x00064214, 0x884B2008, 0x25E08002 })) {
-        // 1629, 1840: not understood.  Alone, 22000019 00064214 ..'s p1 is 1838's A1 != 5 whatever p1 was (kit 615,
-        // 16 of 16), but the packets need p1 flipped for 88a73804 00c80508 .. to jump on the right ones.  That
-        // word's own test is OPEN; until then the flip stays.
-        return .{ .p = 1, .pv = @intFromBool(state.p[1] == 0) };
-    }
     return null;
 }
 
