@@ -391,13 +391,11 @@ pub const words1730 = [_][]const u32{
     &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 34
     &.{ 0x4C0A8135, 0xA1600301 }, // 35
     &.{ 0x4F0281D5, 0xA1600301 }, // 36
-    &.{ 0x50E30136, 0x5400200C, 0x26000001 }, // 37
-    &.{ 0x51430056, 0x4C00200A, 0x2C000001 }, // 38
+    &.{ 0x98421813, 0x2BE0AF02 }, // 37
+    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 38
     &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 39
     &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 40
     &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 41
-    &.{ 0x98421813, 0x2BE0AF02 }, // 42
-    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 43
 };
 
 pub const Pre1730 = struct {
@@ -436,7 +434,7 @@ pub const Pre1730 = struct {
             },
             12 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
             3 => state.setA(5, pre.a[6]),
-            43 => {
+            38 => {
                 state.s[1] = pre.x[2];
                 state.e[7] = pre.y7;
                 state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
@@ -518,8 +516,6 @@ pub const Pre1730 = struct {
                 state.s[5] = (pre.s3 -% pre.s5) & M24;
             },
             // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
-            38 => state.s[5] = 0,
-            37 => state.s[5] = 0,
             23 => {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
@@ -536,7 +532,7 @@ pub const Pre1730 = struct {
             },
             21 => state.e[6] = pre.y5,
             // Kit 593.
-            42 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            37 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
             27 => {
                 state.setA(2, pre.a[5]);
@@ -555,9 +551,10 @@ pub const Pre1730 = struct {
             24 => state.e[11] = (pre.r[4] +% 0x2A70) & 0xFFFF,
             // Kits 593, 595.
             25 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
-            // 1743 (kits 593 .. 596).
+            // 1743 (kits 593 .. 596), 1866: s1 was s3 & s5 in both frames, so they did not tell the two apart.  INFERRED:
+            // the masked value, as |q|^(4/3) needs it.
             33 => {
-                state.e[6] = (pre.s1 >> 4) & 0xFFFF;
+                state.e[6] = ((pre.s3 & pre.s5) >> 4) & 0xFFFF;
                 state.r[4] = state.e[6];
             },
             else => unreachable,

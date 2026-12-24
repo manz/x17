@@ -36,7 +36,7 @@ const execX16AguMul = x16_zig.execX16AguMul;
 const execX16AluX = x16_zig.execX16AluX;
 const execX16B16 = x16_zig.execX16B16;
 const execX16Esa = x16_zig.execX16Esa;
-const execX16Hd = x16_zig.execX16Hd;
+const execX16HdMul = x16_zig.execX16HdMul;
 const execX16Ld = x16_zig.execX16Ld;
 const execX16Mac = x16_zig.execX16Mac;
 const execX16Mul = x16_zig.execX16Mul;
@@ -82,7 +82,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             // head[25:11] carrying an ALU05 payload → x16.hd (head-ALU).
             const alu_code: u32 = (head >> 5) & 0x3F;
             const alu_dest: u32 = (head >> 15) & 0xF;
-            if (alu_dest != 0 and alu_code != 0) return execX16Hd(gpa, state, bundle);
+            if (alu_dest != 0 and alu_code != 0) return execX16HdMul(gpa, state, bundle);
             return execX16Mul2(gpa, state, bundle);
         },
         0b010 => {

@@ -61,6 +61,17 @@ pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.s[dest_s] = v;
 }
 
+/// S2 class 001 with an ALU slot in its head: fact 121's multiply (jump, store) runs beside it (1866).  Both read first.
+pub fn execX16HdMul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const before = state.s;
+    try execX16Hd(gpa, state, bundle);
+    const dest: u32 = (bundle[0] >> 15) & 0xF;
+    const sum = state.s[dest];
+    state.s[dest] = before[dest];
+    try execX16Mul2(gpa, state, bundle);
+    state.s[dest] = sum;
+}
+
 /// 917: x16 with S1 / S2 class 000 and head[26:25] != 11 (not the shifter) jumps like mul2
 /// (893, 905): q + sx15(S2[23:9]) after two delay bundles, taken iff S1[8:5] = 0 or
 /// p<S1[8:5]> (+ 0x5F on p2 measured).  Measured with no s dest (head[24:21], S1[11:8] = 0):
@@ -1228,4 +1239,14 @@ test "x16's S2 class 010 writes its immediate to s, R and e and tests the sum (1
         try executeBundle(testing.allocator, &state, &b);
         try testing.expectEqual([5]u32{ c.s8, c.r3, c.e2, c.a2, c.p7 }, [5]u32{ state.s[8], state.r[3], state.e[2], state.readA(2), state.p[7] });
     }
+}
+
+test "an ALU slot in the head runs beside the class-001 multiply (1866)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 0x200000;
+    state.s[5] = 0x600000;
+    state.s[6] = 0xCB;
+    try executeBundle(testing.allocator, &state, &.{ 0x51430056, 0x4C00200A, 0x2C000001 });
+    try testing.expectEqual([2]u32{ 0x180000, 0xCB00 }, [2]u32{ state.s[5], state.s[6] });
 }
