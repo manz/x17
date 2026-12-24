@@ -313,7 +313,7 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     if (m == 0 and op == .shli) return (b24 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
     if (m == 0 and code == 0x30) return b24;
     // xor at code 0x16 or 0x1F with the right m/s.
-    if ((s_mod == 0 and code == 0x16) or (code == 0x1F and m >= 1 and m <= 3 and s_mod == 0)) {
+    if ((s_mod == 0 and code == 0x16) or (code == 0x1F and m >= 1 and m <= 4 and s_mod == 0)) {
         return xorM(m, a24, b24);
     }
     return RunError.UnknownForm;

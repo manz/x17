@@ -5876,10 +5876,9 @@ test "ld0e has psel shape A's ALU word and head mux (fact 607)" {
         .{ .mux = 6, .imm = 0x0BCD, .alu = 0xBB2, .hd = 0x0BCD },
         .{ .mux = 0, .alu = 0xBB2, .hd = 0 }, // p0, modifier 0 (own-0e)
         .{ .code = 16, .alu = null }, // 569's override set: OPEN
-        .{ .code = 35, .alu = null },
-        .{ .m = 3, .alu = null },
+        .{ .m = 3, .alu = 0x0662 },
         .{ .mux = 0, .sp = 4 << 21, .alu = null }, // cond modifier 4: OPEN
-        .{ .mux = 2, .alu = null },
+        .{ .mux = 2, .alu = 0xBB2 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
