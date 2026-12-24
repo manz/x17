@@ -89,11 +89,22 @@ src/
     layout.zig      place bundles into rows/lanes per isa.toml [layout]
     cycle.zig       cycle budget accounting, .assert evaluation
 
-  emu/              CPU-side bit-exact oracle (port of model.py)
-    state.zig       scalar regs, element regs, AGUs, SRAM, descriptors
-    step.zig        one bundle at a time; dispatch from the comptime
-                    opcode table in isa.zig
-    io.zig          descriptor chain input, PCM output buffer
+  emu.zig           CPU-side bit-exact oracle: the public face of emu/
+  emu/
+    state.zig       registers, latches, memories (mem.zig), hooks, errors
+    run.zig         the bundle sequencer: arms, delay slots, halt deadline
+    bundle.zig      one bundle, and the form table isa.classify names
+    slots.zig       one bundle's slots: the rules, then the decode by the head's low 5 bits
+    rules.zig       which bundles have word-exact rules, and the order they run in
+    rules_*.zig     those rules, by routine
+    slots_*.zig     the decode of each class: its words measured whole, then its forms
+    late.zig        the writes that land after the rest of the bundle
+    blocks.zig, noise.zig, transform.zig
+                    words measured whole, by block
+    x00.zig .. x19.zig, scalar.zig
+                    the forms, by the head's low 5 bits
+    alu.zig, agu.zig, num.zig, stream.zig
+                    what the forms share
 
   cli/              subcommand verbs
     asm.zig         x17 asm <file.s> -> <file.bin>

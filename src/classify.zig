@@ -1,12 +1,12 @@
 //! How far each P bundle's decode is measured: MEASURED when every non-zero syllable of the
-//! bundle is a word-exact literal of one fact block of emu.zig (a block opens at a comment
+//! bundle is a word-exact literal of one fact block of the emulator (a block opens at a comment
 //! that starts with a fact number, `// 1476 (mk309): ...`, and runs to the next one), UNKNOWN
 //! when the emulator refuses it from a clean state, GENERIC otherwise (a family decode no kit
 //! has checked on that word).
 const std = @import("std");
 const emu = @import("emu");
 
-const source = @embedFile("emu.zig");
+const sources = @import("emu_sources.zig").files;
 
 pub const Kind = enum { measured, generic, unknown };
 
@@ -77,15 +77,23 @@ fn factLabel(line: []const u8) ?[]const u8 {
     return std.mem.trimEnd(u8, body[0..end], " ,");
 }
 
-/// Scan emu.zig's code (comments and tests skipped) for its fact blocks' 8-digit literals.
+/// Scan the emulator's code (comments and tests skipped) for its fact blocks' 8-digit literals.
 pub fn build(gpa: std.mem.Allocator) !Facts {
-    return buildFrom(gpa, source);
+    var texts: [sources.len][]const u8 = undefined;
+    for (sources, &texts) |s, *t| t.* = s.text;
+    return buildFrom(gpa, &texts);
 }
 
-fn buildFrom(gpa: std.mem.Allocator, text: []const u8) !Facts {
+fn buildFrom(gpa: std.mem.Allocator, texts: []const []const u8) !Facts {
     var f: Facts = .{ .gpa = gpa };
     errdefer f.deinit();
     var cur: ?u32 = null;
+    for (texts) |text| try scan(gpa, &f, text, &cur);
+    return f;
+}
+
+/// Adds the fact blocks of one file; `cur` is the open block, which runs on into the next file.
+fn scan(gpa: std.mem.Allocator, f: *Facts, text: []const u8, cur: *?u32) !void {
     var in_test = false;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
@@ -95,15 +103,15 @@ fn buildFrom(gpa: std.mem.Allocator, text: []const u8) !Facts {
         }
         if (std.mem.startsWith(u8, line, "test \"")) {
             in_test = true;
-            cur = null;
+            cur.* = null;
             continue;
         }
         if (factLabel(line)) |label| {
             try f.labels.append(gpa, label);
-            cur = @intCast(f.labels.items.len - 1);
+            cur.* = @intCast(f.labels.items.len - 1);
             continue;
         }
-        const b = cur orelse continue;
+        const b = cur.* orelse continue;
         const code = if (std.mem.indexOf(u8, line, "//")) |i| line[0..i] else line;
         var i: usize = 0;
         while (i + 10 <= code.len) : (i += 1) {
@@ -116,7 +124,6 @@ fn buildFrom(gpa: std.mem.Allocator, text: []const u8) !Facts {
             i += 9;
         }
     }
-    return f;
 }
 
 pub fn classify(gpa: std.mem.Allocator, facts: *const Facts, bundle: []const u32) Class {
@@ -168,7 +175,7 @@ test "fact blocks own their code literals, not their tests" {
         \\}
         \\
     ;
-    var f = try buildFrom(std.testing.allocator, text);
+    var f = try buildFrom(std.testing.allocator, &.{text});
     defer f.deinit();
     try std.testing.expectEqualStrings("1476", f.labels.items[f.block(&.{ 0x0D5001C3, 0x00240040, 0, 0x80008030 }).?]);
     try std.testing.expectEqual(@as(?u32, 0), f.block(&.{0x618000EB}));

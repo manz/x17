@@ -120,16 +120,7 @@ fn passName(buf: []u8, id: u8) []const u8 {
 
 /// One x17i's run list for `mode` (caller frees).
 pub fn runList(gpa: std.mem.Allocator, img: *const image.Image, mode: u8, d: *Diag) Error![]u8 {
-    var table: ?[]const u32 = null;
-    var n_maps: usize = 0;
-    for (img.sections) |s| if (s.kind == .map) {
-        n_maps += 1;
-        table = s.words;
-    };
-    if (n_maps > 1 or (table != null and table.?.len != map_entries))
-        return d.fail("{d} map sections; one of {d} words is the format", .{ n_maps, map_entries });
-    if (table == null and yTop(mode) == null)
-        return d.fail("mode {d}: no Y map known (fact 960 has modes 0, 1, 3, 5) and no map section", .{mode});
+    const table = try mapTable(img, mode, d);
 
     var passes: std.ArrayList(Pass) = .empty;
     defer {
@@ -139,35 +130,12 @@ pub fn runList(gpa: std.mem.Allocator, img: *const image.Image, mode: u8, d: *Di
     var start: u32 = decoder_row;
     var nb: [32]u8 = undefined;
     for (img.sections, 0..) |s, i| {
-        switch (s.kind) {
-            .mode => {
-                if (i != 0 or s.pass != image.decoder_pass or s.count != 0)
-                    return d.fail("section {d}: a mode section is first, pass 0xFF, count 0", .{i});
-                if (s.addr != mode) return d.fail(".mode {d}, but the image is given as mode {d}", .{ s.addr, mode });
-                continue;
-            },
-            .map => {
-                if (s.pass != image.decoder_pass or s.addr != 0)
-                    return d.fail("section {d}: a map section is pass 0xFF, addr 0", .{i});
-                continue;
-            },
-            else => {},
+        if (s.kind == .mode or s.kind == .map) {
+            try headerSection(s, i, mode, d);
+            continue;
         }
         const what = passName(&nb, s.pass);
-        var at: ?usize = null;
-        for (passes.items, 0..) |p, k| if (p.id == s.pass) {
-            at = k;
-        };
-        if (at == null) {
-            if (s.kind != .p) return d.fail("{s}: data before its P section", .{what});
-            if (passes.items.len > 0 and passes.items[passes.items.len - 1].id == image.decoder_pass)
-                return d.fail("{s} after the decoder; the decoder loads last", .{what});
-            if (s.pass != image.decoder_pass and s.pass != passes.items.len)
-                return d.fail("{s} out of load order (expected init pass {d})", .{ what, passes.items.len });
-            try passes.append(gpa, .{ .id = s.pass, .data = .{ .gpa = gpa }, .p = .{ .gpa = gpa } });
-            at = passes.items.len - 1;
-        }
-        const pass = &passes.items[at.?];
+        const pass = try passOf(gpa, &passes, s, what, d);
         if (s.kind == .p) {
             const first = pass.rows.count() == 0;
             if (s.pass == image.decoder_pass and first) start = s.addr;
@@ -191,6 +159,51 @@ pub fn runList(gpa: std.mem.Allocator, img: *const image.Image, mode: u8, d: *Di
     for (passes.items) |p| if (p.id != image.decoder_pass) if (p.top_row) |top| if (top >= start)
         return d.fail("init pass {d}: rows reach 0x{x}; the decoder starts at row 0x{x} and both stay resident, so an init pass stays below it", .{ p.id, top, start });
 
+    return writeList(gpa, passes.items, dec, n_init, table, start);
+}
+
+/// The map table the image carries, if any; without one the mode's preset must be known.
+fn mapTable(img: *const image.Image, mode: u8, d: *Diag) Error!?[]const u32 {
+    var table: ?[]const u32 = null;
+    var n_maps: usize = 0;
+    for (img.sections) |s| if (s.kind == .map) {
+        n_maps += 1;
+        table = s.words;
+    };
+    if (n_maps > 1 or (table != null and table.?.len != map_entries))
+        return d.fail("{d} map sections; one of {d} words is the format", .{ n_maps, map_entries });
+    if (table == null and yTop(mode) == null)
+        return d.fail("mode {d}: no Y map known (fact 960 has modes 0, 1, 3, 5) and no map section", .{mode});
+    return table;
+}
+
+/// Checks a mode or map section; neither belongs to a pass.
+fn headerSection(s: image.Section, i: usize, mode: u8, d: *Diag) Error!void {
+    if (s.kind == .map) {
+        if (s.pass != image.decoder_pass or s.addr != 0)
+            return d.fail("section {d}: a map section is pass 0xFF, addr 0", .{i});
+        return;
+    }
+    if (i != 0 or s.pass != image.decoder_pass or s.count != 0)
+        return d.fail("section {d}: a mode section is first, pass 0xFF, count 0", .{i});
+    if (s.addr != mode) return d.fail(".mode {d}, but the image is given as mode {d}", .{ s.addr, mode });
+}
+
+/// The pass section `s` belongs to, opened by its first P section, in load order.
+fn passOf(gpa: std.mem.Allocator, passes: *std.ArrayList(Pass), s: image.Section, what: []const u8, d: *Diag) Error!*Pass {
+    for (passes.items) |*p| if (p.id == s.pass) return p;
+    if (s.kind != .p) return d.fail("{s}: data before its P section", .{what});
+    if (passes.items.len > 0 and passes.items[passes.items.len - 1].id == image.decoder_pass)
+        return d.fail("{s} after the decoder; the decoder loads last", .{what});
+    if (s.pass != image.decoder_pass and s.pass != passes.items.len)
+        return d.fail("{s} out of load order (expected init pass {d})", .{ what, passes.items.len });
+    try passes.append(gpa, .{ .id = s.pass, .data = .{ .gpa = gpa }, .p = .{ .gpa = gpa } });
+    return &passes.items[passes.items.len - 1];
+}
+
+/// The blob: flags and init count, the table and entry when they are not the defaults, then the
+/// passes, the decoder last.
+fn writeList(gpa: std.mem.Allocator, passes: []const Pass, dec: *const Pass, n_init: u32, table: ?[]const u32, start: u32) Error![]u8 {
     var o: Out = .{ .gpa = gpa };
     errdefer o.bytes.deinit(gpa);
     var flags: u32 = 0;
@@ -199,7 +212,7 @@ pub fn runList(gpa: std.mem.Allocator, img: *const image.Image, mode: u8, d: *Di
     try o.u32le(n_init | flags);
     if (table) |t| for (t) |w| try o.u32le(w);
     if (start != decoder_row) try o.u32le(4 * start);
-    for (passes.items) |p| if (p.id != image.decoder_pass) try emitPass(&o, &p);
+    for (passes) |p| if (p.id != image.decoder_pass) try emitPass(&o, &p);
     try emitPass(&o, dec);
     return o.bytes.toOwnedSlice(gpa);
 }

@@ -466,49 +466,17 @@ fn isAlpha(c: u8) bool {
 /// and return null.
 fn matchOperand(op: isa.Operand, tok: Token, d: *Diagnostic) ?u32 {
     switch (op.kind) {
-        .s => {
-            if (tok.kind != .s_reg) {
-                d.* = .{ .code = .e0008_expected_scalar_reg, .span = tokSpan(tok) };
-                setExpected(d, "scalar register", tok);
-                d.setHint("scalar registers are written s0..s15");
-                return null;
-            }
-            if (tok.value > 15) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg("scalar register index must be 0..15");
-                return null;
-            }
-            return tok.value;
-        },
-        .e => {
-            if (tok.kind != .e_reg) {
-                d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
-                setExpected(d, "element register", tok);
-                d.setHint("element registers are written e0..e15");
-                return null;
-            }
-            if (tok.value > 15) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg("element register index must be 0..15");
-                return null;
-            }
-            return tok.value;
-        },
-        .eh => {
-            if (tok.kind != .e_reg) {
-                d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
-                setExpected(d, "element register", tok);
-                d.setHint("the register this store post-increments, e1..e15");
-                return null;
-            }
-            if (tok.value == 0 or tok.value > 15) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg("post-increment target must be e1..e15");
-                d.setHint("e0 in this field means no write: use x17.sty");
-                return null;
-            }
-            return tok.value;
-        },
+        .s => return regOperand(s_operand, tok, d),
+        .e => return regOperand(e_operand, tok, d),
+        .eh => return regOperand(.{
+            .kind = .e_reg,
+            .code = .e0009_expected_element_reg,
+            .want = "element register",
+            .hint = "the register this store post-increments, e1..e15",
+            .lo = 1,
+            .range = "post-increment target must be e1..e15",
+            .range_hint = "e0 in this field means no write: use x17.sty",
+        }, tok, d),
         .ec => {
             if (tok.kind != .e_reg or tok.value > 15) {
                 d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
@@ -518,60 +486,19 @@ fn matchOperand(op: isa.Operand, tok: Token, d: *Diagnostic) ?u32 {
             }
             return tok.value;
         },
-        .e8 => {
-            if (tok.kind != .e_reg) {
-                d.* = .{ .code = .e0009_expected_element_reg, .span = tokSpan(tok) };
-                setExpected(d, "element register e8..e15", tok);
-                d.setHint("this form's e field has its top bit fixed: only e8..e15 fit");
-                return null;
-            }
-            if (tok.value < 8 or tok.value > 15) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg("this form takes e8..e15 only");
-                d.setHint("the form's key fixes the e field's top bit at 1");
-                return null;
-            }
-            return tok.value - 8;
-        },
-        .r_reg => {
-            if (tok.kind != .r_reg) {
-                d.* = .{ .code = .e0010_expected_r_reg, .span = tokSpan(tok) };
-                setExpected(d, "R register", tok);
-                d.setHint("R-file registers are written R0..R15 (capital R)");
-                return null;
-            }
-            if (tok.value > 15) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg("R register index must be 0..15");
-                return null;
-            }
-            return tok.value;
-        },
-        .a_reg => {
-            if (tok.kind != .a_reg) {
-                d.* = .{ .code = .e0010_expected_r_reg, .span = tokSpan(tok) };
-                setExpected(d, "A register", tok);
-                d.setHint("address registers are written A0..A31 (capital A)");
-                return null;
-            }
-            // The A file has 32 registers; a 4-bit field reaches A0..A15 only.
-            const a_max: u32 = if (op.width() >= 5) 31 else 15;
-            if (tok.value > a_max) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg(if (a_max == 31) "A register index must be 0..31" else "this form's A field reaches A0..A15 only");
-                return null;
-            }
-            return tok.value;
-        },
-        .p => {
-            if (tok.kind != .p_reg) {
-                d.* = .{ .code = .e0011_expected_predicate, .span = tokSpan(tok) };
-                setExpected(d, "predicate", tok);
-                d.setHint("predicates are written p0..p15 (p0 is always true)");
-                return null;
-            }
-            return tok.value;
-        },
+        .e8 => return (regOperand(.{
+            .kind = .e_reg,
+            .code = .e0009_expected_element_reg,
+            .want = "element register e8..e15",
+            .hint = "this form's e field has its top bit fixed: only e8..e15 fit",
+            .lo = 8,
+            .range = "this form takes e8..e15 only",
+            .range_hint = "the form's key fixes the e field's top bit at 1",
+        }, tok, d) orelse return null) - 8,
+        .r_reg => return regOperand(r_operand, tok, d),
+        // The A file has 32 registers; a 4-bit field reaches A0..A15 only.
+        .a_reg => return regOperand(if (op.width() >= 5) a_operand else a_low_operand, tok, d),
+        .p => return regOperand(p_operand, tok, d),
         .imm => {
             if (tok.kind != .number) {
                 d.* = .{ .code = .e0012_expected_immediate, .span = tokSpan(tok) };
@@ -582,10 +509,7 @@ fn matchOperand(op: isa.Operand, tok: Token, d: *Diagnostic) ?u32 {
             const w = op.width();
             const max: u32 = if (w == 32) 0xFFFF_FFFF else (@as(u32, 1) << @as(u5, @intCast(w))) - 1;
             if (tok.value > max) {
-                d.* = .{ .code = .e0013_imm_out_of_range, .span = tokSpan(tok) };
-                var buf: [96]u8 = undefined;
-                const m = std.fmt.bufPrint(&buf, "immediate 0x{x} does not fit in {d} bits", .{ tok.value, w }) catch buf[0..0];
-                d.setMsg(m);
+                d.* = diagFmt(.e0013_imm_out_of_range, tokSpan(tok), "immediate 0x{x} does not fit in {d} bits", .{ tok.value, w });
                 return null;
             }
             return tok.value;
@@ -598,14 +522,82 @@ fn matchOperand(op: isa.Operand, tok: Token, d: *Diagnostic) ?u32 {
                 d.setHint("sN maps to source index k = N + 16 in isa.toml");
                 return null;
             }
-            if (tok.value > 15) {
-                d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
-                d.setMsg("scalar register index must be 0..15");
-                return null;
-            }
-            return tok.value + 16;
+            return (regOperand(s_operand, tok, d) orelse return null) + 16;
         },
     }
+}
+
+/// A register operand: the token it takes, the indices it reaches and what to say otherwise.
+const RegOperand = struct {
+    kind: TokenKind,
+    code: ErrorCode,
+    want: []const u8,
+    hint: []const u8,
+    lo: u32 = 0,
+    hi: u32 = 15,
+    range: []const u8,
+    range_hint: []const u8 = "",
+};
+
+const s_operand: RegOperand = .{
+    .kind = .s_reg,
+    .code = .e0008_expected_scalar_reg,
+    .want = "scalar register",
+    .hint = "scalar registers are written s0..s15",
+    .range = "scalar register index must be 0..15",
+};
+const e_operand: RegOperand = .{
+    .kind = .e_reg,
+    .code = .e0009_expected_element_reg,
+    .want = "element register",
+    .hint = "element registers are written e0..e15",
+    .range = "element register index must be 0..15",
+};
+const r_operand: RegOperand = .{
+    .kind = .r_reg,
+    .code = .e0010_expected_r_reg,
+    .want = "R register",
+    .hint = "R-file registers are written R0..R15 (capital R)",
+    .range = "R register index must be 0..15",
+};
+const a_operand: RegOperand = .{
+    .kind = .a_reg,
+    .code = .e0010_expected_r_reg,
+    .want = "A register",
+    .hint = "address registers are written A0..A31 (capital A)",
+    .hi = 31,
+    .range = "A register index must be 0..31",
+};
+const a_low_operand: RegOperand = .{
+    .kind = a_operand.kind,
+    .code = a_operand.code,
+    .want = a_operand.want,
+    .hint = a_operand.hint,
+    .range = "this form's A field reaches A0..A15 only",
+};
+const p_operand: RegOperand = .{
+    .kind = .p_reg,
+    .code = .e0011_expected_predicate,
+    .want = "predicate",
+    .hint = "predicates are written p0..p15 (p0 is always true)",
+    .hi = std.math.maxInt(u32),
+    .range = "",
+};
+
+fn regOperand(r: RegOperand, tok: Token, d: *Diagnostic) ?u32 {
+    if (tok.kind != r.kind) {
+        d.* = .{ .code = r.code, .span = tokSpan(tok) };
+        setExpected(d, r.want, tok);
+        d.setHint(r.hint);
+        return null;
+    }
+    if (tok.value < r.lo or tok.value > r.hi) {
+        d.* = .{ .code = .e0014_reg_index_out_of_range, .span = tokSpan(tok) };
+        d.setMsg(r.range);
+        d.setHint(r.range_hint);
+        return null;
+    }
+    return tok.value;
 }
 
 fn tokSpan(t: Token) Span {
@@ -693,7 +685,17 @@ fn diagAt(code: ErrorCode, span: Span, msg: []const u8, hint: []const u8) Result
     return .{ .err = d };
 }
 
-fn nextTok(lex: *Lexer) union(enum) { tok: Token, err: Result } {
+/// A diagnostic with a formatted message, empty when it does not fit.
+fn diagFmt(code: ErrorCode, span: Span, comptime f: []const u8, args: anytype) Diagnostic {
+    var d = Diagnostic{ .code = code, .span = span };
+    var buf: [96]u8 = undefined;
+    d.setMsg(std.fmt.bufPrint(&buf, f, args) catch buf[0..0]);
+    return d;
+}
+
+const TokenResult = union(enum) { tok: Token, err: Result };
+
+fn nextTok(lex: *Lexer) TokenResult {
     return switch (lex.next()) {
         .tok => |t| .{ .tok = t },
         .err => |e| .{ .err = fromLexErr(e) },
@@ -899,21 +901,12 @@ pub fn assembleOneResult(src: []const u8) Result {
 /// (after any label), against `env`.  Spans stay line-relative.
 pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
     var lex = Lexer{ .src = src, .i = start };
-    const head_r = lex.next();
-    const head = switch (head_r) {
+    const head = switch (nextTok(&lex)) {
         .tok => |t| t,
-        .err => |e| return fromLexErr(e),
+        .err => |r| return r,
     };
-    if (head.kind == .end) {
-        var d = Diagnostic{ .code = .e0002_empty_input, .span = .{ .start = 0, .end = 0 } };
-        d.setMsg("no instruction on this line");
-        return .{ .err = d };
-    }
-    if (head.kind != .ident) {
-        var d = Diagnostic{ .code = .e0001_unknown_mnemonic, .span = tokSpan(head) };
-        d.setMsg("expected a mnemonic at the start of the line");
-        return .{ .err = d };
-    }
+    if (head.kind == .end) return diagAt(.e0002_empty_input, .{ .start = 0, .end = 0 }, "no instruction on this line", "");
+    if (head.kind != .ident) return diagAt(.e0001_unknown_mnemonic, tokSpan(head), "expected a mnemonic at the start of the line", "");
 
     // Multi-syllable bundles all route through the same data-driven packer
     // in assembleX17.  The sub-form name (x17.e, x19.ld, alu11, ...) picks
@@ -922,109 +915,24 @@ pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
         return assembleX17(head, &lex, src, env);
     }
 
-    var form: ?*const isa.Form = null;
-    for (isa.forms) |*f| {
-        if (std.mem.eql(u8, f.name, head.text)) {
-            form = f;
-            break;
-        }
-    }
-    const f = form orelse {
-        var d = Diagnostic{ .code = .e0001_unknown_mnemonic, .span = tokSpan(head) };
-        var buf: [96]u8 = undefined;
-        const m = std.fmt.bufPrint(&buf, "unknown mnemonic '{s}'", .{head.text}) catch buf[0..0];
-        d.setMsg(m);
-        return .{ .err = d };
-    };
+    const f = for (isa.forms) |*f| {
+        if (std.mem.eql(u8, f.name, head.text)) break f;
+    } else return .{ .err = diagFmt(.e0001_unknown_mnemonic, tokSpan(head), "unknown mnemonic '{s}'", .{head.text}) };
     const ops = isa.operandsFor(f.name);
-    if (ops.len == 0) {
-        var d = Diagnostic{ .code = .e0001_unknown_mnemonic, .span = tokSpan(head) };
-        var buf: [96]u8 = undefined;
-        const m = std.fmt.bufPrint(&buf, "mnemonic '{s}' has no operand table yet", .{head.text}) catch buf[0..0];
-        d.setMsg(m);
-        return .{ .err = d };
-    }
+    if (ops.len == 0) return .{ .err = diagFmt(.e0001_unknown_mnemonic, tokSpan(head), "mnemonic '{s}' has no operand table yet", .{head.text}) };
 
     var word: u32 = f.value;
     for (ops, 0..) |op, i| {
-        if (i > 0) {
-            const cr = lex.next();
-            const ct = switch (cr) {
-                .tok => |t| t,
-                .err => |e| return fromLexErr(e),
-            };
-            if (ct.kind == .end) {
-                var d = Diagnostic{ .code = .e0005_missing_operand, .span = .{ .start = src.len, .end = src.len } };
-                var buf: [96]u8 = undefined;
-                const m = std.fmt.bufPrint(&buf, "missing operand {d}/{d} ({s})", .{ i + 1, ops.len, op.name }) catch buf[0..0];
-                d.setMsg(m);
-                return .{ .err = d };
-            }
-            if (ct.kind != .comma) {
-                var d = Diagnostic{ .code = .e0006_missing_comma, .span = tokSpan(ct) };
-                var buf: [96]u8 = undefined;
-                const m = std.fmt.bufPrint(&buf, "expected ',' between operands, found '{s}'", .{ct.text}) catch buf[0..0];
-                d.setMsg(m);
-                return .{ .err = d };
-            }
-        }
-        const tr = lex.next();
-        var tok = switch (tr) {
+        const tok = switch (operandToken(&lex, src, op, i, ops.len)) {
             .tok => |t| t,
-            .err => |e| return fromLexErr(e),
+            .err => |r| return r,
         };
-        if (tok.kind == .end) {
-            var d = Diagnostic{ .code = .e0005_missing_operand, .span = .{ .start = src.len, .end = src.len } };
-            var buf: [96]u8 = undefined;
-            const m = std.fmt.bufPrint(&buf, "missing operand {d}/{d} ({s})", .{ i + 1, ops.len, op.name }) catch buf[0..0];
-            d.setMsg(m);
-            return .{ .err = d };
+        switch (wordOperand(&lex, src, tok, op, env)) {
+            .ok => |v| word = op.place(word, v),
+            .err => |r| return r,
         }
-
-        // y_addr consumes three tokens: `Y` `:` `<number>` (optional `#`).
-        if (op.kind == .y_addr) {
-            switch (parseYAddr(&lex, tok, op)) {
-                .ok => |v| word = op.place(word, v),
-                .err => |r| return r,
-            }
-            continue;
-        }
-
-        if (op.kind == .imm or op.kind.isRel()) {
-            if (tok.kind == .hash and peekKind(&lex) == .end) {
-                var d = Diagnostic{ .code = .e0005_missing_operand, .span = .{ .start = src.len, .end = src.len } };
-                d.setMsg("'#' is not followed by a number");
-                return .{ .err = d };
-            }
-            switch (valueOperand(&lex, tok, op, env)) {
-                .ok => |v| word = op.place(word, v),
-                .err => |r| return r,
-            }
-            continue;
-        }
-        if (tok.kind == .hash) {
-            tok = switch (lex.next()) {
-                .tok => |t| t,
-                .err => |e| return fromLexErr(e),
-            };
-        }
-        var d: Diagnostic = undefined;
-        const field = matchOperand(op, tok, &d) orelse return .{ .err = d };
-        word = op.place(word, field);
     }
-
-    const tail_r = lex.next();
-    const tail = switch (tail_r) {
-        .tok => |t| t,
-        .err => |e| return fromLexErr(e),
-    };
-    if (tail.kind != .end) {
-        var d = Diagnostic{ .code = .e0007_extra_tokens, .span = tokSpan(tail) };
-        var buf: [96]u8 = undefined;
-        const m = std.fmt.bufPrint(&buf, "unexpected token '{s}' after operands", .{tail.text}) catch buf[0..0];
-        d.setMsg(m);
-        return .{ .err = d };
-    }
+    if (extraToken(&lex)) |r| return r;
     // A one-word form whose low5 makes a longer bundle (st.y at 0x0F is 2)
     // gets zero syllables after it, the no-op second the engine reads.
     // st (0x0F class 001) stays one word: its second is only a paired wr
@@ -1039,13 +947,68 @@ pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
     return .{ .ok = b };
 }
 
+/// The first token of operand `i` of `n`, past the comma before it.
+fn operandToken(lex: *Lexer, src: []const u8, op: isa.Operand, i: usize, n: usize) TokenResult {
+    if (i > 0) {
+        const ct = switch (nextTok(lex)) {
+            .tok => |t| t,
+            .err => |r| return .{ .err = r },
+        };
+        if (ct.kind == .end) return .{ .err = missingOperand(src, op, i, n) };
+        if (ct.kind != .comma) return .{ .err = .{ .err = diagFmt(.e0006_missing_comma, tokSpan(ct), "expected ',' between operands, found '{s}'", .{ct.text}) } };
+    }
+    const tok = switch (nextTok(lex)) {
+        .tok => |t| t,
+        .err => |r| return .{ .err = r },
+    };
+    if (tok.kind == .end) return .{ .err = missingOperand(src, op, i, n) };
+    return .{ .tok = tok };
+}
+
+fn missingOperand(src: []const u8, op: isa.Operand, i: usize, n: usize) Result {
+    return .{ .err = diagFmt(.e0005_missing_operand, .{ .start = src.len, .end = src.len }, "missing operand {d}/{d} ({s})", .{ i + 1, n, op.name }) };
+}
+
+/// The error for a token left after the operands, if there is one.
+fn extraToken(lex: *Lexer) ?Result {
+    const tail = switch (nextTok(lex)) {
+        .tok => |t| t,
+        .err => |r| return r,
+    };
+    if (tail.kind == .end) return null;
+    return .{ .err = diagFmt(.e0007_extra_tokens, tokSpan(tail), "unexpected token '{s}' after operands", .{tail.text}) };
+}
+
+/// The field of a one-word form's operand whose first token `tok` is already read.
+fn wordOperand(lex: *Lexer, src: []const u8, tok: Token, op: isa.Operand, env: ?*const Env) FieldResult {
+    // y_addr consumes three tokens: `Y` `:` `<number>` (optional `#`).
+    if (op.kind == .y_addr) return parseYAddr(lex, tok, op);
+    if (op.kind == .imm or op.kind.isRel()) {
+        if (tok.kind == .hash and peekKind(lex) == .end)
+            return .{ .err = diagAt(.e0005_missing_operand, .{ .start = src.len, .end = src.len }, "'#' is not followed by a number", "") };
+        return valueOperand(lex, tok, op, env);
+    }
+    var last = tok;
+    return tokenOperand(lex, &last, op);
+}
+
+/// An operand of one token, a `#` before it allowed; `tok` becomes the token used.
+fn tokenOperand(lex: *Lexer, tok: *Token, op: isa.Operand) FieldResult {
+    if (tok.kind == .hash) tok.* = switch (nextTok(lex)) {
+        .tok => |t| t,
+        .err => |r| return .{ .err = r },
+    };
+    var d: Diagnostic = undefined;
+    return .{ .ok = matchOperand(op, tok.*, &d) orelse return .{ .err = .{ .err = d } } };
+}
+
 /// Assemble an x17.* bundle.  Head's text is `x17.<sub>`; the lexer is
 /// positioned just after it.  Looks up the sub-form in `isa.subforms`,
 /// seeds each syllable with the sub-form's base, then walks the operand
 /// rows (which name their syllable via `syll`) and OR's the encoded
 /// fields into the matching word.
 /// `Y` `:` `<number>` (optional `#`), the y_addr operand; `tok` is the `Y`.
-fn parseYAddr(lex: *Lexer, tok: Token, op: isa.Operand) union(enum) { ok: u32, err: Result } {
+fn parseYAddr(lex: *Lexer, tok: Token, op: isa.Operand) FieldResult {
     if (tok.kind != .ident or !std.mem.eql(u8, tok.text, "Y")) {
         var d = Diagnostic{ .code = .e0016_expected_y_prefix, .span = tokSpan(tok) };
         setExpected(&d, "'Y'", tok);
@@ -1096,10 +1059,7 @@ fn assembleX17(head: Token, lex: *Lexer, src: []const u8, env: ?*const Env) Resu
     // `<x17 form>.stop`: the form's fields with S1[22:20] = 010 (isa.stopBase).
     const stop_base = if (isa.subFormByName(head.text) == null) isa.stopBase(head.text) else null;
     const sf = stop_base orelse isa.subFormByName(head.text) orelse {
-        var d = Diagnostic{ .code = .e0001_unknown_mnemonic, .span = tokSpan(head) };
-        var buf: [96]u8 = undefined;
-        const m = std.fmt.bufPrint(&buf, "unknown sub-form '{s}'", .{head.text}) catch buf[0..0];
-        d.setMsg(m);
+        var d = diagFmt(.e0001_unknown_mnemonic, tokSpan(head), "unknown sub-form '{s}'", .{head.text});
         d.setHint("see subforms.txt for the sub-forms this assembler knows");
         return .{ .err = d };
     };
@@ -1117,142 +1077,87 @@ fn assembleX17(head: Token, lex: *Lexer, src: []const u8, env: ?*const Env) Resu
         if (op.isTie()) continue;
         // An optional row (trailing) left out keeps its field 0.
         if (op.isOptional() and peekKind(lex) == .end) break;
-        defer given += 1;
-        if (given > 0) {
-            const cr = lex.next();
-            const ct = switch (cr) {
-                .tok => |t| t,
-                .err => |e| return fromLexErr(e),
-            };
-            if (ct.kind == .end) {
-                var d = Diagnostic{ .code = .e0005_missing_operand, .span = .{ .start = src.len, .end = src.len } };
-                var buf: [96]u8 = undefined;
-                const m = std.fmt.bufPrint(&buf, "missing operand {d}/{d} ({s})", .{ given + 1, want, op.name }) catch buf[0..0];
-                d.setMsg(m);
-                return .{ .err = d };
-            }
-            if (ct.kind != .comma) {
-                var d = Diagnostic{ .code = .e0006_missing_comma, .span = tokSpan(ct) };
-                var buf: [96]u8 = undefined;
-                const m = std.fmt.bufPrint(&buf, "expected ',' between operands, found '{s}'", .{ct.text}) catch buf[0..0];
-                d.setMsg(m);
-                return .{ .err = d };
-            }
-        }
-        var tok = switch (lex.next()) {
+        const tok = switch (operandToken(lex, src, op, given, want)) {
             .tok => |t| t,
-            .err => |e| return fromLexErr(e),
+            .err => |r| return r,
         };
-        if (tok.kind == .end) {
-            var d = Diagnostic{ .code = .e0005_missing_operand, .span = .{ .start = src.len, .end = src.len } };
-            var buf: [96]u8 = undefined;
-            const m = std.fmt.bufPrint(&buf, "missing operand {d}/{d} ({s})", .{ given + 1, want, op.name }) catch buf[0..0];
-            d.setMsg(m);
-            return .{ .err = d };
-        }
-        if (op.kind == .y_addr) {
-            switch (parseYAddr(lex, tok, op)) {
-                .ok => |v| b.words[op.syll] = op.place(b.words[op.syll], v),
-                .err => |r| return r,
-            }
-            continue;
-        }
-        if (op.syll >= sf.syllables) {
-            var dx = Diagnostic{ .code = .e0001_unknown_mnemonic, .span = tokSpan(tok) };
-            dx.setMsg("operand table names a syllable past the bundle length");
-            return .{ .err = dx };
-        }
-        if (op.kind == .a4) {
-            if (tok.kind != .hash) lex.i = tok.start;
-            switch (parseExpr(lex, env)) {
-                .ok => |val| {
-                    const sizing = if (env) |e| e.sizing else false;
-                    const k: u32 = if (sizing) 1 else if (val.v < 0 or val.v > 0xFFFF) 0xFFFF else @intCast(val.v);
-                    if (k == 0 or k >= 31) {
-                        var dx = Diagnostic{ .code = .e0014_reg_index_out_of_range, .span = val.span };
-                        var mb: [96]u8 = undefined;
-                        dx.setMsg(std.fmt.bufPrint(&mb, "A index {d} cannot be read through here", .{k}) catch mb[0..0]);
-                        dx.setHint("A1..A30: A0 reads a bus value and A31 junk (fact 649)");
-                        return .{ .err = dx };
-                    }
-                    b.words[op.syll] = op.place(b.words[op.syll], k >> 2);
-                    b.words[0] = (b.words[0] & 0x3FFF_FFFF) | ((k & 3) << 30);
-                },
-                .err => |r| return r,
-            }
-            continue;
-        }
-        if (op.kind == .imm or op.kind.isRel()) {
-            switch (valueOperand(lex, tok, op, env)) {
-                .ok => |v| {
-                    if (collides(sf.name, op.name, v)) |d| return .{ .err = d.at(tokSpan(tok)) };
-                    b.words[op.syll] = op.place(b.words[op.syll], v);
-                },
-                .err => |r| return r,
-            }
-            continue;
-        }
-        if (tok.kind == .hash) {
-            tok = switch (lex.next()) {
-                .tok => |t| t,
-                .err => |e| return fromLexErr(e),
-            };
-        }
-        var d: Diagnostic = undefined;
-        const field = matchOperand(op, tok, &d) orelse return .{ .err = d };
-        if (collides(sf.name, op.name, field)) |c| return .{ .err = c.at(tokSpan(tok)) };
-        if (op.syll >= sf.syllables) {
-            var dx = Diagnostic{ .code = .e0001_unknown_mnemonic, .span = tokSpan(tok) };
-            dx.setMsg("operand table names a syllable past the bundle length");
-            return .{ .err = dx };
-        }
-        if (op.kind == .eh) {
-            b.words[op.syll] = op.place(b.words[op.syll], field >> 1);
-            b.words[0] = (b.words[0] & 0x7FFF_FFFF) | ((field & 1) << 31);
-            continue;
-        }
-        if (op.kind == .ec) {
-            b.words[op.syll] = op.place(b.words[op.syll], field >> 1);
-            b.words[3] = (b.words[3] & 0x7FFF_FFFF) | ((field & 1) << 31);
-            continue;
-        }
-        b.words[op.syll] = op.place(b.words[op.syll], field);
+        if (bundleOperand(lex, tok, op, sf.name, &b, env)) |r| return r;
+        given += 1;
     }
     isa.applyTies(ops, b.words[0..b.len]);
-    if (wrapWithoutModulo(ops, b.words[0..b.len])) {
-        var d = Diagnostic{ .code = .e0029_form_collision, .span = tokSpan(head) };
-        d.setMsg("#k wraps only with fn 6..11; this fn never wraps (fact 963)");
-        d.setHint("use the fn's wrapping twin (fn + 6, e.g. #8 for x+r) or drop #k");
-        return .{ .err = d };
+    if (operandConflict(ops, b.words[0..b.len], tokSpan(head))) |r| return r;
+    if (extraToken(lex)) |r| return r;
+    if (stop_base != null) b.words[1] |= isa.STOP_ROW;
+    return .{ .ok = b };
+}
+
+/// Places an operand whose first token is already read; the error if it does not fit.
+fn bundleOperand(lex: *Lexer, first: Token, op: isa.Operand, form: []const u8, b: *Bundle, env: ?*const Env) ?Result {
+    var tok = first;
+    if (op.kind != .y_addr and op.syll >= b.len)
+        return diagAt(.e0001_unknown_mnemonic, tokSpan(tok), "operand table names a syllable past the bundle length", "");
+    const field = switch (switch (op.kind) {
+        .y_addr => parseYAddr(lex, tok, op),
+        .a4 => aIndex(lex, tok, env),
+        .imm, .rel, .relu, .rel4 => valueOperand(lex, tok, op, env),
+        else => tokenOperand(lex, &tok, op),
+    }) {
+        .ok => |v| v,
+        .err => |r| return r,
+    };
+    if (op.kind != .y_addr and op.kind != .a4) if (collides(form, op.name, field)) |c| return .{ .err = c.at(tokSpan(tok)) };
+    const w = &b.words[op.syll];
+    switch (op.kind) {
+        // These fields keep their low bits in another syllable's top bits.
+        .a4 => {
+            w.* = op.place(w.*, field >> 2);
+            b.words[0] = (b.words[0] & 0x3FFF_FFFF) | ((field & 3) << 30);
+        },
+        .eh => {
+            w.* = op.place(w.*, field >> 1);
+            b.words[0] = (b.words[0] & 0x7FFF_FFFF) | ((field & 1) << 31);
+        },
+        .ec => {
+            w.* = op.place(w.*, field >> 1);
+            b.words[3] = (b.words[3] & 0x7FFF_FFFF) | ((field & 1) << 31);
+        },
+        else => w.* = op.place(w.*, field),
     }
-    if (mpyReadsLoad(ops, b.words[0..b.len])) |k| {
-        var d = Diagnostic{ .code = .e0029_form_collision, .span = tokSpan(head) };
-        var buf: [112]u8 = undefined;
-        d.setMsg(std.fmt.bufPrint(&buf, "the multiply reads s{d} before this bundle's X read writes it (fact 1167)", .{k}) catch "the multiply reads its X read's register before the read lands (fact 1167)");
+    return null;
+}
+
+/// The index of an A register read by number: 1..30.
+fn aIndex(lex: *Lexer, tok: Token, env: ?*const Env) FieldResult {
+    if (tok.kind != .hash) lex.i = tok.start;
+    const val = switch (parseExpr(lex, env)) {
+        .ok => |v| v,
+        .err => |r| return .{ .err = r },
+    };
+    const sizing = if (env) |e| e.sizing else false;
+    const k: u32 = if (sizing) 1 else if (val.v < 0 or val.v > 0xFFFF) 0xFFFF else @intCast(val.v);
+    if (k == 0 or k >= 31) {
+        var d = diagFmt(.e0014_reg_index_out_of_range, val.span, "A index {d} cannot be read through here", .{k});
+        d.setHint("A1..A30: A0 reads a bus value and A31 junk (fact 649)");
+        return .{ .err = .{ .err = d } };
+    }
+    return .{ .ok = k };
+}
+
+/// Operands that fit one by one but not together.
+fn operandConflict(ops: []const isa.Operand, words: []const u32, span: Span) ?Result {
+    if (wrapWithoutModulo(ops, words))
+        return diagAt(.e0029_form_collision, span, "#k wraps only with fn 6..11; this fn never wraps (fact 963)", "use the fn's wrapping twin (fn + 6, e.g. #8 for x+r) or drop #k");
+    if (mpyReadsLoad(ops, words)) |k| {
+        var d = diagFmt(.e0029_form_collision, span, "the multiply reads s{d} before this bundle's X read writes it (fact 1167)", .{k});
         d.setHint("load it a bundle earlier, or read the old value from another register");
         return .{ .err = d };
     }
-    if (x3PloShared(ops, b.words[0..b.len])) |k| {
-        var d = Diagnostic{ .code = .e0029_form_collision, .span = tokSpan(head) };
-        var buf: [96]u8 = undefined;
-        d.setMsg(std.fmt.bufPrint(&buf, "the third slot and plo both write s{d}: silicon ORs the two (fact 1165)", .{k}) catch "the third slot and plo write one register (fact 1165)");
+    if (x3PloShared(ops, words)) |k| {
+        var d = diagFmt(.e0029_form_collision, span, "the third slot and plo both write s{d}: silicon ORs the two (fact 1165)", .{k});
         d.setHint("give the third slot or plo another register");
         return .{ .err = d };
     }
-
-    const tail = switch (lex.next()) {
-        .tok => |t| t,
-        .err => |e| return fromLexErr(e),
-    };
-    if (tail.kind != .end) {
-        var d = Diagnostic{ .code = .e0007_extra_tokens, .span = tokSpan(tail) };
-        var buf: [96]u8 = undefined;
-        const m = std.fmt.bufPrint(&buf, "unexpected token '{s}' after operands", .{tail.text}) catch buf[0..0];
-        d.setMsg(m);
-        return .{ .err = d };
-    }
-    if (stop_base != null) b.words[1] |= isa.STOP_ROW;
-    return .{ .ok = b };
+    return null;
 }
 
 const Collision = struct {
@@ -1967,71 +1872,9 @@ pub fn evalConst(raw: []const u8, at: usize, symbols: *const SymbolTable) ConstR
 }
 
 fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTable, env: *const Env) !LineResult {
-    if (std.mem.eql(u8, dir.text, ".const")) {
-        const name = switch (nextTok(lex)) {
-            .tok => |t| t,
-            .err => |r| return lineErr(r),
-        };
-        if (name.kind != .ident or name.text[0] == '.') {
-            var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(name) };
-            setExpected(&d, "a constant name", name);
-            d.setHint(".const NAME = expr");
-            return .{ .err = d };
-        }
-        const eq = switch (nextTok(lex)) {
-            .tok => |t| t,
-            .err => |r| return lineErr(r),
-        };
-        if (eq.kind != .equals) {
-            var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(eq) };
-            setExpected(&d, "'='", eq);
-            d.setHint(".const NAME = expr");
-            return .{ .err = d };
-        }
-        const val = switch (parseExpr(lex, env)) {
-            .ok => |v| v,
-            .err => |r| return lineErr(r),
-        };
-        if (expectEnd(lex)) |d| return .{ .err = d };
-        if (env.sizing) {
-            if (try define(gpa, symbols, name, val.v)) |d| return .{ .err = d };
-        } else {
-            symbols.getPtr(name.text).?.* = val.v;
-        }
-        return .none;
-    }
-    if (std.mem.eql(u8, dir.text, ".assert")) {
-        const val = switch (parseExpr(lex, env)) {
-            .ok => |v| v,
-            .err => |r| return lineErr(r),
-        };
-        if (expectEnd(lex)) |d| return .{ .err = d };
-        if (!env.sizing and val.v == 0) {
-            return lineErr(diagAt(.e0024_assert_failed, val.span, "assertion failed", "the expression evaluated to 0"));
-        }
-        return .none;
-    }
-    if (std.mem.eql(u8, dir.text, ".org")) {
-        const val = switch (parseExpr(lex, env)) {
-            .ok => |v| v,
-            .err => |r| return lineErr(r),
-        };
-        // `.org ROW, skip`: the rows between are not loaded (sparse P).
-        var skip = false;
-        if (peekKind(lex) == .comma) {
-            _ = lex.next();
-            const t = switch (lex.next()) {
-                .tok => |tok| tok,
-                .err => |e| return .{ .err = fromLexErr(e).err },
-            };
-            if (t.kind != .ident or !std.mem.eql(u8, t.text, "skip"))
-                return lineErr(diagAt(.e0030_bad_placement, tokSpan(t), "'.org' takes ROW or ROW, skip", "skip leaves the rows between unloaded; without it they load as zeros"));
-            skip = true;
-        }
-        if (expectEnd(lex)) |d| return .{ .err = d };
-        if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0x1FFF"));
-        return .{ .org = .{ .row = @intCast(val.v), .span = val.span, .skip = skip } };
-    }
+    if (std.mem.eql(u8, dir.text, ".const")) return constDirective(gpa, lex, symbols, env);
+    if (std.mem.eql(u8, dir.text, ".assert")) return assertDirective(lex, env);
+    if (std.mem.eql(u8, dir.text, ".org")) return orgDirective(lex, env);
     const image_only = [_][]const u8{ ".pass", ".xdata", ".ydata", ".param", ".mode", ".map" };
     for (image_only) |name| if (std.mem.eql(u8, dir.text, name) and !env.image) {
         var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(dir) };
@@ -2041,16 +1884,7 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
         return .{ .err = d };
     };
     if (std.mem.eql(u8, dir.text, ".pass")) return passDirective(lex, dir, env);
-    if (std.mem.eql(u8, dir.text, ".mode")) {
-        const val = switch (parseExpr(lex, env)) {
-            .ok => |v| v,
-            .err => |r| return lineErr(r),
-        };
-        if (expectEnd(lex)) |d| return .{ .err = d };
-        if (val.v < 0 or val.v > 0xFF or memmap.preset(@intCast(val.v)) == null)
-            return lineErr(diagAt(.e0023_bad_directive, val.span, "no map for this mode", "known modes are 0, 1, 3 and 5 (fact 960); write others with '.map'"));
-        return .{ .mode = .{ .mode = @intCast(val.v), .span = val.span } };
-    }
+    if (std.mem.eql(u8, dir.text, ".mode")) return modeDirective(lex, env);
     if (std.mem.eql(u8, dir.text, ".map")) return mapDirective(lex);
     if (std.mem.eql(u8, dir.text, ".xdata")) return dataDirective(gpa, lex, .x, env);
     if (std.mem.eql(u8, dir.text, ".ydata")) return dataDirective(gpa, lex, .y, env);
@@ -2060,6 +1894,86 @@ fn directive(gpa: std.mem.Allocator, lex: *Lexer, dir: Token, symbols: *SymbolTa
     d.setMsg(std.fmt.bufPrint(&buf, "unknown directive '{s}'", .{dir.text}) catch buf[0..0]);
     d.setHint("directives: .const, .assert, .if, .org, .mode, .map, .pass, .xdata, .ydata, .param");
     return .{ .err = d };
+}
+
+fn constDirective(gpa: std.mem.Allocator, lex: *Lexer, symbols: *SymbolTable, env: *const Env) !LineResult {
+    const name = switch (nextTok(lex)) {
+        .tok => |t| t,
+        .err => |r| return lineErr(r),
+    };
+    if (name.kind != .ident or name.text[0] == '.') {
+        var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(name) };
+        setExpected(&d, "a constant name", name);
+        d.setHint(".const NAME = expr");
+        return .{ .err = d };
+    }
+    const eq = switch (nextTok(lex)) {
+        .tok => |t| t,
+        .err => |r| return lineErr(r),
+    };
+    if (eq.kind != .equals) {
+        var d = Diagnostic{ .code = .e0023_bad_directive, .span = tokSpan(eq) };
+        setExpected(&d, "'='", eq);
+        d.setHint(".const NAME = expr");
+        return .{ .err = d };
+    }
+    const val = switch (parseExpr(lex, env)) {
+        .ok => |v| v,
+        .err => |r| return lineErr(r),
+    };
+    if (expectEnd(lex)) |d| return .{ .err = d };
+    if (env.sizing) {
+        if (try define(gpa, symbols, name, val.v)) |d| return .{ .err = d };
+    } else {
+        symbols.getPtr(name.text).?.* = val.v;
+    }
+    return .none;
+}
+
+fn assertDirective(lex: *Lexer, env: *const Env) LineResult {
+    const val = switch (parseExpr(lex, env)) {
+        .ok => |v| v,
+        .err => |r| return lineErr(r),
+    };
+    if (expectEnd(lex)) |d| return .{ .err = d };
+    if (!env.sizing and val.v == 0) {
+        return lineErr(diagAt(.e0024_assert_failed, val.span, "assertion failed", "the expression evaluated to 0"));
+    }
+    return .none;
+}
+
+fn orgDirective(lex: *Lexer, env: *const Env) LineResult {
+    const val = switch (parseExpr(lex, env)) {
+        .ok => |v| v,
+        .err => |r| return lineErr(r),
+    };
+    // `.org ROW, skip`: the rows between are not loaded (sparse P).
+    var skip = false;
+    if (peekKind(lex) == .comma) {
+        _ = lex.next();
+        const t = switch (nextTok(lex)) {
+            .tok => |tok| tok,
+            .err => |r| return lineErr(r),
+        };
+        if (t.kind != .ident or !std.mem.eql(u8, t.text, "skip"))
+            return lineErr(diagAt(.e0030_bad_placement, tokSpan(t), "'.org' takes ROW or ROW, skip", "skip leaves the rows between unloaded; without it they load as zeros"));
+        skip = true;
+    }
+    if (expectEnd(lex)) |d| return .{ .err = d };
+    if (val.v < 0 or val.v > 0xFFFF_FFFF) return lineErr(diagAt(.e0030_bad_placement, val.span, "'.org' row out of range", "rows are 0..0x1FFF"));
+    return .{ .org = .{ .row = @intCast(val.v), .span = val.span, .skip = skip } };
+}
+
+/// `.mode N`: the map preset the image runs under.
+fn modeDirective(lex: *Lexer, env: *const Env) LineResult {
+    const val = switch (parseExpr(lex, env)) {
+        .ok => |v| v,
+        .err => |r| return lineErr(r),
+    };
+    if (expectEnd(lex)) |d| return .{ .err = d };
+    if (val.v < 0 or val.v > 0xFF or memmap.preset(@intCast(val.v)) == null)
+        return lineErr(diagAt(.e0023_bad_directive, val.span, "no map for this mode", "known modes are 0, 1, 3 and 5 (fact 960); write others with '.map'"));
+    return .{ .mode = .{ .mode = @intCast(val.v), .span = val.span } };
 }
 
 /// `.map x address=0000-1fff [base=0x10000] [cells=4] [entry=2]` (or `p`, a P window): one map line in byuu's board

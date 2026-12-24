@@ -658,55 +658,9 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         try out.writeAll("play: --slots and --trace both watch every bundle; use one\n");
         return error.InvalidArgument;
     }
-    var writes: std.ArrayList(host_mod.Param) = .empty;
-    defer writes.deinit(gpa);
-    var xwrites: std.ArrayList(host_mod.Param) = .empty;
-    defer xwrites.deinit(gpa);
-    if (parsed.args.@"warm-host") |path| {
-        const bytes = readFileMax(gpa, path, 0x10000) catch |e| {
-            try out.print("play: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
-            return e;
-        };
-        defer gpa.free(bytes);
-        play_mod.mode0HostWrites(gpa, bytes, &writes, &xwrites) catch |e| {
-            try out.print("play: --warm-host '{s}' is not a 64 KiB host view\n", .{path});
-            return e;
-        };
-    }
-    var regs: std.ArrayList(play_mod.RegSet) = .empty;
-    defer regs.deinit(gpa);
-    if (parsed.args.@"warm-regs") |path| try readWarmRegs(gpa, path, &regs, out);
-    var ov_regs: std.ArrayList(play_mod.RegSet) = .empty;
-    defer ov_regs.deinit(gpa);
-    var ov_x: std.ArrayList(host_mod.Param) = .empty;
-    defer ov_x.deinit(gpa);
-    var ov_y: std.ArrayList(host_mod.Param) = .empty;
-    defer ov_y.deinit(gpa);
-    if (parsed.args.override) |path| {
-        try readWarmRegs(gpa, path, &ov_regs, out);
-        try readOverrideMem(gpa, path, &ov_x, &ov_y, out);
-    }
-    if ((parsed.args.override != null) != (parsed.args.@"override-at" != null)) {
-        try out.writeAll("play: --override and --override-at go together\n");
-        return error.InvalidArgument;
-    }
-    for (parsed.args.@"preload-y") |s| try appendPreload(gpa, &writes, s, "--preload-y", out);
-    for (parsed.args.y) |s| try writes.append(gpa, parseYWrite(s) orelse {
-        try out.print("play: bad -y '{s}', want ADDR=VALUE\n", .{s});
-        return error.InvalidArgument;
-    });
-
-    var left_y: std.ArrayList(host_mod.Param) = .empty;
-    defer left_y.deinit(gpa);
-    var left_x: std.ArrayList(host_mod.Param) = .empty;
-    defer left_x.deinit(gpa);
-    for (parsed.args.@"leftover-y") |s| try appendPreload(gpa, &left_y, s, "--leftover-y", out);
-    for (parsed.args.@"leftover-x") |s| try appendPreload(gpa, &left_x, s, "--leftover-x", out);
-    for (parsed.args.@"preload-x") |s| try appendPreload(gpa, &xwrites, s, "--preload-x", out);
-    for (parsed.args.x) |s| try xwrites.append(gpa, parseYWrite(s) orelse {
-        try out.print("play: bad -x '{s}', want ADDR=VALUE\n", .{s});
-        return error.InvalidArgument;
-    });
+    var in: PlayInputs = .{};
+    defer in.deinit(gpa);
+    try in.read(gpa, parsed.args, out);
 
     const img_bytes = readFileMax(gpa, img_path, 64 * 1024 * 1024) catch |e| {
         try out.print("play: cannot read '{s}': {s}\n", .{ img_path, @errorName(e) });
@@ -729,22 +683,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     };
     defer gpa.free(pkts);
 
-    const img_mode = img.mode();
-    if (img.hasMap() and parsed.args.mode != null) {
-        try out.print("play: --mode {d} but the image carries its own map ('.map' lines)\n", .{parsed.args.mode.?});
-        return error.InvalidArgument;
-    }
-    const mode: ?u8 = if (img.hasMap()) null else if (parsed.args.mode) |m| std.math.cast(u8, m) orelse 0xFF else img_mode orelse 0;
-    if (mode) |md| {
-        if (host_mod.modeTable(md) == null) {
-            try out.print("play: no map for mode {d}; known modes are 0, 1, 3 and 5\n", .{parsed.args.mode orelse md});
-            return error.InvalidArgument;
-        }
-        if (img_mode) |im| if (im != md) {
-            try out.print("play: --mode {d} but the image is built for mode {d}\n", .{ md, im });
-            return error.InvalidArgument;
-        };
-    }
+    const mode = try playMode(parsed.args.mode, &img, out);
     var tl: play_mod.TrapList = .{ .gpa = gpa };
     defer tl.deinit();
     var sl: play_mod.SatList = .{ .gpa = gpa };
@@ -760,8 +699,8 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var unset: emu.UnsetReads = .{};
     var res = try play_mod.play(gpa, &img, pkts, .{
         .rate_hz = @intCast(parsed.args.rate orelse 44100),
-        .y_writes = writes.items,
-        .x_writes = xwrites.items,
+        .y_writes = in.y.items,
+        .x_writes = in.x.items,
         .len_y = if (parsed.args.@"len-y") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
         .len_y_bits = if (parsed.args.@"len-y-bits") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
         .dump_after_packet = parsed.args.@"dump-after-packet",
@@ -780,38 +719,24 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .unset = if (parsed.args.@"unset-reads" != 0) &unset else null,
         .poison = if (parsed.args.poison) |v| @intCast(v) else null,
         .poison_mem = if (parsed.args.@"poison-mem") |v| @intCast(v) else null,
-        .leftover_y = left_y.items,
-        .leftover_x = left_x.items,
+        .leftover_y = in.left_y.items,
+        .leftover_x = in.left_x.items,
         .configure_arm = parsed.args.@"configure-arm" != 0,
         .restart_each = parsed.args.@"restart-each" != 0,
-        .warm_regs = regs.items,
+        .warm_regs = in.regs.items,
         .override_at = parsed.args.@"override-at",
         .override_skip = parsed.args.@"override-skip" orelse 0,
-        .override_regs = ov_regs.items,
-        .override_x = ov_x.items,
-        .override_y = ov_y.items,
+        .override_regs = in.ov_regs.items,
+        .override_x = in.ov_x.items,
+        .override_y = in.ov_y.items,
         .profile = if (parsed.args.profile != null or parsed.args.coverage != null) &prof else null,
         .slots = if (parsed.args.slots != null) &an else null,
     });
     defer res.deinit(gpa);
     try writeFile(gpa, out_path, std.mem.sliceAsBytes(res.pcm));
     try out.print("{d}/{d} packets, {d} bundles, {d} samples out, {d} stream waits\n", .{ res.packets, pkts.len * (parsed.args.chain orelse 1), res.bundles, res.pcm.len, res.waits });
-    if (parsed.args.@"trap-list" != 0) {
-        const ranked = try tl.ranked(gpa);
-        defer gpa.free(ranked);
-        try out.print("{d} refused forms skipped{s}:\n", .{ ranked.len, if (tl.oom) " (list incomplete: out of memory)" else "" });
-        for (ranked) |e| {
-            try out.print("  {d:>10} hits  first q {d} (0x{x}):", .{ e.hits, e.first_pc, e.first_pc });
-            for (e.syllables[0..e.n]) |w| try out.print(" {x:0>8}", .{w});
-            try out.writeAll("\n");
-        }
-    }
-    if (parsed.args.@"trace-sat" != 0) {
-        const qs = try sl.sorted(gpa);
-        defer gpa.free(qs);
-        try out.print("{d} q where an alu sub saturated{s}:\n", .{ qs.len, if (sl.oom) " (list incomplete: out of memory)" else "" });
-        for (qs) |e| try out.print("  q {d} (0x{x}): {d} hits\n", .{ e[0], e[0], e[1] });
-    }
+    if (parsed.args.@"trap-list" != 0) try printTraps(gpa, out, &tl);
+    if (parsed.args.@"trace-sat" != 0) try printSaturated(gpa, out, &sl);
     if (parsed.args.profile != null or parsed.args.slots != null) {
         var sc = try readSidecar(gpa, out, img_path, parsed.args.debug);
         defer sc.deinit(gpa);
@@ -820,13 +745,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         if (parsed.args.slots) |n| try play_mod.writeSlots(gpa, out, &an, &img, v, res.packets, n);
     }
     if (parsed.args.coverage) |n| try writeCoverage(gpa, out, &prof, &img, n);
-    if (parsed.args.@"unset-reads" != 0) {
-        try out.print("unset reads: X {d}", .{unset.x});
-        if (unset.first_x) |a| try out.print(" (first 0x{x})", .{a});
-        try out.print(", Y {d}", .{unset.y});
-        if (unset.first_y) |a| try out.print(" (first 0x{x})", .{a});
-        try out.writeAll("\n");
-    }
+    if (parsed.args.@"unset-reads" != 0) try printUnset(out, unset);
     if (parsed.args.dump) |path| if (res.trap != null or res.dumped) try writeFile(gpa, path, dump.written());
     if (res.dumped) try out.print("stopped after packet {d}\n", .{parsed.args.@"dump-after-packet".?});
     if (play_mod.starved(&res)) {
@@ -834,23 +753,125 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         try out.print("error: no packet produced output; every run ended waiting on the stream (packet {d} at q {d} (0x{x})); the program may need a host word, see --len-y / -y\n", .{ fw.packet, fw.q, fw.q });
         return error.NoOutput;
     }
-    const track_note: []const u8 = if ((parsed.args.chain orelse 1) > 1) "track " else "";
-    if (res.trap) |t| if (t.err == error.Breakpoint) {
-        if (track_note.len > 0) try out.print("{s}{d}: ", .{ track_note, t.track });
+    if (res.trap) |t| try printStop(out, t, (parsed.args.chain orelse 1) > 1);
+}
+
+/// What the host writes before and beside the packets, as the command line gives it.
+const PlayInputs = struct {
+    y: std.ArrayList(host_mod.Param) = .empty,
+    x: std.ArrayList(host_mod.Param) = .empty,
+    left_y: std.ArrayList(host_mod.Param) = .empty,
+    left_x: std.ArrayList(host_mod.Param) = .empty,
+    ov_y: std.ArrayList(host_mod.Param) = .empty,
+    ov_x: std.ArrayList(host_mod.Param) = .empty,
+    ov_regs: std.ArrayList(play_mod.RegSet) = .empty,
+    regs: std.ArrayList(play_mod.RegSet) = .empty,
+
+    fn deinit(in: *PlayInputs, gpa: std.mem.Allocator) void {
+        for ([_]*std.ArrayList(host_mod.Param){ &in.y, &in.x, &in.left_y, &in.left_x, &in.ov_y, &in.ov_x }) |l| l.deinit(gpa);
+        in.ov_regs.deinit(gpa);
+        in.regs.deinit(gpa);
+    }
+
+    fn read(in: *PlayInputs, gpa: std.mem.Allocator, args: anytype, out: *Writer) !void {
+        if (args.@"warm-host") |path| {
+            const bytes = readFileMax(gpa, path, 0x10000) catch |e| {
+                try out.print("play: cannot read '{s}': {s}\n", .{ path, @errorName(e) });
+                return e;
+            };
+            defer gpa.free(bytes);
+            play_mod.mode0HostWrites(gpa, bytes, &in.y, &in.x) catch |e| {
+                try out.print("play: --warm-host '{s}' is not a 64 KiB host view\n", .{path});
+                return e;
+            };
+        }
+        if (args.@"warm-regs") |path| try readWarmRegs(gpa, path, &in.regs, out);
+        if (args.override) |path| {
+            try readWarmRegs(gpa, path, &in.ov_regs, out);
+            try readOverrideMem(gpa, path, &in.ov_x, &in.ov_y, out);
+        }
+        if ((args.override != null) != (args.@"override-at" != null)) {
+            try out.writeAll("play: --override and --override-at go together\n");
+            return error.InvalidArgument;
+        }
+        for (args.@"preload-y") |s| try appendPreload(gpa, &in.y, s, "--preload-y", out);
+        for (args.y) |s| try in.y.append(gpa, parseYWrite(s) orelse {
+            try out.print("play: bad -y '{s}', want ADDR=VALUE\n", .{s});
+            return error.InvalidArgument;
+        });
+
+        for (args.@"leftover-y") |s| try appendPreload(gpa, &in.left_y, s, "--leftover-y", out);
+        for (args.@"leftover-x") |s| try appendPreload(gpa, &in.left_x, s, "--leftover-x", out);
+        for (args.@"preload-x") |s| try appendPreload(gpa, &in.x, s, "--preload-x", out);
+        for (args.x) |s| try in.x.append(gpa, parseYWrite(s) orelse {
+            try out.print("play: bad -x '{s}', want ADDR=VALUE\n", .{s});
+            return error.InvalidArgument;
+        });
+    }
+};
+
+/// The mode whose map the run uses; null when the image carries its own.
+fn playMode(given: ?usize, img: *const image_mod.Image, out: *Writer) !?u8 {
+    const img_mode = img.mode();
+    if (img.hasMap() and given != null) {
+        try out.print("play: --mode {d} but the image carries its own map ('.map' lines)\n", .{given.?});
+        return error.InvalidArgument;
+    }
+    const mode: ?u8 = if (img.hasMap()) null else if (given) |m| std.math.cast(u8, m) orelse 0xFF else img_mode orelse 0;
+    if (mode) |md| {
+        if (host_mod.modeTable(md) == null) {
+            try out.print("play: no map for mode {d}; known modes are 0, 1, 3 and 5\n", .{given orelse md});
+            return error.InvalidArgument;
+        }
+        if (img_mode) |im| if (im != md) {
+            try out.print("play: --mode {d} but the image is built for mode {d}\n", .{ md, im });
+            return error.InvalidArgument;
+        };
+    }
+    return mode;
+}
+
+fn printTraps(gpa: std.mem.Allocator, out: *Writer, tl: *play_mod.TrapList) !void {
+    const ranked = try tl.ranked(gpa);
+    defer gpa.free(ranked);
+    try out.print("{d} refused forms skipped{s}:\n", .{ ranked.len, if (tl.oom) " (list incomplete: out of memory)" else "" });
+    for (ranked) |e| {
+        try out.print("  {d:>10} hits  first q {d} (0x{x}):", .{ e.hits, e.first_pc, e.first_pc });
+        for (e.syllables[0..e.n]) |w| try out.print(" {x:0>8}", .{w});
+        try out.writeAll("\n");
+    }
+}
+
+fn printSaturated(gpa: std.mem.Allocator, out: *Writer, sl: *play_mod.SatList) !void {
+    const qs = try sl.sorted(gpa);
+    defer gpa.free(qs);
+    try out.print("{d} q where an alu sub saturated{s}:\n", .{ qs.len, if (sl.oom) " (list incomplete: out of memory)" else "" });
+    for (qs) |e| try out.print("  q {d} (0x{x}): {d} hits\n", .{ e[0], e[0], e[1] });
+}
+
+fn printUnset(out: *Writer, unset: emu.UnsetReads) !void {
+    try out.print("unset reads: X {d}", .{unset.x});
+    if (unset.first_x) |a| try out.print(" (first 0x{x})", .{a});
+    try out.print(", Y {d}", .{unset.y});
+    if (unset.first_y) |a| try out.print(" (first 0x{x})", .{a});
+    try out.writeAll("\n");
+}
+
+/// Where the run stopped short: a breakpoint, or a trap, which is an error.
+fn printStop(out: *Writer, t: play_mod.Trap, tracks: bool) !void {
+    if (tracks) try out.print("track {d}: ", .{t.track});
+    if (t.err == error.Breakpoint) {
         if (t.packet) |i| try out.print("stopped in packet {d}", .{i}) else try out.print("stopped in init pass {d}", .{t.pass});
         try out.print(" before q {d} (0x{x})\n", .{ t.pc, t.pc });
         return;
-    };
-    if (res.trap) |t| {
-        if (track_note.len > 0) try out.print("{s}{d}: ", .{ track_note, t.track });
-        if (t.packet) |i| try out.print("trap: {s} in packet {d}", .{ @errorName(t.err), i }) else try out.print("trap: {s} in init pass {d}", .{ @errorName(t.err), t.pass });
-        try out.print(" at q {d} (0x{x}):", .{ t.pc, t.pc });
-        for (t.syllables[0..t.n_syllables]) |w| try out.print(" {x:0>8}", .{w});
-        var buf: [256]u8 = undefined;
-        const n = disasm.disasmBundle(&buf, t.syllables[0..t.n_syllables]) catch 0;
-        try out.print("\n  {s}\n", .{if (n == 0) "?" else buf[0..n]});
-        return error.Trapped;
     }
+    if (t.packet) |i| try out.print("trap: {s} in packet {d}", .{ @errorName(t.err), i }) else try out.print("trap: {s} in init pass {d}", .{ @errorName(t.err), t.pass });
+    try out.print(" at q {d} (0x{x}):", .{ t.pc, t.pc });
+    for (t.syllables[0..t.n_syllables]) |w| try out.print(" {x:0>8}", .{w});
+    var buf: [256]u8 = undefined;
+    const n = disasm.disasmBundle(&buf, t.syllables[0..t.n_syllables]) catch 0;
+    try out.print("\n  {s}\n", .{if (n == 0) "?" else buf[0..n]});
+    return error.Trapped;
 }
 
 /// The x17i's debug sidecar, for labels and lines.  An explicit --debug that cannot be read is

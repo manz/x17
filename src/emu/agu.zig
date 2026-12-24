@@ -1,0 +1,168 @@
+//! The address units' functions: AGU3, AGUA, AGU10 and their immediate forms.
+
+const state_zig = @import("state.zig");
+const RunError = state_zig.RunError;
+const State = state_zig.State;
+
+const AGU10B_TAB = [16]u8{ 0, 1, 2, 3, 4, 5, 6, 7, 2, 2, 1, 1, 1, 8, 9, 10 };
+
+/// AGU10B (fact 120, S2[8] = 0): x, y, 0, -x, -y, 1, x+y, x-y, 0, 0,
+/// y, y, y, -y, y+1, y-1.
+const Agu10QOp = enum { x, y, q, neg_x, neg_y, q_inc, add, x_sub_y, zero, y_sub_q, q_sub_y, y_sub_q_inc, y_sub_q_dec };
+
+/// AGU10Q (fact 636), 16 of 16 measured; AGU10B (120) is this table with q = 0.
+const AGU10Q = [16]Agu10QOp{ .x, .y, .q, .neg_x, .neg_y, .q_inc, .add, .x_sub_y, .zero, .zero, .y, .y, .y_sub_q, .q_sub_y, .y_sub_q_inc, .y_sub_q_dec };
+
+pub fn agu10qEval(fn_op: u32, x: u32, y: u32, q: u32) u32 {
+    const r: u32 = switch (AGU10Q[fn_op & 0xF]) {
+        .x => x,
+        .y => y,
+        .q => q,
+        .neg_x => 0 -% x,
+        .neg_y => 0 -% y,
+        .q_inc => q +% 1,
+        .add => x +% y,
+        .x_sub_y => x -% y,
+        .zero => 0,
+        .y_sub_q => y -% q,
+        .q_sub_y => q -% y,
+        .y_sub_q_inc => y -% q +% 1,
+        .y_sub_q_dec => y -% q -% 1,
+    };
+    return r & 0xFFFF;
+}
+
+pub fn agu10bEval(fn_op: u32, x: u32, y: u32) u32 {
+    const r: u32 = switch (AGU10B_TAB[fn_op & 0xF]) {
+        0 => x,
+        1 => y,
+        2 => 0,
+        3 => 0 -% x,
+        4 => 0 -% y,
+        5 => 1,
+        6 => x +% y,
+        7 => x -% y,
+        8 => 0 -% y,
+        9 => y +% 1,
+        else => y -% 1,
+    };
+    return r & 0xFFFF;
+}
+
+/// AGU10 with its immediate entries (fact 109, 341): 8 i, 10 y + i, 11 y - i.
+pub fn agu10IEval(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
+    return switch (fn_op & 0xF) {
+        8 => i & 0xFFFF,
+        10 => (y +% i) & 0xFFFF,
+        11 => (y -% i) & 0xFFFF,
+        else => agu10Eval(fn_op, x, y),
+    };
+}
+
+// ---------------------------------------------------------------------------
+// AGU10: address-generation ops indexed by a 4-bit FN field.  Ported from
+// the Python ISA model (fact 109).  Values compute over (x, y) and wrap at
+// 16 bits (the AGU is a 16-bit address unit, not a 24-bit ALU).
+// ---------------------------------------------------------------------------
+
+/// 0x19 s/A slot AGU (fact 149; fn 4 from 164).  fn = w3[24:20].
+pub fn agu3Eval(fn_op: u32, x: u32, y: u32, i: u32) u32 {
+    const r: u32 = switch (fn_op & 0x1F) {
+        0, 6, 12 => x +% 1,
+        1, 7, 13 => x -% 1,
+        2, 8, 14 => x +% y,
+        3, 9, 15, 23, 24 => x -% y,
+        4 => i -% x,
+        10 => 0 -% x,
+        5, 11, 16, 17 => x,
+        18 => y +% 1,
+        19 => y -% 1,
+        20 => 0 -% y,
+        22 => y,
+        25 => i,
+        21, 26, 27, 28, 29, 30, 31 => x -% i,
+        else => unreachable,
+    };
+    return r & 0xFFFF;
+}
+
+/// 0x19 A-register AGU (fact 144; fn 4 from 164).  null = OPEN.
+fn aguaEval(fn_op: u32, x: u32, i: u32) ?u32 {
+    const r: u32 = switch (fn_op & 0x1F) {
+        0, 6, 12 => x +% i +% 1,
+        1, 7, 13 => x +% i -% 1,
+        2, 3, 5, 8, 9, 11, 14, 15, 17, 23, 24 => x +% i,
+        16 => ((x -% 1) >> 1) +% i,
+        18 => i +% 1,
+        19 => i -% 1,
+        20, 22, 25 => i,
+        21, 26, 27, 28, 29, 30, 31 => x -% i,
+        4 => i -% x,
+        else => return null,
+    };
+    return r & 0xFFFF;
+}
+
+/// AGU10 in the forms that carry an immediate i = #h[26:11] (fact 443, 540, 543): fn 10 is
+/// y + i; the rest as agu10Eval, which refuses fn 8 (i, unmeasured) and fn 11 (y - i, wedges).
+pub fn agu10ImmEval(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
+    if (fn_op & 0xF == 10) return (y +% i) & 0xFFFF;
+    return agu10Eval(fn_op, x, y);
+}
+
+pub fn agu10Eval(fn_op: u32, x: u32, y: u32) RunError!u32 {
+    const xw: u32 = x & 0xFFFF;
+    const yw: u32 = y & 0xFFFF;
+    const r: u32 = switch (fn_op & 0xF) {
+        0 => xw,
+        1 => yw,
+        2 => (xw +% 1) & 0xFFFF,
+        3 => (yw +% 1) & 0xFFFF,
+        4 => (xw -% 1) & 0xFFFF,
+        5 => (yw -% 1) & 0xFFFF,
+        6 => (xw +% yw) & 0xFFFF,
+        7 => (xw -% yw) & 0xFFFF,
+        // 8 = "i" (uses an immediate not in this bundle): OPEN here.
+        9 => 0,
+        // 10 = "y+i", 11 = "y-i": also need the imm form; OPEN here.
+        12, 14, 15 => yw,
+        13 => (xw +% yw) & 0xFFFF,
+        else => return RunError.UnknownForm,
+    };
+    return r;
+}
+
+/// agu_xr (fact 338, 385): the x19mac A slot and the 0x0C R form.
+/// agu_xr's once-only wrap (fact 566-568): with M = R<k>, a sum >= M becomes sum - M and
+/// a negative one (16-bit signed) sum + M.  k = 0 (no wrap) needs no case: R0 reads 0.
+/// agu_xr's sum wraps for fn 6..11 only, on x02 (963, 964) and x16alu (964).
+pub fn aguWraps(fn_op: u32) bool {
+    return fn_op >= 6 and fn_op <= 11;
+}
+
+/// agu_xr's once-only modulo (566-568).
+pub fn wrapOnce(state: *const State, sum: u32, k: u32) u32 {
+    const m: u32 = state.r[k];
+    if (sum & 0x8000 != 0) return (sum +% m) & 0xFFFF;
+    return if (sum >= m) (sum -% m) & 0xFFFF else sum;
+}
+
+pub fn aguXrEval(fn_op: u32, x: u32, r: u32) u32 {
+    const v: u32 = switch (fn_op & 0x1F) {
+        16, 17, 21 => x,
+        18 => r +% 1,
+        19 => r -% 1,
+        20 => 0 -% r,
+        22, 23, 24, 25, 26, 27 => r,
+        28, 29, 30, 31 => x -% r,
+        else => switch ((fn_op & 0xF) % 6) {
+            0 => x +% 1,
+            1 => x -% 1,
+            2 => x +% r,
+            3 => x -% r,
+            4 => 0 -% x,
+            else => x,
+        },
+    };
+    return v & 0xFFFF;
+}

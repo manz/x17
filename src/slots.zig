@@ -310,12 +310,55 @@ pub const Analyzer = struct {
     }
 
     pub fn findings(self: *const Analyzer, gpa: std.mem.Allocator, prog: []const u32) ![]Finding {
-        // preds: b -> a when a always runs just before b and always goes on to it; succ the
-        // other way round.
-        var preds: std.AutoHashMapUnmanaged(usize, usize) = .empty;
-        defer preds.deinit(gpa);
-        var succ: std.AutoHashMapUnmanaged(usize, usize) = .empty;
-        defer succ.deinit(gpa);
+        var chains = try self.links(gpa);
+        defer chains.deinit(gpa);
+        var out: std.ArrayList(Finding) = .empty;
+        errdefer out.deinit(gpa);
+        var covered: std.AutoHashMapUnmanaged(usize, void) = .empty;
+        defer covered.deinit(gpa);
+        var cands: std.ArrayList(Finding) = .empty;
+        defer cands.deinit(gpa);
+        for (self.counts, 0..) |c, q| if (c != 0 and self.info[q].jump) try self.jumpSlots(gpa, &chains.preds, &chains.succ, q, prog, &out, &covered);
+        for (self.counts, 0..) |c, q| {
+            if (c == 0) continue;
+            const inf = &self.info[q];
+            if (self.isEmpty(prog, q)) {
+                try self.nopFinding(gpa, &chains, q, covered.contains(q), &out);
+                continue;
+            }
+            if (inf.slot_runs > 0 or inf.jump or inf.control or inf.refused) continue;
+            if (stepReg(inf)) |x| {
+                try out.append(gpa, self.stepFinding(&chains.preds, q, x, prog));
+                continue;
+            }
+            if (self.pairFinding(&chains.preds, q, prog)) |f| try cands.append(gpa, f);
+        }
+        try pairUp(gpa, cands.items, &out);
+        const S = struct {
+            fn more(_: void, x: Finding, y: Finding) bool {
+                return x.saved > y.saved;
+            }
+        };
+        const items = try out.toOwnedSlice(gpa);
+        std.mem.sort(Finding, items, {}, S.more);
+        return items;
+    }
+
+    /// preds: b -> a when a always runs just before b and always goes on to it; succ the
+    /// other way round.
+    const Links = struct {
+        preds: std.AutoHashMapUnmanaged(usize, usize) = .empty,
+        succ: std.AutoHashMapUnmanaged(usize, usize) = .empty,
+
+        fn deinit(l: *Links, gpa: std.mem.Allocator) void {
+            l.preds.deinit(gpa);
+            l.succ.deinit(gpa);
+        }
+    };
+
+    fn links(self: *const Analyzer, gpa: std.mem.Allocator) !Links {
+        var l: Links = .{};
+        errdefer l.deinit(gpa);
         var npred: std.AutoHashMapUnmanaged(usize, u32) = .empty;
         defer npred.deinit(gpa);
         var it = self.edges.iterator();
@@ -330,63 +373,57 @@ pub const Analyzer = struct {
             const a: usize = @intCast(e.key_ptr.* >> 32);
             const b: usize = @intCast(e.key_ptr.* & 0xFFFF_FFFF);
             if (npred.get(b) == 1 and e.value_ptr.* == self.counts[b] and e.value_ptr.* == self.counts[a]) {
-                try preds.put(gpa, b, a);
-                try succ.put(gpa, a, b);
+                try l.preds.put(gpa, b, a);
+                try l.succ.put(gpa, a, b);
             }
         }
+        return l;
+    }
 
-        var out: std.ArrayList(Finding) = .empty;
-        errdefer out.deinit(gpa);
-        var covered: std.AutoHashMapUnmanaged(usize, void) = .empty;
-        defer covered.deinit(gpa);
+    /// An empty bundle: its runs outside jump slots could go, its slot runs could be filled.
+    fn nopFinding(self: *const Analyzer, gpa: std.mem.Allocator, chains: *const Links, q: usize, covered: bool, out: *std.ArrayList(Finding)) !void {
+        const c = self.counts[q];
+        const inf = &self.info[q];
+        const free = c - @min(c, inf.slot_runs);
+        if (free > 0) {
+            var f: Finding = .{ .kind = .nop, .q = q, .saved = free };
+            // A nop between a write and a read of the same register may be spacing:
+            // only some writers are measured to need no gap (facts 659-662, 666).
+            if (chains.preds.get(q)) |a| if (chains.succ.get(q)) |n| {
+                var both = self.info[a].writes;
+                both.setIntersection(self.info[n].reads);
+                if (both.findFirstSet()) |r| f = f.blocked(.spacing, r, a);
+            };
+            try out.append(gpa, f);
+        }
+        if (inf.slot_runs > 0 and !covered)
+            try out.append(gpa, (Finding{ .kind = .slot, .q = q, .saved = 0 }).blocked(.join, 0, q));
+    }
+
+    /// q joined to the bundle before it, or null when one of the two cannot move.
+    fn pairFinding(self: *const Analyzer, preds: *const std.AutoHashMapUnmanaged(usize, usize), q: usize, prog: []const u32) ?Finding {
+        const inf = &self.info[q];
+        const a = preds.get(q) orelse return null;
+        const ia = &self.info[a];
+        if (ia.slot_runs > 0 or ia.jump or ia.control or ia.refused or self.isEmpty(prog, a)) return null;
+        if (stepReg(ia) != null) return null;
+        // Two wide bundles (6 or 7 syllables) leave no room for each other.
+        if (width(prog, q) >= 6 and width(prog, a) >= 6) return null;
+        var f: Finding = .{ .kind = .pair, .q = q, .other = a, .saved = self.counts[q] };
+        f.block = conflict(ia, inf);
+        // An x02.vc with a free third slot takes the other bundle's alu op (fact 1165).
+        if ((freeX3(prog, a) and x3Fits(prog, q, inf)) or (freeX3(prog, q) and x3Fits(prog, a, ia))) f.kind = .x3;
+        if (f.block != null) f.saved = 0;
+        return f;
+    }
+
+    /// A bundle joins at most one neighbour.  Third-slot pairs, a measured template, pick
+    /// first; then along a chain of independent bundles the rest pair off in order, so a
+    /// run of n saves n / 2.
+    fn pairUp(gpa: std.mem.Allocator, cands: []const Finding, out: *std.ArrayList(Finding)) !void {
         var paired: std.AutoHashMapUnmanaged(usize, void) = .empty;
         defer paired.deinit(gpa);
-        var cands: std.ArrayList(Finding) = .empty;
-        defer cands.deinit(gpa);
-        for (self.counts, 0..) |c, q| if (c != 0 and self.info[q].jump) try self.jumpSlots(gpa, &preds, &succ, q, prog, &out, &covered);
-        for (self.counts, 0..) |c, q| {
-            if (c == 0) continue;
-            const inf = &self.info[q];
-            if (self.isEmpty(prog, q)) {
-                const free = c - @min(c, inf.slot_runs);
-                if (free > 0) {
-                    var f: Finding = .{ .kind = .nop, .q = q, .saved = free };
-                    // A nop between a write and a read of the same register may be spacing:
-                    // only some writers are measured to need no gap (facts 659-662, 666).
-                    if (preds.get(q)) |a| if (succ.get(q)) |n| {
-                        var both = self.info[a].writes;
-                        both.setIntersection(self.info[n].reads);
-                        if (both.findFirstSet()) |r| f = f.blocked(.spacing, r, a);
-                    };
-                    try out.append(gpa, f);
-                }
-                if (inf.slot_runs > 0 and !covered.contains(q))
-                    try out.append(gpa, (Finding{ .kind = .slot, .q = q, .saved = 0 }).blocked(.join, 0, q));
-                continue;
-            }
-            if (inf.slot_runs > 0 or inf.jump or inf.control or inf.refused) continue;
-            if (stepReg(inf)) |x| {
-                try out.append(gpa, self.stepFinding(&preds, q, x, prog));
-                continue;
-            }
-            // q joins the bundle before it.
-            const a = preds.get(q) orelse continue;
-            const ia = &self.info[a];
-            if (ia.slot_runs > 0 or ia.jump or ia.control or ia.refused or self.isEmpty(prog, a)) continue;
-            if (stepReg(ia) != null) continue;
-            // Two wide bundles (6 or 7 syllables) leave no room for each other.
-            if (width(prog, q) >= 6 and width(prog, a) >= 6) continue;
-            var f: Finding = .{ .kind = .pair, .q = q, .other = a, .saved = c };
-            f.block = conflict(ia, inf);
-            // An x02.vc with a free third slot takes the other bundle's alu op (fact 1165).
-            if ((freeX3(prog, a) and x3Fits(prog, q, inf)) or (freeX3(prog, q) and x3Fits(prog, a, ia))) f.kind = .x3;
-            if (f.block != null) f.saved = 0;
-            try cands.append(gpa, f);
-        }
-        // A bundle joins at most one neighbour.  Third-slot pairs, a measured template, pick
-        // first; then along a chain of independent bundles the rest pair off in order, so a
-        // run of n saves n / 2.
-        for ([_]Finding.Kind{ .x3, .pair }) |kind| for (cands.items) |f| {
+        for ([_]Finding.Kind{ .x3, .pair }) |kind| for (cands) |f| {
             if (f.kind != kind) continue;
             if (f.block != null) {
                 try out.append(gpa, f);
@@ -397,14 +434,6 @@ pub const Analyzer = struct {
             try paired.put(gpa, f.other.?, {});
             try out.append(gpa, f);
         };
-        const S = struct {
-            fn more(_: void, x: Finding, y: Finding) bool {
-                return x.saved > y.saved;
-            }
-        };
-        const items = try out.toOwnedSlice(gpa);
-        std.mem.sort(Finding, items, {}, S.more);
-        return items;
     }
 
     fn isEmpty(self: *const Analyzer, prog: []const u32, q: usize) bool {

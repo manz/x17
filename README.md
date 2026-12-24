@@ -52,7 +52,8 @@ stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
       operands.txt          operand bit positions per form
       subforms.txt          multi-syllable bundle bases
       asm.zig, image.zig    assembler and image writer
-      emu.zig, host.zig     emulator and host model
+      emu.zig, emu/         emulator
+      host.zig              host model
       play.zig              x17 play
     docs/sm1/
       handbook.md           programmer's handbook

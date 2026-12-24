@@ -560,25 +560,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
 /// One configure and track: the init passes, the decoder pass, then every packet.  A trap
 /// lands in res.trap.
 fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const image.Image, pkts: []const []const u8, opts: Options, res: *Result, k: usize) !void {
-    // Init passes in load order: the sections come pass by pass.
-    var last: ?u8 = null;
-    for (img.sections) |sec| {
-        if (sec.pass == image.decoder_pass or sec.pass == last) continue;
-        last = sec.pass;
-        if (opts.tracer) |t| t.pass = sec.pass;
-        try loadData(gpa, &h.state, prog, img, sec.pass);
-        h.state.cur_lane = 0;
-        const n = emu.arm(gpa, &h.state, prog, .pass1, opts.max_bundles_init) catch |e| {
-            res.trap = trapAt(k, e, null, sec.pass, prog, h.state.pc);
-            return;
-        };
-        res.bundles += n;
-        if (!h.state.halted) {
-            res.trap = trapAt(k, error.NoStop, null, sec.pass, prog, h.state.pc);
-            return;
-        }
-    }
-
+    if (!try runInit(gpa, h, prog, img, opts, res, k)) return;
     try loadData(gpa, &h.state, prog, img, image.decoder_pass);
     if (k == 0) if (opts.profile) |pf| try pf.attach(&h.state, prog.len);
     if (k == 0) if (opts.slots) |an| try an.attach(&h.state, prog.len);
@@ -588,19 +570,7 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
     for (opts.x_writes) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     applyRegs(&h.state, opts.warm_regs);
 
-    if (opts.configure_arm) {
-        const r = h.feed(prog, &.{}) catch |e| {
-            res.trap = trapAt(k, e, null, image.decoder_pass, prog, h.state.pc);
-            return;
-        };
-        res.bundles += r.bundles;
-        if (r.spin_at) |q| {
-            res.trap = trapAt(k, error.Spin, null, image.decoder_pass, prog, q);
-            return;
-        }
-        if (r.waiting) res.waits += 1;
-        if (opts.profile) |pf| pf.configure = r.bundles;
-    }
+    if (opts.configure_arm and !configureRun(h, prog, opts, res, k)) return;
     for (pkts, 0..) |pkt, i| {
         if (opts.tracer) |t| t.packet = i;
         if (opts.len_y) |a| try h.state.hostPutY(gpa, a, @intCast(pkt.len & 0xFFFF));
@@ -632,6 +602,44 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
             return;
         }
     }
+}
+
+/// Runs the init passes in load order: the sections come pass by pass.  False on a trap.
+fn runInit(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const image.Image, opts: Options, res: *Result, k: usize) !bool {
+    var last: ?u8 = null;
+    for (img.sections) |sec| {
+        if (sec.pass == image.decoder_pass or sec.pass == last) continue;
+        last = sec.pass;
+        if (opts.tracer) |t| t.pass = sec.pass;
+        try loadData(gpa, &h.state, prog, img, sec.pass);
+        h.state.cur_lane = 0;
+        const n = emu.arm(gpa, &h.state, prog, .pass1, opts.max_bundles_init) catch |e| {
+            res.trap = trapAt(k, e, null, sec.pass, prog, h.state.pc);
+            return false;
+        };
+        res.bundles += n;
+        if (!h.state.halted) {
+            res.trap = trapAt(k, error.NoStop, null, sec.pass, prog, h.state.pc);
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The run configure arms before any packet is queued (945).  False on a trap.
+fn configureRun(h: *host_mod.Host, prog: []u32, opts: Options, res: *Result, k: usize) bool {
+    const r = h.feed(prog, &.{}) catch |e| {
+        res.trap = trapAt(k, e, null, image.decoder_pass, prog, h.state.pc);
+        return false;
+    };
+    res.bundles += r.bundles;
+    if (r.spin_at) |q| {
+        res.trap = trapAt(k, error.Spin, null, image.decoder_pass, prog, q);
+        return false;
+    }
+    if (r.waiting) res.waits += 1;
+    if (opts.profile) |pf| pf.configure = r.bundles;
+    return true;
 }
 
 /// A run in which packets went in, nothing came out and every run ended waiting on the stream:
@@ -850,57 +858,81 @@ pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.An
     for (an.counts) |c| probed += @intFromBool(c != 0);
     try w.print("slots: {d} bundle runs over {d} q, each probed on its first {d} runs\n", .{ total, probed, an.max_probes });
 
-    const Section = struct { title: []const u8, pick: *const fn (slots.Finding) bool };
-    const sections = [_]Section{
-        .{ .title = "saved by a measured rule (nop drop, slot fill, side-write step, third slot)", .pick = struct {
-            fn f(x: slots.Finding) bool {
-                return x.block == null and x.measured();
-            }
-        }.f },
-        .{ .title = "independent neighbours (no measured template holds both)", .pick = struct {
-            fn f(x: slots.Finding) bool {
-                return x.block == null and !x.measured();
-            }
-        }.f },
-        .{ .title = "kept apart (ranked by the later bundle's runs)", .pick = struct {
-            fn f(x: slots.Finding) bool {
-                return x.block != null;
-            }
-        }.f },
-    };
-    for (sections, 0..) |sec, si| {
-        var sum: u64 = 0;
-        for (fs) |f| if (sec.pick(f)) {
-            sum += if (si == 2) an.counts[f.q] else f.saved;
-        };
-        try w.print("{s}: {d} runs ({d:.1}%, {d} per packet)\n", .{ sec.title, sum, pct(sum, total), sum / @max(n_packets, 1) });
-        var shown: usize = 0;
-        const order = try gpa.dupe(slots.Finding, fs);
-        defer gpa.free(order);
-        if (si == 2) {
-            const C = struct {
-                c: []const u64,
-                fn more(c: @This(), a: slots.Finding, b: slots.Finding) bool {
-                    return c.c[a.q] > c.c[b.q];
+    const rep: SlotReport = .{ .gpa = gpa, .w = w, .an = an, .prog = prog, .sites = &sites, .blocks = blocks, .n_packets = n_packets, .n_top = n_top };
+    try rep.bySaving(fs, total);
+    try rep.freeThirdSlots();
+    try rep.staleMultiplies();
+    try rep.latchStores();
+    if (blocks.len == 0) return;
+
+    try rep.byBlock(fs);
+}
+
+/// The parts of the slot-fill report, over one run's counts.
+const SlotReport = struct {
+    gpa: std.mem.Allocator,
+    w: *std.Io.Writer,
+    an: *const slots.Analyzer,
+    prog: []const u32,
+    sites: *const std.AutoHashMapUnmanaged(u32, Site),
+    blocks: []const Region,
+    n_packets: usize,
+    n_top: usize,
+
+    fn bySaving(rep: SlotReport, fs: []const slots.Finding, total: u64) !void {
+        const Section = struct { title: []const u8, pick: *const fn (slots.Finding) bool };
+        const sections = [_]Section{
+            .{ .title = "saved by a measured rule (nop drop, slot fill, side-write step, third slot)", .pick = struct {
+                fn f(x: slots.Finding) bool {
+                    return x.block == null and x.measured();
                 }
+            }.f },
+            .{ .title = "independent neighbours (no measured template holds both)", .pick = struct {
+                fn f(x: slots.Finding) bool {
+                    return x.block == null and !x.measured();
+                }
+            }.f },
+            .{ .title = "kept apart (ranked by the later bundle's runs)", .pick = struct {
+                fn f(x: slots.Finding) bool {
+                    return x.block != null;
+                }
+            }.f },
+        };
+        for (sections, 0..) |sec, si| {
+            var sum: u64 = 0;
+            for (fs) |f| if (sec.pick(f)) {
+                sum += if (si == 2) rep.an.counts[f.q] else f.saved;
             };
-            std.mem.sort(slots.Finding, order, C{ .c = an.counts }, C.more);
-        }
-        for (order) |f| {
-            if (shown >= n_top) break;
-            if (!sec.pick(f)) continue;
-            shown += 1;
-            try writeFinding(w, an, f, prog, &sites, blocks, if (si == 2) an.counts[f.q] else f.saved);
+            try rep.w.print("{s}: {d} runs ({d:.1}%, {d} per packet)\n", .{ sec.title, sum, pct(sum, total), sum / @max(rep.n_packets, 1) });
+            var shown: usize = 0;
+            const order = try rep.gpa.dupe(slots.Finding, fs);
+            defer rep.gpa.free(order);
+            if (si == 2) {
+                const C = struct {
+                    c: []const u64,
+                    fn more(c: @This(), a: slots.Finding, b: slots.Finding) bool {
+                        return c.c[a.q] > c.c[b.q];
+                    }
+                };
+                std.mem.sort(slots.Finding, order, C{ .c = rep.an.counts }, C.more);
+            }
+            for (order) |f| {
+                if (shown >= rep.n_top) break;
+                if (!sec.pick(f)) continue;
+                shown += 1;
+                try writeFinding(rep.w, rep.an, f, rep.prog, rep.sites, rep.blocks, if (si == 2) rep.an.counts[f.q] else f.saved);
+            }
         }
     }
-    // Third slots that run empty: an independent alu scheduled next to one rides for free
-    // (fact 1165).
-    {
+
+    /// Third slots that run empty: an independent alu scheduled next to one rides for free
+    /// (fact 1165).
+    fn freeThirdSlots(rep: SlotReport) !void {
         var free: std.ArrayList(usize) = .empty;
-        defer free.deinit(gpa);
+        defer free.deinit(rep.gpa);
         var sum: u64 = 0;
-        for (an.counts, 0..) |c, q| if (c != 0 and slots.freeX3(prog, q)) {
-            try free.append(gpa, q);
+        for (rep.an.counts, 0..) |c, q| if (c != 0 and slots.freeX3(rep.prog, q)) {
+            try free.append(rep.gpa, q);
             sum += c;
         };
         const C = struct {
@@ -909,67 +941,70 @@ pub fn writeSlots(gpa: std.mem.Allocator, w: *std.Io.Writer, an: *const slots.An
                 return c.c[a] > c.c[b];
             }
         };
-        std.mem.sort(usize, free.items, C{ .c = an.counts }, C.more);
-        try w.print("free third slots (x02 runs with nothing in x3): {d} runs ({d} per packet)\n", .{ sum, sum / @max(n_packets, 1) });
-        for (free.items[0..@min(n_top, free.items.len)]) |q| {
-            try w.print("  {d:>11}  ", .{an.counts[q]});
-            try writeWhere(w, q, prog, &sites, blocks);
-            try w.writeAll("\n");
+        std.mem.sort(usize, free.items, C{ .c = rep.an.counts }, C.more);
+        try rep.w.print("free third slots (x02 runs with nothing in x3): {d} runs ({d} per packet)\n", .{ sum, sum / @max(rep.n_packets, 1) });
+        for (free.items[0..@min(rep.n_top, free.items.len)]) |q| {
+            try rep.w.print("  {d:>11}  ", .{rep.an.counts[q]});
+            try writeWhere(rep.w, q, rep.prog, rep.sites, rep.blocks);
+            try rep.w.writeAll("\n");
         }
     }
-    // Bundles whose multiply reads a register their own X read writes: silicon multiplies
-    // the old value (fact 1167), so code that wanted the loaded one is wrong.
-    {
-        var n: usize = 0;
-        for (an.counts, 0..) |c, q| if (c != 0 and slots.mpyReadsLoad(prog, q) != null) {
-            if (n == 0) try w.writeAll("multiply reads the register its own X read loads (gets the old value, fact 1167):\n");
-            n += 1;
-            try w.print("  {d:>11}  s{d}  ", .{ c, slots.mpyReadsLoad(prog, q).? });
-            try writeWhere(w, q, prog, &sites, blocks);
-            try w.writeAll("\n");
-        };
-        if (n == 0) try w.writeAll("multiply reads the register its own X read loads (fact 1167): none run\n");
-    }
-    // x02 X stores from s0: they store the xd latch << 8, the last X word read (709, 1175).
-    {
-        var n: usize = 0;
-        for (an.counts, 0..) |c, q| if (c != 0 and slots.x02StoresS0(prog, q)) {
-            if (n == 0) try w.writeAll("x02 X stores from s0 (they store the last X word read << 8, facts 709 and 1175):\n");
-            n += 1;
-            try w.print("  {d:>11}  ", .{c});
-            try writeWhere(w, q, prog, &sites, blocks);
-            try w.writeAll("\n");
-        };
-        if (n == 0) try w.writeAll("x02 X stores from s0: none run\n");
-    }
-    if (blocks.len == 0) return;
 
-    // Per block: runs, empty bundles run (slots included), and what each section would save.
-    const Row = struct { r: Region, empty: u64 = 0, measured: u64 = 0, pairs: u64 = 0 };
-    const rows = try gpa.alloc(Row, blocks.len);
-    defer gpa.free(rows);
-    for (rows, blocks) |*r, b| r.* = .{ .r = b };
-    for (an.counts, 0..) |c, q| if (c != 0) {
-        const i = blockOf(blocks, q) orelse continue;
-        rows[i].r.count += c;
-        if (slots.isNop(prog[q])) rows[i].empty += c;
-    };
-    for (fs) |f| {
-        const i = blockOf(blocks, f.q) orelse continue;
-        if (f.measured()) rows[i].measured += f.saved else rows[i].pairs += f.saved;
+    /// Bundles whose multiply reads a register their own X read writes: silicon multiplies
+    /// the old value (fact 1167), so code that wanted the loaded one is wrong.
+    fn staleMultiplies(rep: SlotReport) !void {
+        var n: usize = 0;
+        for (rep.an.counts, 0..) |c, q| if (c != 0 and slots.mpyReadsLoad(rep.prog, q) != null) {
+            if (n == 0) try rep.w.writeAll("multiply reads the register its own X read loads (gets the old value, fact 1167):\n");
+            n += 1;
+            try rep.w.print("  {d:>11}  s{d}  ", .{ c, slots.mpyReadsLoad(rep.prog, q).? });
+            try writeWhere(rep.w, q, rep.prog, rep.sites, rep.blocks);
+            try rep.w.writeAll("\n");
+        };
+        if (n == 0) try rep.w.writeAll("multiply reads the register its own X read loads (fact 1167): none run\n");
     }
-    const C = struct {
-        fn more(_: void, a: Row, b: Row) bool {
-            return a.measured + a.pairs > b.measured + b.pairs;
+
+    /// x02 X stores from s0: they store the xd latch << 8, the last X word read (709, 1175).
+    fn latchStores(rep: SlotReport) !void {
+        var n: usize = 0;
+        for (rep.an.counts, 0..) |c, q| if (c != 0 and slots.x02StoresS0(rep.prog, q)) {
+            if (n == 0) try rep.w.writeAll("x02 X stores from s0 (they store the last X word read << 8, facts 709 and 1175):\n");
+            n += 1;
+            try rep.w.print("  {d:>11}  ", .{c});
+            try writeWhere(rep.w, q, rep.prog, rep.sites, rep.blocks);
+            try rep.w.writeAll("\n");
+        };
+        if (n == 0) try rep.w.writeAll("x02 X stores from s0: none run\n");
+    }
+
+    /// Per block: runs, empty bundles run (slots included), and what each section would save.
+    fn byBlock(rep: SlotReport, fs: []const slots.Finding) !void {
+        const Row = struct { r: Region, empty: u64 = 0, measured: u64 = 0, pairs: u64 = 0 };
+        const rows = try rep.gpa.alloc(Row, rep.blocks.len);
+        defer rep.gpa.free(rows);
+        for (rows, rep.blocks) |*r, b| r.* = .{ .r = b };
+        for (rep.an.counts, 0..) |c, q| if (c != 0) {
+            const i = blockOf(rep.blocks, q) orelse continue;
+            rows[i].r.count += c;
+            if (slots.isNop(rep.prog[q])) rows[i].empty += c;
+        };
+        for (fs) |f| {
+            const i = blockOf(rep.blocks, f.q) orelse continue;
+            if (f.measured()) rows[i].measured += f.saved else rows[i].pairs += f.saved;
         }
-    };
-    std.mem.sort(Row, rows, {}, C.more);
-    try w.writeAll("by block (runs, nops run, saved by rule, saved by pairing):\n");
-    for (rows[0..@min(n_top, rows.len)]) |r| {
-        if (r.measured + r.pairs == 0) break;
-        try w.print("  {d:>11} {d:>9} {d:>9} {d:>9}  q {d}  {s}\n", .{ r.r.count, r.empty, r.measured, r.pairs, r.r.q, r.r.name });
+        const C = struct {
+            fn more(_: void, a: Row, b: Row) bool {
+                return a.measured + a.pairs > b.measured + b.pairs;
+            }
+        };
+        std.mem.sort(Row, rows, {}, C.more);
+        try rep.w.writeAll("by block (runs, nops run, saved by rule, saved by pairing):\n");
+        for (rows[0..@min(rep.n_top, rows.len)]) |r| {
+            if (r.measured + r.pairs == 0) break;
+            try rep.w.print("  {d:>11} {d:>9} {d:>9} {d:>9}  q {d}  {s}\n", .{ r.r.count, r.empty, r.measured, r.pairs, r.r.q, r.r.name });
+        }
     }
-}
+};
 
 fn blockOf(blocks: []const Region, q: usize) ?usize {
     var lo: usize = 0;

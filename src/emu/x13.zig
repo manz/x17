@@ -1,0 +1,80 @@
+//! Low5 0x13.
+
+const std = @import("std");
+
+const agu_zig = @import("agu.zig");
+const agu10Eval = agu_zig.agu10Eval;
+
+const alu_zig = @import("alu.zig");
+const aluWord = alu_zig.aluWord;
+
+const num_zig = @import("num.zig");
+const M24 = num_zig.M24;
+const roundShr = num_zig.roundShr;
+const sx24 = num_zig.sx24;
+
+const state_zig = @import("state.zig");
+const RunError = state_zig.RunError;
+const State = state_zig.State;
+
+/// mul13, low5 0x13, S class 101 with S[19] (fact 128):
+/// s<S[14:11]> <- round(s<S[6:3]> * s<2*S[2:0] + head[31]> / 2^23).
+/// mul13, low5 0x13 with S class 101 and S[19] (fact 128, 535): s<S[14:11]> <-
+/// round(s<S[6:3]> * s<2*S[2:0] + head[31]> / 2^23) over 24-bit operands (697); the head ALU slot,
+/// s<h[18:15]> <- alu_word(h, a = s<h[14:11]>, b = s<h[22:19]>); and with S[16:15] = 11
+/// X:[A<h[30:26]>] <- s<S[28:25]>.  Everything reads before anything writes.  Refused:
+/// S[18:17], S[23:22], S[10:7] (unmodelled), S[16:15] = 01/10 and one s for both writes.
+pub fn execMul13(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const sw = bundle[1];
+    if ((sw >> 17) & 3 != 0 or (sw >> 22) & 3 != 0 or (sw >> 7) & 0xF != 0) return RunError.UnknownForm;
+    const store: bool = switch ((sw >> 15) & 3) {
+        0 => false,
+        3 => true,
+        else => return RunError.UnknownForm,
+    };
+    const dest: u32 = (sw >> 11) & 0xF;
+    const alu_dest: u32 = (h >> 15) & 0xF;
+    if (dest != 0 and dest == alu_dest) return RunError.UnknownForm;
+    // 24x24 operands (697: 0x400000 * 0x400000 gives 0x200000).
+    const prod: i64 = @as(i64, sx24(state.s[(sw >> 3) & 0xF])) * sx24(state.s[2 * (sw & 7) + (h >> 31)]);
+    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF])) orelse
+        return RunError.UnknownForm;
+    if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
+    state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
+    if (alu_v) |v| state.s[alu_dest] = v;
+}
+
+pub fn execX13St(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    const head = bundle[0];
+    const dest_s: u32 = (head >> 15) & 0xF;
+    const a_s: u32 = (head >> 19) & 0xF;
+    // Only the sub (code 0x10) with m0 is modelled: s_dest <- 0 - s<a_s>.
+    const code: u32 = (head >> 5) & 0x3F;
+    if (code != 0x10) return RunError.UnknownForm;
+    const a_val: u32 = state.s[a_s] & M24;
+    const v: u32 = (0 -% a_val) & M24;
+    if (dest_s != 0) state.s[dest_s] = v;
+    // The X store side of this form is not modelled (needs address units).
+}
+
+pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
+    if (bundle.len < 2) return RunError.UnknownForm;
+    const head = bundle[0];
+    const s1 = bundle[1];
+    const dest_e: u32 = (s1 >> 9) & 0xF;
+    const imm: u32 = (head >> 5) & 0xFFFF;
+    const dest_r: u32 = (s1 >> 25) & 0xF;
+    const x_e: u32 = (s1 >> 21) & 0xF;
+    const y_r: u32 = (s1 >> 13) & 0xF;
+    const fn_op: u32 = (s1 >> 17) & 0xF;
+    // 1373: x is read before the bundle's e write (0005da93 284cc500: e2 <- #0x2ED4 and R4 <- e2 +
+    // R6 took the old e2 = 0 on silicon, not 0x2ED4).
+    const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
+    const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
+    if (dest_e != 0) state.e[dest_e] = imm;
+    const v = try agu10Eval(fn_op, x_val, y_val);
+    if (dest_r != 0) state.r[dest_r] = v;
+}
