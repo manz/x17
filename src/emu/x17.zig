@@ -16,6 +16,7 @@ const alu05Eval = alu_zig.alu05Eval;
 const alu05Shift = alu_zig.alu05Shift;
 const aluOpen = alu_zig.aluOpen;
 const aluWord = alu_zig.aluWord;
+const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -652,13 +653,11 @@ fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const dest: u32 = (head >> 15) & 0xF;
     const a_idx: u32 = (head >> 11) & 0xF;
     const b_idx: u32 = (s2 >> 25) & 0xF;
-    const code: u32 = (head >> 5) & 0x3F;
 
     const a_val: u32 = if (a_idx == 0) 0 else state.s[a_idx];
     const b_val: u32 = if (b_idx == 0) 0 else state.s[b_idx];
-
-    const op = ALU05[code];
-    state.s[dest] = alu05Eval(op, sx24(a_val), sx24(b_val));
+    // 1867: the whole class-05 word, m h[25:23] and # h[22:19] included (kit 595: 0x10 by 4 gives 0x100 for code 6 m 2 # 8).
+    state.s[dest] = (try aluWordOv(head, sx24(a_val), sx24(b_val), true)) orelse return RunError.UnknownForm;
 }
 
 fn execX17Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -1117,4 +1116,13 @@ test "8c000017 7802a021 loads s1 through A3 and counts e5 into p2 (fact 1067)" {
         try testing.expectEqual(c[1], state.e[5]);
         try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[2]);
     }
+}
+
+test "the x17 head ALU slot takes its m and # (1867)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[3] = 4;
+    state.s[5] = 0x10;
+    try executeBundle(testing.allocator, &state, &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 });
+    try testing.expectEqual(@as(u32, 0x100), state.s[5]);
 }
