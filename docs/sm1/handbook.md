@@ -377,6 +377,13 @@ R<h[16:13]> (R<S[16:13]> in x13): 0 is x + 1, 1 is x - 1, 2 is x + y, 4 is -x, 5
 class-101 x12 also counts: with S[20] = 1, e<S[24:21]> <- e<S[14:11]> - 1 and p<S[28:25]> <- (that > 0,
 signed); with S[20] = 0 the head's own e value takes the count's place.
 
+**x02's immediate (§1345, §1851).** With w5[31:30] = 3, #h[26:11] goes to R<w3[22:19]> (w5[27:26] = 0),
+e<w1[6:3]> (w5[17] = 1) and A<w2[21:17]> (w5[18] = 1), each picked on its own.
+
+**x16's S2 class 010 (§568, §1038, §1852).** The sum is fn S2[10:6] of A<S1[29:25]> and R<{S2[1:0], S1[31:30]}>.
+S1[24] = 1 puts it in R<S2[16:13]>; S1[24] = 0 puts it in A<{S1[2:0], h[31]}> and #h[20:5] in R<S2[16:13]> and
+e<S1[23:20]>. p<S2[20:17]> tests the sum with the condition of the same number as the fn.
+
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
 10 zero-extends (§800), 11 shifts it left 8.

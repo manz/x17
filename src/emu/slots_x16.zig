@@ -45,7 +45,6 @@ const execX16Sh = x16_zig.execX16Sh;
 const execX16St2 = x16_zig.execX16St2;
 const execX16Xld = x16_zig.execX16Xld;
 const execX16Xs = x16_zig.execX16Xs;
-const execX16XsA = x16_zig.execX16XsA;
 const x16Call = x16_zig.x16Call;
 const x16Jump = x16_zig.x16Jump;
 const x16YSave = x16_zig.x16YSave;
@@ -87,9 +86,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             return execX16Mul2(gpa, state, bundle);
         },
         0b010 => {
-            // 1038: s1 <- 0 and A2 <- A1 + R1.  Only that word.
-            if (wordsEq(bundle[0..3], &.{ 0x00200016, 0x42046001, 0x40000080 })) return execX16XsA(state, bundle);
-            if (s1_class == 0 or (bundle[1] >> 24) & 1 == 1) return execX16Xs(state, bundle);
+            return execX16Xs(state, bundle);
         },
         0b011 => return execX16Agu(gpa, state, bundle),
         0b100 => return execX16Agu100(state, bundle),
