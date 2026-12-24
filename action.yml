@@ -37,7 +37,7 @@ runs:
         case "$TAG" in v*) ;; *) echo "No release tag; building from source."; exit 0 ;; esac
         mkdir -p "$bin"
         url="https://github.com/manz/x17/releases/download/$TAG/x17-aarch64-linux.tar.gz"
-        if curl -fsSL "$url" | tar -xz -C "$bin"; then
+        if curl -fsSL --proto "=https" --proto-redir "=https" "$url" | tar -xz -C "$bin"; then
           echo "$bin" >> "$GITHUB_PATH"
           echo "found=true" >> "$GITHUB_OUTPUT"
           echo "x17 $TAG downloaded to $bin"
@@ -47,14 +47,14 @@ runs:
 
     - name: Install Zig
       if: steps.release.outputs.found != 'true'
-      uses: mlugg/setup-zig@v2
+      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
       with:
         version: ${{ inputs.zig-version }}
 
     - name: Cache x17 binary
       id: cache
       if: steps.release.outputs.found != 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ github.action_path }}/zig-out/bin/x17
         key: x17-${{ runner.os }}-${{ runner.arch }}-${{ github.action_ref }}-${{ inputs.zig-version }}-${{ inputs.optimize }}
