@@ -194,14 +194,15 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
         2 => wrapOnce(state, aguXrEval((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), state.r[(w5 >> 22) & 0xF]), if (aguWraps((w2 >> 22) & 0x1F)) (w3 >> 15) & 0xF else 0),
         else => return RunError.UnknownForm,
     };
-    x02Flag(state, bundle, &c);
+    try x02Flag(state, bundle, &c);
     return c;
 }
 
 /// 1889 (kits 657, 658): p<w2[16:13]> by w4[15:14]: 00 whether the last X read returned 0 (1544), 01 a count, e<{w4[2:0],
-/// w3[31]}> <- e<w3[26:23]> - 1, above 0 (1647, 1691), 10 whether the Y word is even (1730), 11 the A slot's compare
+/// w3[31]}> <- e<w3[26:23]> - 1, above 0 (1647, 1691), 10 whether the word w5[31:30] picks
+/// is even (1730, 1927), 11 the A slot's compare
 /// (930, 1564).
-fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) void {
+fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!void {
     const w2 = bundle[2];
     const w3 = bundle[3];
     const w4 = bundle[4];
@@ -216,8 +217,7 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) void {
         // A bundle that stores to X sets it (INFERRED: one word, both frames).
         0 => c.p_val = c.x_on or state.x_zero,
         1 => c.p_val = sx16(c.count) > 0,
-        // Without a fresh read (w5[12]) it is 0, whatever yd holds.
-        2 => c.p_val = (bundle[5] >> 12) & 1 == 1 and x02YSide(state, bundle) & 1 == 0,
+        2 => c.p_val = try x02Even(state, bundle),
         else => {
             const fn_op: u32 = (w2 >> 22) & 0x1F;
             const x = state.readA(w3 & 0x1F);
@@ -225,6 +225,13 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) void {
             c.p_val = aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
         },
     }
+}
+
+/// Whether the word w5[31:30] picks is even: the third slot (1927), else the Y side, 0 without a fresh read (w5[12])
+/// whatever yd holds.  The other two sources are unmeasured here.
+fn x02Even(state: *const State, bundle: []const u32) RunError!bool {
+    if (bundle[5] >> 30 == 2) return try x02RFromX3(state, bundle) & 1 == 0;
+    return (bundle[5] >> 12) & 1 == 1 and x02YSide(state, bundle) & 1 == 0;
 }
 
 /// The e / R slot's AGU: w5[11] picks the table, fn w1[10:7] of e<w3[30:27]> and R<w5[25:22]>.
@@ -454,7 +461,8 @@ fn x02X3Value(bundle: []const u32, s: [16]u32) RunError!u32 {
 fn x02RFromX3(state: *const State, bundle: []const u32) RunError!u32 {
     const w4 = bundle[4];
     const code: u32 = (bundle[0] >> 5) & 0x3F;
-    if (ALU05[code] == .add or ALU05[code] == .addi) return try x02X3Value(bundle, state.s);
+    // 1927: code 0x1C is 502's table on b and #, as the alu's.
+    if (ALU05[code] == .add or ALU05[code] == .addi or code == 0x1C) return try x02X3Value(bundle, state.s);
     return try x02X3Other(code, bundle[5], state.s[(w4 >> 22) & 0xF] & M24, state.s[(w4 >> 26) & 0xF] & M24);
 }
 
@@ -533,6 +541,17 @@ test "p by w4[15:14] and the count beside it (1889, kits 657, 658)" {
         try state.putY(testing.allocator, 0x1000, c.y);
         try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 2 << 13, 3 << 27 | 6 << 23, c.sel << 14 | 0x0800 | 2, 1 << 12 });
         try testing.expectEqual([2]u32{ c.want, c.e6 - 1 }, [2]u32{ state.p[2], state.e[4] });
+    }
+}
+
+test "p by the third slot's low bit: 0x1C with m 3, # 1 is s1 & 1 (1927, kit 657)" {
+    for ([_][2]u32{ .{ 0x123, 0 }, .{ 0x91, 0 }, .{ 0x1C, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[1] = c[0];
+        state.p[2] = 1;
+        try executeBundle(testing.allocator, &state, &.{ 0x00000382, 0x00000300, 0x00004000, 0x70480000, 0x04008000, 0x864008C4 });
+        try testing.expectEqual(c[1], state.p[2]);
     }
 }
 

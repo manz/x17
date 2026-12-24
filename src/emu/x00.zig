@@ -702,7 +702,10 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
     if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
     const ri: u32 = (w4 >> 5) & 0xF;
-    return (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
+    const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
+    // 1926: on 0x01 both are on the bus.  505 read the Y word beside a result of 0, kit 657 the result beside a Y word
+    // of 0; that they are ORed is INFERRED.
+    return if (sel == 2 and x01) y | (try x00Alu(state, bundle) & 0xFFFF) else y;
 }
 
 test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {
