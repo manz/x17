@@ -309,11 +309,25 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         if (dest_s != 0) state.s[dest_s] = state.readX(state.readA(a_idx)) orelse 0;
         return;
     }
+    const pair = try multiply(state, w1, a_s, b_s);
+    const plo_dest: u32 = (bundle[4] >> 7) & 0xF;
+    if (dest_s != 0) state.s[dest_s] = pair.hi;
+    if (plo_dest != 0) state.s[plo_dest] = pair.lo;
+}
+
+/// The two halves of a multiply: 0x02's s<w2[12:9]> and s<w4[10:7]>, 0x18 class 100's s<w3[16:13]> and s<w2[15:12]>.
+pub const Pair = struct { hi: u32, lo: u32 };
+
+/// 0x02's multiplier (156, 161, 185, 1891), which 0x18's class 100 shares (197, 1904): s<a_s> and s<b_s> by the fields of w1.
+pub fn multiply(state: *const State, w1: u32, a_s: u32, b_s: u32) RunError!Pair {
     const b15: u32 = (w1 >> 15) & 1;
     const b16: u32 = (w1 >> 16) & 1;
     // 1891 (kit 658), 1748, 1759: w1[17:15] = 000 is the 48-bit product 2ab of signed operands, saturated and cut (not
-    // rounded) into hi s<w2[12:9]> and lo s<w4[10:7]>.
-    if ((w1 >> 15) & 7 == 0 and (w1 >> 11) & 7 == 4) return putPair(state, dest_s, (bundle[4] >> 7) & 0xF, mul1748(state.s[a_s], state.s[b_s]));
+    // rounded) into the two halves.
+    if ((w1 >> 15) & 7 == 0 and (w1 >> 11) & 7 == 4) {
+        const w: u64 = @bitCast(sat48(mul1748(state.s[a_s], state.s[b_s])));
+        return .{ .hi = @truncate((w >> 24) & M24), .lo = @truncate(w & M24) };
+    }
     const av: i64 = mpyOperand(state.s[a_s], b15 != b16);
     const bv: i64 = mpyOperand(state.s[b_s], b15 == 1);
     const prod: i64 = av * bv;
@@ -339,18 +353,15 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         else => scaled,
     };
     const v: u32 = @truncate(@as(u64, @bitCast(r)) & M24);
-    if (dest_s != 0) state.s[dest_s] = v;
-    // x02.plo: w4[10:7] carries a second dest: (2P) mod 2^24 (fact 657), or with w1[17] = 1
-    // P mod 2^24 (fact 655). Neither is masked to 16 bits; 399's product sat under 2^15.
-    // -1 * -1 saturates the doubled product, so its low half is 0xFFFFFF (fact 1183).
-    const w4 = bundle[4];
-    const plo_dest: u32 = (w4 >> 7) & 0xF;
-    if (plo_dest != 0) state.s[plo_dest] = if ((w1 >> 17) & 1 == 1)
+    // The low half: (2P) mod 2^24 (657), or with w1[17] = 1 P mod 2^24 (655), neither masked to 16 bits.  -1 * -1
+    // saturates the doubled product, so its low half is 0xFFFFFF (1183).
+    const lo: u32 = if ((w1 >> 17) & 1 == 1)
         @truncate(@as(u64, @bitCast(prod)) & M24)
     else if (prod == 1 << 46)
         M24
     else
         @truncate(@as(u64, @bitCast(prod *% 2)) & M24);
+    return .{ .hi = v, .lo = lo };
 }
 
 fn putPair(state: *State, hi: u32, lo: u32, v: i64) void {

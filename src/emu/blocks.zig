@@ -305,25 +305,24 @@ pub const words1730 = [_][]const u32{
     &.{ 0x00000162, 0x0000A0B8, 0x0002444C, 0x00000001, 0x04122808, 0x00404A9C }, // 4
     &.{ 0xFFFC01E0, 0x0000E837, 0x100C0418, 0x003000A0, 0x02126000, 0x16000002, 0x5203506A }, // 5
     &.{ 0x00041110, 0x40173000 }, // 6
-    &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 }, // 7
-    &.{ 0x040238AF, 0xA00C0048 }, // 8
-    &.{ 0xCC82A9D5, 0xA1600180 }, // 9
-    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 10
-    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 11
-    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 12
-    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 13
-    &.{ 0x0C02FB4F, 0xA00C0210 }, // 14
-    &.{ 0x9C00100E, 0x30060301 }, // 15
-    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 16
-    &.{ 0x14A29412, 0xA5906001 }, // 17
-    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 18
-    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 19
-    &.{ 0x4C0A8135, 0xA1600301 }, // 20
-    &.{ 0x4F0281D5, 0xA1600301 }, // 21
-    &.{ 0x98421813, 0x2BE0AF02 }, // 22
-    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 23
-    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 24
-    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 25
+    &.{ 0x040238AF, 0xA00C0048 }, // 7
+    &.{ 0xCC82A9D5, 0xA1600180 }, // 8
+    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 9
+    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 10
+    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 11
+    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 12
+    &.{ 0x0C02FB4F, 0xA00C0210 }, // 13
+    &.{ 0x9C00100E, 0x30060301 }, // 14
+    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 15
+    &.{ 0x14A29412, 0xA5906001 }, // 16
+    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 17
+    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 18
+    &.{ 0x4C0A8135, 0xA1600301 }, // 19
+    &.{ 0x4F0281D5, 0xA1600301 }, // 20
+    &.{ 0x98421813, 0x2BE0AF02 }, // 21
+    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 22
+    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 23
+    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 24
 };
 
 pub const Pre1730 = struct {
@@ -337,7 +336,6 @@ pub const Pre1730 = struct {
     y7: u32,
     x: [4]u32,
     x5: u32,
-    y6: u32,
     y5: u32,
 
     pub fn read(state: *const State, bundle: []const u32) ?Pre1730 {
@@ -348,27 +346,27 @@ pub const Pre1730 = struct {
         for (&a, 0..) |*v, i| v.* = state.readA(@as(u32, @intCast(i))) & 0xFFFF;
         var x: [4]u32 = undefined;
         for (&x, a[0..4]) |*v, at| v.* = (state.getX(at) orelse 0) & M24;
-        return .{ .k = k, .s1 = state.s[1], .s3 = state.s[3], .s5 = state.s[5], .e = state.e, .r = state.r, .a = a, .x = x, .x5 = (state.getX(a[5]) orelse 0) & M24, .y6 = (state.getY(state.e[6]) orelse 0) & 0xFFFF, .y5 = (state.getY(state.e[5]) orelse 0) & 0xFFFF, .y7 = (state.getY(state.e[7]) orelse 0) & 0xFFFF };
+        return .{ .k = k, .s1 = state.s[1], .s3 = state.s[3], .s5 = state.s[5], .e = state.e, .r = state.r, .a = a, .x = x, .x5 = (state.getX(a[5]) orelse 0) & M24, .y5 = (state.getY(state.e[5]) orelse 0) & 0xFFFF, .y7 = (state.getY(state.e[7]) orelse 0) & 0xFFFF };
     }
 
     pub fn alone(pre: Pre1730) bool {
-        return pre.k == 11 or pre.k == 15 or pre.k == 18;
+        return pre.k == 10 or pre.k == 14 or pre.k == 17;
     }
 
     pub fn apply(pre: Pre1730, state: *State) void {
         switch (pre.k) {
-            19 => {
+            18 => {
                 state.e[4] = (pre.r[8] +% 0x13BA) & 0xFFFF;
                 state.p[2] = 0;
             },
             6 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
             1 => state.setA(5, pre.a[6]),
-            23 => {
+            22 => {
                 state.s[1] = pre.x[2];
                 state.e[7] = pre.y7;
                 state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
             },
-            10 => {
+            9 => {
                 state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
                 // 1742: the sign 09390231 21ad7520 gives the product, here and in 00000162 0000a0b8 .. (kit
                 // 597: 0 counts as positive).
@@ -379,74 +377,69 @@ pub const Pre1730 = struct {
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
             // Kit 587.  The table at X:0x1725 is indexed by A5.
-            21 => {
+            20 => {
                 state.s[5] = (0 -% pre.s3) & M24;
                 state.s[6] = pre.x5;
             },
             // Kit 592.  No store or jump of its shows in it.
-            11 => {
+            10 => {
                 state.e[13] = pre.s3 & 0xFFFF;
                 state.r[11] = (pre.r[11] +% 1) & 0xFFFF;
             },
             // Kit 588.
-            25 => {
+            24 => {
                 state.r[3] = pre.r[4];
                 state.setA(7, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
             // 1803: the scaled pass's 21 and 22, by the fields that name A7, A4 and A11 there (w2[9:5];
             // w1[25:22]; w1's 5 with h[31]).  INFERRED.
-            16 => {
+            15 => {
                 state.r[5] = pre.r[4];
                 state.setA(11, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
             // Kit 593: the dequantiser and what leads to it.
-            8 => state.e[9] = pre.e[8],
-            14 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
+            7 => state.e[9] = pre.e[8],
+            13 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
             3 => {
                 state.r[5] = pre.r[5];
                 state.setA(3, (pre.a[3] -% pre.r[5] +% pre.a[6]) & 0xFFFF);
             },
-            7 => {
-                state.s[1] = 0;
-                state.s[2] = pre.y6 << 8;
-                state.s[3] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx24(pre.s1)) * sx24(pre.s3) * 2)))) & M24;
-            },
             5 => state.s[5] = pre.x[3],
-            9 => {
+            8 => {
                 state.s[3] = pre.x[3];
                 state.s[5] = (pre.s3 -% pre.s5) & M24;
             },
             // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
-            15 => {
+            14 => {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
-            12 => {
+            11 => {
                 state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF;
                 if (state.p[4] != 0) state.pending_jmp_offset = -0x48; // kit 596
             },
             // Kit 593: as 0d118063 00000000 .. and 4f0281d5 a1600301, with 00827937 40060000 .. and s3 + 1.
-            20 => {
+            19 => {
                 state.s[5] = (pre.s3 +% 1) & M24;
                 state.s[6] = pre.x5;
             },
-            13 => state.e[6] = pre.y5,
+            12 => state.e[6] = pre.y5,
             // Kit 593.
-            22 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            21 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
-            17 => {
+            16 => {
                 state.setA(2, pre.a[5]);
                 state.e[12] = (pre.e[12] -% 1) & 0xFFFF;
                 state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
             },
-            24 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
+            23 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
             // Kit 593.
             2 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
             // Kits 588, 593, 594.  a1538019 37c4050d .. jumps on p1, past the ladder: refused.
             // Kits 593, 595.
             // 1743 (kits 593 .. 596), 1866: s1 was s3 & s5 in both frames, so they did not tell the two apart.  INFERRED:
             // the masked value, as |q|^(4/3) needs it.
-            18 => {
+            17 => {
                 state.e[6] = ((pre.s3 & pre.s5) >> 4) & 0xFFFF;
                 state.r[4] = state.e[6];
             },

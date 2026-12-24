@@ -2780,14 +2780,14 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x18yb100",
-        // s1 <- Y:[e3 = 0x701][7:0] << 8 = 0x5500.
+        // s1 <- Y:[e3 = 0x701] << 8: the readout kept its low 16 bits, 0x5500; 1904 has the rest.
         .pre = &.{.{ .bank = .e, .index = 3, .value = 0x701 }},
         .pre_mem = &.{.{ .kind = .y, .addr = 0x701, .value = 0x555 }},
         .src =
         \\x18.yb100 s1, e3
         \\x17.halt
         ,
-        .post = &.{.{ .s_reg = .{ .index = 1, .value = 0x5500 } }},
+        .post = &.{.{ .s_reg = .{ .index = 1, .value = 0x55500 } }},
     },
     .{
         .name = "own-x18rcl001",
