@@ -547,7 +547,7 @@ pub fn execRop(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         else => false,
     };
     if (dest_s != 0) state.s[dest_s] = if (pass) sx16To24(v) else v;
-    if (dest_r != 0) state.r[dest_r] = v;
+    if (dest_r != 0) state.r[dest_r] = v & 0xFFFF;
     // 1136: h[12:9] is an e destination (402c44c7: e2 <- e6 + R2 through AGU10 fn 6);
     // measured on that word only, with the s and R dests 0.
     const dest_e: u32 = (head >> 9) & 0xF;
@@ -927,4 +927,12 @@ test "on_sat reports the bundle whose alu sub saturated (1209)" {
     _ = try runFrom(testing.allocator, &st, &prog, 0, 8);
     try testing.expectEqual(@as(usize, 2), Ctx.n);
     try testing.expectEqual(@as(usize, 0), Ctx.hits[0]);
+}
+
+test "rop's R is 16 bits: 408600c7 R2 <- -e6 (kit 660)" {
+    var state = State{};
+    defer state.deinit(std.testing.allocator);
+    state.e[6] = 0x1060;
+    try execRop(std.testing.allocator, &state, 0x408600C7);
+    try std.testing.expectEqual(@as(u32, 0xEFA0), state.r[2]);
 }
