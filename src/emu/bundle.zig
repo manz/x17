@@ -154,17 +154,9 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1776 (kit 606, ck160): 005001d9 0002a038 .. sets p3 (both frames, p all 0 or 1, and the route), and
     // 4c402b0b then goes on into the noise-shaping block.  What it compares, if anything, is OPEN.
     if (wordsEq(bundle, &.{ 0x005001D9, 0x0002A038, 0x330060A6, 0xDA000280 })) state.p[3] = 1;
-    // 1515 (mk365): 04000019 00058c00 00000008 29d20000 writes p6.  1557 (kits 405 - 410): p6 <- (R2 >=
-    // 0x400, signed 16-bit), read before the bundle: 0x3FF -> 0, 0x400 -> 1, 0x8000 / 0xFFFF -> 0; R12,
-    // Y:[e4], X and e4 leave it alone.  Which fields name R2 and the bound is OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x04000019, 0x00058C00, 0x00000008, 0x29D20000 })) state.p[6] = @intFromBool(sx16(state.r[2]) >= 0x400);
     // 1517 (mk371): 1de00017 00000a90 a0000098 sets p9 from p all clear (0000000f a0202828's e5 is rimm's e
     // slot, 1522).
     if (wordsEq(bundle, &.{ 0x1DE00017, 0x00000A90, 0xA0000098 })) state.p[9] = 1;
-    // 1488 (mk330, mk333, mk334's split): 18000019 00045000 00000008 27a00000 writes p8 <- R12 != 0 (only R12
-    // of s / e / A / R moved it; 1, 0x7FFF, 0x8000, 0xFFFF set it, 0 cleared a preset 1).  Only that word.
-    if (wordsEq(bundle, &.{ 0x18000019, 0x00045000, 0x00000008, 0x27A00000 }))
-        state.p[8] = @intFromBool(state.r[12] & 0xFFFF != 0);
     // 1486 (mk329, mk331): 9c029c95 30004219 writes p8 <- p8 | p3 (p3 alone set gave p3 1, p8 1; p8 alone
     // left p3 0).  Only that word.
     if (wordsEq(bundle, &.{ 0x9C029C95, 0x30004219 })) state.p[8] |= state.p[3];

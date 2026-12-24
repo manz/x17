@@ -130,11 +130,6 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.e, 6, s[1] *% s[2]);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x4E000019, 0x00061215, 0x89CD2000, 0x21B08000 })) {
-        // 4e000019 00061215 ..: p9 clear.  Its test is OPEN.
-        t.put(.p, 9, 0);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x38001801, 0x0002A585, 0xE8010000, 0x00000020, 0x00000000, 0xC3000910, 0x35001002 })) {
         // 38001801 0002a585 ..: e10 <- s3 * s5, p4 clear (its test OPEN).
         t.put(.e, 10, s[3] *% s[5]);

@@ -4066,9 +4066,10 @@ test "08856819 00004502 .. clears p7 at A4 = 0x240 (1556, 1576)" {
     try testing.expectEqual(@as(u8, 0), st.p[7]);
 }
 
-test "04000019 00058c00 .. sets p6 on R2 >= 0x400 (1557)" {
+test "04000019 00058c00 .. sets p6 on R2 >= A4 (1557, 1838)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
+    st.setA(4, 0x400);
     for ([_][2]u32{ .{ 0x3FF, 0 }, .{ 0x400, 1 }, .{ 0x3002, 1 }, .{ 0x8000, 0 }, .{ 0, 0 } }) |c| {
         st.p[6] = 1 - @as(u8, @intCast(c[1]));
         st.r[2] = c[0];
