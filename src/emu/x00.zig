@@ -511,8 +511,8 @@ fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     const x01 = h & 0x1F == 0x01;
     const mode: u32 = (w1 >> 11) & 7;
     const xs: i64 = sx24(state.s[(w2 >> 10) & 0xF]);
-    const pa = factor(state, x01, w6 >> 24);
-    const pb = factor(state, x01, w6 >> 28);
+    const pa: i64 = sx24(state.s[(w6 >> 24) & 0xF]);
+    const pb: i64 = sx24(state.s[(w6 >> 28) & 0xF]);
     // 0x00 mode 0 with w4[22] (316's swap; 550): a memory word instead of the product,
     // X:[A<w2[22:18]>] (408's address, read by the bundle itself) when w4[18] = 0, else
     // Y:[e<w4[8:5]>] with w5[4]; yd (w5[4] = 0) is unmeasured.
@@ -525,40 +525,42 @@ fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     if (x01 and (w5 >> 6) & 1 == 1) return (state.readX(state.readA((w2 >> 18) & 0x1F)) orelse 0) & M24;
     // 762: 0x00 mode 0 without w4[22] writes 0; product and X unused.
     if (!x01 and mode == 0) return 0;
-    // 0x01 mode 4 (496, 507): rnd(a * b >> 23), X ignored, w4[22] inert; measured with
-    // w1[17:14] = 0010 and operands inside 16 bits only.
-    // 1870: w1[14] inert, w1[15] rounds, w1[17] shifts 24; modes 5 to 7 take X = xd << 8 for index 0; mode 0
-    // writes 0.  w1[16] (kit 650: s15) is OPEN.
-    if (x01 and mode == 0) return 0;
-    if (x01 and (mode == 4 or (w1 >> 14) & 1 == 0)) {
-        if ((w1 >> 16) & 1 != 0) return RunError.UnknownForm;
-        if (sx24(state.s[(w6 >> 24) & 0xF]) != pa or sx24(state.s[(w6 >> 28) & 0xF]) != pb)
-            return RunError.UnknownForm;
-        const sh: u6 = if ((w1 >> 17) & 1 == 1) 24 else 23;
-        const p = (pa * pb + if ((w1 >> 15) & 1 == 1) @as(i64, 1) << (sh - 1) else 0) >> sh;
-        const x: i64 = if ((w2 >> 10) & 0xF == 0) sx24((state.xd << 8) & M24) else xs;
-        const r: i64 = switch (mode) {
-            4 => p,
-            5 => x + p,
-            6 => p - x,
-            7 => x - p,
-            else => return RunError.UnknownForm,
-        };
-        return @truncate(@as(u64, @bitCast(r)) & M24);
-    }
+    if (x01) return mpy01(state, w1, xs, pa * pb);
     if ((w1 >> 14) & 1 == 0) return RunError.UnknownForm;
     const sh: u6 = if ((w1 >> 17) & 1 == 1) 24 else 23;
     const bias: i64 = if ((w1 >> 15) & 1 == 1) @as(i64, 1) << (sh - 1) else 0;
     const p: i64 = (pa * pb + bias) >> sh;
     const r: i64 = switch (mode) {
         3 => xs,
-        4 => if (x01) return RunError.UnknownForm else p,
+        4 => p,
         5 => xs + p,
         6 => p - xs,
         7 => xs - p,
         else => return RunError.UnknownForm,
     };
     return @truncate(@as(u64, @bitCast(r)) & M24);
+}
+
+/// 0x01's product (496, 507, 1870, 1875: kit 655, 24-bit operands of both signs), saturated to 24 bits: mode 4 the
+/// product alone, 5 to 7 with X, 0 writes 0.  w1[17] shifts 24 without rounding; else 23, rounded with w1[15].
+/// X is s<w2[13:10]> with w1[14], else xd << 8 whatever that index.  w1[16] (kit 650: s15) is OPEN.
+fn mpy01(state: *const State, w1: u32, xs: i64, product: i64) RunError!u32 {
+    const mode: u32 = (w1 >> 11) & 7;
+    if (mode == 0) return 0;
+    const own_x = (w1 >> 14) & 1 == 1;
+    if (!own_x or mode == 4) if ((w1 >> 16) & 1 != 0) return RunError.UnknownForm;
+    const half: i64 = if ((w1 >> 15) & 1 == 1) 1 << 22 else 0;
+    const p: i64 = if ((w1 >> 17) & 1 == 1) product >> 24 else (product + half) >> 23;
+    const x: i64 = if (own_x) xs else sx24((state.xd << 8) & M24);
+    const r: i64 = switch (mode) {
+        3 => if (own_x) x else return RunError.UnknownForm,
+        4 => p,
+        5 => x + p,
+        6 => p - x,
+        7 => x - p,
+        else => return RunError.UnknownForm,
+    };
+    return @truncate(@as(u64, @bitCast(std.math.clamp(r, -0x800000, 0x7FFFFF))) & M24);
 }
 
 /// Control w3[4:0]: jumps, calls, returns, the END and the parks.
@@ -762,5 +764,24 @@ test "x00's p write by w5[31:30] (1855, kit 645)" {
             try executeBundle(testing.allocator, &state, &.{ c.imm << 11, 0, 22 << 27 | 3 << 14, 0, c.r << 24 | c.e << 1, c.mode << 30 | 3 << 25 | c.down << 3, 0 });
             try testing.expectEqual(c.p, state.p[3]);
         }
+    }
+}
+
+test "0x01 multiplies 24-bit operands and saturates (fact 1875)" {
+    const Case = struct { w1: u32, a: u32, b: u32, xd: u32 = 0, want: u32 };
+    for ([_]Case{
+        .{ .w1 = 0xA580, .a = 0x7FFF00, .b = 9, .want = 9 },
+        .{ .w1 = 0xA580, .a = 0x800000, .b = 0x800000, .want = 0x7FFFFF },
+        .{ .w1 = 0x2A580, .a = 0x123456, .b = 0x345678, .want = 0x03B8C7 }, // shift 24: not rounded
+        .{ .w1 = 0xAD80, .a = 0x018001, .b = 0x7F0000, .xd = 4, .want = 0x018101 },
+        .{ .w1 = 0xAD80, .a = 0x7FFFFF, .b = 0x7FFFFF, .xd = 4, .want = 0x7FFFFF },
+        .{ .w1 = 0xB580, .a = 0x800000, .b = 0x7FFFFF, .xd = 4, .want = 0x800000 },
+        .{ .w1 = 0xB580, .a = 0x800000, .b = 0x800000, .xd = 4, .want = 0x7FFC00 },
+    }) |c| {
+        var state = State{};
+        state.s[3] = 0x323;
+        state.xd = c.xd;
+        const p: i64 = @as(i64, sx24(c.a)) * sx24(c.b);
+        try testing.expectEqual(c.want, try mpy01(&state, c.w1, 0x323, p));
     }
 }
