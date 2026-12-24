@@ -52,9 +52,6 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
     // 463's frames, whatever A16, A1, A11, R2, s9 or e2 hold), not the AGU value A16; s15 <- A16 and X:[old
     // A1] <- s9 stand.  Only that word.
     if (wordsEq(bundle, &.{ 0x43E00019, 0x08010000, 0x00001B24, 0x68580000 })) late.put(.a1662, state.getY(state.e[4] & 0xFFFF) orelse 0);
-    // 1663 (kits 530, 532): (20200010 60449000, A16 <- #0) also clears R2 (0x3002 / 0x1122 in kit 463's
-    // frames, p 0 and 1).  Only that word.
-    if (wordsEq(bundle, &.{ 0x20200010, 0x60449000 })) late.add(.r1663);
     // 1666 (kit 538, mk108): dc333031 20240305 s6 <- sat24((s6 + s7) << 6), 00000036 16664000 ..'s form, over
     // the generic's unshifted sum; its e1 step is the generic's.  06e00016 00040002 .. 06e00016 00040002
     // 8c000105 also writes e4 <- s6[23:8] beside the generic's s7 <- e8.  Only those words.
@@ -230,7 +227,7 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         return true;
     }
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
-    const bit_1720: u32 = if (wordsEq(bundle, words1719[9])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[15])) 3 else 0;
+    const bit_1720: u32 = if (wordsEq(bundle, words1719[8])) 1 else if (wordsEq(bundle, &.{ 0xA0955417, 0x68202506, 0x00000033 })) 2 else if (wordsEq(bundle, words1719[13])) 3 else 0;
     if (bit_1720 != 0) late.put(.bit_1720, .{ .to = bit_1720, .bit = streamBits(state, 1) orelse return true });
     if (wordsEq(bundle, &.{ 0xC0000416, 0x92404384, 0x6000201C })) late.put(.s2_1720, streamBits(state, 5) orelse return true);
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.
@@ -290,7 +287,7 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     // 1722: a run of words (whose store is here).
     if (Pre1722.read(state, bundle)) |pre| {
         if (pre.alone()) {
-            if (pre.k == 22) try state.putY(gpa, pre.e[5], pre.s[7] & 0xFFFF);
+            if (pre.k == 20) try state.putY(gpa, pre.e[5], pre.s[7] & 0xFFFF);
             pre.apply(state);
             return true;
         }
@@ -308,14 +305,11 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     return false;
 }
 
-/// 1580, 1589, 1657 and 1673: a flag, a store, a jump and 1589's routine.
+/// 1580, 1589 and 1673: a flag, a jump and 1589's routine.
 pub fn routineWords(state: *State, bundle: []const u32, late: *Late(true)) void {
     // 1673 (kits 542, 544): 00000019 06a00700 81020000 41e78002 sets p8, in both frames and with s, e, R and
     // A all zero.  A constant or a compare true in every measured frame: OPEN.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000019, 0x06A00700, 0x81020000, 0x41E78002 })) late.add(.p8_1673);
-    // 1657 (kit 520): (41bf928a, no form) stores s15 at X:[A18] (X:0x11C4 on the route and in the kits, A18
-    // unseeded there), not the Y:[e4] value the generic stores; its R6 <- Y:[e4] stands.
-    if (wordsEq(bundle, &.{0x41BF928A})) late.put(.w41bf928a, .{ state.readA(18) & 0xFFFF, state.s[15] & M24 });
     // 1580 (kits 434-436, ck46): x18 1ca00018 0013e306 80000000 a006002b also jumps on p7 (p_k = bits 0..2 of
     // k jumped, bit 3 not) to q + w1[29:18] = q + 4, 3282ad57 9802a076 .., which then runs twice (its delay
     // slot and its target).  1562 / 1563's predicate field w1[30:27] is 0 here; h[29:26] = 7 when it is 0

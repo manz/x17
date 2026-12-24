@@ -331,15 +331,6 @@ pub fn copiesAndShifts(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         state.s[4] = @intFromBool(state.p[1] == 0);
         return true;
     }
-    // mk45: 428215af 20838202 writes s4 <- R1 and e2 <- #h[20:5] = 0x10AD, under two seed sets. 1313 (mk77):
-    // it first stores Y:[e1] <- s4 (16 bits, the old s4: 0x123 at e1 = 40000005), as 9c85d055 20838c00 does.
-    // Only that word.
-    if (wordsEq(bundle, &.{ 0x428215AF, 0x20838202 })) {
-        try state.putY(gpa, state.e[1], state.s[4] & 0xFFFF);
-        state.s[4] = state.r[1];
-        state.e[2] = (bundle[0] >> 5) & 0xFFFF;
-        return true;
-    }
     // 1292: 80000076 13000004 92000005 writes s9 <- s9 << 8 and e9 <- 3, under two seed sets.
     if (wordsEq(bundle, &.{ 0x80000076, 0x13000004, 0x92000005 })) {
         state.s[9] = (state.s[9] << 8) & M24;
@@ -446,9 +437,6 @@ pub fn besideForms(state: *State, bundle: []const u32, late: *Late(true)) void {
         .e5 = (state.e[5] -% 1) & 0xFFFF,
         .e2 = (state.r[3] +% 1) & 0xFFFF,
     });
-    // 1111: the word below walks e9 <- e3 + R3 (operands read first) on top of its form's
-    // effects.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00200018, 0x1A428000, 0x0002A700, 0x06001800 })) late.put(.is_x18_e9, (state.e[3] +% state.r[3]) & 0xFFFF);
     // 1116: the 7-syllable word below counts e5 down, sets p3 <- (new e5 > 0, signed 16) and steps A7 by
     // one, beside its form's s3 <- 8; the ctl 0x0F transfer still reads the old p3.  Where it
     // goes with p3 set is OPEN (1117: outside a kit's loaded P), so play keeps 987's park.

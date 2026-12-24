@@ -233,14 +233,6 @@ pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
         state.setA(4, y);
         return true;
     }
-    // 1504 (mk349, mk350): 8016310b writes e8 and A12 <- Y:[e8] (only e8 addressed it; the shifted seeds'
-    // Y:0x900 0xFE1B landed in both), whatever p, no jump.  Only that word.
-    if (wordsEq(bundle, &.{0x8016310B})) {
-        const y = (state.getY(state.e[8]) orelse 0) & 0xFFFF;
-        state.e[8] = y;
-        state.setA(12, y);
-        return true;
-    }
     // 1508 (mk361, mk362): 82cd2ff2 b2d03002 never jumps and writes e6 <- e6 - 1, A5 <- R9 and e7 <- R9 + e15
     // (16 bits; gen.py and shifted seeds).  1516 (mk368): p9 is the counter test on the new e6, signed 16
     // bits > 0 (e6 2 -> 1 and 0x8000 -> 0x7FFF set it; 1 -> 0, 0 -> 0xFFFF and 0xFFFF -> 0xFFFE clear it),
