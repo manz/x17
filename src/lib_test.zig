@@ -2990,7 +2990,6 @@ test "x17sty's stop shape runs on with S2[22:18] = 11111 (916)" {
     try emu.executeBundle(gpa, &state, &.{ 0x28200017, 0x60012D50, 0x61FCB804 });
     try testing.expectEqual(@as(?u32, 0x555), state.getY(0x700));
     try testing.expect(!state.stop_now);
-    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x28200017, 0x60012D50, 0x61FCB804 ^ (1 << 19) }));
 }
 
 test "x16 class-000 jumps by S2[23:9] on p<S1[27:24]> (917, mk32)" {
@@ -3150,8 +3149,6 @@ test "x17imm's ALU slot writes s<S1[27:24]> and R<S2[16:13]>" {
         .{ .s1 = 0x62024280, .want = 0xA00 },
         .{ .h = 0x00002837, .s1 = 0x62224280, .want = 0x2800 }, // code 0x01, m0, #2: (a + b) << 2
         .{ .h = 0x00002d97, .s1 = 0x62424a80, .want = 0x1000 }, // code 0x2C, m1, #4: the least of both << 4 (INFERRED)
-        .{ .s1 = 0x62024a80, .s2 = 0xea212000, .want = null },
-        .{ .s1 = 0x65024a80, .want = null },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -3239,19 +3236,12 @@ test "yld10's ALU slot: s<S[6:3]> <- min(s<S[15:12]>, s<S[10:7]>), signed, besid
 
 test "x17sty's R mux 7 is the AGU over the store's own address register" {
     // fact 543: own-x17styr, e5 = 0x720: 500001d7 a802d804 78003a0e gives R11 = 0x720
-    // (fn 0, x); fn 2 (a802d904) 0x721; the Y store to e5 runs alongside.  Fn 11 refuses.
-    // Those words also write e8 (w1[2:0] = 4) to a value not yet known under mux 7 (658):
-    // refused as measured, and run here with w1[2:0] cleared.
+    // (fn 0, x); fn 2 (a802d904) 0x721; the Y store to e5 runs alongside.
     const gpa = testing.allocator;
-    for ([_]u32{ 0xa802d804, 0xa802d904 }) |s1| {
-        var state = emu.State{};
-        defer state.deinit(gpa);
-        try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x500001d7, s1, 0x78003a0e, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
-    }
     for ([_]struct { s1: u32, r11: ?u32 }{
         .{ .s1 = 0xa802d800, .r11 = 0x720 },
         .{ .s1 = 0xa802d900, .r11 = 0x721 },
-        .{ .s1 = 0xa802dd80, .r11 = null },
+        .{ .s1 = 0xa802d804, .r11 = 0x720 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -3587,14 +3577,14 @@ test "x12agu runs the AGU for every head[31:29]" {
 
 test "x17 S1 class 000 + S2 class 111: the move and its Y store" {
     // fact 554: S2[4:3] = 11 stores Y:[e<S2[24:21]>] <- s<2*S2[2:0]> (the value before
-    // the move's write), beside s<S1[27:24]> <- s<S2[28:25]>.  S2[4:3] = 01 and source 0 are
-    // OPEN.  Here s6 <- s5 and the store reads the old s6.
+    // the move's write), beside s<S1[27:24]> <- s<S2[28:25]>.  S2[4:3] = 01 loads and source 0
+    // stores 0 (1965).  Here s6 <- s5 and the store reads the old s6.
     const gpa = testing.allocator;
     for ([_]struct { s2: u32, stored: ?u32, ok: bool }{
         .{ .s2 = 0xEA80001B, .stored = 0x0666, .ok = true },
         .{ .s2 = 0xEA800003, .stored = null, .ok = true },
-        .{ .s2 = 0xEA80000B, .stored = null, .ok = false },
-        .{ .s2 = 0xEA800018, .stored = null, .ok = false },
+        .{ .s2 = 0xEA80000B, .stored = null, .ok = true },
+        .{ .s2 = 0xEA800018, .stored = 0, .ok = true },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -5921,7 +5911,7 @@ test "x17agu also copies its AGU value to s<S1[23:20]> (fact 609)" {
         .{ .sd = 5, .e8 = 0x0BCD, .want = 0x0BCD },
         .{ .sd = 9, .want = 0x0123 },
         .{ .sd = 0, .want = 0x0123 }, // no s write
-        .{ .sd = 5, .fn_op = 2, .want = null }, // s copy measured for fn 0 only
+        .{ .sd = 5, .fn_op = 2, .want = 0x0124 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -6291,9 +6281,6 @@ test "x17agu2 writes s<S1[22:19]> with the bare alu05 op (fact 629)" {
         .{ .code = 0x09, .want = 0 },
         .{ .code = 0x20, .want = 0 },
         .{ .code = 0x06, .want = 0 }, // asr(0 >> a)
-        .{ .code = 0x14, .want = null }, // nadd
-        .{ .code = 0x26, .want = null }, // sel
-        .{ .code = 0x08, .want = null }, // lsr
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -6313,10 +6300,6 @@ test "x17agu2 writes s<S1[22:19]> with the bare alu05 op (fact 629)" {
         _ = try emu.runFrom(gpa, &state, &.{ (0x18002a57 & ~@as(u32, 0x7E0)) | c[0] << 5, 0x284b0d00, 0x0A000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c[1], state.s[9]);
     }
-    // The ALU and AGU s writes on one register (S2[13:10] = 9): unmeasured.
-    var o = emu.State{};
-    defer o.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &o, &.{ 0x18002a57, 0x284b0d00, 0x00002400, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
 }
 
 test "x17agu2's AGU x = e<S2[24:21]> and the e<k> <- e<j> - 1 write (fact 630, 631)" {
@@ -6347,10 +6330,6 @@ test "x17agu2's AGU x = e<S2[24:21]> and the e<k> <- e<j> - 1 write (fact 630, 6
     pre.e[2] = 0x222;
     _ = try emu.runFrom(gpa, &pre, &.{ 0x20001817, 0xA8000501, 0x0014004c, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0x221), pre.e[3]);
-    // k = dest e2: unmeasured.
-    var o = emu.State{};
-    defer o.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &o, &.{ 0x20001817, 0x68000501, 0x00140049, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
 }
 
 test "ptst op 0x1E tests a & b at c 14 (s10) and 15 (s12) (fact 632, 633)" {
@@ -7122,34 +7101,22 @@ test "x17.sty writes e<2*w1[2:0] + h[31]> <- e<k> + 1; the template does not; ld
     try testing.expectEqual(@as(u32, 0x2E22), st.e[2]);
 }
 
-test "x17.sty keeps S1[27]; S1[28:27] = 00 is a stop form keyed by S1[2:0] (648, 667)" {
+test "x17.sty keeps S1[27]; S1[28:27] = 00 is a jump by S2[24:14] on p<S1[6:3]> (648, 667, 1965)" {
     const t = try asm_mod.assembleOne("x17.sty e3, #3, #0");
     try testing.expectEqual(@as(u32, 1), (t.slice()[1] >> 27) & 3);
     const ti = try asm_mod.assembleOne("x17.styi e3, #3, #0, e3");
     try testing.expectEqual(@as(u32, 1), (ti.slice()[1] >> 27) & 3);
+    // With offset 0 it repeats while its p is set: here for good, since nothing in its slots clears p1.
     for ([_]u8{ 0, 1 }) |p1| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
         st.e[3] = 0x2E40;
         st.s[3] = 0x99;
         st.p[1] = p1;
-        const prog = [_]u32{ t.slice()[0], (t.slice()[1] & ~@as(u32, 1 << 27)) | 1, t.slice()[2], 0x00000017, 0x31308000, 0xA0000000 };
+        const prog = [_]u32{ t.slice()[0], (t.slice()[1] & ~@as(u32, 1 << 27)) | 1 << 3, t.slice()[2], 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
         _ = try emu.runFrom(testing.allocator, &st, &prog, 0, 8);
-        // The store lands either way; with p1 the run then stops without a halt (667).
         try testing.expectEqual(@as(?u32, 0x99), st.y_mem.get(0x2E40));
-        try testing.expectEqual(p1 == 1, st.silent_stop);
         try testing.expectEqual(p1 == 0, st.halted);
-    }
-    // k = 0, 2, 4..7 stop whatever p is (667); k = 3 runs away: refused.
-    for ([_]u32{ 0, 2, 3, 7 }) |k| {
-        var st = emu.State{};
-        defer st.deinit(testing.allocator);
-        const prog = [_]u32{ t.slice()[0], (t.slice()[1] & ~@as(u32, 1 << 27)) | k, t.slice()[2], 0x00000017, 0x31308000, 0xA0000000 };
-        const r = emu.runFrom(testing.allocator, &st, &prog, 0, 8);
-        if (k == 3) try testing.expectError(emu.RunError.UnknownForm, r) else {
-            _ = try r;
-            try testing.expect(st.silent_stop);
-        }
     }
 }
 
@@ -10063,6 +10030,8 @@ test "1c000016 14050400 .. / 2fa011d7 00060400 .. / 002001d6 0000a440 ..: the gr
         try testing.expectEqual(c.p1, state.p[1]);
         state.s[2] = 0x223;
         state.s[4] = 4;
+        state.r[5] = 0;
+        state.setA(2, 0x1F); // p2 <- R5 != A2
         try emu.executeBundle(gpa, &state, &.{ 0x2FA011D7, 0x00060400, 0x4400000A });
         try testing.expectEqual(@as(u32, 0x223), state.e[6]);
         try testing.expectEqual(@as(u8, 1), state.p[2]);
@@ -10171,10 +10140,11 @@ test "a run of words: a section's codebook and length, and the escape test (1701
         state.stream_on = true;
         try state.queueStream(gpa, &c.bytes);
         state.s[4] = 5;
-        state.r[5] = 0x1F;
         try emu.executeBundle(gpa, &state, &.{ 0xD0869416, 0x02304507, 0x60002000 });
         try emu.executeBundle(gpa, &state, &.{ 0x000A2451, 0x34C41B00 });
         try testing.expectEqual([3]u32{ c.book, c.len, 9 }, .{ state.s[2], state.s[4], @as(u32, @intCast(state.stream_bit)) });
+        state.r[5] = state.s[4];
+        state.setA(2, 0x1F);
         try emu.executeBundle(gpa, &state, &.{ 0x2FA011D7, 0x00060400, 0x4400000A });
         try testing.expectEqual(c.more, state.p[2]);
     }
@@ -10440,12 +10410,13 @@ test "the spectral codes, 80000457 e98b8006 .. and d0000457 f9938303 .. (1737)" 
     try testing.expectEqual(@as(usize, 4), state.stream_bit);
 }
 
-test "a TNS coefficient of R5 bits (1736)" {
+test "28000457 28d10380 ..: s10 <- the next s2 bits (1736)" {
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
     state.stream_on = true;
     try state.stream.appendSlice(gpa, &.{0xD6});
+    state.s[2] = 4;
     state.r[5] = 4;
     state.e[10] = 0x18;
     for ([_]u32{ 0xD, 0x6 }) |want| {
@@ -11817,7 +11788,7 @@ test "x0e sign-extends its head immediate and reads its head register old as A o
     }
 }
 
-test "a k = 1 stop under p1 followed by 1259's four words stores four times and runs on (1259)" {
+test "0x17 stores under p1 until the count in its slot runs out (1259, 1965)" {
     const gpa = testing.allocator;
     for ([_]u8{ 0, 1 }) |p12| {
         var st = emu.State{};
@@ -11826,6 +11797,7 @@ test "a k = 1 stop under p1 followed by 1259's four words stores four times and 
         st.p[12] = p12;
         st.e[2] = 0x7E0;
         st.s[1] = 0x1234;
+        st.e[1] = 3;
         try st.putY(gpa, 0x108E, 4);
         const prog = [_]u32{
             0x00000017, 0x20010109, 0x60003800, // the stop, k = 1

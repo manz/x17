@@ -39,20 +39,6 @@ pub fn crossedCounts(state: *State, bundle: []const u32) RunError!bool {
     return false;
 }
 
-/// 1404 and 1413 to 1416: the coefficient loop and the words around it.
-pub fn quantLoops(state: *State, bundle: []const u32) RunError!bool {
-    // 1416 (mk199, mk200): 70848017 43000140 41fb4644 writes R2 <- -e10 and A9 <- old R2 + A7 (R2 0x3002 /
-    // 0x1234 / 0 at e10 0x10A0, A7 0x270; 05380179 00000180 .. negates e7 the same way), and on p2 alone
-    // jumps to q - 0x13 after its two slots (ladder: s9 0xB, s3 / s4 set); the other p fall through.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x70848017, 0x43000140, 0x41FB4644 })) {
-        state.setA(9, (state.r[2] +% state.readA(7)) & 0xFFFF);
-        state.r[2] = (0 -% state.e[10]) & 0xFFFF;
-        return true;
-    }
-    return false;
-}
-
 /// 1406 and 1433 to 1443: the band's limits.
 pub fn bandLimits(state: *State, bundle: []const u32) RunError!bool {
     // 1434 (mk222, mk223): x00 00000d40 001c0140 28010018 80800183 40000231 4f800018 00707062 writes e1 <- e8
@@ -106,15 +92,6 @@ pub fn bandWidth(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.s[1] = 0;
         return true;
     }
-    // 1471 (mk294 - mk299): 18c5daf7 c00e0000 8360040a writes e4 <- 0x2ED7 (its [20:5]; MARK 0x2ED0 gave
-    // 0x2ED0), s6 <- R11 and A12 <- R11 (R11 5: 5, 5; R6, R7, R10, R12, s8, e1 and Y[0x2ED6] do not enter).
-    // Only that word.
-    if (wordsEq(bundle, &.{ 0x18C5DAF7, 0xC00E0000, 0x8360040A })) {
-        state.e[4] = 0x2ED7;
-        state.s[6] = state.r[11];
-        state.setA(12, state.r[11]);
-        return true;
-    }
     // 1472 (mk294 - mk296, mk300): 1c000015 26c383a0 stores Y[e1] <- s6 (e1 0x2EC4, s6 7: 7; the pass count
     // 005001c3 00480008 .. reloads) and writes p3 <- !p4 (p4 set: 0; p3, p4 clear: 1). Only that word.
     if (wordsEq(bundle, &.{ 0x1C000015, 0x26C383A0 })) {
@@ -162,60 +139,11 @@ pub fn shiftWords(state: *State, bundle: []const u32) RunError!bool {
         state.e[8] = 0x3FF;
         return true;
     }
-    // 1455 (mk256, mk257): 10c00137 9006a800 8c080839 reads no p and writes e5 <- e8 - 1 (old e8: 0x1080 ->
-    // 0x107F, 0x2800 -> 0x27FF), e8 <- 9, A8 <- A8 + 1, s6 <- e3 + R6 (0x1030 + 0x46 = 07600012 26080020; R6
-    // sign-extended, kits 261 / 262: 0x1F + -0x1C = 3) and p4 <- 1 (set from clear; a condition true on every
-    // input is not ruled out).  No jump.  Only that word.
-    if (wordsEq(bundle, &.{ 0x10C00137, 0x9006A800, 0x8C080839 })) {
-        state.e[5] = (state.e[8] -% 1) & 0xFFFF;
-        state.e[8] = 9;
-        state.setA(8, (state.readA(8) +% 1) & 0xFFFF);
-        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx16(state.e[3])) + sx16(state.r[6]))))) & M24;
-        state.p[4] = 1;
-        return true;
-    }
-    return false;
-}
-
-/// 1425: a band's repeated store.
-pub fn repeatStores(state: *State, bundle: []const u32) bool {
-    // 1425, 1436, 1448, 1519, 1523 (mk215 to mk374): 1142a817 b20ce19c 40002c00 writes A5 <- A1, e12 <- e12 + 1,
-    // e14 <- e14 - 1 and p5 <- (new e14 > 0, signed).  It is also 1916's loop over itself and its two slots, while p5 is
-    // set as the pass begins: e14 + 1 passes (1451).
-    if (wordsEq(bundle, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 })) {
-        state.setA(5, state.readA(1));
-        state.e[12] = (state.e[12] +% 1) & 0xFFFF;
-        state.e[14] = (state.e[14] -% 1) & 0xFFFF;
-        state.p[5] = @intFromBool(sx16(state.e[14]) > 0);
-        return true;
-    }
     return false;
 }
 
 /// 1397, 1407 and 1417 to 1421: a band's starting registers.
 pub fn bandStarts(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    // 1421 (mk214), 1435 (mk224): 026003f7 4283ca00 8c0a0ac0 writes s3 <- 0x1F, A1 <- A1 + 1 and e10 <- e12 +
-    // R1 (kit 214's "+ 0x20" was e12's seed 0x10C0 with R1 0; 1439, mk227: e12 0x123, R1 0x10 gave 0x133) and
-    // e14 <- old e10 - 1 (1446, mk235: e10 0x10A0 -> e14 0x109F; 4 -> 3 in sequence), no jump (fifteen
-    // bundles after it ran once each; e7 1 / 3 / 5 alike). In kit 212 / 213's readout frame, with the readout
-    // twelve nops on, it hung whatever s / e / R held: that effect is OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 })) {
-        state.s[3] = 0x1F;
-        state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-        state.e[14] = (state.e[10] -% 1) & 0xFFFF;
-        state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
-        return true;
-    }
-    // 1407 (mk186): 4c054e17 c037281e 81699200 writes A6 <- R3, e2 <- #head[20:5] (0x2A70), e9 <- e9 - 1 and
-    // p4 <- 1, no jump, with p all clear and the program's.  Only that word.
-    if (wordsEq(bundle, &.{ 0x4C054E17, 0xC037281E, 0x81699200 })) {
-        state.setA(6, state.r[3] & 0xFFFF);
-        state.e[2] = (bundle[0] >> 5) & 0xFFFF;
-        state.e[9] = (state.e[9] -% 1) & 0xFFFF;
-        // mk196: p4 <- (new e9 > 0, signed): 0x108F / 0x3FD set it, 0 and 0xFFFF clear it.
-        state.p[4] = @intFromBool(sx16(state.e[9]) > 0);
-        return true;
-    }
     if (state.p[9] != 0 and wordsEq(bundle, &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 }))
         late.put(.a8_1397, (2 * state.readA(10)) & 0xFFFF);
     return false;
@@ -394,6 +322,7 @@ test "40054e0f a25e0961: R1 <- 0x2A70, e12 + 1 (1438, 1442, mk219, mk227)" {
 
 test "026003f7 4283ca00 ..: e14 <- e10 - 1 (1446, mk235)" {
     var state = State{};
+    state.resume_after_wait = true; // mode 8, as 1026
     defer state.deinit(testing.allocator);
     state.e[10] = 4;
     try executeBundle(testing.allocator, &state, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 });
@@ -752,6 +681,7 @@ test "840c3592 a0128510: A1 + 1, e10 <- e12; 02c02012 a0000003: A6 <- 0 (1422, 1
 
 test "026003f7 4283ca00 ..: s3 <- 0x1F, A1 + 1, e10 <- e12 (1421, 1435, mk214, mk224)" {
     var state = State{};
+    state.resume_after_wait = true; // mode 8, as 1026
     defer state.deinit(testing.allocator);
     state.s[3] = 0x1023;
     state.setA(1, 0x210);

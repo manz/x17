@@ -66,6 +66,18 @@ pub fn streamMove(state: *State, head: u32) bool {
     return true;
 }
 
+/// Whether the ALU's code 0x22 reads the stream (1710, 1727, 1736, 1967): m 0 #1 and m 1 #3.
+pub fn readsStream(m: u32, n: u32) bool {
+    return (m == 0 and n == 1) or (m == 1 and n == 3);
+}
+
+/// Code 0x22's read: #1 the next a bits, 0 for a width of 0 or over 16 (565); #3 a symbol by the table at X:a.
+pub fn streamCode22(state: *State, n: u32, a: u32) ?u32 {
+    if (n == 3) return streamVlc(state, a);
+    const width = a & 0xFFFFFF;
+    return if (width == 0 or width > 16) 0 else streamBits(state, width);
+}
+
 /// 1727, 1828 (kit 622): the variable-length decode.  The table is in X at `table`, two 12-bit
 /// entries a word, counted from the first word's high half (even: high, odd: low); entry 0 is the
 /// root.  An entry with its low two bits clear is a leaf, the symbol above them; else those bits are

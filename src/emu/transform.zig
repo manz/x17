@@ -238,23 +238,11 @@ fn stageWords(state: *State, bundle: []const u32) ?Patch1614 {
 
 /// The window groups of a short block and the band edges scaled by them.
 fn groupWords(state: *State, bundle: []const u32) ?Patch1614 {
-    const s = &state.s;
     if (wordsEq(bundle, &.{ 0x0C224850, 0x44160000 })) {
         // 1814 (kit 616): 0c224850 44160000's A1 and e4 <- Y:[e2], the window count (0x12A5: 8 for short
         // ones).
         const v = loadY(state, 2);
         return .{ .a = 1, .av = v, .e = 4, .ev = v };
-    }
-    if (wordsEq(bundle, &.{ 0x1F6009D7, 0x00050400, 0x46000006 })) {
-        // 1815 (kits 616, 617): 1f6009d7 00050400 ..'s e5 <- s3 (max_sfb), p1 <- R3 >= e4: one window has
-        // nothing to group (e4 1, 2, 4, 8 against R3 1; R3 0xE and 0x3003 against 0x1040).  INFERRED: e4, not
-        // A1, which holds the same count, and a signed compare.
-        return .{ .e = 5, .ev = s[3] & 0xFFFF, .p = 1, .pv = @intFromBool(sx16(state.r[3]) >= sx16(state.e[4])) };
-    }
-    if (wordsEq(bundle, &.{ 0x00000817, 0x30004008, 0x4001C400 })) {
-        // 1816 (kit 617): 00000817 30004008 ..'s e4 <- e4 - 1, p1 <- (new e4 > 0), signed: windows left.
-        const left = (state.e[4] -% 1) & 0xFFFF;
-        return .{ .e = 4, .ev = left, .p = 1, .pv = @intFromBool(sx16(left) > 0) };
     }
     if (wordsEq(bundle, &.{ 0x00040450, 0x40174000 })) {
         // 1817 (kits 616, 617): 00040450 40174000's store steps e2 by 1: the next group's first window.

@@ -49,13 +49,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         if (state.p[4] != 0) state.pending_jmp_offset = 0;
         return true;
     }
-    // 1825 (kit 620): 21510017 171000c0 40000110: s1 <- e6 - R8, R8 <- A2 (0xFFE058 and 0xFFF738; the next
-    // group's first window less this one's).  No generic form.
-    if (wordsEq(bundle, &.{ 0x21510017, 0x171000C0, 0x40000110 })) {
-        state.s[1] = @truncate(@as(u64, @bitCast(sx16(state.e[6]) - sx16(state.r[8]))) & M24);
-        state.r[8] = state.readA(2) & 0xFFFF;
-        return true;
-    }
     // 1821: 00000019 0002a370 42000082 d4000900 is 00000019 0002a370 ..'s word but for w2[30:29], and arms
     // the halt deadline (kit 619's rows stop at their third store).  INFERRED: the same slots.
     if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 })) {
@@ -67,21 +60,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
 
 /// 1498, 1562 and 1563: jumps on one flag with a sum or a load.
 pub fn jumpsOnFlags(state: *State, bundle: []const u32) RunError!bool {
-    // 1397 (mk174-mk176): 01768800 00580098 .. with its delay bundles (00000017 77018000 .. x17.ms, 81248eac
-    // pcond) leaves A8 <- 2 * A10 (A_k = 1 << k gave 0x800; A all 0 gave 0; s / e / R inert). It lands before
-    // 81248eac's pcond reads A8: silicon's p9 at 00000016 01181848 .. is 1 (R2 0 >= A8 0). Modelled at the
-    // end of 01768800 00580098 ..'s bundle; which of the three words carries it, and A8 when 01768800
-    // 00580098 ..'s jump (on p9) is not taken, are OPEN. 1498 (mk340, mk341): 609e1017 00000d32 6001e004
-    // never jumps and writes e4 and R1 <- (R12 + 0x13C2) & 0xFFFF (0x13C2 = w0[26:11]; R12 0xFFFF gave
-    // 0x13C1; e7 inert), whatever p.  1499 (mk340, mk344): on p6 it also jumps to q + 7: kit 340's dumps fit
-    // + 7, + 13 or + 14 only, and mk338's forward frame read 0xFFFF, which + 7 .. + 9 give.
-    if (wordsEq(bundle, &.{ 0x609E1017, 0x00000D32, 0x6001E004 })) {
-        const v = (state.r[12] +% ((bundle[0] >> 11) & 0xFFFF)) & 0xFFFF;
-        state.e[4] = v;
-        state.r[1] = v;
-        if (state.p[6] != 0) state.pending_jmp_offset = 7;
-        return true;
-    }
     // 1562 (kits 411, 412): x18 00000018 46a40004 17000a0c a4001004 loads A8 <- Y:[e2] (old e2; 0x520 from
     // Y:[0x200]), writes e2 <- R2 - 0xA (16 bits; R2 0 / 0x100 / 0x3002 / 0x1122) and jumps on p8 (p_k = bit
     // 3 of k alone jumped) to q + w1[29:18] = q + 0x1A9 (the partial frame lands in R2's store), x19's jump
@@ -101,9 +79,6 @@ pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunErr
     // 1567 (kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2] (0x520 from
     // Y:[0x200] with 402's presets, R 0 / 0x100), after the generic handler. Only that word.
     if (wordsEq(bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 })) late.put(.w10000019_y, (state.getY(state.e[2]) orelse 0) & 0xFFFF);
-    // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
-    // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) late.put(.w00000017_y, (state.getY(state.e[5]) orelse 0) & 0xFFFF);
     // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), e2 <- #h[20:5] (0x3FF); no jump at p
     // all 1.  1917: s2 <- the old s1 >> s3, rounded (h[30:25] = 7, 0x05's code; the kits' s3 shifts every bit out).
     if (wordsEq(bundle, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 })) {
@@ -191,21 +166,6 @@ pub fn transformWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
         state.e[1] = 9;
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x10808017, 0x20000000, 0x417E4611 })) {
-        // 1845 (kit 634): A1 steps whether it jumps or not.
-        state.setA(1, (state.readA(1) +% state.r[8]) & 0xFFFF);
-        return true;
-    }
-    // 1495 (mk336, mk337): 00000017 96330060 41794408 jumps on !p4 (p4 alone) and otherwise writes e3 and s3
-    // <- e3 + R4, nothing else.  1497 (mk338, mk339): taken it jumps to q - 0x21B (relative), writing nothing
-    // kit 337 read.
-    if (wordsEq(bundle, &.{ 0x00000017, 0x96330060, 0x41794408 })) {
-        if (state.p[4] == 0) return true;
-        const v = (state.e[3] +% state.r[4]) & 0xFFFFFF;
-        state.e[3] = v & 0xFFFF;
-        state.s[3] = v;
         return true;
     }
     return false;
@@ -327,7 +287,8 @@ test "10808017 20000000 .. adds R8 into A1 or jumps - 0x207 on p9, 00000017 9633
     state.p[4] = 0;
     try executeBundle(testing.allocator, &state, &.{ 0x00000017, 0x96330060, 0x41794408 });
     try testing.expectEqual(@as(?i32, -0x21B), state.pending_jmp_offset);
-    try testing.expectEqual(@as(u32, 0x4034), state.e[3]);
+    // Its slots run whether it jumps or not, as class 010's others (1965; 1495 did not read them).
+    try testing.expectEqual(@as(u32, 0x7038), state.e[3]);
 }
 
 test "609e1017 00000d32 .. writes e4 and R1 <- R12 + 0x13C2, 16 bits, off p6 (1498)" {

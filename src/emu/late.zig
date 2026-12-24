@@ -66,7 +66,7 @@ pub fn Late(comptime full: bool) type {
                 state.loop1379_seen = true;
             }
             if (full) besideForms(l, state);
-            if (l.has(.x17_jump)) class3Jump(state, bundle);
+            if (l.has(.x17_jump) and !state.stop_now) class3Jump(state, bundle);
             if (full) {
                 products(l, state);
                 bandLoads(l, state, bundle);
@@ -91,6 +91,8 @@ pub fn Late(comptime full: bool) type {
 pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
     if (bundle.len != 3 or bundle[0] & 0x1E != 0x16 or bundle[2] >> 29 != 3) return false;
     const k: u32 = (bundle[1] >> 3) & 0xF;
+    // 1965: S1[27] = 1 makes S1[6:3] the ALU's on 0x17.  With an offset of 0 the word runs again while p<k> holds.
+    if (bundle[0] & 1 == 1) return (bundle[1] >> 27) & 1 == 0 and if (k == 0) (bundle[2] >> 14) & 0x7FF != 0 else state.p[k] != 0;
     return (bundle[2] >> 14) & 0x7FF != 0 and (k == 0 or state.p[k] != 0);
 }
 
@@ -132,10 +134,6 @@ fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
         state.e[4] = v.e4;
     }
     if (l.has(.w50)) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
-    if (l.get(.e6w)) |v| {
-        state.e[4] = v;
-        state.p[7] = 1;
-    }
 }
 
 /// 1252 to 1394, 1793 and 1811: flags, immediates, stream reads and counts.
@@ -146,7 +144,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
         state.a0_now = v;
         state.setA(16, v);
     }
-    if (l.has(.e9_count)) state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;
     if (l.get(.rd1355)) |v| state.s[2] = v;
     if (l.get(.rd1356)) |v| {
@@ -165,7 +162,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
 /// 1397, 1567 to 1572: steps and loads after the generic handler.
 fn stepsAndLoads(l: *const Late(true), state: *State) void {
     if (l.get(.a8_1397)) |v| state.setA(8, v);
-    if (l.get(.w00000017_y)) |v| state.e[2] = v;
     if (l.get(.w10000019_y)) |v| state.e[2] = v;
 }
 
@@ -229,7 +225,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { flag_1831, band_1837, y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { flag_1831, band_1837, y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, s1_r1p3, not_p, w50, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {

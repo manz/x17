@@ -284,19 +284,12 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # S1[15] = 1 needed; S1[13:12] (0 a+b, 1 a, 2 a-1, 3 -a for op 0) and S1[7] (+0x8A00) OPEN as rules.
 # A continuing x17 makes the NEXT run wedge unless the engine is reset (measured: reset after).
 # own-x17alu-shl, own-x17alu-rsub.
-# x17 S1 class 011 + S2 class 111: s<S1[10:7]> <- head[26:11]; enable S1[14] or S2[17], else wedge (fact 134, own-x17imm).
-# 537 revises 134's clears: T = alu_word(code h[10:5], m S1[13:11], #S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>) goes to
-# s<S1[27:24]> and R<S2[16:13]>, pre-bundle operands.  OPEN: xori m3 #15, sel m1 #4 (outside alu_word), the Y slot (S2[24:21]).  own-x17ia
-# x17 S1 class 000 + S2 class 100: e<S2[11:8]>, s<head[24:21]> <- head[20:5] (S1[18], else 0);
-# e<S1[16:13]> <- old e<S2[19:16]> - 1 (S1[17], else 0); S1[20/22/23] wedge (fact 135, own-x17e).
-# x17 S1 class 001 + S2 class 000: v = AGU10[S1[10:7]](y = R<head[30:27]>, i = head[26:11]); s<S2[13:10]>, e<2*S1[2:0]> <- v;
-# S1[27] = 0 wedges; S2[8] and S2[5:2] OPEN (fact 136, own-x17agu).
 # 1874 (kits 653, 654): p<S2[20:17]> <- (e<{S2[1:0], S1[31:30]}> - 1 > 0, signed 16-bit) with S2[6] = 1, whether or not S2[5:2] keeps the count; such a word does not arm the halt deadline with S1[15].  S2[6] = 0 OPEN.  S2[16:14] change the s<S1[22:19]> result: 2 gave the bare s<S2[28:25]> and 4 that less 1, 1 OPEN; not modelled.
-# x17sty R mux w2[3:1] = 7 (543): R<w1[14:11]> <- AGU10[w1[10:7]](x = e<w1[18:15]>, the store's address register, y = R<h[30:27]>, i = #h[26:11]), beside the Y store; muxes 1/5 stay 439's ALU.  Under mux 7 the e<2*w1[2:0] + h[31]> side write (658) reads back 0, source OPEN (664): refused when nonzero.  own-x17styr
-# x17.sty e side write fn 6 (773): e<2*w1[2:0] + h[31]> <- e<k> + R<h[30:27]>, 16-bit wrap (R = 1, 2, 0xFFFF; 0xFFFE + 3 = 1), after the store at the old e<k>; in place when d = k.  fn 2 = x + 1 again.  own-x17sty6
-# x17agu2 (540): R<S1[14:11]> also takes the AGU value (x17ld's R field); s<S1[22:19]> is written from an OPEN source (not X17LD_OP), unmodelled.  own-x17a2r
-# x17 S1 class 000 + S2 class 011: s<S1[22:19]> <- OP[head[10:5]](s<S2[28:25]>, n = S1[26:23]) (op 3 = asr);
-# e<2*S1[2:0]+head[31]> <- Y:[e<S1[18:15]>] when S2[3] (fact 137, own-x17ld).
+# x17 by its fields (1965, kits 657 to 688; replaces 134 to 142, 439, 443, 537, 540, 543, 554, 609, 629 to 631, 658, 667, 773, 780, 781, 872, 894, 896, 908, 916, 960, 1897).  Each S2 class is a set of slots; the handbook has the table and src/emu/x17_slots.zig the fields.  The ALU slot has the head's code h[10:5] in every class but 001, whose code is S1[28:23], and # and m beside the class's own fields.
+# x17 S2 class 011 (1965): S1[27] = 0 makes it a jump by S2[24:14] on p<S1[6:3]>, and an offset of 0 a jump to itself: what 648, 667 and 1259 read as a stop is that loop, which ends when a bundle in its two slots clears the p and never ends when none does.  To the host an endless one is an invalid-word wedge (782: +0xA98 = 0x04C00202, bit 26 up, bit 2 down, no bit 12; +0xC4C = 0x6D0), not the feed wait.  With p0 named and a step of the store's own e it runs away (667): refused.
+# Steered codes (1966, kits 687, 688): a steered ALU code adds while plog(#, pa, pb) (1899) is 0; 646's condition table is that with pa = 1.  x17 class 111 names both: pa = p<S2[12:9]>, pb = p<S2[8:5]>.  Which field names pa on the other units is OPEN.
+# x17 flags (1967, kits 672, 687, 688): S2 class 101's p<S1[7:4]> is the flag of code h[30:25], m S1[14:12], # S1[11:8], b = s<S2[28:25]>; class 110's, beside no count, that of the head's code, m and # with the same b.  Code 0x20's flag is 1 when the bits read are 0.  The fields of a and of 0x0E's predicates are OPEN: refused.  Class 101's load mux 5 gives #h[20:5] (one word).
+# ALU code 0x22 on x17 (1967, from 1710, 1727 and 1736): the same reads as the one-syllable ALU's: m 0 #1 the next a bits, m 1 #3 a symbol by the table at X:a, with a the slot's own s<S1[18:15]> in class 000.
 # x17 S1 class 000 + S2 class 110: head = ALU05 word, s<h[18:15]> <- op(s<h[14:11]>, s<S2[28:25]>);
 # S1[13] required; S2[13:6] OPEN (fact 138, own-x17alu05).
 # x17 S1 class 100 + S2 class 110: s<S2[13:10]> <- X:[A<8*S2[1:0]+4>] (S1[17:15] = 101); A<S1[25:22]> <- x + A<S1[12:8]>,
@@ -306,11 +299,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # S1[28:27] = 11 counts e<S2[9:6]> <- e<S2[19:16]> - 1 into p<S1[7:4]>.  Other S1[28:27] with a p named: not measured, p kept.
 # The load index is 8*S2[1:0] + S1[31:29] for every S1 class (fact 141, own-x17xld-a10).
 # x17xld (S1 class 001/010, S2 class 110, h[27] = 0) also runs x17a05's head ALU slot: s<h[18:15]> <- alu_word(h, s<h[14:11]>, s<S2[28:25]>), reads before writes (528, own-x17xla).  Op 0x01 m5 #12 OPEN, refused; S1 class 001 now dispatches too.
-# x17 S1 class 000 + S2 class 001: s<S1[22:19]> <- OP[S1[14:12]](s<S2[28:25]>, S1[11:8]) (101 = b - a);
-# p<S1[7:4]> <- K[head[24:21]], a constant LUT, source OPEN (fact 140, own-x17rsub).
-# x17 S1 class 000 + S2 class 010: e<S1[19:16]> <- s<S2[28:25]> (+1 when S1[9]) with head[27] set and head[10] clear,
-# else 0; S1[15:12] zero e1/e2/e4/e8, S1[23:20] zero s1/s2/s4/s8; S2[9]/[11]/[12] wedge (fact 142, own-x17mve).
-# x17mve (960, superseding 959): e <- s + 1 plain, no saturation: 0xFF8000 -> 0x8001, 0xFFFFFE -> 0xFFFF, 0x123 -> 0x124 through an AGU read.
 # Y map (960): per configure mode, the descriptor table's 16-bit entry and window entry in 0x80-word blocks, plus the 0xFD80 block.  Mode 0 0..0x2EFF (760), 1 0..0x187F, 3 0..0x227F and 0x2400..0x267F, 5 0..0x15FF and 0x2000..0x20FF.  Outside it a DSP store drops and ldy reads 0 (measured on mode 3).  `x17 play --mode`.
 # X map (961): entries 2 and 3 of the same table, same packing: mode 0 0..0x1BFF (653), 1 0..0x11FF, 3 0..0x20FF (entry 2 0..0x1FFF, entry 3 0x2000..0x20FF), 5 0..0x37F (table only).  Outside it an X store drops and dld reads 0 (measured modes 0, 1, 3).  Mode 1's Y map 0..0x187F measured too.
 # low5 0x19 (4 words) is a VLIW like x17: the syllable classes pick the slots (fact 143).  x and y are e<w3[28:25]>
@@ -471,7 +459,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x16 class-100 row R<S1[14:11]> (558): S1[24] = 1 #head[20:5], 0 the cell value (517); no cell OPEN.  own-b16R.
 # x19alu any w2 class (555); x19aagu w2 classes 001/101 (556).  x19aagu all slots (335, 341, 342): main A<w1[7:3]> <- agu_xr + i gated by w1[25]; copy A<w1[20:16]>; e<{w1[2:0], h[31]}>; X store with w1[8] and w1[10]; R and e<w2[3:0]> by w2[13] (AGU10 / table B); byte load; w1[26] = 0 wedges.
 # x19aagu at 24 bits (1906): its X store writes s as is (693's rule; 335's sign extension from 16 bits came from small seeds), and its s <- Y:[e] << 8 keeps the whole word: 00000019 06400508 11801000 52508001 gives s2 = 0xA0900 (kit 660).
-# x17 S1 class 000 + S2 class 111 (554): S2[4:3] = 11 stores Y:[e<S2[24:21]>] <- s<2*S2[2:0]> (pre-move), beside the s<S1[27:24]> write; S2[4:3] = 01 and source 0 OPEN, refused.
 # x12.agu every head[31:29] (562, retracting 553): e<h[12:9]>, s<2*w1[2:0] + h[31]>, R<w1[24:21]> <- AGU10 all write; w1[28] unread.  own: cbe012d2 23780001 / 33780001, e6 = 0x760.
 # x18 class 000 e AGU fn 6 (1539, census t1, kit 361): with w2[15] = 1, e<w1[25:22]> <- e<w3[28:25]> + R<w3[14:11]> (00400018 19c28000 .., 00200018 1a828000 .., 00200018 1a828000 ..: e7 + R7), not x alone.
 # x16 class-100 jump with an s slot (1680, kit 556): s<head[24:21]> <- e<S1[18:15]> (fact 92, fn 0 only) beside the jump: 00600016 00b78008 81ffef00, s3 <- e15, q - 9 on p1.
@@ -489,7 +476,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 00000002 0002a010 .. (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.  Its p7 is (new e8 > 0), signed 16-bit, not 1569's product test (1647, ck107).
 # x02 multiply (1566, kits 365, 411-413): w1 / w2 as x19mac; op w1[13:11] = 4, w1[17] = 1: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>) (00000002 0002a010 .. e2 <- s5 * s3). The 0x1CC9 / 0x521 that 005001d9 0002a038 .. / 00000019 0002a360 .. / 38001801 0002a585 .. / F07 load from seeds A / B is s5 * s3 / s1 * s7.
 # 10000019 082c0010 .. (1567, kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2]; word-scoped.
-# 00000017 00028039 .. (1568, kit 414): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5]; word-scoped.
 # x02 multiply p (1569, kits 360/365/413, ck37/38): with 1566's multiply, p<w2[16:13]> <- (product != 0) in place of mode 1's fn-0 1 (00000002 0002a010 .. p7: 1 in all kit rows, 0 on the route's zero product).
 # 00000003 00000000 .. (1570, kits 415, 416; refines 1485): p7 <- (old A12 != 1), 1 is the only clearing value of 18; fn 30 = x - i suggests i = 1 (inferred); word-scoped.
 # x12 A set addend (1571, fact 124, kit 417): by h[25:21], 0 / 6 add 1, 21 adds 0, 22 / 23 (and 1554's 2) add R<h[16:13]>; with h[29:26]'s base, h[25:21] = 0 is an A step (A10 / A8 += 1). Replaces 1513's word hook on 08000012 a0010511.
@@ -621,7 +607,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x18 class 011 p write, codes below 0x10 (776): always written (presets 0 / 1 agree).  0x0E: a flag function (1915).  Others at n = 0, b = s0 on v = the slot value: 2 / 5 / 8 v >= 0, 11 / 12 v <= 0, 13 v == 0, the rest 1.  With b != s0 b enters the compare (2/5 v >= 0, 8 always 1, 11/12 always 0, 13 only v = -1 at b = 0x10): OPEN, emu leaves p alone there as for 743's unmeasured conds.
 # x18 class 011 code 0x0E op 0 (777): value a + b (24-bit wrap) at every n 0..15; n only picks 776's p.
 # x18 class 011 S codes (752): n = w2[9:6] is 646's condition read on p<w2[31:28]> (INFERRED, 1897; p3 in the word measured): 0/1/3 when clear, 2/5/7 when set, 6/9 always, the rest never; 641's {2, 5, 6, 7, 9} was a stale p3 = 1.  Code 0x23 op 2 gave b with the condition set too (1897).  0x10 / 0x11 fall to table B, 0x23 to b, 0x12-0x15 to their second results (0x12 / 0x13 INFERRED).
-# x17 (1897, kit 657): S2 class 101 also writes A<{S1[2:0], head[31]}> <- #head[20:5], and p<S1[7:4]> by S1[11:8]: 10 sets it, 9 clears it with head[10:5] = 0 (what they compare is OPEN); only x17.cont's S1[31:16] = 0x3100 arms the halt deadline in that class.  S1 000 / S2 011: e<{S1[2:0], head[31]}>, and S2[8:6] = 5 subtracts s<S2[13:10]> from the s slot.  Odd S1 / S2 000: code 0x20 reads S1[26:23] + 1 stream bits.  S1 011 / S2 111: code 0x3B with m 6 sets p<S2[20:17]> while s<S1[19:16]> >= 0.
 # x10 ALU p (1898, kits 598, 657): code 0x0B with m 1 sets p<S1[28:25]> by the sign of a - b: # 6 >= 0, # 10 != 0 (the other # from pc14's group 12, INFERRED).  Code 0x20 reads a bit with S1[15:14] = 00 too, p<S1[28:25]> <- its negation (the read is INFERRED).
 # x0e (1898): codes 0 to 5 take # from S[23:20], as code 9 (1341).  alu11: m head[25:23] and # head[22:19] are the 0x05 ALU's.  pc14: A<{S[2:0], head[31]}> <- #head[20:5] (1391, 1689).
 # x14 class 101 (1898): R<S[3:0]> and e<S[12:9]> <- AGU10[S[20:17]](e<S[24:21]>, R<S[16:13]>).  lde class 010 with k = 1 loads A<[25:21]> too.  st pair: S[0] = 1 puts the head address in e9 rather than e1, and S[3:1] = 1 copies R<head[28:25]> whatever S[0].
@@ -712,14 +697,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x16mul head immediate (639): s<h[24:21]> <- #h[20:5] for S1[14:13] 00/01/11; 10 refused.  own-x16i
 # x16agu 120 form s mux 3 (638): Y:[e<S2[24:21]>]<< 8 at 24 bits (kit 670; 638 read 16 bits back), no gate seen; agumul (S1[30:28] = 000) runs it beside the multiply, both reading the old s; one s for both refused.  own-x16y
 # ldi2 (634): h[31:30] = 00; s<h[24:21]> <- sx16 #, A<h[29:25]> <- # (A0 skipped, INFERRED); second S[20:19] = 11 with S[18:0] = 0 stores Y:[e<S[28:25]>] <- old s<S[24:21]>; class-001 IMM10_SECONDS (74: 20040000, 20400000, 20440000, 22463000) admitted as no-store, with A<h[29:25]> != 0 refused there; other seconds refused.  own-ldi2y
-# x17agu2 (630, 631): AGU x = e<S2[24:21]>; S2[5:2] = k != 0 writes e<k> <- e<{S2[1:0], S1[31:30]}> - 1, read before the writes (S1[31:30] is inert only when k = 0); k = the AGU dest e refused.  own-x17a2x, own-x17a2e
-# x17sty stop form (648, 667): S1[28:27] = 00, S1[5] = 0; k = S1[2:0]: k = 1 stops iff p1, k = 3 runs away (refused), other k stop.
-#   The Y store lands once, then the engine never reaches the next bundle; bit 2 never rises (host sees a wedge, as 457).
-#   782: to the host the stop is an invalid-word wedge (+0xA98 = 0x04C00202: bit 26 up, bit 2 down, no bit 12; +0xC4C = 0x6D0,
-#   as aset [20] = 0), not the feed wait; a feed answer does not resume it.
-# x17sty R mux S2[3:1] = 2 (781): same as mux 7, R<S1[14:11]> <- AGU10[S1[10:7]](x = e<S1[18:15]>, y = R<h[30:27]>, i = #h[26:11]).  own-x17stym2
-# x17agu2 fn 11 (780): y - i into e<2*S1[2:0] + h[31]> (R8 0x600, #0x83 -> 0x57D; fn 10 0x683, fn 12 0x600); x17ld's fn 11 wedge (443) was that bundle, fn 11 stays refused there until measured.  own-a2f11
-# x17agu2 s<S1[22:19]> (629): bare alu05 op h[10:5] of a = s<S1[18:15]>, b = s<S2[28:25]> (no h[25:19] modifiers): add, sub, rsub, xor, mova, movb, addi -> b, clr, asr; others refused; codes beyond the measured one per class INFERRED.  own-x17a2s
 # x02 third slot (628): code 6 asr (w5[5] negates a; w5[4:2] != 0 refused), codes 22/31 XOR_M[w5[8:6]] (f5 refused; 22 then << w5[5:2]), codes 32/34 clear; code 9 and other xor codes refused.  own-x02and
 # x02 third slot code 7 (627): s<t> <- asrrs(s<w4[29:26]> by s<w4[25:22]>), w5[5] negates the count; w5[8:6], w5[4:2] inert; w5[16] = 1 refused.  own-x02asr
 # x02 second A write (626): A<w3[14:10]> <- wrap(sum) + A<w3[9:5]>; only the sum wraps.  own-x02wrap
@@ -750,7 +727,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # ystm (868): store on with h[26] = h[27] = 0: e<h[12:9]> <- op h[20:17] of i = {S[11:0], h[31:28]} (1000/1010 i, 1011 -i, 0010 0, 1110 x + 1; others OPEN); h[27] = 1 and the R / A / e side slots OPEN there.
 # st.x 0x0F (869): head[29] = 0 also writes A<head[28:25]> <- #head[20:5]; head[29] = 1 stops it.
 # alu.m (870): code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b; code 0x28 with m = 5 is the signed max of #[22:19] and b (871; 779's move where b >= #).
-# x17 rsub op 0 (872): S1[3] = 0 writes A<{S1[2:0], head[31]}> <- #head[20:5]; s<S1[22:19]> <- 0, R<S2[8:5]> <- #head[20:5]; p<S1[7:4]> <- cond head[24:21] of R<S2[4:1]> (878, x19k's table; head[25] = 0 OPEN); Y (S2[31]) OPEN.
 # ealu (875): w[10:7] is an s index, not one-hot: s<w[10:7]> <- #sx16(head[26:11]) with w[24:22] = 001 (flips of w[22..24] stopped it).
 # pair (1885, kits 657, 658): s<h[24:21]> takes X:[A<{S[2:0], h[31:30]}>] when S[24:22] = 5, #h[20:5] when it is 1; 1307's A<h[29:25]> named the same register.
 # x15 class 101 (1883): S[24:21] = 1011 loads s<S[10:7]> <- X:[A<{S[2:0], h[31:30]}>]; S[20:19] = 01 is e<S[18:15]> <- e<S[14:11]> - 1, p<S[28:25]> <- (that > 0); the head is a whole class-05 word.
@@ -782,7 +758,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x16.mul2 jump (893): q + sx15(S2[23:9]) after two delay bundles while S1[14:13] = 0; offset 0 OPEN.
 # x16.mul2 jump gate (905): taken iff S1[8:5] = 0 or p<S1[8:5]>; S1[14] wedges (refused).
 # zmv p (907): [21:18] = 0101 with z[15:0] = 0 clears p1, p2, p3; z = 0x920D writes no p; other codes on z = 0 refused.
-# x17sty e (908): stop form, S2[3:1] = 101: v = op S2[10:8] of s<S2[28:25]> -> e<{S1[2:0], h[31]}>, R<S1[14:11]>, s<S1[22:19]>; Y:[old e<S1[18:15]>] <- s<{S2[0], S1[31:29]}> (S2[12:11] = 11); p1 = 1 does not stop (909): branch to q + 8 after two delay bundles (910).
 # x00 return (911): low5 0 with control w3[4:0] = 5 returns to the bundle after the call's two delay bundles, itself after two delay bundles; one link: a call with a link open replaces it (1042); a call in another's delay bundles refused.
 # x03 counted jr (915, 922): the e counter writes p<w2[16:13]> <- (e_new > 0), after the jump reads it: e + 1 passes when that is the tested p; index 0 writes nothing.  A jr with no counter e write writes p8 = 1 whatever e0, s3, e8 hold: source OPEN, kept as 1.  902's w0[22] is inert beside a counted jr.
 # x17 p8 jump (922): S2 class 101 with S1[22:19] = 0001 jumps q + sx15(S2[23:9]) after two delays iff p8; no field moves the p.
@@ -814,15 +789,12 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x17 class-2 jump (1873): S2[31:29] = 010 with S2[24:14] != 0 jumps q + sx11(S2[24:14]) after two delay bundles, by S2[13:9] = the plain jmp's mode on p<{S2[0], S1[31:29]}> (kit 652: modes 0 to 3 and 12 to 31, every p, selector 0 always set; 4 to 11 do something else, OPEN, refused).  Class 3 has the same offset and goes by p<S1[6:3]> (1844).
 # 0x17 class-2 loop (1916, kits 247 to 249 and 374): with an offset of 0 and a mode that jumps, the bundle loops over itself and its two slots; p is read as the pass begins (1142a817 b20ce19c 40002c00: e14 + 1 passes on p5; 00000017 36030080 40002c06 on p1).
 # x01 jump condition (943, 946; 944 retracted): x01 tests p<w1[6:3]> (w4 inert) with x00's sense: ctl 3 on set, ctl 2 on clear (c = 7 taken, c = 1 not); c = 3 and 4 under ctl 0x16 (1870).
-# x17sty stop select (916): in the stop shape S2[22:18] = 00000 stops, 11111 stores and runs on (retracts 781/801's stop on S2 61fcb804, 801's p1 row refused); other values refused.
 # x16 jump stub (917, 1271, mk32): S1/S2 class 000, head[26:25] != 11: q + sx15(S2[23:9]) after two delays iff p<S1[27:24]>, or p<S1[6:3]> when S1[27:24] = 0 (1294; p0 always; 917's p<S1[8:5]> retracted by mk32: only p2 set falls through, only p10 set jumps); s dests refused.
 # x18 class 011 code 0x0E (1915, kits 565, 657, 674; replaces 776's n table, 921 and 1478): p<w2[17:14]> <- 0x00's flag functions (1899), n = w2[9:6], a = p<w2[26:23]>, b = p<w2[31:28]>, 0 reads set.  n 0 is the AGU's compare, fn w3[24:20] on A<w3[19:15]>, R<w3[14:11]>.  1, 2, 5, 6 and 8 were read with both set only.
 # x15pt p (921): p<S[28:25]> <- p<S[6:3]> AND p<S[14:11]> with lut S[10:8] = 001 and S[7] = 1; lut 101, S[7] = 0, sources p0 writes 1 (911, p2 measured); other ops refused.
 # ystm p (925, 949, 1686, 1898): the fn 10 fresh-read form (890) writes no p in kit 657's frames, d0142650 4216010a included; what cleared p1..p3 in 925 is OPEN.
 # x15pt Y store (894): S[16:15] = 11: Y:[e<S[20:17]>] <- s<S[24:21]> low 16.
-# x17.agu2 s mux (894): S2[9:6] = 6: s<S2[13:10]> <- Y:[e<S2[24:21]>] zx; 2 the AGU result; 4 / 14 OPEN.
 # x16agu mux 000 (895): e<{S1[2:0], head[31]}> <- AGU10 fn S1[10:7] (10 y+i, 11 y-i, 8 i, 14 y, 2 0) of y = R<head[30:27]>, i = head[26:11].
-# x17mve p (896): p<h[14:11]> <- cond h[25:22] of R<S2[4:1]>; side slots A<h[18:15]>, e<S1[15:12]>, s<S1[20,22,23]>, R<S2[8:5]> OPEN.
 # ystm A (897): A<h[25:21]> <- the e<h[12:9]> value (store-off paths).
 # st second (899): class 001 / 011 words pair with st; [16:15] = 11 stores Y:[e<w[20:17]>] <- s<w[24:21]>, 00 writes e1 only.
 # pair X load (900): head[25] = 1 steps A<4*S[2:0]+h[31:30]> down by 1 after the load.
@@ -839,10 +811,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # X store through A0 (694): the address is the h[20:5] of the word just before, any opcode (after a nop, X:0); a plain X read through A0 reads X:0 (122).  Refused by the emulator.
 # stx0f.e, low5 0x0F S class 101 with S[22], S[20] (fact 437): beside the X store, e<S[6:3]> <- #head[20:5] under any
 # head[31:30]; measured with S[22:20] = 111 only.  own-st0fe
-# x17.styr, x17sty (S1 class != 0, S2 class 011) with S2[3:1] = 1 or 5 (fact 439): R<S1[14:11]> <- X17LD_OP[h[10:5]](s<S2[28:25]>,
-# S1[26:23]), S1[27] = 1 (0 wedges); row 0 (a << n) only, with S2[12:11] = 10 and no Y store seen.  own-x17styr
-# x17.ldr, x17ld (S1 class 000, S2 class 011) with S1[27] = 0 (fact 443, 460): with S2[2], R<S1[14:11]> <- AGU10[S1[10:7]](y = R<h[30:27]>,
-# i = #h[26:11]), fn 10 = y + i measured, fn 11 wedges; no S2[2], no R write.  The asr and Y slots beside it are unmeasured.  own-x17ldsyn
 # x19.alum (454, 462, 857, 883, 1898): with head[10] = 0 x19alu's slot is the 0x05 ALU: s<w1[27:24]> <- code head[10:5], a = s<w1[19:16]>, b = s<w2[21:18]>, m = w1[13:11], # = w1[23:20], whatever p1 (646's condition is head[10] = 1's); w1[14] = 0 refused.  own-x19syn, own-x19m8add, own-x19maon, own-x19m8neg
 # x17.ms.stop, x17.ms with S1[22:20] = 010 (fact 457, 463, 465): the four slots, two shadow bundles, then a stop with no halt for
 # the poll.  A Y store in shadow slot 1 is lost, one in slot 2 took e0 from slot 1's word (466; slot-1 loss OPEN, x17 refuses

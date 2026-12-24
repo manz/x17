@@ -99,29 +99,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.s[dest] = v;
         return true;
     }
-    // 1701 (kits 565, 566, 572): 2fa011d7 00060400 4400000a writes e6 <- s2 and p2 <- (R5 != s4): a section
-    // length that is not the escape value.
-    if (wordsEq(bundle, &.{ 0x2FA011D7, 0x00060400, 0x4400000A })) {
-        state.e[6] = state.s[2] & 0xFFFF;
-        state.p[2] = @intFromBool((state.r[5] ^ state.s[4]) & 0xFFFF != 0);
-        return true;
-    }
-    // 1703 (kits 565, 566, 572): 00000017 320601a0 4004df40 writes e6 and R10 <- e13 + 1 and jumps q +
-    // sx11(S2[24:14]) = q + 0x13 on p1 alone.
-    if (wordsEq(bundle, &.{ 0x00000017, 0x320601A0, 0x4004DF40 })) {
-        const v = (state.e[13] +% 1) & 0xFFFF;
-        state.e[6] = v;
-        state.r[10] = v;
-        return true;
-    }
-    // 1706 (kit 565): 05830017 120b00c0 .. writes e11 and R7 <- e6 + 1, A6 <- R13.
-    if (wordsEq(bundle, &.{ 0x05830017, 0x120B00C0, 0x400000FA })) {
-        const v = (state.e[6] +% 1) & 0xFFFF;
-        state.setA(6, state.r[13] & 0xFFFF);
-        state.e[11] = v;
-        state.r[7] = v;
-        return true;
-    }
     return false;
 }
 
@@ -135,23 +112,12 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         }
         late.put(.pre1708, pre);
     }
-    // 1716 (kits 575, 577): two more stream reads in the Huffman handlers.  4140002e 0204e000 and 4100002e
-    // 0504e000 drop one bit and write s10 / s8 <- 1.
-    // 1720 (kits 578 to 585): the section data's reads.  b0000417 0c033b06 .. is R7 <- 9 bits and e13 <- e6 +
-    // R6; 00982450 80e04000 and 40993c45 are 1727's decode; c0000416 92404384 .. is s2 <- 5 bits beside
-    // 1719's.
-    if (wordsEq(bundle, &.{ 0xB0000417, 0x0C033B06, 0x60002002 })) {
-        const v = streamBits(state, 9) orelse return true;
-        state.e[13] = (state.e[6] +% state.r[6]) & 0xFFFF;
-        state.r[7] = v;
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x00982450, 0x80E04000 })) {
         state.r[7] = streamVlc(state, state.s[4]) orelse return true;
         return true;
     }
     // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
-    const bit_1720: u32 = if (wordsEq(bundle, &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 })) 1 else if (wordsEq(bundle, &.{ 0xA897D417, 0x08002D03, 0x60002002 })) 3 else 0;
+    const bit_1720: u32 = if (wordsEq(bundle, &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 })) 1 else 0;
     if (bit_1720 != 0) late.put(.bit_1720, .{ .to = bit_1720, .bit = streamBits(state, 1) orelse return true });
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.
     if (wordsEq(bundle, &.{0xC0C006E8})) {
@@ -183,19 +149,10 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     return false;
 }
 
-/// 275's Y store, Y:[e<S1[18:15]>] <- s<{S2[0], S1[31:29]}>, where a word is read whole (18002017 a0020592 ..,
-/// kit 634).
-fn x17YStore(bundle: []const u32) ?struct { e: u32, s: u32 } {
-    if (bundle[0] & 0x1F != 0x17 or bundle[2] >> 29 != 3 or (bundle[2] >> 11) & 3 != 3) return null;
-    return .{ .e = (bundle[1] >> 15) & 0xF, .s = (bundle[2] & 1) << 3 | bundle[1] >> 29 };
-}
-
 /// 1715 to 1730: the runs of words in blocks.zig, read whole.
 pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     // 1715: the rest of those handlers.
-    if (Pre1715.read(state, bundle)) |read| {
-        var pre = read;
-        if (state.stream_on and pre.decodes()) pre.yd = streamVlc(state, pre.s[7]) orelse return true;
+    if (Pre1715.read(state, bundle)) |pre| {
         // 1846 (kit 634): Y:[e8] <- s3, both as they were.  Its fields are not understood.
         if (pre.stores()) try state.putY(gpa, pre.e[8], pre.s[3] & 0xFFFF);
         if (pre.alone()) {
@@ -206,22 +163,13 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     }
     // 1719: a run of words.
     if (Pre1719.read(state, bundle)) |pre| {
-        if (x17YStore(bundle)) |st| try state.putY(gpa, pre.e[st.e], pre.s[st.s] & 0xFFFF);
         if (pre.alone()) {
             pre.apply(state);
             return true;
         }
         late.put(.pre1719, pre);
     }
-    // 1722: a run of words (whose store is here).
-    if (Pre1722.read(state, bundle)) |pre| {
-        if (pre.alone()) {
-            if (pre.stores()) try state.putY(gpa, pre.e[5], pre.s[7] & 0xFFFF);
-            pre.apply(state);
-            return true;
-        }
-        late.put(.pre1722, pre);
-    }
+    if (Pre1722.read(state, bundle)) |pre| late.put(.pre1722, pre);
     // 1730: a run of words.
     if (Pre1730.read(state, bundle)) |pre| {
         if (pre.alone()) {

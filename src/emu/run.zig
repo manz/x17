@@ -156,8 +156,7 @@ pub const Run = struct {
             try r.execute(bundle);
             if (try r.stopsWithin()) |n| return n;
             const yields = try r.track(bundle);
-            r.i = at + bundle.len + state.skip_after - state.skip_back;
-            state.skip_after = 0;
+            r.i = at + bundle.len - state.skip_back;
             state.skip_back = 0;
             if (r.long_limit != null) {
                 if (try r.inLongShadow(bundle, at)) continue;

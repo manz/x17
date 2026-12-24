@@ -49,23 +49,11 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
 }
 
 /// 1252 to 1383: immediates, copies and the repeated count.
-pub fn immediates(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    // 1252: 01a2f2b7 020c0000 80500604 (an x17 with an S2 of class 100) writes s<h[24:21]> = s13
-    // <- A1 and nothing else; no jump, no stop (flow files).  mk18: 0102f2d7 (h[24:21] = 8,
-    // h[8:5] = 6) writes s8 <- A1 the same way.  Only those two heads.
-    if (wordsEq(bundle, &.{ 0x01A2F2B7, 0x020C0000, 0x80500604 }) or wordsEq(bundle, &.{ 0x0102F2D7, 0x020C0000, 0x80500604 })) {
-        state.s[(bundle[0] >> 21) & 0xF] = state.readA(1);
-        return true;
-    }
-    // mk57, mk59: 20001817 68000501 00140066 and 40041817 68000581 00140066 count e9 down into p10 (e9 0x1090 ->
-    // 0x108F set it, as 1046 / 1263's counters; a count reaching 0 is unmeasured).  Their other slots run as x17 has
-    // them.  Only those words.
+pub fn immediates(bundle: []const u32, late: *Late(true)) void {
     // mk60: c40289d6 13004000 8000000c also writes e1 <- the value it writes R8 (0x144E).  Its s9
     // stays as x17 has it: 1327's s9 <- 0x144E was a probe reading e1 through s9 (a later probe
     // that keeps s9 saw 1 -> 0 here).
     if (wordsEq(bundle, &.{ 0xC40289D6, 0x13004000, 0x8000000C })) late.add(.wc40289d6);
-    if (wordsEq(bundle, &.{ 0x20001817, 0x68000501, 0x00140066 }) or wordsEq(bundle, &.{ 0x40041817, 0x68000581, 0x00140066 })) late.add(.e9_count);
-    return false;
 }
 
 /// 1334 to 1352, 1664 to 1678 and 1792 to 1811: the flag saves and tests.
@@ -85,31 +73,8 @@ pub fn savedFlags(state: *State, bundle: []const u32, late: *Late(true)) void {
     if (savesFlag(bundle)) late.put(.not_p, @intFromBool(state.p[(bundle[1] >> 11) & 0xF] == 0));
 }
 
-/// R<h[30:27]> + #h[26:11] (1582, 1353).
-fn riSum(state: *const State, bundle: []const u32) u32 {
-    return (state.r[(bundle[0] >> 27) & 0xF] +% ((bundle[0] >> 11) & 0xFFFF)) & 0xFFFF;
-}
-
 /// 1552 to 1587 and 1648: loads and counts of the band loops.
-pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
-    // 1552 (kits 365, 401, 402, ck32): 0a000019 081c0068 xxxxxxxx 75600000 (w2 0x200, 0x100, 0x600 alike)
-    // also loads e13 <- Y:[e10] (not R-indexed; 0x400 on the loop's first exit).  Which fields name e13 / e10
-    // (w1[6:3], head[27:24]?) is OPEN; so is its p10 / p13 set (1 in kit 401 from loads of 0 and 0xCC3D, 0 in
-    // kit 365 from 0 and in kit 402 from 0x5A0).
-    // 1556 (kit 404, ck34-ck35): 08856819 00004502 b801f103 89d20001 clears p7 from p all 1 (two seed sets;
-    // on the route silicon's p7 is 0 from there on).  Its condition, and its e4 / s7 writes (stale loads in
-    // the kits), are OPEN.  Only that word. 1576 (kits 421-427): p7 <- (sx16(A4) < 4), replacing 1556's
-    // clear: A4 = 0..3, 0x8000 and 0xFFFF set it, 4..0xF, 0x10, 0x240 and 0x7FFF clear it, from the route
-    // frame and from seeds. 1574 (kit 423): it also loads s7 <- Y:[old e4] (sign-extended 16 bits as 1572's
-    // loads; 0x123, 0x111 and 0 measured).  p7 does not follow that load (kits 421-423).
-    // 1578 (kits 431, 432): 005001d7 8002a060 c0005401 loads s5 <- X:[A12] and steps neither e4 nor A12
-    // (x17's generic x17 read stepped both); its p6 is the generic one.  Only that word. 1582 (kits 437,
-    // 438): x17 60a739d7 0d000500 000e0010 and x04 609e4004 0044053a 60180000 20000000 00000000 03040000
-    // write e4 <- R<h[30:27]> + #h[26:11] as 1353's x04 (R12 + 0x14E7 = 0x44F3 / 0x26B3, R12 + 0x13C8 =
-    // 0x43D4 / 0x2594 under two seed sets).  609e4004 0044053a .. also loads A12 <- Y:[old e4] and leaves e3
-    // (x17's generic slot wrote it); 60a739d7 0d000500 .. sets p7 from p all 0 (its condition OPEN; p all 1
-    // keeps it).  609e4004 0044053a ..'s jump from p all 0 is OPEN.  Only those words.
-    if (wordsEq(bundle, &.{ 0x60A739D7, 0x0D000500, 0x000E0010 })) late.put(.e6w, riSum(state, bundle));
+pub fn bandLoads(bundle: []const u32, late: *Late(true)) void {
     // 1584 (kit 439): x16 00021fd6 07000006 00010a00 writes A12 <- #h[20:5] = 0x10FE beside its jump.  Only that
     // word.
     if (wordsEq(bundle, &.{ 0x00021FD6, 0x07000006, 0x00010A00 })) late.add(.w50);
@@ -190,12 +155,6 @@ pub fn copiesAndShifts(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         state.e[9] = 3;
         return true;
     }
-    // mk39: 000001d7 2003005b 70045a0a writes e6 <- s8 (16 bits) and nothing else, under two seed
-    // sets.  Only that word.
-    if (wordsEq(bundle, &.{ 0x000001D7, 0x2003005B, 0x70045A0A })) {
-        state.e[6] = state.s[8] & 0xFFFF;
-        return true;
-    }
     return false;
 }
 
@@ -229,15 +188,6 @@ pub fn orsAndCounts(state: *State, bundle: []const u32) RunError!bool {
     // 0xFFED44 -> 0xFFFDFB; s9 = 0, s10 = 4 gave s4 = 4).  Only that word.
     if (wordsEq(bundle, &.{ 0xBE0411D6, 0x140504A0, 0xD3400200 })) {
         state.s[4] = (state.s[9] | state.s[10]) & M24;
-        return true;
-    }
-    // mk31: 42226ff7 003c001e 8566960a writes s1 <- e6 (old), e6 <- #h[20:5] = 0x137F and
-    // A1 <- R8, under two seed sets.  Only that word.
-    if (wordsEq(bundle, &.{ 0x42226FF7, 0x003C001E, 0x8566960A })) {
-        const e6 = state.e[6];
-        state.s[1] = e6;
-        state.e[6] = 0x137F;
-        state.setA(1, state.r[8]);
         return true;
     }
     // mk20, mk28, mk30, mk31: 30003019 9a205505 48683602 8e000000 writes s10 <- s10 << 2 and

@@ -19,8 +19,6 @@ const bandLimits = rules_band_zig.bandLimits;
 const bandStarts = rules_band_zig.bandStarts;
 const bandWidth = rules_band_zig.bandWidth;
 const crossedCounts = rules_band_zig.crossedCounts;
-const quantLoops = rules_band_zig.quantLoops;
-const repeatStores = rules_band_zig.repeatStores;
 const shiftWords = rules_band_zig.shiftWords;
 
 const rules_beside_zig = @import("rules_beside.zig");
@@ -73,10 +71,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
     if (bundle.len < 2) return false;
     return switch (@as(u64, bundle[0]) << 32 | bundle[1]) {
         0x30000016_80002003,
-        0x00000017_360000E0,
-        0x00000017_76000120,
-        0x00000017_36040080,
-        0x59538017_A8000505,
         0x14A29412_A5906001,
         0x98421813_2BE0AF02,
         0x0C000019_082C0030,
@@ -89,7 +83,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x0C02FB4F_A00C0210,
         0x040238AF_A00C0048,
         0x80000018_A1040001,
-        0x080001D7_130D0400,
         0x4F0281D5_A1600301,
         0x409DD001_0002A502,
         0x00041110_40173000,
@@ -98,35 +91,20 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x84200019_08028838,
         0x05380179_00000180,
         0x00000162_0000A0B8,
-        0xB0000417_0C033B06,
         0x00982450_80E04000,
-        0x00000017_8003012B,
-        0x00000017_56000180,
         0x14429ED3_2000EE07,
         0x1C629614_42000997,
-        0x1C000017_00000940,
         0x00000019_08000A40,
         0x1202E20F_A00E0050,
         0x389E7019_00004506,
         0x00041990_40172000,
-        0x00001017_B10FB016,
-        0x00000017_760701A0,
-        0x00000017_760001A0,
-        0x00000017_A600C1E0,
-        0x04D48017_120B00C0,
-        0x3091D817_000001E0,
-        0x80000017_E002810A,
         0x005001D9_0002A048,
         0xA3EE60B2_36780000,
         0x189CD401_00000501,
         0x18001804_01B00528,
         0x00000019_0002A3B8,
         0xA8008001_00000583,
-        0xA897D417_08002D03,
-        0x28000457_28D10380,
         0x00040EF0_40174000,
-        0x18002017_A0020592,
-        0x05840017_10390080,
         0x3C0F8123_00000000,
         0x00040CD0_40172000,
         0x09390235_A40EE810,
@@ -134,26 +112,16 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x00000018_49400050,
         0x20003804_00000500,
         0x2200000E_22750200,
-        0x0C9001D7_000C0400,
-        0x00000017_B7300040,
-        0x80000457_E98B8006,
-        0xD0000457_F9938303,
-        0xD00000D7_68128303,
         0x4140002E_0204E000,
         0x4100002E_0504E000,
         0x000A2451_34C41B00,
         0xC4000018_00000242,
         0xC0000001_00000587,
-        0x00000017_520B0160,
         0x00200214_B3600D00,
-        0x00000237_ABA00008,
         0x1C000016_00F50000,
         0x00041770_40172000,
         0x00600036_C1046000,
         0x2200000E_42750400,
-        0x2FA011D7_00060400,
-        0x00000017_320601A0,
-        0x05830017_120B00C0,
         0x9C85D7D5_20839400,
         0x9C85D7B5_20838C00,
         0x00000019_06A00700,
@@ -222,85 +190,58 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x80000136_82140000,
         0x00000002_00000000,
         0x00000010_BA040200,
-        0x00000017_00028039,
-        0x00000017_96330060,
         0x00000018_46A40004,
         0x00000019_00040000,
         0x00000019_20040004,
-        0x000001D7_2003005B,
         0x00000D40_001C0140,
         0x00004000_00340000,
         0x00021FD6_07000006,
         0x00200014_B2E40F02,
         0x00800036_36006000,
         0x00E02FF8_48010004,
-        0x0102F2D7_020C0000,
         0x017469C0_00000008,
         0x017519C0_00000088,
         0x01768800_00580098,
-        0x01A2F2B7_020C0000,
-        0x026003F7_4283CA00,
         0x08856819_00004502,
         0x0A000019_081C0068,
         0x0E207FF6_00251230,
         0x10000019_082C0010,
-        0x10808017_20000000,
         0x10946890_4016010B,
         0x00000400_C0A003C8,
-        0x1F6009D7_00050400,
         0x00018411_802EFD20,
-        0x8C000017_7802A011,
         0x290520F5_AA0F7000,
         0xA4000012_ABD4F5A4,
         0x01110236_00002020,
         0x01110236_1E9C2020,
-        0x070201D7_00B02500,
         0xB8000018_00998004,
-        0x04000017_20CEA500,
         0x4400A1D5_A1600502,
         0x0E007FF6_15000007,
         0x8E007FF6_15000003,
         0xA4000012_B7D4F5A4,
         0x290520F5_B60F7000,
         0x1C027930_E01C40BF,
-        0x00827937_40060000,
         0x01110236_1E9C20A0,
-        0x8C000017_7802A021,
         0x00018410_00020000,
         0x00823A96_01050105,
-        0x21510017_171000C0,
         0x00000019_0002A370,
         0x00000018_00040180,
-        0x00000817_30004008,
         0x00040450_40174000,
         0x0C224850_44160000,
-        0x10C00137_9006A800,
-        0x1142A817_B20CE19C,
         0x18176EF0_41860000,
-        0x18C5DAF7_C00E0000,
         0x1C000015_26C383A0,
         0x1C007FF6_10870606,
         0x1CA00018_0013E306,
         0x1CA01016_00145590,
         0x1D201016_00145350,
-        0x20001817_68000501,
-        0x20001817_68000581,
         0x300000F6_17065380,
         0x30003019_9A205505,
         0x3E02F230_E02014C3,
         0x3E9FB2D6_17040004,
-        0x40041817_68000501,
-        0x40041817_68000581,
         0x40054E0F_A25E0961,
         0x40600034_4A000010,
-        0x42226FF7_003C001E,
         0x44DFB076_007610B0,
         0x4C000018_00010400,
         0x4C000018_00010500,
-        0x4C054E17_C037281E,
-        0x609E1017_00000D32,
-        0x60A739D7_0D000500,
-        0x70848017_43000140,
         0x80000076_13000004,
         0x840410F6_00F50300,
         0x9C05D895_660003C0,
@@ -367,20 +308,18 @@ pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
 }
 
 pub fn bandWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    return try quantLoops(state, bundle) or
-        try bandLimits(state, bundle) or
+    return try bandLimits(state, bundle) or
         try bandWidth(gpa, state, bundle) or
         try shiftWords(state, bundle) or
-        repeatStores(state, bundle) or
         try bandStarts(state, bundle, late);
 }
 
 /// What a word writes beside its slots, and the last words read whole.
 pub fn besideSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     if (try countsAndReads(state, bundle, late)) return true;
-    if (try immediates(state, bundle, late)) return true;
+    immediates(bundle, late);
     savedFlags(state, bundle, late);
-    bandLoads(state, bundle, late);
+    bandLoads(bundle, late);
     peakAndLoads(state, bundle, late);
     try productsBeside(gpa, state, bundle, late);
     if (try copiesAndShifts(gpa, state, bundle)) return true;

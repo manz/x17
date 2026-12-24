@@ -103,14 +103,6 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 
 /// The x17 bundles.
 pub fn runX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    // 1134, 1135: 3801e017 00003d90 61ff2004 steps R7 -= 0x3C (measured from 0x3007
-    // only) and jumps to q - 4 on p2 (p1, p3, p4 alone fall through, p5..p15 alone unrun; all
-    // clear falls through).  Delay slots unmeasured: fact 94's two.  Only that word.
-    if (wordsEq(bundle, &.{ 0x3801E017, 0x00003D90, 0x61FF2004 })) {
-        state.r[7] = (state.r[7] -% 0x3C) & 0xFFFF;
-        if (state.p[2] != 0) state.pending_jmp_offset = -4;
-        return;
-    }
     return byForm(gpa, state, bundle);
 }
 
