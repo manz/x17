@@ -343,7 +343,6 @@ fn groupLoop(l: *const Late(true), state: *State) void {
         state.setA(5, v.a5);
     }
     if (l.get(.a2_1704)) |v| state.setA(2, v);
-    if (l.get(.p1_1699)) |v| state.p[1] = v;
     if (l.get(.a10_1693)) |v| state.setA(10, v);
     if (l.get(.e9_1691)) |v| {
         state.e[2] = v;
@@ -369,7 +368,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, s11_1672, p2_1677, w000001d6, w1c0278f4, e9_1691, a10_1693, p1_1699, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, x04_1394, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, x18_rep, x18_rep_b, s1_r1p3, not_p, x18_p4, x18_cnt, eaf, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, s4_1606, s1_1606, w00000003_1609, w30f09064_1612, w98f00004_1612, w0000000200000110_1612, w10003004_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, is_x00_7, is_x03_s2, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, s11_1672, p2_1677, w000001d6, w1c0278f4, e9_1691, a10_1693, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, x04_1394, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, x18_rep, x18_rep_b, s1_r1p3, not_p, x18_p4, x18_cnt, eaf, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, s4_1606, s1_1606, w00000003_1609, w30f09064_1612, w98f00004_1612, w0000000200000110_1612, w10003004_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, is_x00_7, is_x03_s2, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -392,7 +391,6 @@ const LateValues = struct {
     is_x03_s2: struct { e5: u32, e2: u32 },
     not_p: u32,
     p1614: Patch1614,
-    p1_1699: u8,
     p1clr: struct { e1: u32, e5: u32 },
     p2_1677: bool,
     pre1708: Pre1708,

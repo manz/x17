@@ -42,6 +42,9 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
+const x12_zig = @import("x12.zig");
+const tstCond = x12_zig.tstCond;
+
 pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     if (bundle.len < 3) return RunError.UnknownForm;
@@ -227,47 +230,50 @@ pub fn execX16St2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     }
 }
 
-/// S1 class 000, S2 class 010 (fact 119, 208): the X16 ALU, plus x18's
+/// S2 class 010 (fact 119, 208): the X16 ALU, plus x18's
 /// X slot into s<head[24:21]>: mux S1[14:12] = 101 with S2[12:11] = 10
 /// reads Y:[e<S2[24:21]>]; 001 takes #head[20:5].
 pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
+    const wide = (s1 >> 24) & 1 == 1;
+    const fn_op: u32 = (s2 >> 6) & 0x1F;
+    const y: u32 = state.r[((s2 & 3) << 2) | (s1 >> 30)];
     // S1[24] picks agu_xr for R<S2[16:13]>, wrapped once by R<S2[5:2]> (568).
-    const rd: u32 = if ((s1 >> 24) & 1 == 1) (s2 >> 13) & 0xF else 0;
-    const rv: u32 = if (rd == 0) 0 else wrapOnce(state, aguXrEval((s2 >> 6) & 0x1F, state.readA((s1 >> 25) & 0x1F), state.r[((s2 & 3) << 2) | (s1 >> 30)]), if (aguWraps((s2 >> 6) & 0x1F)) (s2 >> 2) & 0xF else 0);
+    const imm: u32 = (h >> 5) & 0xFFFF;
+    const agu = aguXrEval(fn_op, state.readA((s1 >> 25) & 0x1F), y);
+    const rv: u32 = if (wide) wrapOnce(state, agu, if (aguWraps(fn_op)) (s2 >> 2) & 0xF else 0) else imm;
+    const rd: u32 = (s2 >> 13) & 0xF;
+    const sv = if ((h >> 21) & 0xF == 0) 0 else try x16XsLoad(state, bundle);
     try x16Alu(state, s1, s2);
+    if ((h >> 21) & 0xF != 0) state.s[(h >> 21) & 0xF] = sv;
     if (rd != 0) state.r[rd] = rv;
-    const dest: u32 = (h >> 21) & 0xF;
-    if (dest == 0) return;
-    const v: u32 = switch ((s1 >> 12) & 7) {
-        5 => if ((s2 >> 11) & 3 == 2)
-            (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF
-        else
-            return RunError.UnknownForm,
-        1 => (h >> 5) & 0xFFFF,
-        else => return RunError.UnknownForm,
-    };
-    state.s[dest] = v;
+    // 1699, 1852: p<S2[20:17]> <- tst's cond of the sum, the fn's number naming both.
+    const p_dest: u32 = (s2 >> 17) & 0xF;
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(tstCond(@intCast(fn_op), @truncate(agu)));
+    if (wide) return;
+    // 1038, 1852: with S1[24] = 0 the sum goes to A<{S1[2:0], h[31]}> (00200016 42046001 40000080: A2 <- A1 + R1), and
+    // #h[20:5] to R<S2[16:13]> and e<S1[23:20]> (0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).
+    const a_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
+    if (a_dest != 0) state.setA(a_dest, agu);
+    if ((s1 >> 20) & 0xF != 0) state.e[(s1 >> 20) & 0xF] = imm;
 }
 
-/// 1038: 00200016 42046001 40000080 (S1 class 010 with S1[24] = 0) writes s1 <- 0 (the
-/// x16alu head[24:21] zero) and A2 <- 0x3211 = A1 + R1: 568's agu_xr operands (fn S2[10:6] = 2,
-/// x = A<S1[29:25]>, y = R<{S2[1:0], S1[31:30]}>) into A<2 * S1[2:0] + head[31]>, the A field
-/// reading INFERRED from one value.  Only that word is admitted.
-pub fn execX16XsA(state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
-    const s1 = bundle[1];
+/// execX16Xs's s slot, by S1[14:12].
+fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
     const s2 = bundle[2];
-    const av: u32 = aguXrEval((s2 >> 6) & 0x1F, state.readA((s1 >> 25) & 0x1F), state.r[((s2 & 3) << 2) | (s1 >> 30)]);
-    try x16Alu(state, s1, s2);
-    // 119: head[24:21] bit b zeroes s<1 << b>.
-    for (0..4) |b| if ((h >> @intCast(21 + b)) & 1 == 1) {
-        state.s[@as(usize, 1) << @intCast(b)] = 0;
+    return switch ((bundle[1] >> 12) & 7) {
+        // 1852 (kit 638): 0 and 3 write 0, 1 the immediate sign-extended; 1038: 6 writes 0.
+        0, 3, 6 => 0,
+        1 => sx16To24((bundle[0] >> 5) & 0xFFFF),
+        5 => switch ((s2 >> 11) & 3) {
+            0 => 0,
+            2 => (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF,
+            else => RunError.UnknownForm,
+        },
+        else => RunError.UnknownForm,
     };
-    const ad: u32 = ((s1 & 7) << 1) | (h >> 31);
-    if (ad != 0) state.setA(ad, av & 0xFFFF);
 }
 
 pub fn execX16Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -1195,5 +1201,31 @@ test "x16.mul's -1 x -1 saturates to 0x7FFFFF (1210)" {
         st.s[2] = 0x800000;
         try executeBundle(testing.allocator, &st, m.slice());
         try testing.expectEqual(@as(u32, 0x7FFFFF), st.s[3]);
+    }
+}
+
+test "x16's S2 class 010 writes its immediate to s, R and e and tests the sum (1852)" {
+    const w = [_]u32{ 0x0101A016, 0xC00C1000, 0x400E6680 };
+    for ([_]struct { i: usize = 0, flip: u32 = 0, s8: u32 = 0xD00, r3: u32 = 0xD00, e2: u32 = 0x1020, a2: u32 = 0x220, p7: u8 = 1 }{
+        .{},
+        .{ .flip = 1 << 20, .s8 = 0xFF8D00, .r3 = 0x8D00 },
+        .{ .i = 1, .flip = 1 << 0, .a2 = 0x3003 },
+        .{ .i = 1, .flip = 1 << 12, .s8 = 0 },
+        .{ .i = 1, .flip = 1 << 21, .e2 = 0xD00 },
+        .{ .i = 1, .flip = 1 << 24, .r3 = 0x3003 },
+        .{ .i = 2, .flip = 1 << 6, .p7 = 0 },
+        .{ .i = 2, .flip = 1 << 8 },
+        .{ .i = 2, .flip = 1 << 10, .p7 = 0 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[3] = 0x3003;
+        state.e[2] = 0x1020;
+        state.setA(2, 0x220);
+        state.p[7] = 1 - c.p7;
+        var b = w;
+        b[c.i] ^= c.flip;
+        try executeBundle(testing.allocator, &state, &b);
+        try testing.expectEqual([5]u32{ c.s8, c.r3, c.e2, c.a2, c.p7 }, [5]u32{ state.s[8], state.r[3], state.e[2], state.readA(2), state.p[7] });
     }
 }

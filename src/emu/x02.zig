@@ -138,8 +138,13 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     if (w4_mode == 0) {
         // The third slot runs here too (fact 549, own-x02t3).
         const s_pre = state.s;
+        // 1851 (kit 638): so does 930's p write: fn 26 is R != 0, 27 its inverse.
+        const p_dest: u32 = (bundle[2] >> 13) & 0xF;
+        const a_fn: u32 = (bundle[2] >> 22) & 0x1F;
+        const set = (state.r[(bundle[5] >> 22) & 0xF] & 0xFFFF != 0) == (a_fn == 26);
         try execX02Ainc(gpa, state, bundle);
         try execX02X3Pre(gpa, state, bundle, s_pre);
+        if (p_dest != 0 and (a_fn == 26 or a_fn == 27)) state.p[p_dest] = @intFromBool(set);
         return true;
     }
     if (w4_mode == 2) {
@@ -165,11 +170,14 @@ const X02Common = struct {
     yd: ?u32 = null,
     e_dest: u32 = 0,
     e_val: u32 = 0,
+    a_dest: u32 = 0,
+    a_val: u32 = 0,
 
     pub fn apply(c: X02Common, gpa: std.mem.Allocator, state: *State) RunError!void {
         if (c.x_on) state.putX(gpa, c.x_addr, c.x_val) catch return RunError.OutOfMemory;
         if (c.r_dest != 0) state.r[c.r_dest] = c.r_val;
         if (c.e_dest != 0) state.e[c.e_dest] = c.e_val;
+        if (c.a_dest != 0) state.setA(c.a_dest, c.a_val);
         if (c.yd) |v| state.yd = v;
     }
 };
@@ -246,12 +254,18 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
         c.yd = v;
         c.e_dest = (w1 >> 3) & 0xF;
         c.e_val = v;
-    } else if ((w5 >> 26) & 3 == 0 and w5 >> 30 == 3 and (w5 >> 17) & 1 == 1 and (w1 >> 3) & 0xF != 0 and (w4 >> 2) & 1 == 0) {
-        // 1345: the same copy with the immediate source (w5[31:30] = 3, R's #h[26:11]):
-        // 000001c2 c0000008 0001c000 00000000 00160868 c0020628 cleared e1 (# = 0) in a longer
-        // program, as a later bundle's copy of e1 showed.
-        c.e_dest = (w1 >> 3) & 0xF;
-        c.e_val = (h >> 11) & 0xFFFF;
+    }
+    if (w5 >> 30 == 3) {
+        // 1345, 1851 (kit 638): the immediate #h[26:11] is a source of its own, whatever R takes: w5[17] copies it to
+        // e<w1[6:3]> and w5[18] to A<w2[21:17]> (000e0002 40000020 86d0e001 ..: e4, R2 and A8 <- 0x1C0).
+        if ((w5 >> 17) & 1 == 1 and (w4 >> 2) & 1 == 0) {
+            c.e_dest = (w1 >> 3) & 0xF;
+            c.e_val = (h >> 11) & 0xFFFF;
+        }
+        if ((w5 >> 18) & 1 == 1) {
+            c.a_dest = (w2 >> 17) & 0x1F;
+            c.a_val = (h >> 11) & 0xFFFF;
+        }
     }
     return c;
 }
@@ -571,5 +585,28 @@ test "x02 mode 6 writes 0xE00000 | head[31:11]; the X store takes the old s (fac
         try executeBundle(testing.allocator, &state, &.{ c[0], 0x20000007, 0x00000001, 0x00000000, 0x00163048, 0x00000600 });
         try testing.expectEqual(c[1], state.s[9]);
         try testing.expectEqual(@as(?u32, 0x923), state.readX(0x2B0));
+    }
+}
+
+test "x02's immediate goes to e, R and A by w5's bits (1851)" {
+    const w = [_]u32{ 0x000E0002, 0x40000020, 0x86D0E001, 0x00100000, 0x0010C000, 0xC0860600 };
+    for ([_]struct { i: usize = 0, flip: u32 = 0, e4: u32 = 0x1C0, r2: u32 = 0x1C0, a8: u32 = 0x1C0, p7: u8 = 0 }{
+        .{},
+        .{ .flip = 1 << 11, .e4 = 0x1C1, .r2 = 0x1C1, .a8 = 0x1C1 },
+        .{ .i = 2, .flip = 1 << 22, .p7 = 1 },
+        .{ .i = 5, .flip = 1 << 18, .a8 = 0x3002 },
+        .{ .i = 5, .flip = 1 << 26, .r2 = 0 },
+        .{ .i = 5, .flip = 1 << 27, .r2 = 0x3002 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[4] = 0x1040;
+        state.r[2] = 0x3002;
+        state.setA(8, 0x280);
+        state.p[7] = 1 - c.p7;
+        var b = w;
+        b[c.i] ^= c.flip;
+        try executeBundle(testing.allocator, &state, &b);
+        try testing.expectEqual([4]u32{ c.e4, c.r2, c.a8, c.p7 }, [4]u32{ state.e[4], state.r[2], state.readA(8), state.p[7] });
     }
 }
