@@ -44,6 +44,9 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
+const x00_zig = @import("x00.zig");
+const flagLogic = x00_zig.flagLogic;
+
 pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     if (bundle.len < 3) return RunError.UnknownForm;
@@ -185,19 +188,20 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     x16Agu2Flag(state, bundle);
 }
 
-/// 1896: p<S2[20:17]> from p<S1[8:5]> by h[24:19]: 4 ors it in (608's word), 7 and 9 take its complement (1315, 1708), 20 a copy (only
-/// p0, which reads 1).  Other codes are OPEN and write nothing.
+/// 1923 (kit 680): p<S2[20:17]> <- 0x00's flag function h[24:19] (1899) of p<S2[12:9]> and p<S1[8:5]>, p0 reading 1.  20 (its
+/// code h[10:5] is 0x0B, not 0x0E) is s1 != s2 (1920); which fields name the two is OPEN.  Other functions write nothing.
 fn x16Agu2Flag(state: *State, bundle: []const u32) void {
     const dest: u32 = (bundle[2] >> 17) & 0xF;
     if (dest == 0) return;
-    const src: u32 = (bundle[1] >> 5) & 0xF;
-    const p: u8 = if (src == 0) 1 else state.p[src];
-    switch ((bundle[0] >> 19) & 0x3F) {
-        4 => state.p[dest] |= p,
-        7, 9 => state.p[dest] = 1 - p,
-        20 => state.p[dest] = p,
-        else => {},
-    }
+    const n: u32 = (bundle[0] >> 19) & 0x3F;
+    const a = flagSet(state, bundle[2] >> 9);
+    const b = flagSet(state, bundle[1] >> 5);
+    const f = if (n == 20) (state.s[1] ^ state.s[2]) & M24 != 0 else flagLogic(n, a, b) orelse return;
+    state.p[dest] = @intFromBool(f);
+}
+
+fn flagSet(state: *const State, k: u32) bool {
+    return k & 0xF == 0 or state.p[k & 0xF] != 0;
 }
 
 /// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
@@ -214,7 +218,7 @@ fn x16Agu2Slot(state: *State, bundle: []const u32) RunError!struct { dest: u32, 
         0 => if (dest != 0 and (bundle[0] >> 5) & 0x3F != 14) return RunError.UnknownForm else 0,
         1 => try x16Agu2Step(state, bundle),
         // 638: Y:[x][7:0] << 8; no gate seen (not swept).
-        3 => ((state.getY(x) orelse 0) & 0xFF) << 8,
+        3 => ((state.getY(x) orelse 0) << 8) & M24,
         else => return RunError.UnknownForm,
     };
     return .{ .dest = dest, .val = v };
@@ -390,7 +394,7 @@ pub fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
         3 => if (imm_mux) blk: {
             const xi = state.x16_xi orelse return RunError.UnknownForm;
             const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
-            break :blk ((state.readX(addr) orelse 0) & 0xFF) << 8;
+            break :blk ((state.readX(addr) orelse 0) << 8) & M24;
         } else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
     };
@@ -729,13 +733,8 @@ pub fn x16PostValue(state: *const State, code: u32, s1: u32, s2: u32) RunError!u
     const b_raw = state.s[(s1 >> 4) & 0xF];
     const plain = code == 11 or code == 15 or code == 63 or (code == 3 and n == 0);
     if (plain) return (try x16AluOp(s1, a_raw, b_raw)) & M24;
-    // 563 measured 16-bit signed operands under a shift (n = 1, 4).  With n = 0 the result keeps 24 bits (1304: code 14 adds
-    // 0xC2A8 + 0x5000 = 0x112A8); the operands are then read as 24-bit.
-    const wide = n == 0;
-    const a: i64 = if (wide) sx24(a_raw) else sx16(a_raw);
-    const b: i64 = if (wide) sx24(b_raw) else sx16(b_raw);
-    const v = x16Post((s1 >> 16) & 7, (s1 >> 15) & 1, code, a, b, @intCast(n)) orelse return RunError.UnknownForm;
-    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & if (wide) M24 else 0xFFFF;
+    const v = x16Post((s1 >> 16) & 7, (s1 >> 15) & 1, code, sx24(a_raw), sx24(b_raw), @intCast(n)) orelse return RunError.UnknownForm;
+    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;
 }
 
 const PostShift = enum { none, shl, asr, asr_rnd, imm_n, b_is_n };
@@ -1081,5 +1080,24 @@ test "0x16's class-010 sum goes to R and to A<{S1[2:0], h[31]}> (fact 1876)" {
         try execX16Xs(&state, &c.w);
         try testing.expectEqual(c.a_want, state.readA(c.a));
         try testing.expectEqual(c.r_want, state.r[4]);
+    }
+}
+
+test "0x16 class 101's p is the flag function h[24:19] of p<S2[12:9]> and p<S1[8:5]> (1923, kit 680)" {
+    // p_k is bit k of `before`.  p3 or p2; p5 and p11.
+    for ([_]struct { w: [3]u32, before: u16, p5: u8 }{
+        .{ .w = .{ 0x002001D6, 0x13402040, 0xA1ABA700 }, .before = 0xAAAA, .p5 = 1 },
+        .{ .w = .{ 0x002001D6, 0x13402040, 0xA1ABA700 }, .before = 0x5554, .p5 = 1 },
+        .{ .w = .{ 0x002001D6, 0x13402040, 0xA1ABA700 }, .before = 0x3332, .p5 = 0 },
+        .{ .w = .{ 0x002001D6, 0x13402040, 0xA1ABA700 }, .before = 0xF0F0, .p5 = 0 },
+        .{ .w = .{ 0x001801D6, 0x00002160, 0xA18AEB00 }, .before = 0xAAAA, .p5 = 1 },
+        .{ .w = .{ 0x001801D6, 0x00002160, 0xA18AEB00 }, .before = 0xF0F0, .p5 = 0 },
+        .{ .w = .{ 0x001801D6, 0x00002160, 0xA18AEB00 }, .before = 0x00FE, .p5 = 0 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        for (1..16) |k| state.p[k] = @intCast((c.before >> @intCast(k)) & 1);
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(c.p5, state.p[5]);
     }
 }

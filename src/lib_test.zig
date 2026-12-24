@@ -622,10 +622,10 @@ test "x18 class 000 with w2[18] = 1 and w2[17] = 0 arms the halt deadline" {
 }
 
 test "x18 class 111 X-slot muxes 3, 4 and 5 read lanes of Y:[e]" {
-    // fact 486: plant 0x12AB; mux 3 gives 0xAB00, mux 4 (Y << 7)[15:0], mux 5 Y.
+    // fact 486: plant 0x12AB; mux 3 gives Y << 8 (its low half 0xAB00), mux 4 (Y << 7)[15:0], mux 5 Y.
     const gpa = testing.allocator;
     for ([_]struct { mux: u32, want: u32 }{
-        .{ .mux = 3, .want = 0xAB00 },
+        .{ .mux = 3, .want = 0x12AB00 },
         .{ .mux = 4, .want = 0x5580 },
         .{ .mux = 5, .want = 0x12AB },
         .{ .mux = 6, .want = 0x0000 },
@@ -639,14 +639,14 @@ test "x18 class 111 X-slot muxes 3, 4 and 5 read lanes of Y:[e]" {
     }
 }
 
-test "x18 class 111 mux 3 takes yd[7:0] << 8 unless w2[22:21] = 01 (fact 597)" {
+test "x18 class 111 mux 3 takes yd << 8 unless w2[22:21] = 01 (fact 597)" {
     const gpa = testing.allocator;
     // Y:[e3] = 0x12B6; w2[22:21] = 01 reads it, 00 / 10 / 11 take yd.
     for ([_]struct { mux: u32 = 3, w2: u32, yd: u32, want: ?u32 }{
-        .{ .w2 = 0x00000000, .yd = 0x34C9, .want = 0xC900 },
-        .{ .w2 = 0x00400000, .yd = 0x7E11, .want = 0x1100 },
-        .{ .w2 = 0x00600000, .yd = 0x34C9, .want = 0xC900 }, // 11 (with 197's Y store of s0)
-        .{ .w2 = 0x00200000, .yd = 0x34C9, .want = 0xB600 },
+        .{ .w2 = 0x00000000, .yd = 0x34C9, .want = 0x34C900 },
+        .{ .w2 = 0x00400000, .yd = 0x7E11, .want = 0x7E1100 },
+        .{ .w2 = 0x00600000, .yd = 0x34C9, .want = 0x34C900 }, // 11 (with 197's Y store of s0)
+        .{ .w2 = 0x00200000, .yd = 0x34C9, .want = 0x12B600 },
         .{ .mux = 4, .w2 = 0x00000000, .yd = 0x34C9, .want = null },
         .{ .mux = 5, .w2 = 0x00400000, .yd = 0x34C9, .want = null },
     }) |c| {
@@ -3724,13 +3724,13 @@ test "x16alu's post-op code (fact 563)" {
     ovf.s[5] = 0x4404;
     _ = try emu.runFrom(gpa, &ovf, &.{ 0x06600016, 0x02845550, 0xe708a240, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0x0990), ovf.s[5]);
-    // The operands are 16-bit signed: (0x8808 + 0x6606) asr 1 = 0xF707.
+    // The operands are 24-bit signed: (0xFF8808 + 0x6606) asr 1 = 0xFFF707.
     var neg = emu.State{};
     defer neg.deinit(gpa);
-    neg.s[3] = 0x8808;
+    neg.s[3] = 0xFF8808;
     neg.s[5] = 0x6606;
     _ = try emu.runFrom(gpa, &neg, &.{ 0x06600016, 0x02845550, 0xe708a210, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    try testing.expectEqual(@as(u32, 0xF707), neg.s[5]);
+    try testing.expectEqual(@as(u32, 0xFFF707), neg.s[5]);
     // Plain code 15 keeps every op, here op 4 with S1[15] = 1 (561's bundle): a - b.
     var pl = emu.State{};
     defer pl.deinit(gpa);
@@ -6522,14 +6522,14 @@ test "x19 s mux 3 is the read word << 8: Y with w2[26], else the last one (facts
     }
 }
 
-test "x16agu (120 form) s mux 3 loads Y[7:0] << 8 (fact 638)" {
+test "x16agu (120 form) s mux 3 loads Y << 8 (fact 638)" {
     const gpa = testing.allocator;
     // own-x16y 50000016 8941b202 a0a00148 (agumul's S1 class 100, see below): s9 <- Y:[e5 =
-    // 0x710][7:0] << 8; S1[31] cleared (class 000) runs the slot alone.
+    // 0x710] << 8; S1[31] cleared (class 000) runs the slot alone.
     for ([_]struct { y: u32, s1: u32 = 0x8941b202, want: u32 }{
-        .{ .y = 0x12AB, .want = 0xAB00 },
-        .{ .y = 0x3471, .want = 0x7100 },
-        .{ .y = 0x12AB, .s1 = 0x0941b202, .want = 0xAB00 },
+        .{ .y = 0x12AB, .want = 0x12AB00 },
+        .{ .y = 0x3471, .want = 0x347100 },
+        .{ .y = 0x12AB, .s1 = 0x0941b202, .want = 0x12AB00 },
     }) |c| {
         var st = emu.State{};
         defer st.deinit(gpa);
@@ -6556,7 +6556,7 @@ test "x16mul's head immediate lands with S1[14:13] = 01; 10 refuses (fact 639)" 
 
 test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (fact 638)" {
     const gpa = testing.allocator;
-    // own-x16y: s2 <- s1 * s2 >> 23 beside s9 <- Y[7:0] << 8.
+    // own-x16y: s2 <- s1 * s2 >> 23 beside s9 <- Y << 8.
     for ([_][3]u32{ .{ 0x4000, 0x4000, 0x20 }, .{ 0x2000, 0x6000, 0x18 } }) |c| {
         var st = emu.State{};
         defer st.deinit(gpa);
@@ -6566,7 +6566,7 @@ test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (f
         st.s[2] = c[1];
         _ = try emu.runFrom(gpa, &st, &.{ 0x50000016, 0x8941b202, 0xa0a00148, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c[2], st.s[2]);
-        try testing.expectEqual(@as(u32, 0xAB00), st.s[9]);
+        try testing.expectEqual(@as(u32, 0x12AB00), st.s[9]);
     }
     // own-x16y1 (own-x16y with S1[12:9] = 1, silicon 3 of 3): the slot writes s1 = Y << 8, the product still
     // reads the old s1.  own-x16y1 read 0x5F00; kit 475 (50000016 8941a202 .., this word, 24-bit readback)
@@ -7674,11 +7674,11 @@ test "x18 class 010 Q23 multiply: w3[0] = 1 rounds, 0 truncates (684)" {
     }
 }
 
-test "x18 class 010 X mux 011: Y[7:0] << 8 setting yd with w1[28] = 1, yd[7:0] << 8 with 0 (685, 686)" {
+test "x18 class 010 X mux 011: Y << 8 setting yd with w1[28] = 1, yd << 8 with 0 (685, 686)" {
     const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
     for ([_]struct { w1: u32, e: u32, want: ?u32 }{
-        .{ .w1 = 0x10003000, .e = 3, .want = 0x3300 },
-        .{ .w1 = 0x10003000, .e = 9, .want = 0x9900 },
+        .{ .w1 = 0x10003000, .e = 3, .want = 0x0A3300 },
+        .{ .w1 = 0x10003000, .e = 9, .want = 0x0A9900 },
     }) |c| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
@@ -7691,7 +7691,7 @@ test "x18 class 010 X mux 011: Y[7:0] << 8 setting yd with w1[28] = 1, yd[7:0] <
         if (c.want) |v| {
             _ = try r;
             try testing.expectEqual(v, st.s[5]);
-            try testing.expectEqual(v >> 8 | 0x0A00, st.yd);
+            try testing.expectEqual(v >> 8, st.yd);
         } else try testing.expectError(emu.RunError.UnknownForm, r);
     }
     // w1[28] = 0 takes yd: a fresh read, then the copy, gives the same value
@@ -7702,7 +7702,7 @@ test "x18 class 010 X mux 011: Y[7:0] << 8 setting yd with w1[28] = 1, yd[7:0] <
     try st.y_mem.put(testing.allocator, 0x40, 0x0A33);
     const prog = [_]u32{ 0x00A00018, 0x10003000, 0, 0x40000001 | (3 << 25), 0x00C00018, 0x00003000, 0, 0x40000001 | (5 << 25) } ++ halt;
     _ = try emu.runFrom(testing.allocator, &st, &prog, 0, 8);
-    try testing.expectEqual(@as(u32, 0x3300), st.s[6]);
+    try testing.expectEqual(@as(u32, 0x0A3300), st.s[6]);
 }
 
 test "x18 class 110 hi output follows the mode w3[20:18], X the previous read (687, 689)" {
@@ -13925,6 +13925,15 @@ test "b0a80001 0000a500 ..'s END stops fetch 27 syllables past it (facts 1618, 1
     try testing.expectEqual(@as(u32, 14), st.e[1]);
 }
 
+test "b0a80001 0000a500 ..'s s1 is its product, s1 * s2 >> 23 rounded (1924)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[1] = 0xFE23E3;
+    st.s[2] = 0x000E00;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 });
+    try testing.expectEqual(@as(u32, 0xFFFFCC), st.s[1]);
+}
+
 test "8021a016 02185000 ..'s END inside b0a80001 0000a500 ..'s shadow moves the stop 24 past it (fact 1620, kit 480)" {
     const gpa = testing.allocator;
     var prog: [7 + 3 + 40]u32 = undefined;
@@ -14028,7 +14037,7 @@ test "0x16 class 101 (1896): R and e take a step of e, p a predicate" {
     const gpa = testing.allocator;
     const Case = struct { w: [3]u32, r: u4, e: u4 = 0, v: u32, p: u4, pv: u8 };
     for ([_]Case{
-        .{ .w = .{ 0x00A01176, 0x18242000, 0xA2E5A100 }, .r = 13, .v = 0x4079, .p = 2, .pv = 1 }, // e7 + R9
+        .{ .w = .{ 0x00A01176, 0x18242000, 0xA2E5A100 }, .r = 13, .v = 0x4079, .p = 2, .pv = 1 }, // e7 + R9; s1 != s2
         .{ .w = .{ 0x002001D6, 0x13402040, 0xA1ABA700 }, .r = 13, .e = 13, .v = 0x10CF, .p = 5, .pv = 0 }, // e13 - 1
         .{ .w = .{ 0x003801D6, 0x18A82040, 0xA042A100 }, .r = 5, .e = 2, .v = 0x402A, .p = 1, .pv = 1 }, // e2 + R10
         .{ .w = .{ 0x004801D6, 0x01402000, 0xA122A100 }, .r = 5, .e = 5, .v = 0x1090, .p = 1, .pv = 0 }, // e9
@@ -14039,6 +14048,7 @@ test "0x16 class 101 (1896): R and e take a step of e, p a predicate" {
             state.e[k] = @intCast(0x1000 + 0x10 * k);
             state.r[k] = @intCast(0x3000 + k);
         }
+        state.s[1] = 0x123;
         try emu.executeBundle(gpa, &state, &c.w);
         try testing.expectEqual(c.v, state.r[c.r]);
         if (c.e != 0) try testing.expectEqual(c.v, state.e[c.e]);

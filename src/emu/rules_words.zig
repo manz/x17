@@ -9,9 +9,12 @@ const executeBundle = bundle_zig.executeBundle;
 const late_zig = @import("late.zig");
 const Late = late_zig.Late;
 
+const alu05Eval = @import("alu.zig").alu05Eval;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
+const sx24 = num_zig.sx24;
 const sx16To24 = num_zig.sx16To24;
 const wordsEq = num_zig.wordsEq;
 
@@ -101,11 +104,11 @@ pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunErr
     // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
     // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) late.put(.w00000017_y, (state.getY(state.e[5]) orelse 0) & 0xFFFF);
-    // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), s2 <- 0, e2 <- #h[20:5]
-    // (0x3FF); no jump at p all 1.
+    // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), e2 <- #h[20:5] (0x3FF); no jump at p
+    // all 1.  1917: s2 <- the old s1 >> s3, rounded (h[30:25] = 7, 0x05's code; the kits' s3 shifts every bit out).
     if (wordsEq(bundle, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 })) {
+        state.s[2] = alu05Eval(.asrrs, sx24(state.s[3]), sx24(state.s[1]));
         state.s[1] = sx16To24((state.getY(state.e[2]) orelse 0) & 0xFFFF);
-        state.s[2] = 0;
         state.e[2] = (bundle[0] >> 5) & 0xFFFF;
         return true;
     }

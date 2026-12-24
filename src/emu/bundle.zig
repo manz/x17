@@ -174,18 +174,11 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
         const bit = streamBits(state, 1) orelse return;
         state.p[(bundle[0] >> 26) & 0xF] = @intFromBool(bit == 0);
     }
-    // 1478 (mk310, mk311): 1c029538 00000002 8500c0c0 60000009 writes p3 <- p8 & p10, not 921's p8 alone:
-    // after 0x423 / 3fc00012 2e080008 / 3fc00012 34080020's tsts (p6 / p7 / p10 <- A15 != 0 / 1 / 4) and 1c05d835
-    // 300039b2's p8 <- p6 & p7, p3 was clear for A15 0, 1 and 4 only.  921's kit left p10 at whatever an
-    // earlier kit had (the frame sets no p).  That p10 is the second operand is inferred from those eight
-    // rows.
-    if (wordsEq(bundle, &.{ 0x1C029538, 0x00000002, 0x8500C0C0, 0x60000009 })) {
-        state.p[3] = state.p[8] & state.p[10];
-    }
     // 1468 (mk280, mk281): 0007f800 36400000 .. writes R3 <- e1 (e1 0x77, e2 0x66: 0x77; the old R3 does not
-    // enter) on top of A1 <- 0xFF.  With p9 set its frame never came back: refused.
+    // enter) on top of A1 <- 0xFF.  1827: with p9 set its frame never came back;
+    // INFERRED: it jumps q + sx15({w2[0], w1[31:18]}), 1427's field.
     if (wordsEq(bundle, &.{ 0x0007F800, 0x36400000, 0x00000000, 0x60100003, 0x90200020, 0x06200008, 0x00000000 })) {
-        if (state.p[9] != 0) return RunError.UnknownForm;
+        if (state.p[9] != 0) state.pending_jmp_offset = 0xd90;
         state.r[3] = state.e[1];
     }
 }

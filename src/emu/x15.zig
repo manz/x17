@@ -132,6 +132,26 @@ test "0x15 class 101's ALU reads m and # (1883, kits 657, 658)" {
     }
 }
 
+test "a shifted sum saturates on 0x15 and 0x05 (1895, kit 678)" {
+    for ([_][3]u32{
+        .{ 0xFDE9FD, 2, 0x800000 },
+        .{ 0x021000, 2, 0x7FFFFF },
+        .{ 0x01FFFD, 2, 0x7FFFC0 },
+        .{ 0xFE0000, 0, 0x800000 },
+        .{ 0xFDFFFF, 0, 0x800000 },
+        .{ 0x7FFFFF, 1, 0x7FFFFF },
+    }) |c| {
+        for ([_][]const u32{ &.{ 0x1833B835, 0xAD6C4301 }, &.{0x5833B825} }) |word| {
+            var state = State{};
+            defer state.deinit(testing.allocator);
+            state.s[6] = c[0];
+            state.s[7] = c[1];
+            try executeBundle(testing.allocator, &state, word);
+            try testing.expectEqual(c[2], state.s[7]);
+        }
+    }
+}
+
 test "x15pt lut 2 with S[7] = 0 ORs its p (fact 1029)" {
     for ([_][3]u8{ .{ 0, 0, 0 }, .{ 0, 1, 1 }, .{ 1, 0, 1 }, .{ 1, 1, 1 } }) |c| {
         var state = State{};

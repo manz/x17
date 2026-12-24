@@ -5,6 +5,8 @@ const asm_mod = @import("asm");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
+const aguFlag = agu_zig.aguFlag;
+const aguXrEval = agu_zig.aguXrEval;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10bEval = agu_zig.agu10bEval;
 const agu3Eval = agu_zig.agu3Eval;
@@ -29,6 +31,7 @@ const State = state_zig.State;
 
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
+const flagLogic = x00_zig.flagLogic;
 
 const x02_zig = @import("x02.zig");
 
@@ -569,8 +572,7 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // The source mux w1[14:12] (683, 369): 000 delivers 0, 001/010/101 the Y read, 110 the
     // immediate head[20:5]; 011, 100, 111 are OPEN, and so is e1 under 010/101.
     const ld_dest: u32 = (h >> 21) & 0xF;
-    const p_and = (w2 >> 28) == 0 or state.p[w2 >> 28] != 0;
-    const cond = try x18C3Cond(h, w1, w2, v, b, if (state.unset_reads) |u| &u.open_p else null, p_and);
+    const cond = if ((h >> 25) & 0x3F == 0x0E) flagFn(state, w2, w3) else try x18C3Cond(h, w1, w2, v, b, if (state.unset_reads) |u| &u.open_p else null);
     var ld_val: u32 = 0;
     if (ld_dest != 0) {
         switch ((w1 >> 12) & 7) {
@@ -613,23 +615,41 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
 }
 
+/// Code 0x0E's p<w2[17:14]> (1915, kits 565, 657, 674): 0x00's flag functions (1899), n = w2[9:6].  n 0 is the AGU's
+/// compare, aguFlag[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>); the others take a = p<w2[26:23]> and b = p<w2[31:28]>, where
+/// p0 reads 1.  1, 2, 5, 6 and 8 were read with both set only (776).
+fn flagFn(state: *const State, w2: u32, w3: u32) bool {
+    const n: u32 = (w2 >> 6) & 0xF;
+    const a = pSet(state, (w2 >> 23) & 0xF);
+    const b = pSet(state, w2 >> 28);
+    const x = state.readA((w3 >> 15) & 0x1F);
+    const r = state.r[(w3 >> 11) & 0xF];
+    const fn_op: u32 = (w3 >> 20) & 0x1F;
+    if (n == 0) return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
+    if (flagLogic(n, a, b)) |f| return f;
+    return switch (n) {
+        1, 8 => a and b,
+        2, 5, 6 => false,
+        else => true,
+    };
+}
+
+fn pSet(state: *const State, k: u32) bool {
+    return k == 0 or state.p[k] != 0;
+}
+
 /// The class-011 p<w2[17:14]> write, cond = head[28:25] (the code's low bits).  Codes below
-/// 0x10 always write (776): 0x0E is p <- n not in {2, 5, 6, 7, 9}, operand-free; the others,
+/// 0x10 always write (776), 0x0E by flagFn; the others,
 /// at n = 0 with b = s0, 2 / 5 / 8 v >= 0, 11 / 12 v <= 0, 13 v == 0, the rest 1.  With n != 0
 /// or b != s0 b enters the compare (OPEN): p is left alone, as 743 left the unmeasured conds,
 /// so the measured value rows (641-644) keep running.  Codes 0x10 up keep 743: cond 0 true,
 /// 11 v <= 0, 13 v == 0, others leave p alone; 13 with b != s0 writes 1 while b != 0, whatever
 /// v (1221: and / or, code 0x1D); b = 0 there is OPEN.  null: no write.
-fn x18C3Cond(h: u32, w1: u32, w2: u32, v: u32, b: u32, open_p: ?*u64, p_and: bool) RunError!?bool {
+fn x18C3Cond(h: u32, w1: u32, w2: u32, v: u32, b: u32, open_p: ?*u64) RunError!?bool {
     const code: u32 = (h >> 25) & 0x3F;
     const cond: u32 = code & 0xF;
     const n: u32 = (w2 >> 6) & 0xF;
     const sv = sx16(v);
-    // 921: ANDed with p<w2[31:28]> (p0 reads 1, 776's case): one measured word copies p8 into p3.
-    if (code == 0x0E) return p_and and switch (n) {
-        2, 5, 6, 7, 9 => false,
-        else => true,
-    };
     if (code < 0x10) {
         if (n != 0 or (w1 >> 4) & 0xF != 0) {
             if (open_p) |c| c.* += 1;
@@ -724,7 +744,7 @@ fn x18C7X(state: *State, h: u32, w1: u32, w2: u32, w3: u32, yd_new: *?u32) RunEr
     const y: u32 = if (fresh) (state.getY(state.e[(w3 >> 25) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF;
     return switch (lane) {
         1, 2, 6 => (h >> 5) & 0xFFFF,
-        3 => (y & 0xFF) << 8,
+        3 => (y << 8) & M24,
         4 => if (fresh) shl7(y) else return RunError.UnknownForm,
         5 => if (fresh) y else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
@@ -786,7 +806,7 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const y3: u32 = if (fresh3) (state.getY(x_e_val) orelse 0) & 0xFFFF else state.yd & 0xFFFF;
     const xs_val: u32 = if (dest_s == 0) 0 else switch ((w1 >> 12) & 7) {
         1 => x_e_val,
-        3 => (y3 & 0xFF) << 8,
+        3 => (y3 << 8) & M24,
         6 => (h >> 5) & 0xFFFF,
         else => return RunError.UnknownForm,
     };
@@ -1192,4 +1212,17 @@ test "class 010's multiply is signed, as class 001's (1912)" {
     state.s[2] = 0x75F400;
     try executeBundle(testing.allocator, &state, &.{ 0x00000018, 0x22040003, 0x40212000, 0x44030181 });
     try testing.expectEqual(@as(u32, 0xFFF82C), state.s[2]);
+}
+
+test "class 011's code 0x0E with n = 0 sets p to the AGU's compare (1915, kit 674)" {
+    for ([_][3]u32{ .{ 7, 14, 0 }, .{ 14, 14, 1 }, .{ 0x3007, 0x2A0, 1 }, .{ 7, 0x2A0, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[2] = 0x1F;
+        state.r[7] = c[0];
+        state.setA(10, c[1]);
+        try executeBundle(testing.allocator, &state, &.{ 0x1C000018, 0x00010001, 0x00004008, 0x61D53E85 });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[1]);
+        try testing.expectEqual([2]u32{ 0x1F, 0x1F }, [2]u32{ state.r[13], state.readA(2) });
+    }
 }

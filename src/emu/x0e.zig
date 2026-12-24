@@ -70,7 +70,7 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
         // 1255: mux 1's immediate is sign-extended (0xFFFF -> 0xFFFFFF, 0x8435 -> 0xFF8435);
         // 2 and 6 are taken the same way, unmeasured past bit 15.
         1, 2, 6 => sx16To24(imm),
-        3 => (d & 0xFF) << 8,
+        3 => (d << 8) & M24,
         4 => shl7(d),
         5 => d,
         else => alu_val,

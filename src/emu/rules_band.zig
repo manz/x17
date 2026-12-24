@@ -168,7 +168,7 @@ pub fn shiftWords(state: *State, bundle: []const u32) RunError!bool {
         state.e[5] = (state.e[8] -% 1) & 0xFFFF;
         state.e[8] = 9;
         state.setA(8, (state.readA(8) +% 1) & 0xFFFF);
-        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, state.e[3]) + sx16(state.r[6]))))) & M24;
+        state.s[6] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx16(state.e[3])) + sx16(state.r[6]))))) & M24;
         state.p[4] = 1;
         return true;
     }
@@ -654,6 +654,10 @@ test "10c00137 9006a800 ..: e5 <- e8 - 1, e8 <- 9, s6 <- e3 + R6 (1455, mk256, m
     try testing.expectEqual(@as(u32, 0x281), state.readA(8));
     try testing.expectEqual(@as(u32, 0x1076), state.s[6]);
     try testing.expectEqual(@as(u8, 1), state.p[4]);
+    state.e[3] = 0xFFF0; // both 16-bit signed (kit 675)
+    state.r[6] = 0xFFE0;
+    try executeBundle(testing.allocator, &state, &.{ 0x10C00137, 0x9006A800, 0x8C080839 });
+    try testing.expectEqual(@as(u32, 0xFFFFD0), state.s[6]);
 }
 
 test "00000122 00000108 ..: e1 + 1, R6 <- s6 + 3, s7 <- X[A12] (1454, mk251 - mk255)" {
