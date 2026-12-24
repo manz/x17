@@ -153,26 +153,17 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
         // 1791 (kit 611): the window sequence lands in s1.
         state.s[1] = streamBits(state, 2) orelse return;
     }
-    // 1480 (mk312 - mk314, getb8 stubs on packet 0): three words read one stream bit each beside their p
+    // 1480 (mk312 - mk314, getb8 stubs on packet 0): two words read one stream bit each beside their p
     // writes.  c0a294b4 42000043 writes p4 <- !bit and s5 <- bit (stream 00: p4 1, s5 0; ff: p4 0, s5 1);
-    // 01764c02 00000118 00002000 01800000 00001028 e0020000 writes p1 <- !bit (00: 1, ff: 0); 4400040d reads
-    // one bit too (A15 0x24 after it), read as p1 <- !bit by 01764c02 00000118 ..'s (OPEN: its polarity is
-    // unmeasured).  No other p moved.
+    // 01764c02 00000118 00002000 01800000 00001028 e0020000 writes p1 <- !bit (00: 1, ff: 0).  No other p moved.
     if (wordsEq(bundle, &.{ 0xC0A294B4, 0x42000043 })) {
         const bit = streamBits(state, 1) orelse return;
         state.p[4] = @intFromBool(bit == 0);
         state.s[5] = bit;
     }
-    if (wordsEq(bundle, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 }) or
-        wordsEq(bundle, &.{0x4400040D}))
-    {
+    if (wordsEq(bundle, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 })) {
         const bit = streamBits(state, 1) orelse return;
         state.p[1] = @intFromBool(bit == 0);
-    }
-    // 1716 (kit 577): the same word with another p, 4800040d's p2 and 5400040d's p5 <- !bit.
-    if (wordsEq(bundle, &.{0x4800040D}) or wordsEq(bundle, &.{0x5400040D})) {
-        const bit = streamBits(state, 1) orelse return;
-        state.p[(bundle[0] >> 26) & 0xF] = @intFromBool(bit == 0);
     }
     // 1468 (mk280, mk281): 0007f800 36400000 .. writes R3 <- e1 (e1 0x77, e2 0x66: 0x77; the old R3 does not
     // enter) on top of A1 <- 0xFF.  1827: with p9 set its frame never came back;

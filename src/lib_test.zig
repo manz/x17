@@ -6387,8 +6387,7 @@ test "ptst op 0x1E tests a & b at c 14 (s10) and 15 (s12) (fact 632, 633)" {
         .{ .head = 0x45d533cd, .a_i = 6, .b_i = 10, .b = 2, .want = 0 },
         .{ .head = 0x45e55bcd, .a_i = 11, .b_i = 12, .b = 4, .want = 1 }, // own-ptst-and12
         .{ .head = 0x45e55bcd, .a_i = 11, .b_i = 12, .b = 2, .want = 0 },
-        .{ .head = 0x45b533cd, .a_i = 6, .b_i = 10, .b = 4, .want = null }, // c 13
-        .{ .head = 0x45d5b3cd, .a_i = 6, .b_i = 10, .b = 4, .want = null }, // h[18:15] = 11
+        .{ .head = 0x44d533cd, .a_i = 6, .b_i = 10, .b = 4, .want = null }, // h[25:23] = 1
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -11303,8 +11302,6 @@ test "ptst h[18:15] = 12 sets p when s12 is even (824)" {
     const vals = [_]u32{ 0xFFFFFD, 0, 5, 0x008000, 1, 2, 4, 8, 6, 0x10, 0xFFFFFE, 0x100 };
     const want = [_]u8{ 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1 };
     for (vals, want) |v, w| try testing.expectEqual(w, try ptstP13(0x7560016D | 12 << 15, 0, v));
-    // Row 101 with 12 is unmeasured.
-    try testing.expectError(error.UnknownForm, ptstP13(0x76E0116D | 12 << 15, 5, 0));
 }
 
 test "x03.agu's A<w3[14:10]>: T[fn](x, r) + i over 16 bits (1225)" {
@@ -12153,11 +12150,12 @@ test "an x16 jump with S1[27:24] = 0 takes its p from S1[6:3]: 9c000016 00180033
     }
 }
 
-test "ptst 5d5e016d clears p7 whatever s8 holds (1295)" {
+test "ptst 5d5e016d tests that s11 is even (1295, 1939)" {
     for ([_]u32{ 0, 1, 2 }) |s8| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
         st.s[8] = s8;
+        st.s[11] = 0xB23;
         st.p[7] = 1;
         try emu.executeBundle(testing.allocator, &st, &.{0x5D5E016D});
         try testing.expectEqual(@as(u8, 0), st.p[7]);

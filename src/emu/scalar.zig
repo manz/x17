@@ -19,6 +19,7 @@ const executeBundle = bundle_zig.executeBundle;
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16To24 = num_zig.sx16To24;
+const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
 
 const run_zig = @import("run.zig");
@@ -193,133 +194,62 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     state.s[dest] = result;
 }
 
+/// 1939 (kits 433 to 688; replaces 219, 376 to 387, 823, 824, 970, 981 and nine word rules): p<h[29:26]> <- relation
+/// h[18:15] of an ALU word's result against 0, a = s<h[14:11]>, b = s<h[22:19]>.
 pub fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
-    // 1295: 5d5e016d (row 010, h[18:15] = 12) left p7 = 0 in every kit: s8 = 0 / 1 / 2, s4 and s12
-    // odd or even (mk51, mk52); 824's "x even" does not hold for it.  Only that word.
-    if (head == 0x5D5E016D) {
-        state.p[7] = 0;
-        return;
-    }
-    // 1586 (kits 433, 441, 442), 1739 (kit 575, ck147): rel 10 is p <- (s<h[22:19]> != 0).  5d1d016d reads s3
-    // (zeroing it alone cleared p7), 450d016d s1 (0 for an unsigned codebook); 981's 7975016d reads s14 by
-    // the same field and was always set. 1779 (ck161): 490d016d reads s1 by it, the overflow flag that sends
-    // the filter's set-up round again: clear on the route, so silicon goes on at 00000018 e0540003 ...
-    if (head == 0x5D1D016D or head == 0x450D016D or head == 0x490D016D) {
-        state.p[(head >> 26) & 0xF] = @intFromBool(state.s[(head >> 19) & 0xF] & M24 != 0);
-        return;
-    }
-    // 1412 (mk194), 1420 (mk209 - mk211): 549a096d is p5 <- (s1 != s3), not a compare with s0: s3 0x64
-    // against s1 0x64 left p5 0, 0x63 / 0x65 / 0x100 / -0x64 set it, and s1 -0x64 against 0x64 set it (kit
-    // 194's p5 1 had s3 at its seed).  p5 clear or set before. 1799 (1064, ck167): 449a416d is p1 <- (s8 !=
-    // s3) by the same fields: 1064's frames had them apart, and the transform's every second pass has them
-    // equal.  Only those words.
-    if (head == 0x549A096D or head == 0x449A416D) {
-        state.p[(head >> 26) & 0xF] = @intFromBool((state.s[(head >> 11) & 0xF] ^ state.s[(head >> 19) & 0xF]) & M24 != 0);
-        return;
-    }
-    // 1783 (kits 609, 610): 60b5396d is p8 <- (s7 != s6) over all 24 bits, row 001's operands as 1412's
-    // 549a096d: the fill element's "count == 15".  Only that word.
-    if (head == 0x60B5396D) {
-        state.p[8] = @intFromBool((state.s[7] ^ state.s[6]) & M24 != 0);
-        return;
-    }
-    // 1717 (kit 577): 4891216d is p2 <- (s4 > s2) and 54a1516d p5 <- (s10 > s4), signed 24: rel 2 with 1709's
-    // index for the second operand, read as b < a.  Only those words.
-    if (head == 0x4891216D or head == 0x54A1516D) {
-        const b_i: u32 = ((head >> 21) & 3) * 4 + ((head >> 19) & 3);
-        state.p[(head >> 26) & 0xF] = @intFromBool(sx24(state.s[(head >> 11) & 0xF]) > sx24(state.s[b_i]));
-        return;
-    }
-    // 1709 (kits 568, 570): 44a2896d is p1 <- (s1 == s4), 5492896d p5 <- (s1 == s2): rel 5 against s<4 * c +
-    // h[20:19]>, the index 1412's s3 fits.  Only those words.
-    if (head == 0x44A2896D or head == 0x5492896D) {
-        const b_i: u32 = ((head >> 21) & 3) * 4 + ((head >> 19) & 3);
-        state.p[(head >> 26) & 0xF] = @intFromBool((state.s[1] ^ state.s[b_i]) & M24 == 0);
-        return;
-    }
+    const a = ptstOperand(head, state.s[(head >> 11) & 0xF]);
+    const b = ptstOperand(head, state.s[(head >> 19) & 0xF]);
+    const v = if ((head >> 5) & 0x3F == 0x20) try ptstStream(state, head) orelse return else try ptstValue(head, a, b);
     const p_dest: u32 = (head >> 26) & 0xF;
-    const cond: u32 = (head >> 21) & 0x1F;
-    const a_s: u32 = (head >> 11) & 0xF;
-    const a_val: u32 = state.s[a_s] & M24;
-    const op: u32 = (head >> 5) & 0x3F;
-    if (op == 0x1E) {
-        // 632, 633: p <- (a & b) != 0, measured only with h[18:15] = 10 and c 14 (b = s10) or
-        // 15 (b = s12); the b index rule is OPEN.
-        const b_s: u32 = switch (cond) {
-            14 => 10,
-            15 => 12,
-            else => return RunError.UnknownForm,
-        };
-        if ((head >> 15) & 0xF != 10) return RunError.UnknownForm;
-        if (p_dest != 0) state.p[p_dest] = @intFromBool(a_val & state.s[b_s] & M24 != 0);
-        return;
-    }
-    // 24-bit signed: sign bit is bit 23.
-    const signed: i32 = if (a_val & 0x800000 != 0)
-        @as(i32, @bitCast(a_val | 0xFF000000))
-    else
-        @as(i32, @bitCast(a_val));
-    // fact 376/377: row c[4:2], b = s<4 * c[1:0]> (s0, s4, s8, s12).  Silicon probe 2026-11-06: c1 is a <=
-    // -s4 (7 of 7 rows), not a < 0.  own-ptst-eq is c7 = row 001 (a >= b, b = s12); row 111 is b == 0 per the
-    // 377 sweep fit. 1745 (ck150): b is s<h[22:19]>, c[1:0] being its high half: 491b816d tests s3.
-    const b_s: u32 = (head >> 19) & 0xF;
-    const b_raw: u32 = state.s[b_s] & M24;
-    const b: i32 = if (b_raw & 0x800000 != 0) @as(i32, @bitCast(b_raw | 0xFF000000)) else @as(i32, @bitCast(b_raw));
-    // h[18:15] picks the relation between the row's two operands, 0 keeping the row's own
-    // (823): row 010 compares (b, 0), row 101 (a, b).  Measured on those two rows only.
-    const rel: u32 = (head >> 15) & 0xF;
-    if (rel != 0) {
-        // 12 tests b's bit 0 (824), measured on row 010 only.
-        if (rel == 12 and cond >> 2 != 2) return RunError.UnknownForm;
-        // 970: row 001 under rel 7 read true for (a, b) = (0x100, 0x200), (0x200, 0x200),
-        // (0x300, 0x200), (-0x100, 0x100): every b positive, so (b, 0) as row 010 fits; a
-        // negative b there is unmeasured.
-        if (cond >> 2 == 1 and rel == 7) {
-            if (b < 0) return RunError.UnknownForm;
-            if (p_dest != 0) state.p[p_dest] = 1;
-            return;
-        }
-        // 981: row 010 under rel 10 set p for b = 0x0C23, -5 and 0, whatever p held (7975016d,
-        // a = s0, b = s12): not ptstRel's b != 0.
-        if (cond >> 2 == 2 and rel == 10) {
-            if (p_dest != 0) state.p[p_dest] = 1;
-            return;
-        }
-        const xy: [2]i32 = switch (cond >> 2) {
-            2 => .{ b, 0 },
-            5 => .{ signed, b },
-            else => return RunError.UnknownForm,
-        };
-        const r = ptstRel(rel, xy[0], xy[1]);
-        if (p_dest != 0) state.p[p_dest] = @intFromBool(r);
-        return;
-    }
-    const t: bool = switch (@as(u3, @intCast(cond >> 2))) {
-        0 => signed <= -b,
-        1 => signed >= b,
-        2 => b <= 0,
-        3 => b < 0,
-        4 => b <= 1,
-        5 => signed <= b,
-        6 => b >= 0,
-        7 => b == 0,
-    };
-    const v: u8 = @intFromBool(t);
-    if (p_dest != 0) state.p[p_dest] = v;
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(ptstRel((head >> 15) & 0xF, v));
 }
 
-fn ptstRel(rel: u32, x: i32, y: i32) bool {
+/// With h[31] the operands are 16 bits, signed (1074, 1107: c923016d, the only word measured).
+fn ptstOperand(head: u32, v: u32) i32 {
+    return if (head >> 31 == 1) @intCast(sx16(v)) else sx24(v);
+}
+
+/// Code 0x20 reads the stream (1480, 1716: h[22:19] = 0, one bit; the count as 1938's, INFERRED); null when it waits.
+fn ptstStream(state: *State, head: u32) RunError!?i32 {
+    if ((head >> 23) & 7 != 0) return RunError.UnknownForm;
+    return @intCast(streamBits(state, ((head >> 19) & 0xF) + 1) orelse return null);
+}
+
+/// The value ptst tests: code h[10:5] under m = h[25:23], here with no shift count.  0x0B is the 0x05 ALU's add, not
+/// wrapped; 0x0D compared unsigned in the one word measured (4cd8d1ad; that it is not a 16-bit compare is INFERRED);
+/// 0x1D and 0x1E are the and at m 3 (0x1D INFERRED from two words that it fits).
+fn ptstValue(head: u32, a: i32, b: i32) RunError!i32 {
+    const m = (head >> 23) & 7;
+    return switch ((head >> 5) & 0x3F) {
+        0x0B => switch (m) {
+            0 => a + b,
+            1 => b - a,
+            2 => b,
+            3 => b + 1,
+            4 => b - 1,
+            5 => a - b,
+            6 => -b,
+            else => @intCast(@abs(b)),
+        },
+        0x0D => if (m == 1) (b & M24) - (a & M24) else RunError.UnknownForm,
+        0x1D, 0x1E => if (m == 3) a & b else RunError.UnknownForm,
+        else => RunError.UnknownForm,
+    };
+}
+
+/// v against 0: 0 to 11 cycle <=, >=, <, >, !=, == (823); 12 is even (824); 13 and 14 are >= and 15 is always (823).
+fn ptstRel(rel: u32, v: i32) bool {
     if (rel == 15) return true;
-    if (rel == 13 or rel == 14) return x >= y;
-    if (rel == 12) return x & 1 == 0;
+    if (rel == 13 or rel == 14) return v >= 0;
+    if (rel == 12) return v & 1 == 0;
     return switch (rel % 6) {
-        0 => x <= y,
-        1 => x >= y,
-        2 => x < y,
-        3 => x > y,
-        4 => x != y,
-        else => x == y,
+        0 => v <= 0,
+        1 => v >= 0,
+        2 => v < 0,
+        3 => v > 0,
+        4 => v != 0,
+        else => v == 0,
     };
 }
 
@@ -798,13 +728,27 @@ test "lda sets A1..A30, A16 included (fact 1202)" {
     }
 }
 
-test "ptst row 001 rel 7 reads true for a positive b (fact 970)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.s[5] = 0x300;
-    state.s[12] = 0x200;
-    try executeBundle(testing.allocator, &state, &.{0x68f3a96d});
-    try testing.expectEqual(@as(u8, 1), state.p[10]);
+test "ptst tests an ALU word of two s against 0 (1939)" {
+    for ([_]struct { w: u32, a: struct { u4, u32 }, b: struct { u4, u32 }, p: u4, want: u8 }{
+        // b - a >= 0 (970), != 0 (1412), > 0 and == 0.
+        .{ .w = 0x68F3A96D, .a = .{ 5, 0x300 }, .b = .{ 14, 0xE23 }, .p = 10, .want = 1 },
+        .{ .w = 0x68F3A96D, .a = .{ 5, 0x300 }, .b = .{ 14, 4 }, .p = 10, .want = 0 },
+        .{ .w = 0x7092196D, .a = .{ 3, 0x2B7D19 }, .b = .{ 2, 0xC1E54B }, .p = 12, .want = 1 },
+        .{ .w = 0x68B9B16D, .a = .{ 6, 0x9D4683 }, .b = .{ 7, 0x0C5B6F }, .p = 10, .want = 1 },
+        .{ .w = 0x5CCA916D, .a = .{ 2, 0xC1E54B }, .b = .{ 9, 0x46E9D3 }, .p = 7, .want = 0 },
+        // The unsigned compare, and the and.
+        .{ .w = 0x4CD8D1AD, .a = .{ 10, 0xA23 }, .b = .{ 11, 0xB23 }, .p = 3, .want = 1 },
+        .{ .w = 0x4CD8D1AD, .a = .{ 10, 0xB2370F }, .b = .{ 11, 0x18C4E7 }, .p = 3, .want = 0 },
+        .{ .w = 0x4DE5DBAD, .a = .{ 11, 0xB23 }, .b = .{ 12, 0xC23 }, .p = 3, .want = 0 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[c.p] = 1 - c.want;
+        state.s[c.a[0]] = c.a[1];
+        state.s[c.b[0]] = c.b[1];
+        try executeBundle(testing.allocator, &state, &.{c.w});
+        try testing.expectEqual(c.want, state.p[c.p]);
+    }
 }
 
 test "jmp mode 12 falls through on p set (fact 974)" {
@@ -815,14 +759,14 @@ test "jmp mode 12 falls through on p set (fact 974)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "ptst row 010 rel 10 sets p (fact 981)" {
+test "ptst 7975016d tests s14 != 0 (981, 1939)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    for ([_]u32{ 0xC23, 0xFFFFFB, 0 }) |v| {
-        state.s[12] = v;
+    for ([_]u32{ 0xE23, 4, 0 }) |v| {
+        state.s[14] = v;
         state.p[14] = 0;
         try executeBundle(testing.allocator, &state, &.{0x7975016d});
-        try testing.expectEqual(@as(u8, 1), state.p[14]);
+        try testing.expectEqual(@as(u8, @intFromBool(v != 0)), state.p[14]);
     }
 }
 

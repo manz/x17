@@ -104,7 +104,7 @@ name = "ptst"
 mask = "0xC000001F"
 value = "0x4000000D"
 evidence = "MEASURED"
-ref = "fact 219/376/377/387: p<[29:26]> (class 010 and 011, so p0..p15) <- row c[25:23](a = s<[14:11]>, b = s<4 * c[22:21]>), op [10:5] = 0x0B: 000 a <= -b, 001 a >= b, 010 b <= 0, 011 b < 0, 100 b <= 1, 101 a <= b, 110 b >= 0, 111 b == 0 (signed 24-bit). Supersedes 95 pass 121 (one operand: only right with s4 = s8 = s12 = 0).  own-ptst-c1-*, own-ptst-eq, own-ptst-b0; b-only rows (389): own-ptst-c10/11/13/14/15/29/30/31-*"
+ref = "fact 1939: p<[29:26]> <- relation [18:15] of a value against 0; a = s<[14:11]>, b = s<[22:19]>.  Op [10:5] = 0x0B, by m = [25:23]: 0 a + b, 1 b - a, 2 b, 3 b + 1, 4 b - 1, 5 a - b, 6 -b, 7 |b|; 0x0D m 1: b - a, unsigned (one word); 0x1D and 0x1E m 3: a & b; 0x20 m 0: the next [22:19] + 1 stream bits.  Relation: 0-11 cycle <=, >=, <, >, !=, ==; 12 even; 13, 14 >=; 15 always.  [31]: 16-bit operands."
 
 [[form]]
 name = "plog"
@@ -503,7 +503,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x16 class-100 jump (1583, kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside it (00000036 01780838 80001000: R1 <- 1, q + 8 on p7); taken, unmeasured.
 # 61966890 46160000 / 00000003 00000000 .. / 00021fd6 07000006 .. (1913, correcting 1584 and 1648): the first is ystm's plain read, R3 and A12 <- Y:[e4] (kit 439's frame never wrote that cell, and it held s5's seed; INFERRED until a kit plants it); the second loads A10 <- Y:[e1] and sets p7 <- (A12 >= 2), fn 26 against its immediate (kits 508, 509 had A12 at 0 and 0x2C0 only); the third A12 <- #h[20:5].
 # 609e4004 0044053a .. (1585, kits 437, 440): jumps when p7 = 0 to 940's field q + {w2[0], w1[31:18]} = q + 0x11 (landing unmeasured).
-# ptst 5d1d016d (1586, kits 441, 442; 5d1d016d): p7 <- (s3 != 0), not 981's always-set; the field naming s3 is OPEN.
 # 000101c2 00000000 .. (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).
 # 00029dd7 37208000 .. (1588, ck50, kit 443): x17 00029dd7 37208000 a0355202, a stop-row word, calls base + S2[21:9] = 40229286 (lda A1, #0x1494 = silicon's A1); e1 <- #h[20:5].
 # 00000003 00000080 .. / 00000003 00000100 .. / 017469c0 00000008 .. / 017519c0 00000088 .. (1589, kit 444): s15 <- R3 and p3 <- 1; p2 <- 1; s15 <- A17 (1937, kit 686) and e1 <- e1 - 0x18 (ck52; or 0x2E8D, OPEN); s15 <- R5.
@@ -706,7 +705,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x16mul head immediate (639): s<h[24:21]> <- #h[20:5] for S1[14:13] 00/01/11; 10 refused.  own-x16i
 # x16agu 120 form s mux 3 (638): Y:[e<S2[24:21]>]<< 8 at 24 bits (kit 670; 638 read 16 bits back), no gate seen; agumul (S1[30:28] = 000) runs it beside the multiply, both reading the old s; one s for both refused.  own-x16y
 # ldi2 (634): h[31:30] = 00; s<h[24:21]> <- sx16 #, A<h[29:25]> <- # (A0 skipped, INFERRED); second S[20:19] = 11 with S[18:0] = 0 stores Y:[e<S[28:25]>] <- old s<S[24:21]>; class-001 IMM10_SECONDS (74: 20040000, 20400000, 20440000, 22463000) admitted as no-store, with A<h[29:25]> != 0 refused there; other seconds refused.  own-ldi2y
-# ptst op 0x1E (632, 633): p<h[29:26]> <- (s<h[14:11]> & b) != 0, only with h[18:15] = 10 and c 14 (b = s10) or 15 (b = s12); the b index rule is OPEN, the rest refused.  own-ptst-and, own-ptst-and12
 # x17agu2 (630, 631): AGU x = e<S2[24:21]>; S2[5:2] = k != 0 writes e<k> <- e<{S2[1:0], S1[31:30]}> - 1, read before the writes (S1[31:30] is inert only when k = 0); k = the AGU dest e refused.  own-x17a2x, own-x17a2e
 # x17sty stop form (648, 667): S1[28:27] = 00, S1[5] = 0; k = S1[2:0]: k = 1 stops iff p1, k = 3 runs away (refused), other k stop.
 #   The Y store lands once, then the engine never reaches the next bundle; bit 2 never rises (host sees a wedge, as 457).
