@@ -468,20 +468,9 @@ fn overlapWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 040091c3 00000000 .. makes it e3's 0x1FF, the rounds silicon ran (ck173's 1b24).
         return .{ .e = 1, .ev = (bundle[0] >> 11) & 0x3FF };
     }
-    if (wordsEq(bundle, &.{ 0x100C4252, 0xA2721D12 }) or wordsEq(bundle, &.{ 0x840C2252, 0xA2709D10 }) or
-        wordsEq(bundle, &.{ 0x04AC2252, 0xA2711D11 }))
-    {
-        // 1810 (kit 615): the overlap-add's loops count in e3: 100c4252 a2721d12, 840c2252 a2709d10, 04ac2252 a2711d11 and 1B91 do e3 -= 1,
-        // p1 <- the new e3 != 0 (0x1A00 ran 0x1A00 rounds).
-        const n = (state.e[3] -% 1) & 0xFFFF;
-        return .{ .e = 3, .ev = n, .p = 1, .pv = @intFromBool(n != 0) };
-    }
     if (wordsEq(bundle, &.{ 0x040091D5, 0xA0098800 }) or wordsEq(bundle, &.{ 0x048091D5, 0xA0098800 })) {
         // 1810 (kit 615): 040091d5 a0098800, 040091d5 a0098800 and 1B8F set the count, e3 <- e1 - 1.
         return .{ .e = 3, .ev = (state.e[1] -% 1) & 0xFFFF };
-    }
-    if (wordsEq(bundle, &.{ 0x0CA2A013, 0x20000401 })) {
-        return .{ .a = 2, .av = state.readA(3) }; // 1808: 0ca2a013 20000401's A2 <- A3
     }
     if (wordsEq(bundle, &.{ 0x040091C3, 0x00000000, 0x01400000, 0x80800C03, 0x03FE0001, 0x00100100 })) {
         // 1808: 040091c3 00000000 ..'s A3 += w4[31:17]; 1810 (kit 615): e3 <- e1 - 1, the first loop's count.

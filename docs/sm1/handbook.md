@@ -372,8 +372,10 @@ counter that feeds the counted back-jump (chapter 9).
 **x16's e to R step (§1553).** S1[27:24] picks the step from e into R: 0 copies, 3 is -1, 8
 is +1; S1[28] = 1 writes the result back into the e as well. Three words measured.
 
-**x12's A set (§1554, §1560).** A<2*S[2:0] + h[31]> <- A<h[29:26]> + R<h[16:13]>; with
-h[29:26] = 0 it is the plain set from R.
+**x12's and x13's A step (§1554, §1560, §1850).** A<{S[3:0], h[31]}> <- fn h[25:21] of A<h[30:26]> and
+R<h[16:13]> (R<S[16:13]> in x13): 0 is x + 1, 1 is x - 1, 2 is x + y, 4 is -x, 5 is x, 22 is y. A
+class-101 x12 also counts: with S[20] = 1, e<S[24:21]> <- e<S[14:11]> - 1 and p<S[28:25]> <- (that > 0,
+signed); with S[20] = 0 the head's own e value takes the count's place.
 
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,

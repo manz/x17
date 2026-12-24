@@ -164,15 +164,6 @@ pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         state.p[5] = 1;
         return;
     }
-    // 1077: 9ca00012 a0000003 changes no register in any frame; the x12 AGU rule wrote
-    // A6 <- 0 for it.  Only that word.
-    if (wordsEq(bundle, &.{ 0x9CA00012, 0xA0000003 })) return;
-    // 1081: 9c406012 a0000003 A7 <- A7 + R3 (16 bits), not the x12 AGU rule's A6 <- 0.
-    // Only that word.
-    if (wordsEq(bundle, &.{ 0x9C406012, 0xA0000003 })) {
-        state.setA(7, (state.a[7] +% state.r[3]) & 0xFFFF);
-        return;
-    }
     // 1368: 2bc00012 72080000 (a class-011 second, whose x12 AGU slots all name index 0) runs as
     // tst: it cleared p<S[28:25]> = p9 under cond 30 with A<head[29:26]> = A10 = 0 in a longer
     // program.  618's 2bc000b2 72080001 (same shape) is an AGU: only that word.

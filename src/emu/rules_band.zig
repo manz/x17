@@ -169,14 +169,6 @@ pub fn bandLimits(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.setA(6, (state.readA(6) +% 1) & 0xFFFF);
         return true;
     }
-    // 1433 (mk220, mk222, mk223): 84a00013 23ac6102 writes R1 <- e13 + R3 (e13 0x11F, R3 0x30: 0x14F; e5, the
-    // old R1 and p do not enter).  R3 is the band index there (00000019 00040000 ..). Only that word.  1520
-    // (mk373): it also writes A5 <- A1 (gen.py 0x210, shifted 0x108).
-    if (wordsEq(bundle, &.{ 0x84A00013, 0x23AC6102 })) {
-        state.r[1] = (state.e[13] +% state.r[3]) & 0xFFFF;
-        state.setA(5, state.readA(1));
-        return true;
-    }
     // 1434 (mk222, mk223): x00 00000d40 001c0140 28010018 80800183 40000231 4f800018 00707062 writes e1 <- e8
     // - 1, e8 <- e1 + 1 (both old), A8 <- A12 and p4 <- (new e1 > 0), and on p4 alone (before its write)
     // jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots. s7 (0x10AA with the seeds, 0 with e zero) is
@@ -475,13 +467,6 @@ pub fn repeatStores(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
         state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         return true;
     }
-    // 1422 (mk215), 1435 (mk224), 1439 (mk227): 840c3592 a0128510 writes A1 <- A1 + 1 and e10 <- e12 + R1, no
-    // jump, as 026003f7 4283ca00 .. (1421) does.  Only that word.
-    if (wordsEq(bundle, &.{ 0x840C3592, 0xA0128510 })) {
-        state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-        state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
-        return true;
-    }
     return false;
 }
 
@@ -502,14 +487,6 @@ pub fn bandStarts(state: *State, bundle: []const u32, late: *Late(true)) RunErro
     // 1418 (mk203): 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 -> 0x63).  Only that word.
     if (wordsEq(bundle, &.{0x4C2E2107})) {
         state.s[3] = (state.e[8] -% state.r[1]) & M24;
-        return true;
-    }
-    // 1417 (mk201, mk202): b0a07fd3 20001200 writes e9 <- #head[20:5] (0x3FE) and A1, no jump (ladder, p all
-    // clear and the program's).  1518 (mk372): A1 <- A12, not the constant 0x2C0 gen.py's A12 gave (shifted
-    // seeds: 0x160; packet 0's route: 0x480).
-    if (wordsEq(bundle, &.{ 0xB0A07FD3, 0x20001200 })) {
-        state.e[9] = (bundle[0] >> 5) & 0xFFFF;
-        state.setA(1, state.readA(12));
         return true;
     }
     // 1407 (mk186): 4c054e17 c037281e 81699200 writes A6 <- R3, e2 <- #head[20:5] (0x2A70), e9 <- e9 - 1 and

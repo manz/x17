@@ -166,9 +166,6 @@ fn products(l: *const Late(true), state: *State) void {
     }
     if (l.get(.s1_1606)) |v| state.s[1] = v;
     if (l.get(.s4_1606)) |v| state.s[4] = v;
-    if (l.get(.a3_1605)) |v| state.setA(3, v);
-    if (l.get(.e2_1596)) |v| state.e[2] = v;
-    if (l.get(.a7_1595)) |v| state.setA(7, v);
 }
 
 /// 1552 to 1587 and 1756: the band loops' loads and flags.
@@ -213,10 +210,6 @@ fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
             // 9c000016 00000800 .. and reaches 4405db46).
             if (ld.p7 == 0) state.pending_jmp_offset = @intCast(((bundle[2] & 1) << 14) | ((bundle[1] >> 18) & 0x3FFF));
         } else state.p[7] = 1;
-    }
-    if (l.has(.c9)) {
-        state.e[4] = (state.e[4] -% 1) & 0xFFFF;
-        state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[4])))) > 0);
     }
     if (l.has(.eaf)) {
         state.setA(12, (bundle[0] >> 5) & 0xFFFF);
@@ -351,10 +344,6 @@ fn groupLoop(l: *const Late(true), state: *State) void {
     }
     if (l.get(.a2_1704)) |v| state.setA(2, v);
     if (l.get(.p1_1699)) |v| state.p[1] = v;
-    if (l.get(.e2_1694)) |v| {
-        state.e[2] = v;
-        state.p[4] = @intFromBool(sx16(v) > 0);
-    }
     if (l.get(.a10_1693)) |v| state.setA(10, v);
     if (l.get(.e9_1691)) |v| {
         state.e[2] = v;
@@ -380,7 +369,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, s11_1672, p2_1677, w000001d6, w1c0278f4, e9_1691, a10_1693, e2_1694, p1_1699, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, x04_1394, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, x18_rep, x18_rep_b, s1_r1p3, not_p, x18_p4, x18_cnt, eaf, c9, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, a7_1595, e2_1596, a3_1605, s4_1606, s1_1606, w00000003_1609, w30f09064_1612, w98f00004_1612, w0000000200000110_1612, w10003004_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, is_x00_7, is_x03_s2, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, s11_1672, p2_1677, w000001d6, w1c0278f4, e9_1691, a10_1693, p1_1699, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, x04_1394, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, x18_rep, x18_rep_b, s1_r1p3, not_p, x18_p4, x18_cnt, eaf, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, s4_1606, s1_1606, w00000003_1609, w30f09064_1612, w98f00004_1612, w0000000200000110_1612, w10003004_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, is_x00_7, is_x03_s2, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -388,16 +377,12 @@ const LateValues = struct {
     a11_1671: u32,
     a1662: u32,
     a2_1704: u32,
-    a3_1605: u32,
-    a7_1595: u32,
     a8_1397: u32,
     bit_1720: struct { to: u32, bit: u32 },
     cb: struct { e4: u32, a12: u32, x: u32 },
     cnt1374: u32,
     dc: struct { max: u32, x: u32 },
     e1_1667: u32,
-    e2_1596: u32,
-    e2_1694: u32,
     e4_1666: u32,
     e5_1669: u32,
     e6w: struct { e4: u32, load: ?struct { y: u32, e3: u32, p7: u8 } = null },
