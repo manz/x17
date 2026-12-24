@@ -729,7 +729,6 @@ pub const Pre1722 = struct {
             },
             13 => state.setA(14, 0x14B0),
             5, 12 => state.p[4] = 0,
-            4 => state.p[5] = 1,
             6 => state.p[2] = 0,
             10 => state.e[10] = pre.e[12],
             15 => state.e[12] = (pre.r[7] +% 0x13CE) & 0xFFFF,

@@ -184,12 +184,23 @@ fn x03Mac48(state: *const State, bundle: []const u32) RunError!?i64 {
     return mac48(mode, state.s[x_hi_s], state.s[(bundle[5] >> 9) & 0xF], a, b);
 }
 
+/// The rounded product s<w2[4:1]> * s<w2[8:5]> of mode 4 (185, 191; beside a tap 1842, kit 629).
+fn productRounded(state: *const State, bundle: []const u32) u32 {
+    const w1 = bundle[1];
+    const b15 = (w1 >> 15) & 1 == 1;
+    const b16 = (w1 >> 16) & 1 == 1;
+    const prod: i64 = mpyOperand(state.s[(bundle[2] >> 1) & 0xF], b15 != b16) * mpyOperand(state.s[(bundle[2] >> 5) & 0xF], b15);
+    const p: i64 = if ((w1 >> 17) & 1 == 1) prod >> 24 else roundShr(prod, 23);
+    return @truncate(@as(u64, @bitCast(p)) & M24);
+}
+
 pub fn x03ProductHigh(state: *const State, bundle: []const u32) RunError!?SWrite {
     const w1 = bundle[1];
     const w2 = bundle[2];
     const dest: u32 = (w2 >> 9) & 0xF;
     if (dest == 0) return null;
     const mode: u32 = (w1 >> 11) & 0x7;
+    if ((w1 >> 14) & 1 == 0 and mode == 4) return .{ .dest = dest, .value = productRounded(state, bundle) };
     if ((w1 >> 14) & 1 == 0 or (w1 >> 16) & 3 != 0 or mode < 4) return RunError.UnknownForm;
     if (try x03Mac48(state, bundle)) |acc| return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(acc >> 24)) & M24) };
     const x_hi_s = x03AccXIndex(bundle);
@@ -409,6 +420,7 @@ pub fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_
     const acp_val: u32 = if ((w5 >> 5) & 1 == 1) (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF else switch (fn_op) {
         5 => x_val,
         0 => (x_val +% 1) & M24,
+        21 => (x_val -% i_val) & 0xFFFF, // 1842
         1, 2, 3 => aguXrEval(fn_op, x_val, state.r[(w5 >> 22) & 0xF]),
         else => if (acp_dest != 0) return RunError.UnknownForm else 0,
     };
@@ -426,6 +438,22 @@ pub fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_
     const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
     const jump_counter = (bundle[2] >> 28) & 1 == 1;
     if (ec_dest != 0) state.e[ec_dest] = if (jump_counter) 0 else (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
+}
+
+/// 1843 (kit 629, w5[20] = 1): AGU10[w1[10:7]](x = e<w3[30:27]>, y = R<w5[25:22]>) into e<w1[6:3]> and R<w3[22:19]>,
+/// beside a tap or w4 mode 0; fn 6 (x + y) into e and fn 2 (x + 1) into R are measured.
+pub fn x03EAgu(state: *const State, bundle: []const u32) ?struct { e: u32, r: u32, value: u32 } {
+    const w5 = bundle[5];
+    if ((w5 >> 20) & 1 == 0 or (w5 >> 21) & 1 == 1) return null;
+    const fn_op = (bundle[1] >> 7) & 0xF;
+    const e_dest = (bundle[1] >> 3) & 0xF;
+    const r_dest = (bundle[3] >> 19) & 0xF;
+    const x = state.e[(bundle[3] >> 27) & 0xF];
+    return switch (fn_op) {
+        6 => .{ .e = e_dest, .r = 0, .value = (x +% state.r[(w5 >> 22) & 0xF]) & 0xFFFF },
+        2 => .{ .e = 0, .r = r_dest, .value = (x +% 1) & 0xFFFF },
+        else => null,
+    };
 }
 
 /// x03.agu's A<w3[14:10]> (1225): T[fn](x, r) + i over 16 bits.  fns 0-15 are agu_xr's
@@ -469,6 +497,44 @@ pub fn execX03Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.yd;
     if (fresh) state.yd = v;
     if (dest_s != 0) state.s[dest_s] = v;
+}
+
+test "x03's Y load beside w5[29:28] = 3 is signed in w4 mode 1, unsigned in mode 2 (fact 1844)" {
+    for ([_][3]u32{ .{ 0xFFDA, 0xFFFFDA, 0x00FFDA }, .{ 0x8000, 0xFF8000, 0x008000 }, .{ 0x7FFF, 0x007FFF, 0x007FFF } }) |c| {
+        for ([_]u32{ 0x01004835, 0x01005035 }, c[1..3]) |w4, want| {
+            var state = State{};
+            defer state.deinit(testing.allocator);
+            state.e[10] = 0x1700;
+            try state.putY(testing.allocator, 0x1700, c[0]);
+            try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0x00000170, 0x0140A000, 0x57001405, w4, 0x30300100 });
+            try testing.expectEqual(want, state.s[6]);
+        }
+    }
+}
+
+test "x03's tap carries a rounded product, an A step and an e sum (facts 1842, 1843)" {
+    // Kit 629: s8 <- round(s11 * s8), A2 <- A1 - 2, e6 <- e2 + R1.
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[8] = 0x000823;
+    state.s[11] = 0x000B23;
+    state.e[2] = 0x1020;
+    state.r[1] = 0x3001;
+    state.setA(1, 0x210);
+    state.setA(3, 0x230);
+    try executeBundle(testing.allocator, &state, &.{ 0xC0000003, 0x0000A330, 0x05441116, 0x10000001, 0x00042858, 0x00540102 });
+    try testing.expectEqual(@as(u32, 1), state.s[8]);
+    try testing.expectEqual(@as(u32, 0x20E), state.readA(2));
+    try testing.expectEqual(@as(u32, 0x4021), state.e[6]);
+}
+
+test "x03's A steps run beside w4 mode 0 with w5[8] (fact 1842)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(10, 0x2A0);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000003, 0x00200000, 0x19460000, 0x0000140A, 0x00800000, 0x00004100 });
+    try testing.expectEqual(@as(u32, 0x2A0), state.readA(3));
+    try testing.expectEqual(@as(u32, 0x2E0), state.readA(5));
 }
 
 test "x03.acp's A0 base right after a head immediate refuses (1206)" {

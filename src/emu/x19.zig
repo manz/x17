@@ -727,11 +727,10 @@ fn execX19Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 /// (1557: R2 against A4).  The other codes compare something else (632's rows: some read R<h[28:25]> with w2[13] = 1
 /// too) and constants over 63 are unmeasured: both refuse.  a0000019 00040600 .. rules out w1[17] as the selector:
 /// its p3 is A1 != 1 (1532 and the packets' saved flag, A1 0).
-/// w1[19:18] = 0 is no such write (00000019 08000a40 ..).
 fn x19ImmFlag(state: *State, bundle: []const u32) RunError!?u8 {
     const w1 = bundle[1];
     const w3 = bundle[3];
-    if ((w1 >> 9) & 0xF == 0 or (w1 >> 18) & 3 == 0) return null;
+    if ((w1 >> 9) & 0xF == 0) return null;
     const code = (w3 >> 20) & 0xF;
     const a = sx16(state.readA((w3 >> 15) & 0x1F));
     if ((bundle[2] >> 13) & 1 == 1) {
@@ -1109,6 +1108,17 @@ test "x19imm sets a flag from an R register against an A register (fact 1838)" {
         try executeBundle(testing.allocator, &state, &c.w);
         try testing.expectEqual(w, state.p[c.p]);
     };
+}
+
+test "00000019 08000a40 .. sets p5 unless A9 is 15 (fact 1838)" {
+    for ([_][2]u32{ .{ 15, 0 }, .{ 14, 1 }, .{ 0, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(9, c[0]);
+        state.p[5] = @intCast(1 - c[1]);
+        try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0x08000A40, 0x80002000, 0x21E48007 });
+        try testing.expectEqual(c[1], state.p[5]);
+    }
 }
 
 test "x19imm refuses a flag compare no kit has read (fact 1838)" {
