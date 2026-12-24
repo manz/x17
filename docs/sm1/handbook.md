@@ -160,9 +160,7 @@ write is meant:
 | x17sty, x17ld, x17agu2 | e<2*w1[2:0] + h[31]> <- AGU10[w1[10:7]](x = e<w1[18:15]>) |
 | x02 multiply templates naming A1 | A1 <- A1 + 1 |
 | x02.asrc An, x02.esrc | A1 <- An + 1, or A1 + 1 (§157, §795): read A1 before them |
-| x01 (R slot) | R<{w4[0], w3[31:29]}> <- R5 - 2 in the norm word (§669) |
-| x01 | e<w4[12:9]> <- value unknown (§669): the emulator refuses a nonzero field |
-| x01 with w3 = 000280a0, w4 = 00040002 | A5 <- A5 + 2, past 0x7FFF (§1223; which syllable is not isolated) |
+| x01 | an R, two e and two A registers, from its address units (chapter 8, §1870) |
 | x18 class 111 MAC templates | A14 <- A14 + 1 (§668; field unknown, not modelled) |
 | x16 class-100 jump | e<2*S1[2:0] + h[31]> <- #h[20:5] (§1549) |
 | x03 A copy | A<w2[21:17]> <- A<w3[4:0]> (fn w2[26:22] = 5) or + 1 (fn 0) (§670, §672) |
@@ -263,6 +261,11 @@ exceptions are listed below.
   low product saturates with it, to 0xFFFFFF, not 0 (§1183). Its
   >>23 form is floor(x + 1/2) on both signs; its >>24 form (the MAC high part) is a true floor
   (§657).
+- **0x01's multiply (§1875).** 24-bit operands, and a result saturated to 24 bits. Mode w1[13:11] gives the product P (4),
+  X + P (5), P - X (6) or X - P (7); 0 gives 0. P is the product >> 23, rounded half up with w1[15]; w1[17] = 1 shifts 24
+  instead and never rounds. X is s<w2[13:10]> with w1[14] = 1, else xd << 8 whatever that field holds. 72 rows match;
+  modes 5 to 7 on s<w2[13:10]> past 16 bits are inferred.
+- **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
 - **Low products.** Every low-product slot measured (x02's second destination, x03's, x18's)
   holds 2P mod 2^24 (w1[17] = 0 on x02/x03) or P mod 2^24: signed 24-bit, not masked to 16
   (§655, §657, §663). Mask with x18.and when 16 bits are
@@ -379,9 +382,14 @@ signed); with S[20] = 0 the head's own e value takes the count's place.
 **x02's immediate (§1345, §1851).** With w5[31:30] = 3, #h[26:11] goes to R<w3[22:19]> (w5[27:26] = 0),
 e<w1[6:3]> (w5[17] = 1) and A<w2[21:17]> (w5[18] = 1), each picked on its own.
 
-**x16's S2 class 010 (§568, §1038, §1852).** The sum is fn S2[10:6] of A<S1[29:25]> and R<{S2[1:0], S1[31:30]}>.
-S1[24] = 1 puts it in R<S2[16:13]>; S1[24] = 0 puts it in A<{S1[2:0], h[31]}> and #h[20:5] in R<S2[16:13]> and
-e<S1[23:20]>. p<S2[20:17]> tests the sum with the condition of the same number as the fn.
+**x16's S2 class 010 (§568, §1038, §1852, §1876).** The sum is fn S2[10:6] of A<S1[29:25]> and R<{S2[1:0], S1[31:30]}>.
+
+| dest | value |
+|---|---|
+| A<{S1[2:0], h[31]}> | the sum, unless S1[3] = 1 (wrapped too with S1[24] = 1: inferred) |
+| R<S2[16:13]> | the sum with S1[24] = 1, else #h[20:5] |
+| e<S1[23:20]> | #h[20:5] |
+| p<S2[20:17]> | the sum tested with the condition of the same number as the fn |
 
 **0x00's address units (§1855).** Two run in every word, y = R<w4[27:24]> in both, and every slot reads
 before any writes:
@@ -401,6 +409,19 @@ A shared word D is, by w5[26:25], the last or a fresh Y read (0), the multiply's
 | A<w3[24:20]> | D with w4[21], else three |
 | A<w3[19:15]> | three + A<w3[14:10]> |
 | p<w2[17:14]> | w5[31:30]: 0 sets it (ALU code 0), 1 count > 0, 2 D = 0, 3 0x03's compare |
+
+**0x01's address units (§1870).** *ten* is fn w1[10:7] of e<w4[8:5]>, R<h[30:27]> and i = #h[26:11]. *three* is fn
+w2[31:27] of x = A<w3[9:5]> and i = {w5[0], w4[31:17]}. D is the shared word, as in 0x00.
+
+| dest | value |
+|---|---|
+| e<{w1[2:0], h[31]}> | D with w5[4], else ten |
+| e<w4[12:9]> | e<w4[4:1]> - 1 with w5[11], else ten |
+| R<{w4[0], w3[31:29]}> | w5[22:21]: 0 D, 1 ten, 2 three, 3 ten OR three |
+| A<w3[24:20]> | D with w5[5], else three |
+| A<w3[19:15]> | 0x19's A sum of x and i, with w5[8] |
+| s<w6[19:16]> | X:[A<w2[22:18]>] with w5[6]; Y << 8 with w6[3:1] = 3 |
+| p<w2[17:14]> | w5[31:30]: 0 sets it (as 0x00), 1 count > 0, 2 open, 3 x compared with i |
 
 **0x03's address units (§1860).** The layout 0x04 shifts. y = R<w5[25:22]>, i = #{w5[0], w4[31:17]}. *ten* is fn
 w1[10:7] of e<w3[30:27]> and y, AGU10 with w5[20] = 1 and 0x00's other table with 0, q = e<w3[26:23]>; *three* is fn
@@ -477,6 +498,8 @@ unknown.
 
 ## 9. Program control
 
+### Stopping
+
 - **Halt:** the 3-syllable `[x17, mv, stop]`; stop has [31:29] = 101 and bit 1 set (§31, §47,
   §97). Exactly two bundles after the stop still execute, as after a jump; the third does not
   (§72, §1233). Whatever sits there runs: a zero head over uninitialised 0xB5B5B5B5 syllables
@@ -489,7 +512,9 @@ unknown.
   lands at Y:0xFDFF (§1262). A halt leaves no state of its own: yd reads 0 from reset and holds the last
   Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
-  with w2[18], jmp modes 12/15, and x00 control 0x0F (§307-§314, §477-§483). After one, the halt
+  with w2[18], jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
+  with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). A class-000 0x17 whose count writes a p
+  (S2[20:17] nonzero) does not arm (§1874). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
@@ -507,53 +532,136 @@ unknown.
   completes (fact 98's "next run wedges"). So a program that must restart at its entry each packet
   ends with a plain halt; one that yields continues where it stopped. x17 models the resume, and
   refuses a +0x984 arm after a yield (ArmAfterYield).
-- **Jumps:** relative on a predicate (§83, §94), or a call (mode 4, §310). Two delay slots.
-  A jump in another's slot queues behind it (chapter 5, §1591).
-  `call LABEL` is jmp mode 4: one syllable, landing at the arm's base (the +0x988 entry, 0 under
-  pass 1) + its field, like x00 control 4 (§888, §1257). The assembler writes LABEL minus the
-  pass's entry, also in a configure-armed flow's packet-0 run (§1597: a call-built AAC played
-  bit-exact with its x00.ctl twin over 100 packets). §1042's bare-field landing was in RetailOS's
-  own player flow, which x17 does not model. Both
-  returns (mode 5, x00 control 5) come back past the call's slots in a decode arm too (§1258). Seven syllables for `x00.ctl #(L - entry), #4`.
-- **x18's own branch (§1853, §1854).** Class 000 with w2[18:17] = 00 jumps q + sx11(w2[29:19]) on the old
-  p<w3[10:7]>, beside its load, its A step and its count: e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and
-  p<w1[7:4]> <- (that > 0, signed). Two delay slots, which run on every pass; offset 0 repeats the word.
-  Since the branch reads the old p, a word that counts for itself runs one pass more than its count.
-  With w2[18:17] = 10 the word arms the halt deadline instead, and the branches after it run no slots until
-  one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Such a branch reads its p as the bundle before
-  it found it (§1862, inferred), so a count of n there runs n + 1 passes. Armed code stops 32
-  syllables after the start of the arming word (kits 641, 642).
-- **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
-  opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
-  17 always jumps to q + imm; 19 and 23 jump on p set; 14 jumps on p set and, on p clear, falls
-  through and arms the halt deadline; 8-11 and 13 arm it too (measured on p0 only).
-  The wide-bundle jump's offset is sx15({w2[0], w1[31:18]}) from q (§575); its condition
-  field w4[31:28] is defined only at 0, always taken; the other codes read hidden state that
-  earlier runs change, not p1..p15 (§578).
-- **bcc's target (§1833).** bcc lands at q + 4·S[8:0] + head[31:30], S[8:0] signed: the head's top
-  two bits are the low part of a syllable offset. The size of the delay slots does not matter
-  (§1278's wide-slot rule was head bit 31). The assembler writes 0 there, so its targets are a
-  multiple of 4 away.
-- **x16 jump predicate (§1279, §1294).** The x16 class-000 jump reads p<S1[27:24]>, or
-  p<S1[6:3]> when that field is 0; p0 always. S1[8:5] is not it (§917 retracted).
-- **x16 class-100 jump predicate (§1551).** It reads p<S1[6:3]>, not S1[21:18]: a word with
-  different values in the two fields jumps on the first only. The same bundle writes an e
-  (the side-write table in chapter 5, §1549). Its s slot runs beside the jump: s<h[24:21]> takes
-  e<S1[18:15]>, or that + 1 with S1[10:7] = 2 (§1680, §1819, measured not taken).
-- **x19 jumps (§1823).** 20000019 49e803a9 00000000 e4000001 steps e2 back by R4 and also jumps, on p5
-  alone of p1 to p15, q + 0x127A after two delay slots. The offset's and the predicate's fields
-  are open, so an x19 that looks like plain arithmetic may still branch.
+- **Conditional stop:** an x17sty with S1[28:27] = 00 and S1[5] = 0 is a stop form keyed by
+  S1[2:0]: 1 stops after the store when p1 is set, 3 runs away, others always stop (§648, §667).
+  The k = 1 stop does not wedge: the engine stays running, cycling over the stop and its two
+  shadow bundles, with no completion; a queued packet and a +0x98C arm do not release it, a reset
+  does (§1254). x17's host reports it as `spin_at` and runs nothing until `reset`. What follows
+  the stop decides: with `bcc p4, #0x20`, a nop, `lde e2, #0x108e` and `bcc p12, #0` after it, the
+  stop stores four times (e walking), then the run goes on past those words whatever p12 holds,
+  with s1 = 1 (§1259). x17 models only that exact sequence. The store templates set S1[27] so no plain store is an exit.
+  Under R mux 2 (S2[3:1] = 2) its e side write takes the R slot's AGU result, the value R
+  gets; when that e is the store's own address, a stop stores a second time there (§801).
+- **Halt after halt.** A halt with a second halt 0 or 1 syllables after it never raises
+  completion: the engine goes back to q0 (gap 0) or q1 (gap 1) and runs on until a reset; a gap of
+  2..24 completes (§1196). Only a full halt does it: an x17.alu or a lone 0x17 syllable 0..2
+  after a halt, or an alu just before one, completes. The second halt is usually an older program's, left in P: clear P past
+  the program's end, at least the 20-syllable fetch window. x17 images end each pass with two zero
+  rows (8 syllables), which covers the rule; x17's probe generators zero six rows past their code.
+  x17 models the hang as a stop with no completion.
+- **Wedges:** runaway words (§16, §44), low5 0x1A-0x1F after the stop (§72), a missed halt
+  deadline, and the per-form wedge bits in the reference (for example xld10 S1[18] = 0, §559).
+  `x19.ld` never completes with 0, 1 or 2 bundles between it and an `st.wr` (§804); 7 between
+  is measured clean, 3 to 6 are not, so keep 7 or more. `x17.sty` before it is harmless.
+
+### Jumps
+
+Every jump is relative to its own q, in syllables, and runs the next two bundles before it lands (chapter 5). A
+jump in another's slot queues behind it (§1591). The predicate is read as it was before the bundle. p0 reads 1, so
+index 0 means always, except where noted.
+
+| Form | Target | Predicate | Jumps when |
+|---|---|---|---|
+| jmp | q + sx16(h[20:5]) | p<h[29:26]> | by the mode h[25:21], below |
+| br | q + sx11(h[21:11]) (§1310) | p<h[29:26]> | set |
+| bcc | q + 4 sx9(S[8:0]) + h[31:30] (§1833) | p<S[18:15]> | set |
+| 0x10 class 100 | q + 4 S[12:0], forward only (§948) | p<S[20:17]>, 0 open | set |
+| jr2 | q + 2 sx14(w1[18:5]) (§617) | none | always |
+| 0x00, 0x01 | q + sx15({w2[0], w1[31:18]}) (§575) | 0x00 p<w4[31:28]> (§772), 0x01 p<w1[6:3]> (§946) | control w3[4:0]: 1 always, 2 clear, 3 set |
+| 0x03 | q + sx11(w1[28:18]) (§394) | p<w5[17:14]> | w2[28:27]: 1 always, 2 clear, 3 set |
+| 0x04 | q + sx11(w1[28:18]) (§940) | p<w1[6:3]> | w2[31:27]: 1 always, 2 and 12 clear, 3 and 15 set |
+| 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set |
+| 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869) |
+| 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set |
+| 0x17 S2 class 010 | q + sx11(S2[24:14]) | p<{S2[0], S1[31:29]}> | by S2[13:9], jmp's modes (§1873) |
+| 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
+| 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868) | p<w1[6:3]>, 0 open | set |
+
+An offset field of 0 means no jump in S2 classes 010, 011 and 100. In bcc and 0x18 it is a jump to itself.
+
+**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873).** On 0x17 only 0 to 3 and 12 to 31 are measured to
+follow this table; 4 to 11 do something else there and are open.
+
+| Mode | Jumps | Arms the halt deadline |
+|---|---|---|
+| 0, 16, 24 to 31 | never | no |
+| 1, 17 | always | no |
+| 2, 18, 20, 21 | p clear | no |
+| 3, 19, 22, 23 | p set | no |
+| 12 | p clear | when it jumps |
+| 13 | p clear | when it does not |
+| 14 | p set | when it does not |
+| 15 | p set | when it jumps |
+| 4 | a call, whatever p holds | no |
+| 5, 6, 7 | a return, whatever p holds | no |
+| 8 to 11 | open: 9 always, 10 on p clear and 11 on p set land somewhere else | open |
+
+What the forms do beside their jump:
+
+- **0x16 class 100** writes e<{S1[2:0], h[31]}> <- #h[20:5] (§1549), R<S1[14:11]> <- #h[20:5] (§1583) and s<h[24:21]> <-
+  e<S1[18:15]>, or that + 1 with S1[10:7] = 2 (§1680, §1819). The R and s writes are measured only when it does not jump.
+- **0x19** needs w3 = 111x xxx0 .. 0001 and w2 zero but for [19:16] and [0]. Taken or not, it writes fn w1[10:7] of
+  x = e<w3[28:25]>, y = R<h[30:27]> and i = h[26:11] to e<{w1[2:0], h[31]}> and R<w2[19:16]> (§1868). So a 0x19 that
+  looks like plain arithmetic may also branch.
+- **0x18 class 000** keeps its load, its A step and its count: e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and p<w1[7:4]> <-
+  (that > 0, signed) (§1854). With w2[18:17] = 10 the word arms the halt deadline instead, and the branches after it
+  run no slots until one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Such a
+  branch reads its p as the bundle before it found it (§1862, inferred), so a count of n there runs n + 1 passes.
+  Armed code stops 32 syllables after the start of the arming word (kits 641, 642).
+- **0x10 class 100** runs its ALU slot too (§948), as does jr2's head (§617).
+
+### Calls and returns
+
+- **Call:** jmp mode 4 (`call LABEL`, one syllable), or x00 control 4 (seven). Both land at the arm's base (the +0x988
+  entry, 0 under pass 1) + their field, not relative to q (§888, §1257). The assembler writes LABEL minus the pass's
+  entry, also in a configure-armed flow's packet-0 run (§1597). One landing at the bare field was seen under another
+  host's player flow, which x17 does not model (§1042). A 0x16 with S1[23:21] = 001, S2[31] = 1 and S2[29] = 0 calls base +
+  S2[21:9] (§923, §924, §928).
+- **Return:** jmp mode 5, 6 or 7 (`ret`), or x00 control 5. It comes back past the call's two delay slots, after two of its
+  own (§911, §1248), in a decode arm too (§1258).
+- **One link.** A call made while a link is open replaces it, so the outer return point is lost (§1042): calls do not
+  nest. A return empties the link. x00 control 5 with no link open lands at q 0x2FB (§1103); `ret` with none is
+  unmeasured, and so is a call in another call's delay slots. x17 refuses both.
+- A26..A30 do not survive a call (chapter 3, §1202).
+
+### Loops
+
+There is no hardware loop (§71, §449). A loop is a jump back on a p that a count in the body writes,
+p <- (new count > 0, signed 16 bits), so the body runs until the count reaches 0. The two delay slots run on every pass.
+
+A jump reads the p from before its own bundle. One word that both counts and jumps therefore runs one pass more than
+its count (§1853).
+
+| Counting form | Count | p |
+|---|---|---|
+| 0x00, 0x01, 0x03, 0x04, 0x19 | the second e slot (chapter 8) | the p slot's count row |
+| 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
+| 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
+| 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854) |
+
+- **Back-jump on 0x17.** The class-011 row of the jump table, beside the bundle's other slots, runs on under p1 with no
+  stop (§968, §1283).
+- **x03's jump to itself**, counted by its e counter through p3, is the shortest counted loop (§675, §679, §680; chapter
+  10). §263's "repeat" was this jump.
 - **A bcc to itself (§1818, §1833).** With the whole offset 0, as in 00018410 00020000, a bcc jumps to its
   own q while its p is set, its two delay slots being the loop's body. That word also reads one
   stream bit into s3 each pass: its head is an ALU word (§846), here the stream read (§1729).
 - **Two chained bccs (§1533, §1833).** A bcc to the next bundle, then the loop's body, then a bcc back to
   that body: the first jump is still in flight at the second, so the body repeats alone and the
   bundles after the second bcc run once, at the exit.
-- **Counted back-jumps (§1283, §1007).** An x17 with S2[31:24] = 0x61 jumps to
-  q + sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, beside its other slots, and runs on
-  under p1 (no stop, §968). Loops are built by putting a counter that writes the jump's p in
-  the body (an e9 or e1 countdown into p10 or p1: p <- new count > 0), so the body runs until
-  the count reaches 0. The two delay slots run on every pass.
+
+### Predicates
+
+- **Predicate dest:** ptst writes p0..p15; h[29] is the dest's bit 3, so p8..p15 are the
+  class-011 words (§219). Measured on silicon with p13 following s12 == 0 and s12 > 0.
+- **Relation field:** ptst h[18:15] picks the relation between the row's two operands
+  (§823): 0 keeps the row's own, 1..5 are >=, <, >, !=, == (with 0 as <=; 6..11 repeat
+  0..5), 13 and 14 are >=, 15 is always true. Row 010 compares (b, 0), row 101 (a, b);
+  other rows with a nonzero field are unmeasured. 12 sets p when b is even (§824, row 010).
+- **Bit tests:** ptst op 0x1E sets p from (a & b) != 0, measured against s10 and s12 only
+  (§632, §633).
+- **R zero test:** 0x0F with a class-001 second also sets p<w1[28:25]> when that index is
+  nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
 - **x02 mode-1 predicate (§930, §936, §1564).** With A-slot fn w2[26:22] = 26,
   p<w2[16:13]> <- (R<w5[25:22]> != 0); with fn 27 the inverse, (R == 0). Fn 0 writes 1, or,
   with w5[18] = 1, whether the last X read returned 0 (§1544), or, under §1566's multiply, the
@@ -564,16 +672,9 @@ unknown.
   p2 <- (A15 != 1) (§1677). What selects the operand is open, so do not rely on the 1 elsewhere.
   x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
   (§1221, and / or); with b = 0 it is unmeasured.
-- **Unconditional relative jump:** jr2 runs a head ALU word and jumps to q + 2·sx14(w1[18:5])
-  (§617).
-- **Predicate dest:** ptst writes p0..p15; h[29] is the dest's bit 3, so p8..p15 are the
-  class-011 words (§219). Measured on silicon with p13 following s12 == 0 and s12 > 0.
-- **Relation field:** ptst h[18:15] picks the relation between the row's two operands
-  (§823): 0 keeps the row's own, 1..5 are >=, <, >, !=, == (with 0 as <=; 6..11 repeat
-  0..5), 13 and 14 are >=, 15 is always true. Row 010 compares (b, 0), row 101 (a, b);
-  other rows with a nonzero field are unmeasured. 12 sets p when b is even (§824, row 010).
-- **R zero test:** 0x0F with a class-001 second also sets p<w1[28:25]> when that index is
-  nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
+
+### Other slots and odd forms
+
 - **0x10 head ALU:** under S classes 100 (x10alu) and 000 (bcc) the head is also an ALU word
   into s<h[18:15]> (§846); bcc's copy is measured on the fall-through only.
 - **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load, and has an
@@ -588,32 +689,6 @@ unknown.
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
   S[19:16] = 6 and 0 when it is 4. s<head[24:21]> takes the immediate beside it. S[18] = 0 is
   another form, not modelled.
-- **Bit tests:** ptst op 0x1E sets p from (a & b) != 0, measured against s10 and s12 only
-  (§632, §633).
-- **Loops:** x03's conditional jump to itself, counted by its e counter through p3 (§675,
-  §679, §680; §263's "repeat" was this jump). DO-style hardware loops were disproved (§71, §449).
-- **Conditional stop:** an x17sty with S1[28:27] = 00 and S1[5] = 0 is a stop form keyed by
-  S1[2:0]: 1 stops after the store when p1 is set, 3 runs away, others always stop (§648, §667).
-  The k = 1 stop does not wedge: the engine stays running, cycling over the stop and its two
-  shadow bundles, with no completion; a queued packet and a +0x98C arm do not release it, a reset
-  does (§1254). x17's host reports it as `spin_at` and runs nothing until `reset`. What follows
-  the stop decides: with `bcc p4, #0x20`, a nop, `lde e2, #0x108e` and `bcc p12, #0` after it, the
-  stop stores four times (e walking), then the run goes on past those words whatever p12 holds,
-  with s1 = 1 (§1259). x17 models only that exact sequence. The store templates set S1[27] so no plain store is an exit.
-  Under R mux 2 (S2[3:1] = 2) its e side write takes the R slot's AGU result, the value R
-  gets; when that e is the store's own address, a stop stores a second time there (§801).
-- **Calls and returns:** undefined (§230, §310).
-- **Wedges:** runaway words (§16, §44), low5 0x1A-0x1F after the stop (§72), a missed halt
-  deadline, and the per-form wedge bits in the reference (for example xld10 S1[18] = 0, §559).
-  `x19.ld` never completes with 0, 1 or 2 bundles between it and an `st.wr` (§804); 7 between
-  is measured clean, 3 to 6 are not, so keep 7 or more. `x17.sty` before it is harmless.
-- **Halt after halt.** A halt with a second halt 0 or 1 syllables after it never raises
-  completion: the engine goes back to q0 (gap 0) or q1 (gap 1) and runs on until a reset; a gap of
-  2..24 completes (§1196). Only a full halt does it: an x17.alu or a lone 0x17 syllable 0..2
-  after a halt, or an alu just before one, completes. The second halt is usually an older program's, left in P: clear P past
-  the program's end, at least the 20-syllable fetch window. x17 images end each pass with two zero
-  rows (8 syllables), which covers the rule; x17's probe generators zero six rows past their code.
-  x17 models the hang as a stop with no completion.
 
 ## 10. Writing fast code
 
@@ -655,9 +730,9 @@ The rules, in order of what they save:
   Separate `lde`/`ldi`/`rimm` bundles were 22% of the 15.9K build's bundles and about 9%
   of the 8.4K one's.
 - **Count macro sites, not macro size.** Before inlining a macro, multiply its syllables by
-  its call sites. Past a few hundred syllables in total, share one copy. Working programs
-  enter shared code with `x00.ctl #(sub - dsp_entry), #4`, but calls and returns are not yet
-  measured facts (§230, §310): test the pattern on silicon before relying on it.
+  its call sites. Past a few hundred syllables in total, share one copy and
+  enter it with `call` (one syllable, chapter 9). There is one link, so a shared routine cannot call
+  another and still return.
 - **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
   and 838 nops, the 8.4K one about 200 and 523. Fill the slots (§661), merge tests
   into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
@@ -728,7 +803,9 @@ steps the data layout does not need), and transform and window loops last (about
 of bundles). Re-measure every change on silicon, as time per packet from the engine-time counter
 plus +0xC10 shares, since the emulator's bundle count can move the wrong way.
 
-Measured idioms, cheapest first:
+### Idioms
+
+Measured, cheapest first:
 
 - **No padding.** Loads, A steps, alu results feeding branches and back-to-back multiplies all
   need no gap (§659-§662, §666). Every nop in a program should be a delay slot nobody could
@@ -1268,7 +1345,8 @@ guessing.
   no length is observable (§1224).
 - Ops 0-3 of the x16 ALU (they wedge).
 - A jump issued while two others are in flight (§1591).
-- Calls and returns; how pass 2 is entered; mirrors and wrap at the top of each space.
+- A `ret` with no call open, a call in another call's delay slots, and jmp modes 8 to 11.
+- How pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
 - Modulo or bit-reversed modes outside agu_xr's wrap-once (none among x02's fns, §1219).
