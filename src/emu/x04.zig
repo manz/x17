@@ -40,8 +40,8 @@ const x03_zig = @import("x03.zig");
 ///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[18], else three; A<w3[14:10]> <- three + A<w3[9:5]>
 ///   s<w4[6:3]> <- by w4[13:11]: 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 D) signed / not, 5 X:[A<w4[21:17]>]
-///   s<{w5[1:0], w4[31:30]}> <- the ALU slot; s<w2[12:9]>, s<w4[10:7]> <- 0x03's products, X's low s<w5[16:13]>
-///     (INFERRED, w5 being up four bits)
+///   s<{w5[1:0], w4[31:30]}> <- the ALU slot; s<w2[12:9]>, s<w4[10:7]> <- 0x03's products, X's low s<w5[12:9]>
+///     (1928, as on 0x03)
 ///   X:[A<w4[21:17]>] <- s<{w2[0], w1[31:29]}> with w5[23:22] = 3
 ///   Y:[e<w3[30:27]>] <- s<w5[12:9]> with w5[25] and w5[13], as on 0x03 (1914, kit 675)
 ///   control w2[31:27], 0x00's codes
@@ -83,8 +83,8 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a2_val = (v.three +% state.readA((w3 >> 5) & 0x1F)) & 0xFFFF;
     const s_dest: u32 = (w4 >> 3) & 0xF;
     const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v);
-    const hi = try x03_zig.productHigh(state, bundle, (w5 >> 13) & 0xF);
-    const lo = try x03_zig.productLowSlot(state, bundle, (w5 >> 13) & 0xF);
+    const hi = try x03_zig.productHigh(state, bundle, (w5 >> 9) & 0xF);
+    const lo = try x03_zig.productLowSlot(state, bundle, (w5 >> 9) & 0xF);
 
     const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
 
@@ -139,7 +139,7 @@ fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
     const w5 = bundle[5];
     // 522: beside a mode other than 4, w5[30] left the Y read; on 0x03 (kit 648) mode 0 gives 0.
     const product = w5 >> 30 == 1 and (bundle[1] >> 11) & 7 == 4;
-    if (product) return (try x03_zig.lowHalf(state, bundle, (w5 >> 13) & 0xF)) & 0xFFFF;
+    if (product) return (try x03_zig.lowHalf(state, bundle, (w5 >> 9) & 0xF)) & 0xFFFF;
     return switch (w5 >> 30) {
         0, 1 => if ((w5 >> 25) & 1 == 1 and !yStore(w5)) (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
         2 => alu & 0xFFFF,
@@ -269,4 +269,14 @@ test "x04's ten with w5[24] = 0 is AGU10Q (1856, kit 646)" {
         try execX04Agu(testing.allocator, &state, &.{ 0x08080004, @as(u32, @intCast(op)) << 7, 0x00140001, 0x0008000A, 0x00140850, 0x24C00000 });
         try testing.expectEqual(want, state.r[1]);
     }
+}
+
+test "a product slot adds the pair s2:s4 and rounds, its low half s<w5[12:9]> (1928)" {
+    var state = State{};
+    defer state.deinit(std.testing.allocator);
+    state.s[2] = 0xFE919E;
+    state.s[4] = 0xDCC800;
+    state.s[3] = 0x5800;
+    try execX04Agu(std.testing.allocator, &state, &.{ 0x10003004, 0x4000ED00, 0x015204E6, 0x00180006, 0x00000000, 0x05000800 });
+    try std.testing.expectEqual(@as(u32, 0xFE919F), state.s[2]);
 }
