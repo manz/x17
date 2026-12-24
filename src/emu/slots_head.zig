@@ -196,7 +196,9 @@ pub fn run0F(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const head = bundle[0];
     if (bundle.len == 2) {
         const w1 = bundle[1];
-        if (w1 >> 29 == 0b001 and (head >> 29) != 0b001) return execSte(gpa, state, bundle);
+        // An e1 write is st.wr, which keeps its own row (e0 and the V latches), but for a p write with no store beside it.
+        const flags = (w1 >> 25) & 0xF != 0 and (w1 >> 15) & 3 != 3;
+        if (w1 >> 29 == 0b001 and (head >> 29 != 0b001 or flags)) return execSte(gpa, state, bundle);
         if (w1 >> 29 == 0b101 and w1 & 0x00500000 == 0x00500000) return execStx0f(gpa, state, bundle);
         if (w1 >> 29 == 0b101) return execRimm(state, bundle);
         // 757: st.y with a class-011 second; the loop head (0x6044800x) keeps its own row.

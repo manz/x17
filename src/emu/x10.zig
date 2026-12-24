@@ -7,6 +7,10 @@ const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10bEval = agu_zig.agu10bEval;
 
+const slot_zig = @import("alu_slot.zig");
+const headAlu = slot_zig.headAlu;
+const headFlag = slot_zig.headFlag;
+
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
 const shiftM2 = alu_zig.shiftM2;
@@ -85,8 +89,13 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // <- R1 + 0x274A), else to e<h[12:9]> (890; 30179270 58160000: e9 <- R12 - 3, e3 kept; 30162670 54160000
     // e3 <- R1 - 3).  R<S[28:25]> takes the word. Other fns keep the Y word (OPEN).
     const fn_f = (h >> 17) & 0xF;
-    const fn_read = (h >> 26) & 1 == 0 and !store_on and (fn_f == 10 or fn_f == 11);
-    const f_val: u32 = if (fn_f == 10) (y +% i) & 0xFFFF else (y -% i) & 0xFFFF;
+    // 1959 (kit 687): fn 1 is y, the other fns INFERRED.
+    const fn_read = (h >> 26) & 1 == 0 and !store_on;
+    const f_val: u32 = if (!fn_read) 0 else switch (fn_f) {
+        10 => (y +% i) & 0xFFFF,
+        11 => (y -% i) & 0xFFFF,
+        else => try agu10Eval(fn_f, x, y),
+    };
     const side: u32 = (sw >> 21) & 0xF;
     const e_val: u32 = if (fn_read and side == 0) f_val else v;
     // the fresh read only runs with the store off, so the order cannot show
@@ -101,23 +110,9 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // <- y + i, under two seed sets and any p).
     const dest_a: u32 = (h >> 21) & 0x1F;
     if (dest_a == 31) return RunError.UnknownForm;
-    if (dest_a != 0) state.setA(dest_a, if (fn_read) v else e_val);
-}
-
-/// 1898 (kits 598, 657; 1801 was a row of it): p<S1[28:25]> beside code 0x0B with m 1, which gives b - a: the sign test
-/// h[22:19] of a - b, pc14's group 12.  Only # 6 and 10 are measured.
-fn aluFlag(state: *const State, h: u32) ?bool {
-    if ((h >> 5) & 0x3F != 0x0B or (h >> 23) & 7 != 1) return null;
-    const d = sx24(state.s[(h >> 11) & 0xF]) - sx24(state.s[(h >> 26) & 0xF]);
-    return switch ((h >> 19) & 0xF) {
-        0, 6 => d >= 0,
-        1, 7 => d <= 0,
-        2, 8 => d > 0,
-        3, 9 => d < 0,
-        4, 10 => d != 0,
-        5, 11 => d == 0,
-        else => null,
-    };
+    // 1959 (kit 687): and beside h[26] = 1 while S[17:16] = 10 reads it.
+    const y_read = (sw >> 16) & 3 == 2;
+    if (dest_a != 0) state.setA(dest_a, if (fn_read) v else if (y_read) (state.getY(x) orelse 0) & 0xFFFF else e_val);
 }
 
 pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
@@ -147,24 +142,16 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
         if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(v == 0);
         return;
     }
-    // 1712 (kits 568, 570, 573): 09da1bb0 is s<h[18:15]> <- s<h[14:11]> & s<h[29:26]>, with p<S1[28:25]> <-
-    // (result == 0).
-    if (h & 0xC3F807FF == 0x01D803B0) {
-        const v = state.s[(h >> 11) & 0xF] & state.s[(h >> 26) & 0xF] & M24;
-        if ((h >> 15) & 0xF != 0) state.s[(h >> 15) & 0xF] = v;
-        if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(v == 0);
-        return;
-    }
     const dest: u32 = (bundle[1] >> 21) & 0xF;
     if ((h >> 5) & 0x3F == 0x3F and (h >> 23) & 7 == 2) {
         if (dest != 0) state.r[dest] = shiftM2((h >> 19) & 0xF, state.s[(h >> 11) & 0xF] & 0xFFFF, state.s[(h >> 26) & 0xF] & 0xFFFF);
         return;
     }
-    const v = (try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 26) & 0xF]))) orelse return RunError.UnknownForm;
+    // 1959 (kits 568 to 687; 1712 and 1898 were rows of it): p<S1[20:17]> steers the slot, whose flag p<S1[28:25]> takes.
+    const flag = if ((s1 >> 25) & 0xF == 0) null else try headFlag(state, h, ps);
+    const v = try headAlu(state, h, ps);
     if (dest != 0) state.r[dest] = v & 0xFFFF;
-    if ((s1 >> 25) & 0xF != 0) if (aluFlag(state, h)) |f| {
-        state.p[(s1 >> 25) & 0xF] = @intFromBool(f);
-    };
+    if (flag) |f| state.p[(s1 >> 25) & 0xF] = @intFromBool(f);
     // 846: the head word's own s dest takes it too (s15 <- s12 << 2 measured).
     if ((h >> 15) & 0xF != 0) state.s[(h >> 15) & 0xF] = v;
 }
@@ -214,6 +201,9 @@ pub fn execXld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const a_idx: u32 = (4 * a_low + a_half) & 0x1F;
     const addr: u32 = state.readA(a_idx);
     const v: u32 = state.readX(addr) orelse 0;
+    // 1959 (kit 687): R<S[14:11]> as the pair's.
+    const rd: u32 = (s1 >> 11) & 0xF;
+    if (rd != 0) state.r[rd] = try pairValue(state, head, s1);
     if (dest_s_x != 0) state.s[dest_s_x] = v;
     if (dest_s2 != 0) state.s[dest_s2] = imm16;
     // 930: e<S[6:3]> <- head[20:5], as the [7] = 0 pair's (835); 130's "S[6:3] inert" saw no e.
@@ -251,12 +241,17 @@ pub fn execEalu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         8 | 5 => (a_val +% 1) & M24,
         else => return RunError.UnknownForm,
     };
-    if (dest_e != 0) state.e[dest_e] = v;
+    if (dest_e != 0) state.e[dest_e] = v & 0xFFFF;
     // 767, 875: s<w[10:7]> <- #sx16(head[26:11]), an index (875: 9 writes s9; 767's one-hot rows
-    // and 487's 1001 only read s1 / s2 / s4 / s8).  w[24:22] = 001 as measured; flipping any of
-    // them stopped it (875).
+    // and 487's 1001 only read s1 / s2 / s4 / s8).  w[24:22] picks the source as a pair's S[24:22]
+    // does (1885): 1, 2 and 6 the immediate (1959, kit 687); 0, 3 and 5 write nothing the readout showed (875).
     const side: u32 = (s1 >> 7) & 0xF;
-    if (side != 0 and (s1 >> 22) & 7 == 1) state.s[side] = sx16To24((bundle[0] >> 11) & 0xFFFF);
+    const picks = switch ((s1 >> 22) & 7) {
+        1, 2, 6 => true,
+        0, 3, 5 => false,
+        else => return RunError.UnknownForm,
+    };
+    if (side != 0 and picks) state.s[side] = sx16To24((bundle[0] >> 11) & 0xFFFF);
 }
 
 pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -340,17 +335,14 @@ pub fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         // 0x1495); head[25] = 0 leaves it.
         if ((head >> 25) & 1 == 1) state.setA(a_load, (state.a[a_load] -% 1) & 0xFFFF);
     }
-    // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).  With S[6:3] = 0 the
-    // immediate goes to A<h[29:25]> instead (mk65's three words into A1; 1305: d7233dd0
+    // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).  A<h[29:25]> takes the
+    // immediate, beside it or not (kit 687; mk65's three words into A1; 1305: d7233dd0
     // 61648002, A11 <- 0x19EE with e0 left 0).
     const e_dest: u32 = (s1 >> 3) & 0xF;
-    if (e_dest != 0) {
-        state.e[e_dest] = imm_or_y;
-        return;
-    }
+    if (e_dest != 0) state.e[e_dest] = imm_or_y;
     // 1305, 1307: h[29:25] = 0 is unmeasured, and 00800050 62466800 leaves A0 at 0: it loads no A.
     const a_idx: u32 = (head >> 25) & 0x1F;
-    if (a_idx != 0) state.setA(a_idx, imm);
+    if (a_idx != 0) state.setA(a_idx, if ((s1 >> 16) & 0xF == 6 and (s1 >> 15) & 1 == 0) imm_or_y else imm);
 }
 
 /// IMM10_SECONDS of class 001 (fact 74 pass 100); the class-011 ones decode elsewhere.
@@ -431,11 +423,13 @@ pub fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         if (dest_e != 0) state.e[dest_e] = v & 0xFFFF;
         if (dest_r != 0) state.r[dest_r] = if (posts and (s1 >> 20) & 1 == 0) imm else v;
     }
+    const count_p: u32 = (s1 >> 9) & 0xF;
+    // 1959 (kit 687): with S[17] = 0 the p tests the sum, not the count (one word, INFERRED).
+    if ((s1 >> 17) & 1 == 0 and count_p != 0) state.p[count_p] = @intFromBool(sx16(try agu10Eval(fn_op, x_val, y_val)) > 0);
     if (count_from == 0) return;
     const count_to: u32 = (s1 >> 13) & 0xF;
-    const count_p: u32 = (s1 >> 9) & 0xF;
     if (count_to != 0) state.e[count_to] = count;
-    if (count_p != 0) state.p[count_p] = @intFromBool(sx16(count) > 0);
+    if (count_p != 0 and (s1 >> 17) & 1 == 1) state.p[count_p] = @intFromBool(sx16(count) > 0);
 }
 
 test "ldi2 class-001 second branches 4 * sext14(S[13:0]) when S[14] = 1 (fact 966)" {

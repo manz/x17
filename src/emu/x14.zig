@@ -7,7 +7,9 @@ const aDest = agu_zig.aDest;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10IEval = agu_zig.agu10IEval;
 const agu10qEval = agu_zig.agu10qEval;
+const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
+const wrapOnce = agu_zig.wrapOnce;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -108,7 +110,7 @@ pub fn execYrm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 const AGU14_F = [16]?u8{ 0, 1, 2, null, 4, 5, 6, 7, 9, 9, 1, 1, 1, 6, 1, 1 };
 
 /// yagu, low5 0x14 with a class-100 second and S[25] (fact 100, 103):
-/// v = AGU14[S[20:17]](x = e<S[24:21]>, y = R<S[16:13]>); e<S[24:21]> and
+/// v = AGU14[S[20:17]](x = e<S[24:21]>, y = R<S[16:13]>); e<S[12:9]> with S[8] (1960, kit 687), e<S[24:21]> without, and
 /// R<S[3:0]> <- v; s<S[7:4]> <- head[30] = 1: Y:[x] (and yd), else yd;
 /// head target s<head[24:21]> <- S[28:27] = 0: 0, 1-2: v.
 pub fn execYagu(state: *State, bundle: []const u32) RunError!void {
@@ -129,7 +131,8 @@ pub fn execYagu(state: *State, bundle: []const u32) RunError!void {
         if (m == 3) return RunError.UnknownForm;
         state.s[hd] = if (m == 0) 0 else v;
     }
-    state.e[k] = v;
+    const e_dest: u32 = if ((sw >> 8) & 1 == 1) (sw >> 9) & 0xF else k;
+    if (e_dest != 0) state.e[e_dest] = v;
     if (sw & 0xF != 0) state.r[sw & 0xF] = v;
     // 1308: A<h[29:25]> <- #h[20:5], 1305's pair field (0b000094 8ac00d08: A5 <- 4).  A0 is left out: unmeasured.
     const a_dest: u32 = (h >> 25) & 0x1F;
@@ -153,7 +156,7 @@ pub fn execYpair(state: *State, bundle: []const u32) RunError!void {
 
 /// 0x14 with a class-110 second and S[25] (1859, kit 647, one bit at a time), every slot reading before any writes:
 ///   ten = fn h[20:17] of e<h[8:5]> and R<h[16:13]>: AGU10 with S[18:17] = 1, AGU10Q with 0
-///   three = fn h[25:21] of A<h[30:26]> and R<h[16:13]>
+///   three = fn h[25:21] of A<h[30:26]> and R<h[16:13]>, wrapped by R<S[22:19]> (1960, kit 687)
 ///   e<h[12:9]> <- ten, or Y:[e<h[8:5]>] with S[18]
 ///   s<{S[2:0], h[31]}> <- by S[28:27]: 0 zero, 1 and 2 ten, 3 the Y word << 8 with S[24:23] = 2, zero with 0 and 3
 ///   A<S[7:3]> <- three + A<S[12:8]>; R<S[16:13]> <- three
@@ -174,7 +177,9 @@ pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
             else => return RunError.UnknownForm,
         },
     };
-    const three = aguXrEval((h >> 21) & 0x1F, state.readA((h >> 26) & 0x1F), y);
+    const fn_a: u32 = (h >> 21) & 0x1F;
+    const sum = aguXrEval(fn_a, state.readA((h >> 26) & 0x1F), y);
+    const three = if (aguWraps(fn_a)) wrapOnce(state, sum, (sw >> 19) & 0xF) else sum;
     const a_dest: u32 = (sw >> 3) & 0x1F;
     const a_val = (three +% state.readA((sw >> 8) & 0x1F)) & 0xFFFF;
     const r_dest: u32 = (sw >> 13) & 0xF;

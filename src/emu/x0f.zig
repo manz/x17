@@ -7,6 +7,12 @@ const testing = std.testing;
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
+const agu_zig = @import("agu.zig");
+const agu10Eval = agu_zig.agu10Eval;
+
+const flags_zig = @import("flags.zig");
+const ptstRel = flags_zig.ptstRel;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 
@@ -116,27 +122,29 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
     const imm: u32 = (h >> 5) & 0xFFFF;
-    // 1522: the e slot by S[22:20]: 010 e<S[6:3]> <- #head[20:5] (0000000f a0202828 a0202828 e5, 0000000f
-    // a0205828 a0205828 e5, a0202810 e2, all imm 0), 000 e<S[6:3]> <- e<S[18:15]> + 1 (080268af a0088128
-    // a0088128 e5 <- e1 + 1, 0c0278ef a0090130 a0090130 e6 <- e2 + 1); other codes write no e.  Operands read
-    // first.
+    // Read before the writes.
     const e_dest: u32 = (sw >> 3) & 0xF;
-    const e_val: ?u32 = switch ((sw >> 20) & 7) {
-        0b010 => imm,
-        0b000 => (state.e[(sw >> 15) & 0xF] +% 1) & 0xFFFF,
-        else => null,
-    };
+    const e_val: u32 = if (e_dest != 0) try eSlot(state, sw, imm) else 0;
     const dest_s: u32 = (h >> 21) & 0xF;
     if (loadsY(sw) and dest_s != 0) state.s[dest_s] = ((state.getY(state.e[(sw >> 15) & 0xF]) orelse 0) << 8) & M24;
     rimmWrite(state, bundle);
-    if (e_val) |v| if (e_dest != 0) {
-        state.e[e_dest] = v;
-    };
+    if (e_dest != 0) state.e[e_dest] = e_val;
     // 1522, 1903: A<head[29:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
     // a0002000 A10, 080268af a0088128 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
     const a_dest: u32 = (h >> 25) & 0x1F;
     if (a_dest == 31) return RunError.UnknownForm;
     if (a_dest != 0) state.setA(a_dest, imm);
+}
+
+/// e<S[6:3]> <- #head[20:5] with S[21] (437, 1522), else the AGU's fn S[10:7] of e<S[18:15]> (1958, kits 657 to 687: fns
+/// 0, 2 and 4).  Its R operand has no known field, so the functions that take it are refused.
+fn eSlot(state: *const State, sw: u32, imm: u32) RunError!u32 {
+    if ((sw >> 21) & 1 == 1) return imm;
+    const fn_op = (sw >> 7) & 0xF;
+    return switch (fn_op) {
+        0, 2, 4, 9 => agu10Eval(fn_op, state.e[(sw >> 15) & 0xF], 0),
+        else => RunError.UnknownForm,
+    };
 }
 
 /// 1943 (kit 688): S[28:24] = 1 loads s<head[24:21]> <- Y:[e<S[18:15]>] << 8.
@@ -170,7 +178,8 @@ pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const v: u32 = state.s[(sw >> 25) & 0xF] & M24;
     state.putX(gpa, state.readA(a_idx), v) catch return RunError.OutOfMemory;
     const e_dest: u32 = (sw >> 3) & 0xF;
-    if (e_dest != 0) state.e[e_dest] = (bundle[0] >> 5) & 0xFFFF;
+    const e_val = if (e_dest != 0) try eSlot(state, sw, (bundle[0] >> 5) & 0xFFFF) else 0;
+    if (e_dest != 0) state.e[e_dest] = e_val;
     rimmWrite(state, bundle);
     // 869, 1903: A<head[29:25]> <- #head[20:5], after the store read its A.
     const dest_a: u32 = (bundle[0] >> 25) & 0x1F;
@@ -205,13 +214,14 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // 0x8000 gives 0).  827's word (w1 38000e00) has w1[14:13] = 00, a4054d8f 30006c00's 11: taken as the
         // bits that drop R<w1[12:9]>'s term, INFERRED from those two words.
         const both = (w1 >> 13) & 3 == 0;
-        state.p[p_dest] = @intFromBool(ra == 0 and (!both or rb == 0));
+        // 1958 (kits 657 to 688): with 11 it is ptst's relation w1[12:9] of R, unsigned: codes 0, 4 and 6 measured.
+        state.p[p_dest] = @intFromBool(if (both) ra == 0 and rb == 0 else ptstRel((w1 >> 9) & 0xF, @intCast(ra & 0xFFFF)));
     }
     const dest: u32 = ((w1 & 1) << 3) | (bundle[0] >> 29);
     if (dest != 0) {
         // 1364, 1369 (mk135, mk147): 757's s mux runs on class-001 seconds too: s<h[24:21]> <- by
         // w1[2:1]: 1 R<h[28:25]> (R1 / R3 / R12 / R11 seeds landed in s5), 2 e<w1[8:5]> read before
-        // the e write (old e5 / e3).  Muxes 0 and 3 are unmeasured here: no s write.
+        // the e write (old e5 / e3).  Mux 3 is unmeasured here: no s write.
         const hs: u32 = (bundle[0] >> 21) & 0xF;
         // Index 0 names no source: 552's 4060246f 20060004 (mux 2, e0) kept s3.
         const ri: u32 = (bundle[0] >> 25) & 0xF;
@@ -219,6 +229,8 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const mux_v: ?u32 = switch ((w1 >> 1) & 3) {
             1 => if (ri != 0) state.r[ri] else null,
             2 => if (ei != 0) state.e[ei] else null,
+            // 1958: mux 0 is e<w1[20:17]>.
+            0 => if ((w1 >> 17) & 0xF != 0) state.e[(w1 >> 17) & 0xF] else null,
             else => null,
         };
         state.e[dest] = (bundle[0] >> 5) & 0xFFFF;
