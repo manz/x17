@@ -158,17 +158,8 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // p8 (p3 alone cleared it; p7 and p8 set it; seed-independent).
     if (wordsEq(bundle, &.{ 0x882151C1, 0x00000541, 0x0380C0C0, 0x40000000, 0x00000060, 0x00001800, 0 }))
         state.p[3] = state.p[7] & state.p[8];
-    // 1483 (mk318): three words on the way to 0x1F87 read stream bits beside their own writes: 4005d6b6
-    // 00140000 e0370005 1 bit, 00a75c02 20000110 0 03000000 40021028 e0020604 2 bits, 889dfc17 28280501
-    // 00200580 1 bit (getb8 after each: 0x24, 0x48, 0x24 on 12 34 56 ..).  Where 4005d6b6 00140000 ..'s bit
-    // lands is OPEN: taken and dropped here.
-    if (wordsEq(bundle, &.{ 0x4005D6B6, 0x00140000, 0xE0370005 })) {
-        _ = streamBits(state, 1) orelse return;
-    }
-    if (wordsEq(bundle, &.{ 0x889DFC17, 0x28280501, 0x00200580 })) {
-        // 1795 (kit 611): the window shape lands in s5 (0, 0, 1, 1 on streams of 00, 55, AA, FF).
-        state.s[5] = streamBits(state, 1) orelse return;
-    }
+    // 1483 (mk318): 00a75c02 20000110 0 03000000 40021028 e0020604 reads 2 stream bits beside its own writes (getb8 after it: 0x48
+    // on 12 34 56 ..).
     if (wordsEq(bundle, &.{ 0x00A75C02, 0x20000110, 0, 0x03000000, 0x40021028, 0xE0020604 })) {
         // 1791 (kit 611): the window sequence lands in s1.
         state.s[1] = streamBits(state, 2) orelse return;

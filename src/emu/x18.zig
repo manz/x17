@@ -479,7 +479,8 @@ fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
         0x0E => if (op == 0) x18C3SlotAlu(op, a, b) else if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b),
         // 644: 0x11 runs as 0x10.
         0x10, 0x11 => if (cond646(n, p3)) x18C3SlotAlu(op, a, b) else x18C3TableB(op, a, b),
-        0x23 => if (cond646(n, p3)) x18C3SlotAlu(op, a, b) else b & M24,
+        // 1897 (kit 657): op 2 gave b, 0x123 against a = 0x223, with the condition set too; b or the lower is OPEN.
+        0x23 => if (cond646(n, p3) and op != 2) x18C3SlotAlu(op, a, b) else b & M24,
         // 710: 0 for every op (measured at n = 0 and 2).
         0x22 => if (n <= 2) 0 else RunError.UnknownForm,
         else => {
@@ -571,7 +572,9 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w3 = bundle[3];
     const a: u32 = state.s[(w2 >> 2) & 0xF];
     const b: u32 = state.s[(w1 >> 4) & 0xF];
-    const v = try x18C3Value(h, w1, w2, a, b, state.p[3] != 0);
+    // 1897: the condition's p is w2[31:28], 3 in 752's word (INFERRED; 776's and reads the same field).
+    const sel: u32 = w2 >> 28;
+    const v = try x18C3Value(h, w1, w2, a, b, sel == 0 or state.p[sel] != 0);
     const dest_s: u32 = (w1 >> 8) & 0xF;
     // The head's load slot (own-x18b and siblings, 645 note): s<head[24:21]> <- Y:[e<w3[28:25]>].
     // Only words below 0x8000 were loaded (sign unmeasured), and a dest shared with the slot's
@@ -845,7 +848,12 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w3 = bundle[3];
     const r_val: u32 = x18RSlot(state, w3);
     const dest_s: u32 = (h >> 21) & 0xF;
-    if (dest_s != 0 and ((w1 >> 12) & 7) != 1) return RunError.UnknownForm;
+    // 1897: w1[14:12] = 6 is #h[20:5].
+    const s_val: u32 = switch ((w1 >> 12) & 7) {
+        1 => r_val,
+        6 => (h >> 5) & 0xFFFF,
+        else => if (dest_s != 0) return RunError.UnknownForm else 0,
+    };
     const alu_dest: u32 = (w1 >> 8) & 0xF;
     const alu_val: ?u32 = if (alu_dest == 0) null else blk: {
         const word: u32 = (((h >> 25) & 0x3F) << 5) | (((w1 >> 15) & 7) << 23) | (((w2 >> 4) & 0xF) << 19);
@@ -857,7 +865,7 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // 955: A<2*w1[3:0] + head[31]> also gets the R slot's sum; index 0 unmeasured.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
     if (dest_a != 0) state.setA(dest_a, r_val);
-    if (dest_s != 0) state.s[dest_s] = r_val;
+    if (dest_s != 0) state.s[dest_s] = s_val;
     if (alu_dest != 0) state.s[alu_dest] = alu_val orelse return RunError.UnknownForm;
     if ((w2 >> 29) & 3 == 0 and state.p[(((w3 & 7) << 1) | (w2 >> 31)) & 0xF] == 1) {
         const off11: u32 = (w1 >> 18) & 0x7FF;

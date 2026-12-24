@@ -590,10 +590,6 @@ fn deadlineLimit(bundle: []const u32) ?usize {
     return if (isDeadlineArmer(bundle)) 7 else null;
 }
 
-const not_armers = [_][]const u32{
-    &.{ 0x00000017, 0x77018000, 0xA0000042 },
-};
-
 fn isDeadlineArmer(bundle: []const u32) bool {
     const low5 = bundle[0] & 0x1F;
     // S2 classes 000, 101 and 111 are the measured ones; a class-011 store's S1[15] is its e
@@ -601,8 +597,9 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     if (low5 == 0x17 and bundle.len >= 3) {
         // 1718, 1874 (kits 575, 577, 654): a class-000 word whose count writes a p, S2[20:17], does not arm.
         if (bundle[2] >> 29 == 0 and (bundle[2] >> 17) & 0xF != 0) return false;
-        for (not_armers) |w| if (std.mem.eql(u32, bundle, w)) return false;
         const cls = bundle[2] >> 29;
+        // 1897 (kits 131, 657): nor does a class-101 word whose S1[31:16] is not x17.cont's 0x3100.
+        if (cls == 5 and bundle[1] >> 16 != 0x3100) return false;
         return (cls == 0 or cls == 5 or cls == 7) and (bundle[1] >> 15) & 1 == 1;
     }
     if (low5 == 0x02 and bundle.len >= 6) return (bundle[2] >> 30) & 1 == 1;
