@@ -3621,7 +3621,7 @@ test "x17 S1 class 000 + S2 class 111: the move and its Y store" {
 
 test "own-x19al5 and own-x19aa5: x19alu and x19aagu with w2 class 001" {
     // fact 555, 556: X:[A2] = 0x2A4 gives s5 = 0x2A4 through x19alu's X mux; Y:[e4] =
-    // 0x1234 gives s5 = 0x3400 through x19aagu's byte load (342, w2[12:11] = 2).
+    // 0x1234 gives s5 = 0x123400 through x19aagu's Y << 8 (342, w2[12:11] = 2; 1906: 24 bits).
     const gpa = testing.allocator;
     var al = emu.State{};
     defer al.deinit(gpa);
@@ -3635,11 +3635,22 @@ test "own-x19al5 and own-x19aa5: x19alu and x19aagu with w2 class 001" {
     aa.e[4] = 0x720;
     try aa.y_mem.put(gpa, 0x720, 0x1234);
     _ = try emu.runFrom(gpa, &aa, &.{ 0x00000019, 0x06a30500, 0x28401000, 0x49508014, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    try testing.expectEqual(@as(u32, 0x3400), aa.s[5]);
+    try testing.expectEqual(@as(u32, 0x123400), aa.s[5]);
     // The other byte-load mux values are OPEN.
     var o = emu.State{};
     defer o.deinit(gpa);
     try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &o, &.{ 0x00000019, 0x06a30500, 0x28400800, 0x49508014, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
+}
+
+test "x19aagu stores all 24 bits of s (1906)" {
+    for ([_]u32{ 0xAC98, 0xFFAC98, 0x12AC98 }) |v| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.s[8] = v;
+        state.a[5] = 0x340;
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x00000019, 0x07000528, 0x01400000, 0x40528001 });
+        try testing.expectEqual(@as(?u32, v), state.readX(0x340));
+    }
 }
 
 test "own-b16R: the class-100 row's R write muxes on S1[24]" {

@@ -175,7 +175,7 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // A7 <- #0x14A6 and s5 <- e2, p1 .. p15 kept on streams 00 / ff and p all 0 / 1.  The X:[A7] <- s5 store
     // (sign-extended 24) and p0 write are unread: OPEN.
     if (wordsEq(bundle, &.{ 0xCEA294D4, 0x0A400759 })) {
-        try state.putX(gpa, state.readA(7), sx16To24(state.s[5] & 0xFFFF));
+        try state.putX(gpa, state.readA(7), state.s[5] & M24);
         state.s[5] = state.e[2];
         state.setA(7, 0x14A6);
         return;

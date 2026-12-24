@@ -720,12 +720,12 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 ///   A<w1[7:3]> <- T + i when w1[25] (fn 21: only A0, discarded);
 ///   A<w1[20:16]> <- T (fn 21: x - i), or s<w2[21:18]> with w1[15];
 ///   e<{w1[2:0], h[31]}> <- s<w2[21:18]>;
-///   X:[A<w2[26:22]>] <- sx24 s<w1[24:21]> when w1[8] and w1[10];
+///   X:[A<w2[26:22]>] <- s<w1[24:21]>, all 24 bits (693, 1906), when w1[8] and w1[10];
 ///   R<w1[14:11]> <- (w2[13] ? AGU10 : table B)[w1[31:28]](x = e<w3[28:25]>, y = R<h[30:27]>,
 ///     i = h[26:11]);
 ///   e<w2[3:0]> <- w2[13] = 0: table B, + i on fn 12-15; w2[13] = 1: e<w2[7:4]> - 1 on fn < 12,
 ///     else E1[fn - 12] (measured with w2[7:4] = 0 only);
-///   s<w2[30:27]> <- Y:[e<w3[28:25]>][7:0] << 8 when w2[12:11] = 2 (the other muxes OPEN).
+///   s<w2[30:27]> <- Y:[e<w3[28:25]>] << 8, all 24 bits (1906), when w2[12:11] = 2 (the other muxes OPEN).
 /// w1[26] = 0 wedges.
 fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -750,7 +750,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const st_on = (w1 >> 8) & 1 == 1 and (w1 >> 10) & 1 == 1;
     if (!st_on and ((w1 >> 8) & 1 == 1 or (w1 >> 10) & 1 == 1)) return RunError.UnknownForm;
     const st_addr: u32 = state.readA((w2 >> 22) & 0x1F);
-    const st_val: u32 = sx16To24(state.s[(w1 >> 21) & 0xF]);
+    const st_val: u32 = state.s[(w1 >> 21) & 0xF] & M24;
 
     const fn_r: u32 = w1 >> 28;
     const ex: u32 = state.e[(w3 >> 25) & 0xF];
@@ -774,7 +774,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const sd: u32 = (w2 >> 27) & 0xF;
     const yv: u32 = if (sd == 0) 0 else (state.getY(try yAddrE(state, (w3 >> 25) & 0xF)) orelse 0) & 0xFFFF;
     const sv: ?u32 = if (sd == 0) null else switch ((w2 >> 11) & 3) {
-        2 => (yv & 0xFF) << 8,
+        2 => (yv << 8) & M24,
         else => return RunError.UnknownForm,
     };
 
