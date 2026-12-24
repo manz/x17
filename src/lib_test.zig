@@ -13027,6 +13027,41 @@ test "20200a10 60449000 loads A16 and s1 with # (1342, mk111)" {
     try testing.expectEqual(@as(u32, 0x50), st.s[1]);
 }
 
+test "20200010 60449000 also clears R2 (1663, kits 530, 532)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(16, 0x100);
+    st.r[2] = 0x3002;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x20200010, 0x60449000 });
+    try testing.expectEqual([2]u32{ 0, 0 }, .{ st.a[16], st.r[2] });
+}
+
+test "41bf928a stores X:[A18] <- s15 and loads R6 <- Y:[e4] (1657, kit 520)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.setA(18, 0x11C4);
+    st.s[15] = 0x123456;
+    st.e[4] = 0x900;
+    try st.putY(testing.allocator, 0x900, 0x77);
+    try emu.executeBundle(testing.allocator, &st, &.{0x41BF928A});
+    try testing.expectEqual(@as(?u32, 0x123456), st.getX(0x11C4));
+    try testing.expectEqual(@as(u32, 0x77), st.r[6]);
+}
+
+test "0e000010 a0f74542, 60400050 aa060001 and 40400070 ac060008 count and copy e (1719, 1722, kits 578 to 583)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.e[10] = 2;
+    st.e[5] = 0x1050;
+    st.e[6] = 0x1060;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x0E000010, 0xA0F74542 });
+    try testing.expectEqual([2]u32{ 1, 1 }, .{ st.e[10], @as(u32, st.p[2]) });
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x60400050, 0xAA060001 });
+    try testing.expectEqual(@as(u32, 0x1050), st.e[11]);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x40400070, 0xAC060008 });
+    try testing.expectEqual(@as(u32, 0x105F), st.e[2]);
+}
+
 test "44029556 0a100058 0000be00 loads A16 <- 0x14AA beside its jump (1343)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);

@@ -83,16 +83,6 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.setA(7, state.e[8]);
         return true;
     }
-    // 1414 (mk197), 1429 (mk217): a2000010 be07636d (x17 read bcc #0xe, #0x16d) does e11 <- e11 - 1, e13 <-
-    // e15 + R1 and p1 <- (new e11 > 0), no jump: e11 2 left p1 1, e11 1 and 0 cleared it.  Signed new e11 > 0
-    // against old e11 > 1 is OPEN (they part only at 0x8000). Only that word.
-    if (wordsEq(bundle, &.{ 0xA2000010, 0xBE07636D })) {
-        state.e[11] = (state.e[11] -% 1) & 0xFFFF;
-        state.e[13] = (state.e[15] +% state.r[1]) & 0xFFFF;
-        const e11: i16 = @bitCast(@as(u16, @intCast(state.e[11])));
-        state.p[1] = @intFromBool(e11 > 0);
-        return true;
-    }
     // 1416 (mk199, mk200): 70848017 43000140 41fb4644 writes R2 <- -e10 and A9 <- old R2 + A7 (R2 0x3002 /
     // 0x1234 / 0 at e10 0x10A0, A7 0x270; 05380179 00000180 .. negates e7 the same way), and on p2 alone
     // jumps to q - 0x13 after its two slots (ladder: s9 0xB, s3 / s4 set); the other p fall through.  Only
@@ -127,15 +117,6 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.e[3] = (bundle[0] >> 5) & 0xFFFF;
         state.e[4] = (state.e[4] -% 1) & 0xFFFF;
         state.p[9] = @intFromBool(sx16(state.e[4]) > 0); // 1747
-        return true;
-    }
-    // 1409 (mk187, mk189): 0000f800 01800018 ..'s seven syllables write s7 <- 0x1F and e3 <- Y:[e3] (0x4321 /
-    // 0x5555 from known Y; 0 in kit 187) and jump to q + 0x60 (ladder: two delay bundles run), nothing else
-    // moving, with the program's p.  Only that word.
-    if (wordsEq(bundle, &.{ 0x0000F800, 0x01800018, 0x00000000, 0x00000003, 0x40100060, 0x00000010, 0x0000700C })) {
-        state.s[7] = 0x1F;
-        state.e[3] = (state.getY(state.e[3]) orelse 0) & 0xFFFF;
-        if (state.p[4] != 0) state.pending_jmp_offset = 0x60; // kit 596
         return true;
     }
     // 1404 (mk184, mk185): x03 990281e3 a0000119 180d2000 1a000006 00004832 303e4000 runs steps of s5 <- s6,
@@ -186,13 +167,6 @@ pub fn bandLimits(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (wordsEq(bundle, &.{ 0x1E000019, 0x500D0603, 0x00CC0000, 0x00030030 })) {
         try state.putX(gpa, state.readA(6), state.s[5]); // 1742
         state.setA(6, (state.readA(6) +% 1) & 0xFFFF);
-        return true;
-    }
-    // 1406 (mk184, program reads): 86000019 00061214 09e42000 21d38000 writes e4 <- R3 + 0x13C8 (R3 0x3003
-    // gave 0x43CB in the kit; R3 0 gave 0x13C8 in the program), nothing else moving, with p all clear and the
-    // program's.  Only that word.
-    if (wordsEq(bundle, &.{ 0x86000019, 0x00061214, 0x09E42000, 0x21D38000 })) {
-        state.e[4] = (state.r[3] +% 0x13C8) & 0xFFFF;
         return true;
     }
     // 1433 (mk220, mk222, mk223): 84a00013 23ac6102 writes R1 <- e13 + R3 (e13 0x11F, R3 0x30: 0x14F; e5, the
@@ -302,26 +276,6 @@ pub fn bandWidth(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.jump_no_slot = true;
         return true;
     }
-    // 1469 (mk275, mk279, mk284 - mk292): 005001c3 00480008 18006000 08000000 00000000 0020c010 writes e1 <-
-    // Y[e1] (0, 1, 0xFFFF loaded alike) and p3 <- 1, and on p3 (before its write) jumps to q + 0x12 ({w2[0],
-    // w1[31:18]}, 1434's field; 004c0008 gave + 0x13) after two slots.  With p3 clear it falls into 5005dac6
-    // .. 0d0999cb (the program's path).  Only that word.
-    if (wordsEq(bundle, &.{ 0x005001C3, 0x00480008, 0x18006000, 0x08000000, 0x00000000, 0x0020C010 })) {
-        if (state.p[3] != 0) {
-            if (state.pending_jmp_offset != null) return RunError.UnknownForm;
-            state.pending_jmp_offset = 0x12;
-        }
-        state.e[1] = (state.getY(state.e[1]) orelse 0) & 0xFFFF;
-        state.p[3] = 1;
-        return true;
-    }
-    // 1470 (mk294, mk295): 42e40227 writes e1 <- e1 + 1 and R11 <- the new e1 (e1 5, R11 0x20: 6, 6), nothing
-    // else.  Only that word.
-    if (wordsEq(bundle, &.{0x42E40227})) {
-        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
-        state.r[11] = state.e[1];
-        return true;
-    }
     // 1471 (mk294 - mk299): 18c5daf7 c00e0000 8360040a writes e4 <- 0x2ED7 (its [20:5]; MARK 0x2ED0 gave
     // 0x2ED0), s6 <- R11 and A12 <- R11 (R11 5: 5, 5; R6, R7, R10, R12, s8, e1 and Y[0x2ED6] do not enter).
     // Only that word.
@@ -361,17 +315,11 @@ pub fn shiftWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // clear of the program's p: taken; p8 alone set: not) and writes nothing.  Which field names p8 is OPEN.
     // Only that word. 1475 (mk305, mk306, mk308): 6040d9eb, the same form with [31:21] 0x302, jumps + 0x6CF
     // on p8 clear too ([20:5]; only_p8 ran on, every other one-p file left the frame).
-    if (wordsEq(bundle, &.{0x618000EB}) or wordsEq(bundle, &.{0x6040D9EB})) {
+    if (wordsEq(bundle, &.{0x618000EB})) {
         if (state.p[8] == 0) {
             if (state.pending_jmp_offset != null) return RunError.UnknownForm;
             state.pending_jmp_offset = @intCast((bundle[0] >> 5) & 0xFFFF);
         }
-        return true;
-    }
-    // 1465 (mk276): 0d0999cb writes p3 <- p3 & p8 (p8 clear: p3 1 -> 0; p8 set: no change) and nothing else.
-    // Only that word.
-    if (wordsEq(bundle, &.{0x0D0999CB})) {
-        state.p[3] &= state.p[8];
         return true;
     }
     // 1464 (mk272, mk274, mk292, mk293): 9c05d895 660003c0 writes e1 <- 0x2EC4 and p3 <- !p8 (p3 + p8 alone:
@@ -511,12 +459,6 @@ pub fn repeatStores(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
         state.p[5] = @intFromBool(sx16(e14) > 0);
         return true;
     }
-    // 1426 (mk215, mk216): 40c00748: nothing visible in the 69 slots, no jump. 1452 (mk244, mk245): it stores
-    // s3 at Y[e10] (alone: e10 0x2A73, s3 0x55 -> 0x55).
-    if (wordsEq(bundle, &.{0x40C00748})) {
-        try state.putY(gpa, state.e[10], state.s[3] & 0xFFFF);
-        return true;
-    }
     // 1427 (mk216), 1445 (mk232): 000001c0 ccf00318 .. ctl 1 (000001c0 .. 20000001 02000060 00200008
     // 00000000) writes p2 <- 0 (p prog and all 0) and R1 <- e3 (kit 216's "+ 1" was the R1 marker in its
     // slot), with its relative jump to q + sx15({w2[0], w1[31:18]}).  The program's w1 0xCCF00318 also does
@@ -533,23 +475,11 @@ pub fn repeatStores(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
         state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         return true;
     }
-    // 1428 (mk215, mk216), 1441 (mk227): 42ed60e7 writes R11 <- R11 + e7 (R11 0xB0, e7 4: 0xB4; the earlier
-    // "+ 1" was R11's own marker), no jump.  The band's running offset. Only that word.
-    if (wordsEq(bundle, &.{0x42ED60E7})) {
-        state.r[11] = (state.r[11] +% state.e[7]) & 0xFFFF;
-        return true;
-    }
     // 1422 (mk215), 1435 (mk224), 1439 (mk227): 840c3592 a0128510 writes A1 <- A1 + 1 and e10 <- e12 + R1, no
     // jump, as 026003f7 4283ca00 .. (1421) does.  Only that word.
     if (wordsEq(bundle, &.{ 0x840C3592, 0xA0128510 })) {
         state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
         state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
-        return true;
-    }
-    // 1423 (mk215), 1440 (mk227): 02c02012 a0000003 writes A6 <- R1 (0 with R1 0, 0x10 with R1 0x10), no
-    // jump.  Only that word.
-    if (wordsEq(bundle, &.{ 0x02C02012, 0xA0000003 })) {
-        state.setA(6, state.r[1] & 0xFFFF);
         return true;
     }
     return false;
@@ -572,13 +502,6 @@ pub fn bandStarts(state: *State, bundle: []const u32, late: *Late(true)) RunErro
     // 1418 (mk203): 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 -> 0x63).  Only that word.
     if (wordsEq(bundle, &.{0x4C2E2107})) {
         state.s[3] = (state.e[8] -% state.r[1]) & M24;
-        return true;
-    }
-    // 1419 (mk203): 9c05d935 24000506 sets p2, no jump (ladder, p all clear and the program's); e13 <-
-    // #head[20:5] (0x2EC9) is x17's earlier reading, not in kit 203's slots. Only that word.
-    if (wordsEq(bundle, &.{ 0x9C05D935, 0x24000506 })) {
-        state.e[13] = (bundle[0] >> 5) & 0xFFFF;
-        state.p[2] = 1;
         return true;
     }
     // 1417 (mk201, mk202): b0a07fd3 20001200 writes e9 <- #head[20:5] (0x3FE) and A1, no jump (ladder, p all
@@ -790,7 +713,7 @@ test "026003f7 4283ca00 .. / 00000019 00040000 .. / 1142a817 b20ce19c ..: e14 an
     try testing.expectEqual(@as(u32, 3), state.e[12]);
     try testing.expectEqual(@as(u32, 0xFFFF), state.e[14]);
     try executeBundle(testing.allocator, &state, &.{ 0x840C3592, 0xA0128510 });
-    try executeBundle(testing.allocator, &state, &.{0x40C00748});
+    try executeBundle(testing.allocator, &state, &.{0x40C00748}); // 1452 (mk244, mk245): Y:[e10] <- s3
     for (0x2A70..0x2A74) |a| try testing.expectEqual(@as(?u32, 0x1F), state.getY(@intCast(a)));
     try testing.expectEqual(@as(?u32, null), state.getY(0x2A74));
     try testing.expectEqual(@as(u32, 0x2A73), state.e[10]);
@@ -1099,10 +1022,11 @@ test "a run of words: the 14012808 fall-through (1424 - 1428, mk215, mk216)" {
     state.pending_jmp_offset = null;
     state.r[11] = 0xB0;
     state.e[7] = 4;
-    try executeBundle(testing.allocator, &state, &.{0x42ED60E7});
+    try executeBundle(testing.allocator, &state, &.{0x42ED60E7}); // 1441 (mk227): R11 + e7
     try testing.expectEqual(@as(u32, 0xB4), state.r[11]);
 }
 
+// Signed new e11 > 0 or old e11 > 1 is OPEN: they part only at 0x8000.
 test "a2000010 be07636d: p1 <- (new e11 > 0) (1429, mk217)" {
     for ([_][2]u32{ .{ 2, 1 }, .{ 1, 0 }, .{ 0, 0 } }) |c| {
         var state = State{};
@@ -1127,6 +1051,9 @@ test "840c3592 a0128510: A1 + 1, e10 <- e12; 02c02012 a0000003: A6 <- 0 (1422, 1
     try testing.expectEqual(@as(u32, 0x211), state.readA(1));
     try testing.expectEqual(@as(u32, 0x10C0), state.e[10]);
     try testing.expectEqual(@as(u32, 0), state.readA(6));
+    state.r[1] = 0x10; // 1440 (mk227)
+    try executeBundle(testing.allocator, &state, &.{ 0x02C02012, 0xA0000003 });
+    try testing.expectEqual(@as(u32, 0x10), state.readA(6));
 }
 
 test "026003f7 4283ca00 ..: s3 <- 0x1F, A1 + 1, e10 <- e12 (1421, 1435, mk214, mk224)" {
@@ -1152,6 +1079,7 @@ test "4c2e2107: s3 <- e8 - R1 (1418, mk203)" {
     try testing.expectEqual(@as(u32, 0x63), state.s[3]);
 }
 
+// e13 is not in kit 203's slots.
 test "9c05d935 24000506: p2 <- 1, e13 <- 0x2EC9 (1419, mk203)" {
     var state = State{};
     defer state.deinit(testing.allocator);
