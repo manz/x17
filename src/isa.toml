@@ -735,6 +735,14 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # pair (1885, kits 657, 658): s<h[24:21]> takes X:[A<{S[2:0], h[31:30]}>] when S[24:22] = 5, #h[20:5] when it is 1; 1307's A<h[29:25]> named the same register.
 # x15 class 101 (1883): S[24:21] = 1011 loads s<S[10:7]> <- X:[A<{S[2:0], h[31:30]}>]; S[20:19] = 01 is e<S[18:15]> <- e<S[14:11]> - 1, p<S[28:25]> <- (that > 0); the head is a whole class-05 word.
 # x16 (1884): the X loads of S2 classes 000 and 111 keep all 24 bits.
+# x18 class 000 (1886, kit 657): table-1 fn 7 is x - R<w3[14:11]>.
+# x18 class 010 (1887, kits 586, 658): the e AGU's y is R<w3[14:11]> with and without w1[30]; R<w3[10:7]> takes its result with w1[18:16] = 4, the A slot's sum with 0 or 5.
+# x18 class 100 (1888, kit 658): the R slot's value also goes to e<{w1[2:0], h[31]}>, and p<w2[30:27]> takes (the count > 0).
+# x02 p (1889, kits 657, 658): p<w2[16:13]> by w4[15:14]: 00 the last X read was 0, 01 the count > 0, 10 the fresh Y word is even (0 without w5[12]), 11 the A slot's compare. The count, e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1, runs whatever w4[15:14] says. INFERRED: with 00, a bundle that stores to X sets the p (one word).
+# x02 source (1890, kits 657, 658): w5[31:30] picks one word (00 the Y side, 01 the product's low half, 10 the third slot, 11 #head[26:11]) for R<w3[22:19]> (w5[27:26] = 00), e<w1[6:3]> (w5[17]) and A<w2[21:17]> (w5[18]). Without w5[17] and with w5[11] the e takes AGU10[w1[10:7]](e<w3[30:27]>, R<w5[25:22]>).
+# x02 multiply (1891, kit 658): w1[17:15] = 000 is 2ab, signed, 48 bits, saturated: high half s<w2[12:9]>, low half s<w4[10:7]>, cut.
+# x02 (1892, kits 565, 598, 601): fns 12 to 17 reverse the low R<w3[18:15]> bits of the sum in the second A write only (the count is R's low 4 bits: 963 saw no change with 0x40); mode 1 runs both A writes; w5[16] = 1 with w5[10:9] = 01 gives the third slot X:[A<w4[21:17]>].
+# x02 (1893, kit 638): w2[27] = 1 jumps to q + sx11(w1[28:18]); which p it goes by is OPEN.
 # pair (876): with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits) beside the e write.
 # alu.m 0x20 (877): writes 0 under every m / # / b tried, as 0x22 (775).
 # x16 esa (879): S1 class 000 / S2 class 111, head code 0x0E, S1 mux 110: s<head[24:21]> <- #head[20:5]; e<S1[23:20]> (S2[20], else 0) and A<2*S1[2:0] + head[31]> (S1[3] = 0) <- X16_ALU op of the old s<S2[28:25]>, 16 bits.

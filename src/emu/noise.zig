@@ -104,7 +104,6 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
 /// The rate index, the coefficients' pointer and the filter's first loads.
 fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const s = &state.s;
-    const e = &state.e;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143, 0x00000000, 0xC2000110, 0x21000000 })) {
@@ -124,12 +123,6 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.own = true;
         t.put(.e, 10, r[7] +% 0x12FA);
         t.put(.a, 5, s[1] *% s[3]);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000002, 0x00000150, 0x00002000, 0x56380000, 0x00004006, 0x00001800 })) {
-        // 00000002 00000150 ..: e10 += 1, e12 counts down on p1.
-        t.put(.e, 10, e[10] +% 1);
-        down(t, state, 12, 1);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x50810017, 0x20000000, 0x41FE860E })) {
@@ -216,12 +209,6 @@ fn filterWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.own = true;
         t.put(.r, 8, 1);
         t.put(.a, 7, state.readA(8) +% r[9]);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0xFFFFF9C2, 0x00000087, 0x00026000, 0x00380000, 0x00000000, 0xC5440824 })) {
-        // 1084: A1 <- 0xFFFF, p3 clear.
-        t.put(.a, 1, 0xFFFF);
-        t.put(.p, 3, 0);
         return true;
     }
     return false;

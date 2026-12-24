@@ -34,7 +34,6 @@ pub fn Late(comptime full: bool) type {
     return struct {
         const Self = @This();
         set: std.EnumSet(LateRule) = .{},
-        w000000020002a010: bool = false,
         x02_mul: u32 = undefined,
         v: if (full) LateValues else void = undefined,
 
@@ -72,7 +71,6 @@ pub fn Late(comptime full: bool) type {
             }
             if (l.has(.a0)) state.setA(0, 0);
             if (full) stepsAndLoads(l, state, bundle);
-            if (l.has(.x02_mul)) x02Product(state, bundle, l.x02_mul, l.w000000020002a010);
             if (l.has(.s0)) state.s[0] = 0;
             if (full) {
                 routineWords(l, state, bundle);
@@ -108,37 +106,15 @@ fn class3Jump(state: *State, bundle: []const u32) void {
     state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
 }
 
-/// 1566, 1569: x02's product into e<w1[6:3]> and its p<w2[16:13]>; `count` is w000000020002a010, whose e8
-/// steps first.
-fn x02Product(state: *State, bundle: []const u32, v: u32, count: bool) void {
-    if (count) state.e[8] = (state.e[8] -% 1) & 0xFFFF;
-    state.e[(bundle[1] >> 3) & 0xF] = v;
-    const pd: u32 = (bundle[2] >> 13) & 0xF;
-    // 1647 (ck107): 00000002 0002a010 ..'s p7 is its loop count's, p7 <- (new e8 > 0) signed 16-bit
-    // (1622's form; w000000020002a010's e8 step runs first): the route's second 4405db06 call had s5 * s3 = 8 and e8 1
-    // -> 0, and silicon left p7 0.  Its kit rows (e8 0x1080 -> 0x107F) fit either reading.
-    if (pd != 0) state.p[pd] = @intFromBool(if (count) sx16(state.e[8]) > 0 else v != 0);
-}
-
 /// The counts, flags and products over a form's own writes.
 fn besideForms(l: *const Late(true), state: *State) void {
     if (l.has(.sets_p1)) state.p[1] = 1;
-    if (l.get(.is_x02_e2)) |v| {
-        state.e[3] = v.e3;
-        put1748(state, 4, 5, v.m);
-    }
 }
 
 /// 1595 to 1636: products, loads and counts.
 fn products(l: *const Late(true), state: *State) void {
     if (l.get(.p1614)) |v| v.apply(state);
     if (l.get(.w80600018_1612)) |v| state.s[3] = v;
-    if (l.get(.w0000000200002000_1612)) |v| {
-        put1748(state, 5, 4, v.m);
-        state.e[2] = v.e2;
-        state.p[1] = @intFromBool(sx16(v.e2) > 0);
-    }
-    if (l.get(.w0000000200000110_1612)) |v| state.e[2] = v;
     if (l.get(.s1_1606)) |v| state.s[1] = v;
     if (l.get(.s4_1606)) |v| state.s[4] = v;
 }
@@ -151,7 +127,6 @@ fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
         state.s[7] = v.y;
         state.e[4] = v.e4;
     }
-    if (l.has(.e9w)) state.p[7] = 0;
     if (l.get(.w46)) |v| {
         state.r[3] = v;
         state.setA(12, v);
@@ -177,7 +152,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
     }
     if (l.has(.e9_count)) state.p[10] = @intFromBool(sx16(state.e[9]) > 0);
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;
-    if (l.has(.x02_31c)) state.e[1] = state.r[4] & 0xFFFF;
     if (l.get(.w1d201016)) |v| state.s[5] = v;
     if (l.has(.e1_imm)) state.e[(bundle[1] >> 20) & 0xF] = (bundle[0] >> 5) & 0xFFFF;
     if (l.get(.rd1355)) |v| state.s[2] = v;
@@ -264,16 +238,6 @@ fn blockWords(l: *const Late(true), state: *State) void {
 
 /// 1677 to 1705: the group loop's registers and flags.
 fn groupLoop(l: *const Late(true), state: *State) void {
-    if (l.get(.w0000000200000110)) |v| {
-        state.e[2] = v.e2;
-        state.setA(5, v.a5);
-    }
-    if (l.get(.e9_1691)) |v| {
-        state.e[2] = v;
-        state.e[9] = 0;
-        state.p[3] = @intFromBool(sx16(v) > 0);
-        state.s[3] = 0;
-    }
     if (l.has(.w1c0278f4)) state.setA(8, 0x13C7);
     if (l.has(.w000001d6)) state.p[3] = 0;
     if (l.get(.p2_1677)) |v| state.p[2] = @intFromBool(v);
@@ -291,7 +255,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, e9w, w08856819, w0a000019, s4_1606, s1_1606, w0000000200000110_1612, w0000000200002000_1612, w80600018_1612, p1614, x17_jump, is_x02_e2, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -304,8 +268,6 @@ const LateValues = struct {
     e4_1666: u32,
     e5_1669: u32,
     e6w: u32,
-    e9_1691: u32,
-    is_x02_e2: struct { m: i64, e3: u32 },
     not_p: u32,
     p1614: Patch1614,
     p2_1677: bool,
@@ -323,9 +285,6 @@ const LateValues = struct {
     s2_1720: u32,
     s4_1606: u32,
     s6_1666: u32,
-    w0000000200000110: struct { e2: u32, a5: u32 },
-    w0000000200000110_1612: u32,
-    w0000000200002000_1612: struct { m: i64, e2: u32 },
     w00000017_y: u32,
     w08856819: struct { p7: u8, y: u32, e4: u32 },
     w0a000019: u32,

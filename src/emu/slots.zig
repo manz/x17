@@ -89,14 +89,6 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
     late.add(.s0);
     if (bundle.len == 0) return;
     if (full and try callWords(gpa, state, bundle)) return;
-    if (x02Mul(state, bundle)) |v| {
-        late.add(.x02_mul);
-        late.x02_mul = v;
-        // 1565 (kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by
-        // one (0x1080 -> 0x107F, 0x900 -> 0x8FF), after the generic handler; its s1 and e2 loads read unwritten
-        // cells there (OPEN).  Only that word.
-        if (full) late.w000000020002a010 = wordsEq(bundle, &.{ 0x00000002, 0x0002A010, 0x0000E0A6, 0x1C000000, 0x0000480C, 0x70021800 });
-    }
     if (full and try loopWords(gpa, state, bundle, late)) return;
     // 1477 (every kit's out_a readout, kits 158 - 309): k << 28 | 01500017 40000000 400000c0
     // copies R6 <- A<head[31:28]> (A_k's seeds 0x200 + 0x10 k read back through s10 <- R6 for
@@ -129,21 +121,6 @@ inline fn startSlots(state: *State) void {
     state.head_imm_now = false;
     state.x_store_last = state.x_store_now;
     state.x_store_now = false;
-}
-
-/// 1566 (kits 365, 411 - 413): x02's w1 / w2 carry x19mac's multiply.  With op w1[13:11] = 4 and w1[17] =
-/// 1, e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>), read before the bundle's writes (00000002 0002a010 ..:
-/// e2 <- s5 * s3, 0x1CC9 / 0x521 from two seed sets).
-/// 1569 (kits 360, 365, 413, ck37, ck38): its p<w2[16:13]> is (product != 0), not 1: every kit row
-/// (nonzero s5 * s3) set 00000002 0002a010 ..'s p7, the route's zero product left it 0 at 000254d3 23000d00
-/// and 2bad8cd2 30580000.
-inline fn x02Mul(state: *const State, bundle: []const u32) ?u32 {
-    if (bundle.len != 6 or bundle[0] & 0x1F != 2 or (bundle[1] >> 11) & 7 != 4 or (bundle[1] >> 17) & 1 != 1 or (bundle[1] >> 3) & 0xF == 0) return null;
-    const xs: u32 = (bundle[2] >> 5) & 0xF;
-    const ys: u32 = (bundle[2] >> 1) & 0xF;
-    const x: i64 = if (xs == 0) 0 else sx24(state.s[xs]);
-    const y: i64 = if (ys == 0) 0 else sx24(state.s[ys]);
-    return @as(u32, @truncate(@as(u64, @bitCast(x * y)))) & 0xFFFF;
 }
 
 /// The bundle by its head's low 5 bits: the words measured whole, then the measured slots.

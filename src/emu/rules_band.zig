@@ -181,17 +181,6 @@ pub fn shiftWords(state: *State, bundle: []const u32) RunError!bool {
         state.p[4] = 1;
         return true;
     }
-    // 1454 (mk251 - mk255): 00000122 00000108 40000000 08300000 18182838 80004a0c reads no p and writes e1 <-
-    // e1 + 1 (0x1010 -> 0x1011, 0x2A70 -> 0x2A71), R6 <- s6 + 3 (0x623 -> 0x626, 0x1F -> 0x22) and s7 <-
-    // X[A12] (planted 0x2208 at A12 0x2C0 and 0x50C; A's, s, e and Y moves else kept it).  No jump.  Only
-    // that word.
-    if (wordsEq(bundle, &.{ 0x00000122, 0x00000108, 0x40000000, 0x08300000, 0x18182838, 0x80004A0C })) {
-        const x = state.getX(state.readA(12)) orelse return RunError.UnknownForm;
-        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
-        state.r[6] = (state.s[6] +% 3) & 0xFFFF;
-        state.s[7] = x & M24;
-        return true;
-    }
     return false;
 }
 
