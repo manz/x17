@@ -311,7 +311,9 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         2 => (head >> 5) & 0xFFFF,
         else => 0,
     };
-    const addr_e: u32 = state.e[(s1 >> 21) & 0xF];
+    // 1940 (kit 690): field 0 reads no memory, the word is 0, not the one at the last address loaded.
+    const src_e: u32 = (s1 >> 21) & 0xF;
+    const addr_e: u32 = if (src_e == 0) 0 else state.e[src_e];
     const p_dest: u32 = (s1 >> 11) & 0xF;
     if (p_dest != 0 and addr_e & 0x8000 != 0) return RunError.UnknownForm;
     if ((s1 >> 8) & 1 == 1 and (s1 >> 3) & 1 == 1) {
@@ -319,5 +321,17 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         try state.putX(gpa, state.readA(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
     }
     if (dest_s != 0) state.s[dest_s] = s_val;
-    if (p_dest != 0) state.p[p_dest] = @intFromBool((state.getY(addr_e) orelse 0) & 1 == 0);
+    const word = if (src_e == 0) 0 else state.getY(addr_e) orelse 0;
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
+}
+
+test "xst with source field 0 reads no memory (1940, kit 690)" {
+    var state = State{};
+    defer state.deinit(std.testing.allocator);
+    // Neither the last address loaded nor Y:[0] is read: both words are odd.
+    state.e[0] = 0x1010;
+    try state.putY(std.testing.allocator, 0x1010, 0x0A01);
+    try state.putY(std.testing.allocator, 0, 1);
+    try execXst(std.testing.allocator, &state, &.{ 0x00C00014, 0x32006400 });
+    try std.testing.expectEqual(@as(u8, 1), state.p[12]);
 }
