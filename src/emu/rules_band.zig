@@ -441,22 +441,6 @@ pub fn repeatStores(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
         state.p[5] = @intFromBool(sx16(e14) > 0);
         return true;
     }
-    // 1427 (mk216), 1445 (mk232): 000001c0 ccf00318 .. ctl 1 (000001c0 .. 20000001 02000060 00200008
-    // 00000000) writes p2 <- 0 (p prog and all 0) and R1 <- e3 (kit 216's "+ 1" was the R1 marker in its
-    // slot), with its relative jump to q + sx15({w2[0], w1[31:18]}).  The program's w1 0xCCF00318 also does
-    // e3 <- e3 + R2 first (R2 0x20: 0x480 -> 0x4A0, R1 0x4A0; R 0: no step; e7 4 / 9 alike), which f15-edited
-    // copies (w1 0x000C0318, 0x00280318) did not: which of w1[31:18] carries it is OPEN.  s6 / s12 kept.
-    // Only that x00's w0, w3 .. w6.
-    if (bundle.len == 7 and wordsEq(bundle[0..1], &.{0x000001C0}) and
-        wordsEq(bundle[3..], &.{ 0x20000001, 0x02000060, 0x00200008, 0x00000000 }))
-    {
-        if (bundle[1] == 0xCCF00318) state.e[3] = (state.e[3] +% state.r[2]) & 0xFFFF;
-        state.r[1] = state.e[3];
-        state.p[2] = 0;
-        const f15: u32 = (bundle[2] & 1) << 14 | bundle[1] >> 18;
-        state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
-        return true;
-    }
     return false;
 }
 

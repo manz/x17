@@ -200,27 +200,18 @@ pub fn x03ProductHigh(state: *const State, bundle: []const u32) RunError!?SWrite
     const dest: u32 = (w2 >> 9) & 0xF;
     if (dest == 0) return null;
     const mode: u32 = (w1 >> 11) & 0x7;
+    if (mode == 0) return .{ .dest = dest, .value = 0 }; // 1856
     if ((w1 >> 14) & 1 == 0 and mode == 4) return .{ .dest = dest, .value = productRounded(state, bundle) };
     if ((w1 >> 14) & 1 == 0 or (w1 >> 16) & 3 != 0 or mode < 4) return RunError.UnknownForm;
     if (try x03Mac48(state, bundle)) |acc| return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(acc >> 24)) & M24) };
     const x_hi_s = x03AccXIndex(bundle);
     if (mode != 4 and x_hi_s == 0) return RunError.UnknownForm;
-    const a_m: i64 = sx24(state.s[(w2 >> 1) & 0xF]);
-    const b_m: i64 = sx24(state.s[(w2 >> 5) & 0xF]);
-    // The rounded running sum (w1[15] = 1) is measured with 16-bit magnitudes only.
-    if (mode == 5 and (a_m < -0x8000 or a_m > 0x7FFF or b_m < -0x8000 or b_m > 0x7FFF)) return RunError.UnknownForm;
-    const prod: i64 = a_m * b_m;
-    // Mode 5's X_lo is unsigned 24 (670: X_lo = 0x900000, P = 0 gives hi 0), so (hi, lo) fed
-    // back chain exactly with w1[15] = 0; modes 6 and 7 keep 605's signed reading.
-    const x_lo_v: u32 = state.s[(bundle[5] >> 9) & 0xF];
-    const x_lo: i64 = if (mode == 5) @as(i64, x_lo_v & M24) else sx24(x_lo_v);
-    const x: i64 = if (mode == 4) 0 else (@as(i64, state.s[x_hi_s] & 0xFFFF) << 24) + x_lo;
-    const acc: i64 = switch (mode) {
-        4, 5 => x + prod * 2,
-        6 => prod * 2 - x,
-        else => x - prod * 2,
-    } + if ((w1 >> 15) & 1 == 1) @as(i64, 1 << 23) else 0;
-    return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(acc >> 24)) & 0xFFFF) };
+    // w1[15]: the same 48 bits rounded (1748's words, 1759, 1856).
+    const a = state.s[(w2 >> 1) & 0xF];
+    const b = state.s[(w2 >> 5) & 0xF];
+    const x_lo = state.s[(bundle[5] >> 9) & 0xF];
+    const acc = mac48(mode, state.s[x_hi_s], x_lo, a, b) + (1 << 23);
+    return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(std.math.clamp(acc, -(1 << 47), (1 << 47) - 1) >> 24)) & M24) };
 }
 
 /// x03's product low half s<w4[10:7]> (191, 603): (X op P) mod 2^24, unmasked (663), P = a * b over
@@ -232,6 +223,7 @@ pub fn x03ProductLow(state: *const State, bundle: []const u32) RunError!?SWrite 
     const dest: u32 = (bundle[4] >> 7) & 0xF;
     if (dest == 0) return null;
     const mode: u32 = (w1 >> 11) & 0x7;
+    if (mode == 0) return .{ .dest = dest, .value = 0 }; // 1856
     if ((w1 >> 14) & 1 == 0 and mode != 4) return RunError.UnknownForm;
     if (try x03Mac48(state, bundle)) |acc| return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(acc)) & M24) };
     const b15: u32 = (w1 >> 15) & 1;

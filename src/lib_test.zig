@@ -1076,7 +1076,7 @@ test "0x00's s-slot sub-mux 10 is 234's table" {
     defer state.deinit(gpa);
     state.e[1] = 0x100;
     _ = try emu.runFrom(gpa, &state, &.{ 0x28001000, 0x0002A005 | (3 << 7), 0xE8010000, 0x00000020, 0x00000020, 0xC3000900, 0x35001002, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    try testing.expectEqual(@as(u32, 0xFF00), state.s[1]);
+    try testing.expectEqual(@as(u32, 0xFFFF00), state.s[1]); // mux 1 extends the sign (1847)
 }
 
 test "0x02's X store and immediate/yd R source" {
@@ -1249,7 +1249,7 @@ test "the 0x00 R slot: AGU10, the immediate, zero, the product's low half, or Y"
         .{ .h = 0x00140000, .w1 = 0, .w4 = 0x000000A0, .w5 = 0x02000000, .w6 = 0x43000000, .want = 0xBEE },
         .{ .h = 0x00140000, .w1 = 0, .w4 = 0x000000A0, .w5 = 0, .w6 = 0, .want = 0xBEE },
         .{ .h = 0x00140000, .w1 = 0, .w4 = 0x000000A0, .w5 = 0x10, .w6 = 0, .want = 0x2468 },
-        .{ .h = 0x08140000, .w1 = 0x500, .w4 = 0, .w5 = 0x00200000, .w6 = 0, .want = 0x380 },
+        .{ .h = 0x10140000, .w1 = 0x500, .w4 = 0x01000000, .w5 = 0x00200000, .w6 = 0, .want = 0x100 }, // 1855: y = R<w4[27:24]>
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -1659,6 +1659,7 @@ test "the 0x04 R slot: the Y read, or the product's low half with w5[30] in mode
         var state = emu.State{};
         defer state.deinit(gpa);
         state.e[4] = 0x700;
+        state.yd = 0x1357;
         state.s[3] = 0x1234;
         state.s[4] = 0x0567;
         try state.y_mem.put(gpa, 0x700, 0x1357);
@@ -2427,8 +2428,8 @@ test "x00 writes the immediate to A<w3[23:20]> (873)" {
         .{},
         .{ .w3 = 0x00A00000, .a = 10 }, // w3[20]
         .{ .w3 = 0x01B00000, .v = 0x14AD }, // w3[24] stops it
-        .{ .w4 = 0xA8400000, .v = 0x14AD }, // w4[21]
-        .{ .w5 = 0x0500000A, .v = 0x14AD }, // w5[25]
+        .{ .w4 = 0xA8400000, .v = 1 }, // w4[21]: A0 + 1 (kit 645)
+        .{ .w5 = 0x0500000A, .v = 0 }, // w5[25]: the ALU slot (kit 645)
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -4566,11 +4567,12 @@ test "154118d9 1fc80003 .. jumps back 14 on p1 (1607)" {
     }
 }
 
-test "88f00004 00000500 .. steps e1 by 2 and loads s2 from X:[A12] (1608)" {
+test "88f00004 00000500 .. loads e1 from R1 + 0x1E00 and s2 from X:[A12] (1608, 1856)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.e[1] = 0x1010;
     st.e[3] = 0x1030;
+    st.r[1] = 0x3001;
     st.setA(10, 0x2A0);
     st.setA(12, 0x2C0);
     try st.putX(testing.allocator, 0x2C0, 0x0E000C);
@@ -4579,7 +4581,7 @@ test "88f00004 00000500 .. steps e1 by 2 and loads s2 from X:[A12] (1608)" {
     try testing.expectEqual(@as(u32, 0x0E000C), st.s[2]);
     try testing.expectEqual(@as(u32, 0x0A01), st.r[1]);
     try testing.expectEqual(@as(u32, 0x2A0), st.readA(11));
-    try testing.expectEqual(@as(u32, 0x1012), st.e[1]);
+    try testing.expectEqual(@as(u32, 0x4E01), st.e[1]);
     try testing.expectEqual(@as(u32, 0x1030), st.e[3]);
 }
 
@@ -4716,7 +4718,7 @@ test "x00 writes its immediate to e<w1[6:3]> (fact 830, 831)" {
         var state = emu.State{};
         defer state.deinit(gpa);
         // ctl 3 on p1 = 0: the jump falls through, as in the measured bundle.
-        try emu.executeBundle(gpa, &state, &.{ 0xFD94 << 11, k << 3, 0, 3, 1 << 28, 0, 0 });
+        try emu.executeBundle(gpa, &state, &.{ 0xFD94 << 11, k << 3, 0, 3, 1 << 28 | 1 << 20, 3 << 25, 0 });
         try testing.expectEqual(@as(u32, 0xFD94), state.e[k]);
         try testing.expectEqual(@as(u32, 0), state.e[9 - k]);
     }
@@ -10135,7 +10137,7 @@ test "a run of words: the group loop's table steps (1700, 1704 - 1707)" {
     try testing.expectEqual([3]u32{ 0x1061, 0x1061, 0x1021 }, .{ state.e[11], state.r[7], state.readA(6) });
     state.r[7] = 0x3007;
     try emu.executeBundle(gpa, &state, &.{ 0xB8869004, 0x00000507, 0x01400000, 0x78400005, 0x00000810, 0x1B002400 });
-    try testing.expectEqual([3]u32{ 0x40D9, 0xD4BA, 0xD4BA }, .{ state.e[15], state.s[2], state.r[8] });
+    try testing.expectEqual([3]u32{ 0x40D9, 0xFFD4BA, 0xD4BA }, .{ state.e[15], state.s[2], state.r[8] });
 }
 
 test "a run of words: beside the generic (1708)" {

@@ -383,6 +383,41 @@ e<w1[6:3]> (w5[17] = 1) and A<w2[21:17]> (w5[18] = 1), each picked on its own.
 S1[24] = 1 puts it in R<S2[16:13]>; S1[24] = 0 puts it in A<{S1[2:0], h[31]}> and #h[20:5] in R<S2[16:13]> and
 e<S1[23:20]>. p<S2[20:17]> tests the sum with the condition of the same number as the fn.
 
+**0x00's address units (§1855).** Two run in every word, y = R<w4[27:24]> in both, and every slot reads
+before any writes:
+
+- *ten*: fn w1[10:7] of x = e<w4[8:5]> and y. With w5[3] = 1 it is AGU10; with 0, the table with q =
+  e<w4[4:1]>: x, y, q, -x, -y, q + 1, x + y, x - y, 0, 0, y, y, y - q, q - y, y - q + 1, y - q - 1.
+- *three*: fn w2[31:27] of x = A<w3[9:5]> and y: 0 x + 1, 1 x - 1, 2 x + y, 3 x - y, 4 -x, 5 x, 22 y.
+
+A shared word D is, by w5[26:25], the last or a fresh Y read (0), the multiply's low half (1), the ALU slot
+(2) or #head[26:11] (3).
+
+| dest | value |
+|---|---|
+| e<w1[6:3]> | D with w4[20], else ten |
+| e<w4[12:9]> | e<w4[4:1]> - 1 with w5[3], else ten |
+| R<{w4[0], w3[31:29]}> | w5[22:21]: 0 D, 1 ten, 2 three |
+| A<w3[24:20]> | D with w4[21], else three |
+| A<w3[19:15]> | three + A<w3[14:10]> |
+| p<w2[17:14]> | w5[31:30]: 0 sets it (w2[9:6] = 0), 1 count > 0, 2 D = 0, 3 three != 0 |
+
+**0x04's address units (§1856).** The same two, with y = R<h[30:27]>, i = #h[26:11] and an 0x03 layout whose
+w5 sits four bits higher. *ten* is AGU10 w1[10:7] of e<w3[30:27]>, y and i (10 is y + i, 11 y - i); *three* is
+fn w2[26:22] of A<w3[4:0]> and y, wrapped modulo R<w3[18:15]> in fns 6 to 11. D is by w5[31:30] a Y read (0),
+the multiply's low half (1) or the ALU slot (2).
+
+| dest | value |
+|---|---|
+| e<{w1[2:0], h[31]}> | D with w5[17], else ten |
+| e<{w4[2:0], w3[31]}> | e<w3[26:23]> - 1 with w5[24], else ten |
+| R<w3[22:19]> | w5[27:26]: 0 D, 1 ten, 2 three |
+| A<w2[21:17]> | D with w5[18], else three |
+| A<w3[14:10]> | three + A<w3[9:5]> |
+| s<w4[6:3]> | w4[13:11] = 1 (signed) or 2: w5[29:28] 1 three, 2 ten, 3 D; 5: X:[A<w4[21:17]>] |
+| s<{w5[1:0], w4[31:30]}> | the ALU slot, h[10:5] of s<w4[29:26]> |
+| p<w2[16:13]> | w4[16:14]: 0 sets it, 1 count > 0 |
+
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
 10 zero-extends (§800), 11 shifts it left 8.
@@ -491,8 +526,6 @@ unknown.
   other rows with a nonzero field are unmeasured. 12 sets p when b is even (§824, row 010).
 - **R zero test:** 0x0F with a class-001 second also sets p<w1[28:25]> when that index is
   nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
-- **x00 e slot:** the 7-word 0x00 also writes its immediate head[26:11] to e<w1[6:3]> (§830,
-  §831); unmeasured on 0x01.
 - **0x10 head ALU:** under S classes 100 (x10alu) and 000 (bcc) the head is also an ALU word
   into s<h[18:15]> (§846); bcc's copy is measured on the fall-through only.
 - **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load
@@ -802,7 +835,8 @@ Measured idioms, cheapest first:
 - **Masks.** Every low product is 24 bits (§655, §657, §663): x18.and when 16 are wanted.
   x18.or and x18.and are plain 24-bit bitwise ops over signed operands (fact 952).
 - **Test and jump in one bundle.** x00 and x01 test p<c> in the jump bundle itself, beside
-  their ALU and store slots (§772, §881, fact 946); x04 jumps on its own w2 field (fact 940).
+  their ALU and store slots (§772, §881, fact 946); x04 has the same codes in w2[31:27] and tests
+  p<w1[6:3]> (fact 940, §1856).
   A separate ptst then jmp costs a bundle more per pass.
 - **Bottom-tested loops.** Put the test and the back edge at the bottom, one jump per pass,
   with its slots filled. Guard a loop that may run zero times with one jump before it, not a

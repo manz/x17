@@ -82,7 +82,6 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x08412014,
         => pointerWords(&t, state, bundle),
         0xC0000003,
-        0xA8000004,
         0x9C000012,
         0xD13271AC,
         0x9C023036,
@@ -91,7 +90,6 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x80000036,
         0xFFFFF9C2,
         => filterWords(&t, state, bundle),
-        0x28000004,
         0x44423030,
         0x00001002,
         0x9441E152,
@@ -105,7 +103,6 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x0E0288F4,
         0x00000F77,
         0x10004019,
-        0x00280000,
         0x00000016,
         => tailWords(&t, state, bundle),
         else => return null,
@@ -231,8 +228,7 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         return true;
     }
     if (wordsEq(bundle, &.{ 0x0000D000, 0x00940000, 0x104C0000, 0xE0E000A3, 0x29020001, 0x06000002, 0x0000800A })) {
-        // 0000d000 00940000 ..: A14 <- A5 + R9, s8 <- X:[A19].
-        t.put(.a, 14, state.readA(5) +% r[9]);
+        // 0000d000 00940000 ..: s8 <- X:[A19].
         t.put(.s, 8, load(state, state.readA(19)));
         return true;
     }
@@ -305,12 +301,6 @@ fn filterWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.a, 6, r[9]);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0xA8000004, 0x003005CB, 0x60000000, 0x00000000, 0x00000000, 0x01000000 })) {
-        // 1016: e7 <- R5; on p9 clear past 1021's clamp of the start band (ck161: R9 stays 12, line 0x38).
-        t.put(.e, 7, r[5]);
-        if (state.p[9] == 0) t.jump = 0xC;
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x9C000012, 0xE3906003 })) {
         // 1022: e12 counts down on p1.
         down(t, state, 12, 1);
@@ -361,16 +351,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const s = &state.s;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
-    if (wordsEq(bundle, &.{ 0x28000004, 0x00000586, 0x01820000, 0x000514C1, 0x00000000, 0x01000000 })) {
-        // 28000004 00000586 ..: e12 <- R5, A1 steps round R7, A5 <- A6 + it.  1790: the step wraps as c0000003 20006800 ..'s and
-        // 00000003 20006800 ..'s do, so the filter's oldest output is read inside the ring (silicon's TNS
-        // output on packet 4; which of the equal R5, R7, R10 bounds it is INFERRED).
-        const at = ring((state.readA(1) +% 1) & 0xFFFF, r[7]);
-        t.put(.e, 12, r[5]);
-        t.put(.a, 1, at);
-        t.put(.a, 5, state.readA(6) +% at);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x44423030, 0x61648001 })) {
         // 1094: s2 <- X:[A5].
         t.put(.s, 2, load(state, state.readA(5)));
@@ -444,13 +424,6 @@ fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         // 1780 (ck162): the transform's 10004019 a4641d00 .., here for its store: all 24 bits of s3 at
         // X:[A14], where the generic keeps 16.
         t.x = .{ .a = state.readA(14), .v = s[3] };
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00280000, 0x00000000, 0xD001C000, 0xC0000000, 0x0600A080, 0xC6000030, 0x00000000 })) {
-        // 1781: the window's 00280000 00000000 .. also writes p7 <- (R6 != 0), read before R6 <- #0x500: the
-        // channel's window shape, 0 the sine table at Y:0x1600, else 0x1A00 (INFERRED:
-        // silicon's packet 3 has the sine's products).
-        t.put(.p, 7, @intFromBool(r[6] & 0xFFFF != 0));
         return true;
     }
     if (wordsEq(bundle, &.{ 0x00000016, 0x90000008, 0x61F9E017 })) {
@@ -618,7 +591,7 @@ test "28000004 00000586 .. steps the TNS filter's history index round the order 
         var state = State{};
         defer state.deinit(gpa);
         state.r[5] = 9;
-        state.r[7] = 9;
+        state.r[10] = 9;
         state.setA(6, 0x1447);
         state.setA(1, c[0]);
         try executeBundle(gpa, &state, &.{ 0x28000004, 0x00000586, 0x01820000, 0x000514C1, 0x00000000, 0x01000000 });

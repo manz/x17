@@ -316,28 +316,6 @@ fn x03Lane(state: *State, bundle: []const u32, w4_mode: u32) RunError!bool {
 /// The x04 bundles.
 pub fn runX04(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 6) return byForm(gpa, state, bundle);
-    // 1044: a0000004 00000582 00060000 00280003 00102828 09404000, any p: s5 <- X:[A8] (A8 kept), e5 <-
-    // R4, A3 <- A3 + 1, R5 <- the new A3, operands read first.  Only that word is admitted. 1802 (kit
-    // 609): a0000004 00000582 .., the scaled pass's: s4 for s5 and R3 for R5.
-    if (wordsEq(bundle, &.{ 0xA0000004, 0x00000582, 0x00060000, 0x00180003, 0x00102820, 0x09404000 })) {
-        const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
-        const a3: u32 = (state.readA(3) +% 1) & 0xFFFF;
-        state.s[4] = x;
-        state.e[5] = state.r[4];
-        state.setA(3, a3);
-        state.r[3] = a3;
-        return;
-    }
-    if (wordsEq(bundle[0..6], &.{ 0xA0000004, 0x00000582, 0x00060000, 0x00280003, 0x00102828, 0x09404000 })) {
-        const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
-        const r4: u32 = state.r[4];
-        const a3: u32 = (state.readA(3) +% 1) & 0xFFFF;
-        state.s[5] = x;
-        state.e[5] = r4;
-        state.setA(3, a3);
-        state.r[5] = a3;
-        return;
-    }
     return execX04Agu(gpa, state, bundle);
 }
 
