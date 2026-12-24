@@ -101,9 +101,6 @@ pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunErr
     // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
     // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) late.put(.w00000017_y, (state.getY(state.e[5]) orelse 0) & 0xFFFF);
-    // 12227916 00545500 e61a2830 also writes e5 <- #h[20:5] (0x13C8), after the generic handler (its s1 <-
-    // X:[A8] and s5 <- s3 + 3 x17 already has).
-    if (wordsEq(bundle, &.{ 0x12227916, 0x00545500, 0xE61A2830 })) late.add(.w12227916);
     // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), s2 <- 0, e2 <- #h[20:5]
     // (0x3FF); no jump at p all 1.
     if (wordsEq(bundle, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 })) {

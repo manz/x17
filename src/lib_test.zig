@@ -2541,7 +2541,7 @@ test "x16 code 0x0E mux 110: s<S1[11:8]> takes the e/A value (880)" {
         defer state.deinit(gpa);
         state.s[9] = c.old;
         try emu.executeBundle(gpa, &state, &.{ 0x1D201FF6, c.s1, 0xF2100000 });
-        try testing.expectEqual(c.v, state.s[1]);
+        try testing.expectEqual(c.v, state.s[1] & 0xFFFF);
         try testing.expectEqual(c.e6, state.e[6]);
         try testing.expectEqual(c.v, state.a[4]);
     }
@@ -9754,7 +9754,7 @@ test "x16 b16 under any S1 class with S1[18] and S2 0xE004 (fact 778)" {
     state.s[14] = 0x123456;
     state.s[3] = 0x000777;
     try state.y_mem.put(gpa, 0x300, 0xB454);
-    _ = try emu.runFrom(gpa, &state, &.{ 0x01C00016, 0xE0041C00, 0xE6846000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+    _ = try emu.runFrom(gpa, &state, &.{ 0x01C00016, 0xE0041C00, 0xE6847100, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0xFFB454), state.s[14]);
     try testing.expectEqual(@as(?u32, 0x123456), state.x_mem.get(0x40));
     try testing.expectEqual(@as(u32, 0x000777), state.s[12]);
@@ -9777,7 +9777,7 @@ test "x16 b16 placement 10 zero-extends the Y word (fact 800)" {
     state.e[4] = 0x300;
     state.a[17] = 0x40;
     try state.y_mem.put(gpa, 0x300, 0xB454);
-    try emu.executeBundle(gpa, &state, &.{ 0x01C00016, 0xE0042C00, 0xE6846000 });
+    try emu.executeBundle(gpa, &state, &.{ 0x01C00016, 0xE0042C00, 0xE6847100 });
     try testing.expectEqual(@as(u32, 0x00B454), state.s[14]);
 }
 

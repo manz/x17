@@ -113,16 +113,6 @@ pub fn x16Call(state: *State, bundle: []const u32) RunError!void {
     state.call_pending_moves = true;
 }
 
-/// 933, 934: S1 = 0 outside [23:16], S2 = 0xE037000x (S2[19] inert): Y:[e1] <- s<S2[3:0]>, e1 as
-/// it stood before the bundle; e<S1[23:20]> <- head[20:5] (s5 saved at 0x2EB4, e1 <- 0x2EB5).
-/// No flipped field moved the address; S2[17] = 0 writes e 0 and other S2[23:16] change the form (unmodelled).
-pub fn x16YSave(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const addr: u32 = state.e[1];
-    state.putY(gpa, addr, state.s[bundle[2] & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
-    const ed: u32 = (bundle[1] >> 20) & 0xF;
-    if (ed != 0) state.e[ed] = (bundle[0] >> 5) & 0xFFFF;
-}
-
 pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 3) return RunError.UnknownForm;
     const head = bundle[0];
@@ -225,20 +215,6 @@ pub fn execX16Xld(state: *State, bundle: []const u32) RunError!void {
     // old A16; the next X:[A16] read the cell at 0x14AF), as 1343's jump word does.  Which field names
     // A16 is OPEN.  Only that word.
     if (bundle[0] == 0x440295F6 and s1 == 0x70178008 and s2 == 0x00000108) state.setA(16, (bundle[0] >> 5) & 0xFFFF);
-}
-
-/// S1 class 011, S2 class 111: X:[A<S2[12:8]>] <- s<S1[31:28]> when
-/// S2[14:13] = 11; Y:[e<S2[24:21]>] <- s<S2[3:0]> when S2[16] and S2[18]
-/// (fact 214).
-pub fn execX16St2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    const xv: u32 = state.s[(s1 >> 28) & 0xF] & M24;
-    const yv: u32 = state.s[s2 & 0xF] & 0xFFFF;
-    if ((s2 >> 13) & 3 == 3) try state.putX(gpa, state.readA((s2 >> 8) & 0x1F), xv);
-    if ((s2 >> 16) & 1 == 1 and (s2 >> 18) & 1 == 1) {
-        state.putY(gpa, state.e[(s2 >> 21) & 0xF], yv) catch return RunError.OutOfMemory;
-    }
 }
 
 /// S2 class 010 (fact 119, 208): the X16 ALU, plus x18's
@@ -427,113 +403,6 @@ pub fn x16AluOp(sw: u32, a: u32, b: u32) RunError!u32 {
         5 => a +% 1,
         else => a,
     };
-}
-
-/// x16, S1 class 000 / S2 class 111, head code 0x0E, mux S1[14:12] = 110 (fact 879):
-/// s<head[24:21]> <- #head[20:5]; v = X16_ALU[S1[15]][S1[18:16]](a = s<S2[28:25]>, b =
-/// s<S1[7:4]>) over 16 bits, read before the s write; e<S1[23:20]> <- v (0 with S2[20] = 0)
-/// and A<2*S1[2:0] + head[31]> <- v with S1[3] = 0; s<S1[11:8]> <- v too (fact 880).
-/// S2[17] and an S1[11:8] equal to head[24:21] are OPEN.
-pub fn execX16Esa(state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    const dest_s: u32 = (h >> 21) & 0xF;
-    const dest_v: u32 = (s1 >> 8) & 0xF;
-    if ((s2 >> 17) & 1 == 1 or (dest_v != 0 and dest_v == dest_s)) return RunError.UnknownForm;
-    const v: u32 = (try x16AluOp(s1, state.s[(s2 >> 25) & 0xF] & M24, state.s[(s1 >> 4) & 0xF] & M24)) & 0xFFFF;
-    if (dest_s != 0) state.s[dest_s] = (h >> 5) & 0xFFFF;
-    if (dest_v != 0) state.s[dest_v] = v;
-    const dest_e: u32 = (s1 >> 20) & 0xF;
-    if (dest_e != 0) state.e[dest_e] = if ((s2 >> 20) & 1 == 1) v else 0;
-    const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
-    if ((s1 >> 3) & 1 == 0 and dest_a != 0) state.setA(dest_a, v);
-}
-
-/// S2 class 111: S2[13] latches xi <- S2[12:8]; source S1[14:12] = 101 with
-/// S2[19] reads X:[A<xi>] into s<head[24:21]> (fact 116).
-pub fn execX16AluX(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    // 1385 (mk160): these mux-0 words (S2[18] set) also store Y:[e<S2[24:21]>] <- s<S1[11:8]>,
-    // both as they stood before the bundle (the ALU's dest before its write; e1 before the
-    // # write).  Whether S2[18] is the store's enable is OPEN.  Only those words.
-    const st1385 = (bundle[0] == 0x38029D36 and s1 == 0x00158700 and s2 == 0xF2370077) or
-        (bundle[0] == 0x38029D16 and s1 == 0x00158500 and s2 == 0xEE370075);
-    if (st1385) state.putY(gpa, state.e[(s2 >> 21) & 0xF], state.s[(s1 >> 8) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
-    if ((s2 >> 13) & 1 == 1) state.x16_xi = (s2 >> 8) & 0x1F;
-    try x16AluPost(state, (bundle[0] >> 25) & 0x3F, s1, s2);
-    const src: u32 = (s1 >> 12) & 7;
-    // mux 1 / 5 with S2[18] (and not S2[19]): Y:[e<S2[24:21]>] fresh, not yd (521, 15 of 15)
-    if ((src == 1 or src == 5) and (s2 >> 18) & 3 == 1) {
-        const dest_y: u32 = (bundle[0] >> 21) & 0xF;
-        const v: u32 = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF;
-        if (dest_y != 0) state.s[dest_y] = v;
-        state.yd = v; // 571, own-ydx16
-        return;
-    }
-    // 966, 968: mux 0 with the head dest s0 writes e<S1[23:20]> <- #head[20:5] (S2[20] = 1;
-    // 0x14E9 and 0 measured) beside the ALU result in s<S1[11:8]>.  A<2 * S1[2:0] + head[31]>
-    // (S1[3] = 0) took 0 with # = 0 and v = 0, so which it takes is OPEN: refused otherwise.
-    if (src == 0 and (s2 >> 19) & 1 == 0 and (bundle[0] >> 21) & 0xF == 0) {
-        // 1358 (mk129): with head[31] = 1 both writes take the a operand s<S2[28:25]> instead of
-        // # (9c000016 00150000 ec100000: e1 = A1 = s6 = 0x623 / 0x123, s9 with S2[28:25] = 9;
-        // # = 0x50 ignored).
-        if (bundle[0] >> 31 == 1) {
-            const av: u32 = state.s[(s2 >> 25) & 0xF] & 0xFFFF;
-            const de: u32 = (s1 >> 20) & 0xF;
-            if (de != 0 and (s2 >> 20) & 1 == 1) state.e[de] = av;
-            const da: u32 = ((s1 & 7) << 1) | 1;
-            if ((s1 >> 3) & 1 == 0) state.setA(da, av);
-            return;
-        }
-        const imm: u32 = (bundle[0] >> 5) & 0xFFFF;
-        const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
-        const a_on = (s1 >> 3) & 1 == 0 and dest_a != 0;
-        if (a_on and (imm != 0 or state.s[(s1 >> 8) & 0xF] & 0xFFFF != 0)) return RunError.UnknownForm;
-        const dest_e: u32 = (s1 >> 20) & 0xF;
-        if (dest_e != 0 and (s2 >> 20) & 1 == 1) state.e[dest_e] = imm;
-        if (a_on) state.setA(dest_a, 0);
-        return;
-    }
-    if (src != 5 or (s2 >> 19) & 1 == 0) return RunError.UnknownForm;
-    const xi = state.x16_xi orelse return RunError.UnknownForm;
-    if (xi == 0) return RunError.UnknownForm;
-    const dest: u32 = (bundle[0] >> 21) & 0xF;
-    if (dest != 0) state.s[dest] = (state.readX(state.readA(xi & 0x1F)) orelse 0) & M24; // 1884
-    // 1306: x16ld's A write rides along, after the X read (1303): head[31] = 1 and S1[3] = 0 give
-    // A<2 * S1[2:0] + 1> <- #head[20:5] (9c206996 00045317 e64f2f04 reads X:[A15], then
-    // A15 <- 0x34C).
-    if (bundle[0] >> 31 == 1 and (s1 >> 3) & 1 == 0) state.setA(2 * (s1 & 7) + 1, (bundle[0] >> 5) & 0xFFFF);
-}
-
-/// x16.getb, the stream read (fact 783): A<2*S1[3:0] + 1> <- the next S2[7:4] + 1 stream bits,
-/// MSB first, right-aligned.  head[30:25] = 0x21 or 0x22 writes 0 and reads nothing.  Before the
-/// ld0e enable a read gives 0 and does not advance; with too few bits queued the program stops
-/// at the read until the host queues more (784).  Admitted: the measured shape, head[24:5] = 0,
-/// S1 only [18] and [3:0] (index 7 and up wrote none of the odd A, refused), S2[28:13] = 0
-/// (S2[12:8] and [3:0] inert), 1 to 13 bits.  head[24:21]'s s write beside the read is refused.
-pub fn execStreamRead(state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    if ((h >> 5) & 0xFFFFF != 0) return RunError.UnknownForm;
-    if (s1 & ~@as(u32, 0x0004000F) != 0) return RunError.UnknownForm;
-    if (s2 & 0x1FFFE000 != 0) return RunError.UnknownForm;
-    const k: u32 = s1 & 0xF;
-    if (k >= 8) return RunError.UnknownForm;
-    const count: usize = ((s2 >> 4) & 0xF) + 1;
-    if (count > 13) return RunError.UnknownForm;
-    // 1349 (mk118): with h[31] = 0 the read lands in A<2k> (40000016 00040002 e0000000 read one
-    // bit into A4, A5 untouched); measured with that head only.
-    const dest: u32 = 2 * k + (h >> 31);
-    // With the enable off (783, or dropped by a configure, 958) the read is unmeasured:
-    // silicon's ~18 s packets hint at a wait, but x17 keeps A <- 0.
-    if ((h >> 25) & 0x3F != 0x20 or !state.stream_on) {
-        state.setA(dest, 0);
-        return;
-    }
-    state.setA(dest, streamBits(state, count) orelse return);
 }
 
 /// S1/S2 class 000 (fact 115, 122, 217): S2[3] latches xi <- S2[8:4];
@@ -877,50 +746,6 @@ fn x16Agu100Row2(cell: u32, b8: bool, a: u32, b: u32) RunError!u32 {
     return x16Extra(op, a, b);
 }
 
-/// x16 b16 (fact 90, 778): S1 class 001 / S2 class 111, or any S1 class with S1[18] = 1 and
-/// S2 & 0xE0050000 = 0xE0040000.  Y load s<head[24:21]> <- Y:[e<S2[24:21]>] placed by
-/// S1[13:12] (00: 0, 01: sign-extended, 10: zero-extended (800), 11: << 8); s<S1[11:8]> <- s<S2[28:25]> (a move,
-/// 778); X store X:[xa] <- sx24 s<S1[31:28]> with S1[18], S2[14:13] = 11, S2[11] = 0, using
-/// xa = A17 (992, inferred) as it was before the bundle; then A17 <- head[20:5] when head[31] and S1[3], and
-/// A<2*S1[3:0] + head[31]> and e<S1[23:20]> <- head[20:5] (840, 855).  The move and the store
-/// read before the bundle's writes.
-pub fn execX16B16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    const yv: u32 = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF;
-    const hv: u32 = switch ((s1 >> 12) & 3) {
-        0 => 0,
-        1 => sx16To24(yv),
-        2 => yv, // zero-extended (800)
-        3 => (yv << 8) & M24,
-        else => unreachable,
-    };
-    const mv_dest: u32 = (s1 >> 8) & 0xF;
-    const mv_val: u32 = state.s[(s2 >> 25) & 0xF] & M24;
-    // 992 (inferred): the store address xa is A17 (an lda A17 aims the next word's store); read before the
-    // bundle's writes, as 90 measured the latch.
-    if ((s1 >> 18) & 1 == 1 and (s2 >> 13) & 3 == 3 and (s2 >> 11) & 1 == 0) {
-        state.putX(gpa, state.readA(17), state.s[(s1 >> 28) & 0xF] & M24) catch return RunError.OutOfMemory;
-    }
-    const imm: u32 = (h >> 5) & 0xFFFF;
-    // 855: A<2*S1[3:0] + head[31]> <- head[20:5] (840's A17 is S1[3] with head[31]); A31 is
-    // not a plain register (649).
-    const dest_a: u32 = ((s1 & 0xF) << 1) | (h >> 31);
-    if (dest_a == 31) return RunError.UnknownForm;
-    // 855: e<S1[23:20]> <- head[20:5] with S2[20] = S2[17] = 1, 0 with either clear; both
-    // clear is unmeasured.
-    const dest_e: u32 = (s1 >> 20) & 0xF;
-    const e_ops: u32 = ((s2 >> 19) & 2) | ((s2 >> 17) & 1);
-    if (dest_e != 0 and e_ops == 0) return RunError.UnknownForm;
-    if (h >> 31 == 1 and (s1 >> 3) & 1 == 1) state.setA(17, imm);
-    if (dest_a != 0) state.setA(dest_a, imm);
-    if (dest_e != 0) state.e[dest_e] = if (e_ops == 3) imm else 0;
-    if (mv_dest != 0) state.s[mv_dest] = mv_val;
-    const hd: u32 = (h >> 21) & 0xF;
-    if (hd != 0) state.s[hd] = hv;
-}
-
 /// x16 shifter, S1 / S2 class 000 with S2[12] (fact 91): s<head[24:21]> <-
 /// S1[14:12] = 110: #head[20:5], 111: 0, 010: yd; s<S1[11:8]> <- s<S2[28:25]> asr
 /// S1[23:20] with head[26:25] = 11 (amount 0 writes nothing).  The result
@@ -944,22 +769,21 @@ pub fn execX16Sh(state: *State, bundle: []const u32) RunError!void {
     if (dest != 0 and n != 0) state.s[dest] = sh;
 }
 
-/// x16alu with its post-op code (fact 563, 564): codes 11, 15, 63, and 3 with n = 0, keep
-/// the plain ALU; any other code runs X16_POST's cell for (op, S1[15]), refused where unmeasured.
-fn x16AluPost(state: *State, code: u32, s1: u32, s2: u32) RunError!void {
+/// The ALU with its post-op code (fact 563, 564): codes 11, 15, 63, and 3 with n = 0, keep the plain ALU; any other code runs
+/// X16_POST's cell for (op, S1[15]), refused where unmeasured.
+pub fn x16PostValue(state: *const State, code: u32, s1: u32, s2: u32) RunError!u32 {
     const n: u32 = (s2 >> 4) & 0xF;
+    const a_raw = state.s[(s2 >> 25) & 0xF];
+    const b_raw = state.s[(s1 >> 4) & 0xF];
     const plain = code == 11 or code == 15 or code == 63 or (code == 3 and n == 0);
-    if (plain) return x16Alu(state, s1, s2);
-    // 563 measured 16-bit signed operands under a shift (n = 1, 4).  With n = 0 the result keeps
-    // 24 bits (1304: code 14 adds 0xC2A8 + 0x5000 = 0x112A8); the
-    // operands are then read as 24-bit.
+    if (plain) return (try x16AluOp(s1, a_raw, b_raw)) & M24;
+    // 563 measured 16-bit signed operands under a shift (n = 1, 4).  With n = 0 the result keeps 24 bits (1304: code 14 adds
+    // 0xC2A8 + 0x5000 = 0x112A8); the operands are then read as 24-bit.
     const wide = n == 0;
-    const a: i64 = if (wide) sx24(state.s[(s2 >> 25) & 0xF]) else sx16(state.s[(s2 >> 25) & 0xF]);
-    const b: i64 = if (wide) sx24(state.s[(s1 >> 4) & 0xF]) else sx16(state.s[(s1 >> 4) & 0xF]);
+    const a: i64 = if (wide) sx24(a_raw) else sx16(a_raw);
+    const b: i64 = if (wide) sx24(b_raw) else sx16(b_raw);
     const v = x16Post((s1 >> 16) & 7, (s1 >> 15) & 1, code, a, b, @intCast(n)) orelse return RunError.UnknownForm;
-    const dest: u32 = (s1 >> 8) & 0xF;
-    const mask: u32 = if (wide) 0xFFFFFF else 0xFFFF;
-    if (dest != 0) state.s[dest] = @as(u32, @truncate(@as(u64, @bitCast(v)))) & mask;
+    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & if (wide) M24 else 0xFFFF;
 }
 
 const PostShift = enum { none, shl, asr, asr_rnd, imm_n, b_is_n };

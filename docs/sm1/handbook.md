@@ -712,6 +712,10 @@ its count (§1853).
 - **0x02 jumps too (§1893):** w2[27] = 1 is a jump to q + the signed w1[28:18]. Do not set it by accident: with offset 0
   the bundle runs forever. Its p is open.
 - **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
+- **0x16 class 111 (§1894)** computes one ALU value v and can send it to three places. s<S1[11:8]> takes v.
+  e<S1[23:20]> takes #h[20:5] with S2[20] and S2[17], v with S2[20] alone, and a step of e<S2[24:21]> by S1[27:24]
+  with S2[20] = 0 (0 when S2[19:18] = 01). A<{S1[3:0], h[31]}> takes #h[20:5] with S2[17], else v. The same word can
+  store s<S1[31:28]> at X:[A<S2[12:8]>] (S2[14:13] = 11) and s<S2[3:0]> at Y:[e<S2[24:21]>] (S2[18] and S2[16]).
 - **0x16's X loads are 24 bits wide (§1884)**, S1 mux 5, S2 classes 000 and 111.
 - **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
