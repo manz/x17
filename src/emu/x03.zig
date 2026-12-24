@@ -35,7 +35,7 @@ const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const x00_zig = @import("x00.zig");
-const cond646 = x00_zig.cond646;
+const condAlu = x00_zig.condAlu;
 
 const x02_zig = @import("x02.zig");
 const mpyOperand = x02_zig.mpyOperand;
@@ -275,21 +275,18 @@ fn sValue(bundle: []const u32, v: Values) RunError!u32 {
     }
 }
 
-/// The ALU slot: the head's class-05 fields, a = s<h[14:11]>, b = s<h[29:26]>.  Codes 0x14 and 0x23 read
-/// cond646[h[22:19]] on p<w5[17:14]> as 0x00's do (INFERRED from 1855; 569, 570, 606 saw the bits matter).
+/// The ALU slot: the head's class-05 fields, a = s<h[14:11]>, b = s<h[29:26]>, condAlu's codes on
+/// cond646[h[22:19]] of p<w5[17:14]> (1855, 1942).
 fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
     const h = bundle[0];
     const a = sx24(state.s[(h >> 11) & 0xF]);
     const b = sx24(state.s[(h >> 26) & 0xF]);
     const code: u32 = (h >> 5) & 0x3F;
     const k: u32 = (bundle[5] >> 14) & 0xF;
-    if (k != 0 and (code == 0x14 or code == 0x23)) {
-        const on = cond646((h >> 19) & 0xF, state.p[k] != 0);
-        const t = adderM(@intCast((h >> 23) & 7), a, b, 0);
-        const sum: i64 = if (on) t.x + t.y + t.c else if (code == 0x23) a else ~t.x + ~t.y + t.c;
-        return @as(u32, @truncate(@as(u64, @bitCast(sum)))) & M24;
-    }
-    return (try aluWord(h, a, b)) orelse RunError.UnknownForm;
+    if (condAlu(state, code, (h >> 23) & 7, (h >> 19) & 0xF, k, a, b)) |v| return v;
+    // The condition is spent: what is left is the plain word.
+    const word = if (code == 0x10 or code == 0x11) h & ~@as(u32, 0xF << 19) else h;
+    return (try aluWord(word, a, b)) orelse RunError.UnknownForm;
 }
 
 /// Jumps to q + sx11(w1[28:18]), two delay slots (329, 394, 679, 680, 682): w2[28:27] = 01 always; w2[28] = 1 on

@@ -56,6 +56,8 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
             0b1010 => (y +% i) & 0xFFFF,
             0b1011 => (y -% i) & 0xFFFF,
             0b0010 => 0,
+            // 1945 (kit 688).
+            0b0100 => (x -% 1) & 0xFFFF,
             0b1110 => (x +% 1) & 0xFFFF,
             else => return RunError.UnknownForm,
         };
@@ -280,10 +282,24 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 /// is read (kits 237 to 239; 1502's word has a = b); the other codes are OPEN (fact 542), refused.
 fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
     if ((s1 >> 3) & 0xF == 0) return null;
-    if ((head >> 25) & 0x3F != 0x2A or (s1 >> 18) & 3 != 3) return RunError.UnknownForm;
+    // 1945 (kits 657, 672, 688): b is s<S[21:18]>; S[10:8] picks the operation, its other values unmeasured.
     const a = sx24(state.s[(s1 >> 12) & 0xF]);
-    const b = sx24(state.s[(s1 >> 7) & 0xF]);
-    return @as(u32, @bitCast(@min(a, b))) & M24;
+    const b = sx24(state.s[(s1 >> 18) & 0xF]);
+    const v = switch ((head >> 25) & 0x3F) {
+        0x0E => switch ((s1 >> 8) & 7) {
+            0 => a + b,
+            2 => b - a,
+            4 => if ((s1 >> 12) & 0xF == 0) b else return RunError.UnknownForm,
+            else => return RunError.UnknownForm,
+        },
+        0x2A => switch ((s1 >> 8) & 7) {
+            2 => @max(a, b),
+            3 => @min(a, b),
+            else => return RunError.UnknownForm,
+        },
+        else => return RunError.UnknownForm,
+    };
+    return @as(u32, @bitCast(v)) & M24;
 }
 
 /// What a pair writes to its e and R (1836, kits 625, 626): #head[20:5] with S[15] = 1; else Y:[e<S[28:25]>] with

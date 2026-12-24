@@ -24,6 +24,7 @@ const agu_zig = @import("agu.zig");
 const aDest = agu_zig.aDest;
 
 const x00_zig = @import("x00.zig");
+const condAlu = x00_zig.condAlu;
 const x01Xori = x00_zig.x01Xori;
 
 const x16_zig = @import("x16.zig");
@@ -48,10 +49,13 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
         const m: u32 = (sw >> 15) & 7;
         const imm4: u32 = if (code <= 5 or code == 9 or code == 0x1C) (sw >> 20) & 0xF else 0;
         if (code == 0x1C) break :blk try x01Xori(m, sx24(state.s[(sw >> 28) & 0xF]), imm4);
-        if (signedByP(state, code, m, sw)) |v| break :blk v;
+        const a = sx24(state.s[(sw >> 4) & 0xF]);
+        const b = sx24(state.s[(sw >> 28) & 0xF]);
+        // 1942: the steered codes, on p<S[27:24]>.
+        if (condAlu(state, code, m, (sw >> 20) & 0xF, (sw >> 24) & 0xF, a, b)) |v| break :blk v;
         const word: u32 = (code << 5) | (m << 23) | (imm4 << 19);
         // 1241: x0e's ALU equals the one-syllable alu's for every code at m = 0 (63 codes).
-        break :blk (try aluWordOv(word, sx24(state.s[(sw >> 4) & 0xF]), sx24(state.s[(sw >> 28) & 0xF]), true)) orelse return RunError.UnknownForm;
+        break :blk (try aluWordOv(word, a, b, true)) orelse return RunError.UnknownForm;
     };
     const imm: u32 = (h >> 5) & 0xFFFF;
     const hd: u32 = (h >> 21) & 0xF;
@@ -124,16 +128,6 @@ fn streamEnable(state: *State, sw: u32) RunError!void {
         2 => return RunError.UnknownForm,
         else => {},
     }
-}
-
-/// 1941 (kit 688): p<S[27:24]> (S[21] = 0 inverts, as psel's) picks the result or its negative.  Measured:
-/// code 0x10 m 2 (b or -b) and code 0x14 m 1 (b - a or a - b); null for the rest.
-fn signedByP(state: *const State, code: u32, m: u32, sw: u32) ?u32 {
-    const a = sx24(state.s[(sw >> 4) & 0xF]);
-    const b = sx24(state.s[(sw >> 28) & 0xF]);
-    const v = if (code == 0x10 and m == 2) b else if (code == 0x14 and m == 1) b - a else return null;
-    const take = (state.p[(sw >> 24) & 0xF] != 0) == ((sw >> 21) & 1 == 1);
-    return @as(u32, @bitCast(if (take) v else -v)) & M24;
 }
 
 /// ld0e, head[31] = 1: psel and execX0E with an odd A destination.

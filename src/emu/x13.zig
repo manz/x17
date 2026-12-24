@@ -29,7 +29,10 @@ const State = state_zig.State;
 pub fn execX13Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
-    if ((sw >> 17) & 3 != 0 or (sw >> 22) & 3 != 0 or (sw >> 7) & 0xF != 0) return RunError.UnknownForm;
+    // 1944 (kits 657, 688): s<S[10:7]> <- the product's low 24 bits, doubled unless S[23] is set.
+    const low_dest: u32 = (sw >> 7) & 0xF;
+    const whole = (sw >> 23) & 1 == 1;
+    if ((sw >> 17) & 3 != 0 or (sw >> 22) & 1 != 0) return RunError.UnknownForm;
     const store: bool = switch ((sw >> 15) & 3) {
         0 => false,
         3 => true,
@@ -37,13 +40,15 @@ pub fn execX13Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     };
     const dest: u32 = if ((sw >> 19) & 1 == 1) (sw >> 11) & 0xF else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
-    if (dest != 0 and dest == alu_dest) return RunError.UnknownForm;
+    if (dest != 0 and (whole or dest == alu_dest or dest == low_dest)) return RunError.UnknownForm;
+    if (low_dest != 0 and low_dest == alu_dest) return RunError.UnknownForm;
     // 24x24 operands (697: 0x400000 * 0x400000 gives 0x200000).
     const prod: i64 = @as(i64, sx24(state.s[(sw >> 3) & 0xF])) * sx24(state.s[2 * (sw & 7) + (h >> 31)]);
     const alu_v: ?u32 = if (alu_dest == 0) null else try aluWordOv(h & ~@as(u32, 0xF << 19), sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF]), true) orelse
         return RunError.UnknownForm;
     if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
     if (dest != 0) state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
+    if (low_dest != 0) state.s[low_dest] = @truncate(@as(u64, @bitCast(if (whole) prod else prod << 1)) & M24);
     if (alu_v) |v| state.s[alu_dest] = v;
 }
 

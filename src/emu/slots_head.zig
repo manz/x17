@@ -11,7 +11,6 @@ const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const peak1800 = num_zig.peak1800;
 const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
 const wordsEq = num_zig.wordsEq;
@@ -58,14 +57,8 @@ const execX13Agu = x13_zig.execX13Agu;
 /// The class-05 words.
 pub fn run05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
-    // 1800 (1070): c682ad45 is s5 <- max(s5, s1), signed (kit 613), the peak of the scan before a scaled
-    // pass.  Only that word.
-    if (wordsEq(bundle, &.{0xC682AD45})) {
-        state.s[5] = peak1800(state);
-        return;
-    }
-    // The class-05 ALU word with its [25:19] modifiers (fact 65-67).
-    if ((head >> 30) == 1) return execAlu(gpa, state, head);
+    // The class-05 ALU word with its [25:19] modifiers (fact 65-67), class 110 too (1800, kit 688).
+    if ((head >> 30) == 1 or head >> 29 == 0b110) return execAlu(gpa, state, head);
     return byForm(gpa, state, bundle);
 }
 

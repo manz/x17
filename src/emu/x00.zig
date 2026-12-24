@@ -260,6 +260,23 @@ fn x00Asr(count: u32, b: i64, m: u32, n: u32) RunError!u32 {
     return alu05Shift(c, @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24, .asr);
 }
 
+/// 1942 (kits 575, 688): the ALU codes that a condition cond646[n] on p<k> steers.  While it holds they add under
+/// the row's m; else 0x10 and 0x11 subtract, 0x14 adds the complements and 0x23 gives a.  null for the other codes and
+/// for k = 0, whose p is unmeasured there.
+pub fn condAlu(state: *const State, code: u32, m: u32, n: u32, k: u32, a: i32, b: i32) ?u32 {
+    if (k == 0) return null;
+    const t = adderM(@intCast(m), a, b, 0);
+    const v: i64 = if (cond646(n, state.p[k] != 0)) switch (code) {
+        0x10, 0x11, 0x14, 0x23 => t.x + t.y + t.c,
+        else => return null,
+    } else switch (code) {
+        0x14 => ~t.x + ~t.y + t.c,
+        0x23 => a,
+        else => return null,
+    };
+    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;
+}
+
 /// Fact 646's condition code n over one predicate p: 0 / 1 / 3 when !p, 2 / 5 / 7 when p,
 /// 6 / 9 always, the rest never.  0x00's codes 0x14 / 0x23 read it on p<w2[17:14]> (749, 751, 1855), x18 class
 /// 011's S codes on p3 (752).

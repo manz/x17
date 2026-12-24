@@ -126,6 +126,8 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
         0b000 => (state.e[(sw >> 15) & 0xF] +% 1) & 0xFFFF,
         else => null,
     };
+    const dest_s: u32 = (h >> 21) & 0xF;
+    if (loadsY(sw) and dest_s != 0) state.s[dest_s] = ((state.getY(state.e[(sw >> 15) & 0xF]) orelse 0) << 8) & M24;
     rimmWrite(state, bundle);
     if (e_val) |v| if (e_dest != 0) {
         state.e[e_dest] = v;
@@ -137,10 +139,15 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     if (a_dest != 0) state.setA(a_dest, imm);
 }
 
+/// 1943 (kit 688): S[28:24] = 1 loads s<head[24:21]> <- Y:[e<S[18:15]>] << 8.
+fn loadsY(sw: u32) bool {
+    return (sw >> 24) & 0x1F == 1;
+}
+
 /// 488: rimm's s<head[24:21]> write reads 0x0700 before any st.y and 0x5000 after (source
 /// OPEN): refused, on rimm and on st.x alike (525).
 fn checkRimm(bundle: []const u32) RunError!void {
-    if ((bundle[0] >> 21) & 0xF != 0) return RunError.UnknownForm;
+    if ((bundle[0] >> 21) & 0xF != 0 and !loadsY(bundle[1])) return RunError.UnknownForm;
 }
 
 /// R<S[14:11]> <- #head[20:5] (127; st.x too, 525).
