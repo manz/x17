@@ -78,14 +78,15 @@ fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
         return true;
     }
-    // 1317 (mk83): 3034c0b0 4ca60008 writes R6 <- 0 and A1 <- 0 and leaves p2 / p3 (the ystm
-    // path cleared them and loaded A1 from Y); that Y cell and the old A1 do not feed it.  A Y store beside it is unmeasured.  Only that word.
+    // 1933 (kit 672, both frames; replaces 1317's 0, read from an empty cell): 3034c0b0 4ca60008 loads R6 and
+    // A1 <- Y:[old e5] and leaves p2 / p3.  A Y store beside it is unmeasured.  Only that word.
     // 1372: it also writes its address e<h[8:5]> = e5 <- y + i = R6 + 0x83 (fn h[20:17] = 10,
-    // R6 read before its clear; silicon e5 0x13CB -> 0x144E), as 1360's ystm wrote y - i.
+    // R6 read before its load; silicon e5 0x13CB -> 0x144E), as 1360's ystm wrote y - i.
     if (wordsEq(bundle[0..2], &.{ 0x3034C0B0, 0x4CA60008 })) {
+        const y = state.getY(state.e[5]) orelse 0;
         state.e[5] = (state.r[6] +% 0x83) & 0xFFFF;
-        state.r[6] = 0;
-        state.setA(1, 0);
+        state.r[6] = y;
+        state.setA(1, y);
         return true;
     }
     // 1061, 1106: 00144610 401401e0, any p: e3 <- R2 + 0x1E00 (1061's frames

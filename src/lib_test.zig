@@ -12571,18 +12571,20 @@ test "x03 e-walk op 000 loads e<dst> from Y through itself (1316)" {
     try testing.expectEqual(@as(u32, 0x456), st.e[8]);
 }
 
-test "3034c0b0 4ca60008 writes R6 <- 0, A1 <- 0 and leaves p2 / p3 (1317, mk83)" {
+test "3034c0b0 4ca60008 loads R6 and A1 from Y:[e5] and leaves p2 / p3 (1933, kit 672)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[2] = 1;
     st.p[3] = 1;
     st.r[6] = 0x13CB;
     st.setA(1, 0x68);
+    st.e[5] = 0x1050;
+    try st.putY(testing.allocator, 0x1050, 0xA05);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x3034C0B0, 0x4CA60008 });
     try testing.expectEqual(@as(u8, 1), st.p[2]);
     try testing.expectEqual(@as(u8, 1), st.p[3]);
-    try testing.expectEqual(@as(u32, 0), st.r[6]);
-    try testing.expectEqual(@as(u32, 0), st.readA(1));
+    try testing.expectEqual(@as(u32, 0xA05), st.r[6]);
+    try testing.expectEqual(@as(u32, 0xA05), st.readA(1));
 }
 
 test "an x02 sets p1 (1318)" {
@@ -13377,7 +13379,7 @@ test "1370's x01 runs an A lane: A<w3[24:20]> <- A<w3[9:5]> - w4[23:17] (1371, m
     }
 }
 
-test "3034c0b0 4ca60008 writes e5 <- R6 + 0x83 before clearing R6 (1372)" {
+test "3034c0b0 4ca60008 writes e5 <- R6 + 0x83 before loading R6 (1372)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.r[6] = 0x13CB;

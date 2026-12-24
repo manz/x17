@@ -75,10 +75,12 @@ pub fn shift1757(v: u32, count: u32) u32 {
     return sat1750(@intCast(std.math.clamp(@as(i64, sx24(v)) << @intCast(@min(-n, 24)), -0x800000, 0x7FFFFF)));
 }
 
-/// 1758 (kits 598, 601): a with its low `width` bits reversed.
+/// 1758 (kits 598, 601): a with its low `width` bits reversed.  1932 (kit 672): a width of 0x3006 or 0x1166
+/// reverses nothing, like 963's 0x40.
 pub fn rev1758(a: u32, width: u32) u32 {
-    const w: u5 = @intCast(@min(width & 0xFFFF, 16));
-    if (w == 0) return a;
+    const n = width & 0xFFFF;
+    if (n == 0 or n > 16) return a;
+    const w: u5 = @intCast(n);
     const mask = (@as(u32, 1) << w) - 1;
     return (a & ~mask) | (@bitReverse(a & mask) >> @intCast(32 - @as(u6, w)));
 }
