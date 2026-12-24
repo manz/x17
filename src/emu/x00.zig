@@ -261,17 +261,22 @@ fn x00Asr(count: u32, b: i64, m: u32, n: u32) RunError!u32 {
 }
 
 /// 1942 (kits 575, 688): the ALU codes that a condition cond646[n] on p<k> steers.  While it holds they add under
-/// the row's m; else 0x10 and 0x11 subtract, 0x14 adds the complements and 0x23 gives a.  null for the other codes and
+/// the row's m; else 0x10 and 0x11 subtract, 0x14 and 0x15 add the complements,
+/// 0x23 and 0x24 give a (0x15 and 0x24 steered by INFERENCE).  null for the other codes and
 /// for k = 0, whose p is unmeasured there.
 pub fn condAlu(state: *const State, code: u32, m: u32, n: u32, k: u32, a: i32, b: i32) ?u32 {
-    if (k == 0) return null;
+    return if (k == 0) null else condAluOn(code, m, cond646(n, state.p[k] != 0), a, b);
+}
+
+/// condAlu with the condition known.
+pub fn condAluOn(code: u32, m: u32, on: bool, a: i32, b: i32) ?u32 {
     const t = adderM(@intCast(m), a, b, 0);
-    const v: i64 = if (cond646(n, state.p[k] != 0)) switch (code) {
-        0x10, 0x11, 0x14, 0x23 => t.x + t.y + t.c,
+    const v: i64 = if (on) switch (code) {
+        0x10, 0x11, 0x14, 0x15, 0x23, 0x24 => t.x + t.y + t.c,
         else => return null,
     } else switch (code) {
-        0x14 => ~t.x + ~t.y + t.c,
-        0x23 => a,
+        0x14, 0x15 => ~t.x + ~t.y + t.c,
+        0x23, 0x24 => a,
         else => return null,
     };
     return @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;

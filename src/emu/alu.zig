@@ -7,7 +7,10 @@ const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
+const lsr24 = num_zig.lsr24;
 const M24 = num_zig.M24;
+const rshRound = num_zig.rshRound;
+const satShl = num_zig.satShl;
 const sx24 = num_zig.sx24;
 const sx24FromU32 = num_zig.sx24FromU32;
 
@@ -263,6 +266,101 @@ fn subOverflow(code: u8, m: u8, r: i64, alu_sat: bool) RunError!?u32 {
     return if (r < 0) 0x800000 else 0x7FFFFF;
 }
 
+/// 1947: the modified forms known from x16's class-100 slot (517, 581-591), whose cells are this word with m = S2[3:1]
+/// and # = {S2[0], S1[31:29]}.  null for the rest.
+fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
+    const high = n & 8 != 0;
+    const low = n & 7;
+    const v: i64 = switch (code) {
+        // The adder's sum of #[2:0] and b, << a with #[3] (saturating), else >> a: 6 truncating, 7 rounded, 8 logical.
+        // m was measured in 0x01's slot (503) and here (588).
+        0x06, 0x07, 0x08 => blk: {
+            if (n == 0 and (m == 0 or m == 2)) return null;
+            // 696: code 6 under a small # does something else.
+            if (code == 0x06 and low != 0) return null;
+            const t = adderM(m, low, b, 0);
+            break :blk try shiftSum(code, high, t.x + t.y + t.c, a);
+        },
+        // b - a under m, which acts on a's complement (563, 564, 583).
+        0x12, 0x13 => switch (m) {
+            0 => if (n == 0) return null else @as(i64, b) - a,
+            1 => @as(i64, a) + b + 1,
+            2 => b,
+            3 => @as(i64, b) - 1,
+            5 => ~(@as(i64, a) + b),
+            6 => ~@as(i64, b),
+            else => return null,
+        },
+        // Fact 502's table of a and b, << #.
+        0x16, 0x17 => if (n == 0 and (m == 0 or code == 0x16)) return null else try satShl(sx24(xorM(m, bits(a), bits(b)) orelse return null), n),
+        // The same of # and b, << a with #[3], else >> a logical.
+        0x18 => if (n == 0 and m == 0) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null) >> @intCast(n),
+        0x1B => blk: {
+            if (!high and m != 1 and m != 3) return null;
+            const x = sx24(xorM(m, bits(b), low) orelse return null);
+            if (!high) break :blk try lsr24(x, a);
+            if (a < 0 or a >= 0x20) return RunError.UnknownForm;
+            break :blk try satShl(x, a);
+        },
+        0x19 => if ((n == 0 and m == 0) or m == 5) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null) >> @intCast(n),
+        0x1D, 0x1E, 0x1F, 0x25 => if (n == 0 and m == 0) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null),
+        // 728, 1443, 1878: b while the adder's sum is negative, else a; min at m 1, max at m 5.  0x2C shifts it by #
+        // left, 0x2D right, rounded.
+        0x26, 0x2A, 0x2C, 0x2D => blk: {
+            const t = adderM(m, a, b, 0);
+            const pick: i64 = if (t.x + t.y + t.c < 0) b else a;
+            break :blk switch (code) {
+                0x2C => try satShl(pick, n),
+                0x2D => try rshRound(pick, n, false),
+                else => pick,
+            };
+        },
+        0x27, 0x2B => if (n != 8 or b < 0) return null else a,
+        0x21 => 0,
+        0x2F, 0x3B => if (m > 3) return null else 0,
+        // b, shifted by # at m 2 and 6.
+        0x30, 0x31, 0x32 => if (n == 0 or m > 6 or m == 4 or m == 5) return null else if (m & 2 != 0 and m != 3) try satShl(b, n) else b,
+        0x33, 0x34, 0x35 => if (m > 6 or m == 4 or m == 5) return null else if (m & 2 == 0 or m == 3) b else if (code == 0x34) try rshRound(b, n, false) else b >> @intCast(n),
+        0x3A => if (m >= 5) b >> @intCast(n) else try satShl(b, n),
+        0x3E => if (m >= 5) b >> @intCast(n) else return null,
+        0x37 => if (n & 7 != 0) return null else switch (m) {
+            0, 3 => b,
+            1 => if (a < 0 or a >= 0x20) return RunError.UnknownForm else try satShl(b, a),
+            2 => if (a < 0) return RunError.UnknownForm else try rshRound(b, a, b < 0 and a >= 15),
+            else => return null,
+        },
+        // The adder's sum >> a, logical (269 has m 2's other #).
+        0x3F => blk: {
+            if (n != 8) return null;
+            const t = adderM(m, a, b, 0);
+            break :blk try lsr24(t.x + t.y + t.c, a);
+        },
+        else => return null,
+    };
+    return @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;
+}
+
+fn shiftSum(code: u8, left: bool, sum: i64, a: i32) RunError!i64 {
+    // 970, 971: code 6 wraps, loses everything from 24 on, and a negative a turns either direction round.
+    if (code == 0x06) {
+        const by: i64 = if (left) a else -@as(i64, a);
+        return if (by >= 24) 0 else if (by >= 0) sum << @intCast(by) else sum >> @intCast(@min(-by, 63));
+    }
+    if (left or a < 0) {
+        const by = if (left) a else -a;
+        if (by < 0) return RunError.UnknownForm;
+        return satShl(sum, by);
+    }
+    return switch (code) {
+        0x07 => rshRound(sum, a, sum < 0 and a >= 15),
+        else => lsr24(sum, a),
+    };
+}
+
+fn bits(v: i32) u32 {
+    return @as(u32, @bitCast(v)) & M24;
+}
+
 pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     const code: u8 = @intCast((h >> 5) & 0x3F);
     const m: u8 = @intCast((h >> 23) & 0x7);
@@ -271,6 +369,7 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     const a24: u32 = @as(u32, @bitCast(a_s)) & M24;
     const b24: u32 = @as(u32, @bitCast(b_s)) & M24;
 
+    if (try aluMod(code, m, s_mod, a_s, b_s)) |v| return v;
     // m == 0 and s == 0: fall through to the base ALU05 eval.
     if (m == 0 and s_mod == 0) {
         return aluPlain(code, op, a_s, b_s, alu_sat);
@@ -278,10 +377,6 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     if (code == 0x28 or code == 0x29) return aluMove(h, code, m, s_mod, b24);
     // 870: code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b.
     if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, b24);
-    // 1443: code 0x2A likewise signed (its loop leaves the least of a run; INFERRED for a single one).
-    if (code == 0x2A and m == 1 and s_mod == 0) return @as(u32, @bitCast(@min(a_s, b_s))) & M24;
-    // 1878 (kits 599, 609, 613): and the signed max with m = 5.
-    if (code == 0x2A and m == 5 and s_mod == 0) return @as(u32, @bitCast(@max(a_s, b_s))) & M24;
     // clr with modifiers: 0x22 writes 0 for every m and # (775), 0x20 too (877: m 0, # 7, and
     // flips of m, # and b), 0x2F under m 1 (kit 649); the other clr codes are OPEN.
     if (op == .clr) return if (code == 0x22 or code == 0x20 or (code == 0x2F and m == 1 and s_mod == 0)) 0 else null;
@@ -405,13 +500,6 @@ test "aluWord: add with s=3 code<=2 shifts left" {
     const h: u32 = (3 << 19); // code=0, m=0
     const r = (try aluWord(h, 0x100, 0x200)).?;
     try testing.expectEqual(@as(u32, 0x1800), r);
-}
-
-test "aluWord: clr with modifiers is OPEN (null)" {
-    // code 0x21 is clr; m=1 -> OPEN (0x20 and 0x22 are measured: 0, 775 / 877).
-    const h: u32 = (0x21 << 5) | (1 << 23);
-    const r = try aluWord(h, 0x100, 0x200);
-    try testing.expect(r == null);
 }
 
 test "aluWord: xori at m=0, s=5 xors immediate" {
