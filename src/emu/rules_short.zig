@@ -73,9 +73,7 @@ fn band1837(state: *State, bundle: []const u32) ?Band1837 {
             return (st.readX(st.readA(a)) orelse 0) & M24;
         }
     }.at;
-    if (wordsEq(bundle, &.{ 0x070201D7, 0x00B02500, 0xC2200000 })) return .{ .s = .{ 4, 0 -% state.s[1] }, .a = .{ 2, state.readA(1) +% state.readA(5) +% state.r[12] } };
     if (wordsEq(bundle, &.{ 0xB8000018, 0x00998004, 0xB00000C8, 0x60000000 }) or wordsEq(bundle, &.{ 0xB8000018, 0x00998004, 0x500000C8, 0x60000000 })) return .{ .whole = true, .a = .{ 9, state.s[2] & 3 }, .jump = if (state.p[bundle[2] >> 28] != 0) 0x26 else null };
-    if (wordsEq(bundle, &.{ 0x04000017, 0x20CEA500, 0xC0204801 })) return .{ .a = .{ 3, state.readA(1) +% state.readA(5) +% state.r[3] } };
     if (wordsEq(bundle, &.{ 0x4400A1D5, 0xA1600502 })) return .{ .s = .{ 10, x3(state, 9) } };
     // s10 <- s10 >> s4, rounded, as the loop behind it shifts the rest; e<{S1[2:0], h[31]}> <- #h[20:5].
     if (wordsEq(bundle, &.{ 0x0E007FF6, 0x15000007, 0x94000044 }) or wordsEq(bundle, &.{ 0x8E007FF6, 0x15000003, 0x94000044 }))
@@ -85,17 +83,10 @@ fn band1837(state: *State, bundle: []const u32) ?Band1837 {
         return .{ .e = .{ 14, n }, .p = .{ (bundle[1] >> 25) & 0xF, @intFromBool(sx16(n) > 0) } };
     }
     if (wordsEq(bundle, &.{ 0x1C027930, 0xE01C40BF })) return .{ .whole = true, .s = .{ 7, state.s[4] +% state.s[7] }, .e = .{ 14, 0x13C9 } };
-    if (wordsEq(bundle, &.{ 0x00827937, 0x40060000, 0x8E000EEA }))
-        return .{ .whole = true, .s = .{ 4, sx16To24(state.e[14] -% state.r[9]) }, .e = .{ 14, 0x13C9 } };
     // 1920 (kit 675): s2 <- -s2 where p2 and p<S1[8:5]> differ.  Which field names p2 is open.
     if (wordsEq(bundle, &.{ 0x01110236, 0x1E9C20A0, 0xA5800500 }) or wordsEq(bundle, &.{ 0x01110236, 0x1E9C2020, 0xA5800500 }))
         return .{ .s = .{ 2, negated1920(state, bundle) }, .e = .{ 10, state.e[12] -% state.r[7] } };
     if (wordsEq(bundle, &.{ 0x01110236, 0x00002020, 0xA4000400 })) return .{ .s = .{ 2, negated1920(state, bundle) } };
-    if (wordsEq(bundle, &.{ 0x8C000017, 0x7802A021, 0xC00A5280 }) or wordsEq(bundle, &.{ 0x8C000017, 0x7802A011, 0xC00A5280 })) {
-        const n = (state.e[10] -% 1) & 0xFFFF;
-        const a3 = state.readA(3);
-        return .{ .whole = true, .s = .{ 4, x3(state, 3) }, .e = .{ 10, n }, .a = .{ 3, a3 +% 1 }, .p = .{ (bundle[1] >> 4) & 0xF, @intFromBool(sx16(n) > 0) } };
-    }
     return null;
 }
 

@@ -11,6 +11,9 @@ const Mem = mem_zig.Mem;
 const run_zig = @import("run.zig");
 const UnknownHook = run_zig.UnknownHook;
 
+/// The registers as an 0x17 that jumps to itself leaves them.
+pub const SelfLoop = struct { q: usize, s: [16]u32, e: [16]u32, r: [16]u32, a: [32]u32, p: [16]u8, bit: usize };
+
 pub const State = struct {
     /// When set, profile[i] counts the bundles run that start at syllable i.
     profile: ?[]u64 = null,
@@ -162,8 +165,8 @@ pub const State = struct {
     /// over the stop and its two shadow bundles (+0xC10 0x10000 | q..q+4), with no completion;
     /// a queued packet and a +0x98C arm do not release it, a reset does.  The stop's q.
     spin_at: ?usize = null,
-    /// 1259: syllables the runner skips after the current bundle (a stop cycle that ended).
-    skip_after: usize = 0,
+    /// The registers at the last pass of an 0x17 that jumps to itself, null once it falls through.
+    self_loop: ?SelfLoop = null,
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,

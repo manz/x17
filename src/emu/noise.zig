@@ -63,13 +63,11 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x3897D001,
         0x00000003,
         0x00000002,
-        0x50810017,
         0x0C600010,
         => rateWords(&t, state, bundle),
         0x9C22A014,
         0x110518C3,
         0x0A028A8F,
-        0x60898017,
         0x70000019,
         0x0000D000,
         0x00000019,
@@ -124,13 +122,6 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.a, 5, s[1] *% s[3]);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x50810017, 0x20000000, 0x41FE860E })) {
-        // 50810017 20000000 ..: A2 <- A5 + R7, back to 00000002 00000150 .. on p1 (1762's fields).
-        t.own = true;
-        t.put(.a, 2, state.readA(5) +% r[7]);
-        if (state.p[1] != 0) t.jump = -6; // 1873's jump: the slots do not run for this word
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x0C600010, 0x6184B860 })) {
         // 0c600010 6184b860: R7 and A6 <- 0.
         t.put(.r, 7, 0);
@@ -153,13 +144,6 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     if (wordsEq(bundle, &.{ 0x0A028A8F, 0xA00B8050 })) {
         // 0a028a8f a00b8050: e10 <- e7.
         t.put(.e, 10, e[7]);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x60898017, 0x140A0140, 0x400001DC })) {
-        // 60898017 140a0140 ..: R14 <- e10 - 1, e10 -= 1.
-        t.own = true;
-        t.put(.e, 10, e[10] -% 1);
-        t.put(.r, 14, e[10] -% 1);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x70000019, 0x76007818, 0x00002000, 0x4E030A2A })) {
