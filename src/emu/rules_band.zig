@@ -11,6 +11,7 @@ const Late = late_zig.Late;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
+const sx16To24 = num_zig.sx16To24;
 const shiftRound = num_zig.shiftRound;
 const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
@@ -56,8 +57,8 @@ pub fn quantLoops(state: *State, bundle: []const u32) RunError!bool {
 pub fn bandLimits(state: *State, bundle: []const u32) RunError!bool {
     // 1434 (mk222, mk223): x00 00000d40 001c0140 28010018 80800183 40000231 4f800018 00707062 writes e1 <- e8
     // - 1, e8 <- e1 + 1 (both old), A8 <- A12 and p4 <- (new e1 > 0), and on p4 alone (before its write)
-    // jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots. s7 (0x10AA with the seeds, 0 with e zero) is
-    // OPEN and not modelled.  Only that word. 1453: the kits' 0x2C0 was A12's seed; the program run gave
+    // jumps to q + {w2[0], w1[31:18]} = q + 7 after two slots.  1931 (kit 672, both frames): s7 <-
+    // Y:[old e1]; its sign extension is INFERRED from a run where the cell held -1.  Only that word. 1453: the kits' 0x2C0 was A12's seed; the program run gave
     // 0x480 = A12 at 1c007ff6 10870606 ... 1463 (kits 222, 237, 267; mk283: R12 1 and 5 both gave 1): it also
     // writes R12 <- 1, which 80980dac's pcond (R12 == 0) reads.
     if (wordsEq(bundle, &.{ 0x00000D40, 0x001C0140, 0x28010018, 0x80800183, 0x40000231, 0x4F800018, 0x00707062 })) {
@@ -67,6 +68,7 @@ pub fn bandLimits(state: *State, bundle: []const u32) RunError!bool {
             state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         }
         const e1 = state.e[1];
+        state.s[7] = sx16To24(state.getY(e1) orelse 0);
         state.e[1] = (state.e[8] -% 1) & 0xFFFF;
         state.e[8] = (e1 +% 1) & 0xFFFF;
         state.setA(8, state.readA(12));
@@ -451,7 +453,9 @@ test "84a00013 23ac6102: R1 <- e13 + R3; 00000d40 001c0140 .. swaps e1 / e8 (143
     state.e[1] = 0x1010;
     state.e[8] = 0x1080;
     state.setA(12, 0x2C0);
+    try state.putY(testing.allocator, 0x1010, 0xFFFF);
     try executeBundle(testing.allocator, &state, &w00000d40);
+    try testing.expectEqual(@as(u32, 0xFFFFFF), state.s[7]);
     try testing.expectEqual(@as(u32, 0x107F), state.e[1]);
     try testing.expectEqual(@as(u32, 0x1011), state.e[8]);
     try testing.expectEqual(@as(u32, 0x2C0), state.readA(8));
