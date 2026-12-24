@@ -8,11 +8,13 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10ImmEval = agu_zig.agu10ImmEval;
+const aguWraps = agu_zig.aguWraps;
+const aguXrEval = agu_zig.aguXrEval;
+const wrapOnce = agu_zig.wrapOnce;
 
 const alu_zig = @import("alu.zig");
 const ALU05 = alu_zig.ALU05;
 const AluTriple = alu_zig.AluTriple;
-const alu05Eval = alu_zig.alu05Eval;
 const alu05Shift = alu_zig.alu05Shift;
 const aluOpen = alu_zig.aluOpen;
 const aluWord = alu_zig.aluWord;
@@ -23,11 +25,9 @@ const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const peak1800 = num_zig.peak1800;
 const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
-const wordsEq = num_zig.wordsEq;
 
 const run_zig = @import("run.zig");
 const runFrom = run_zig.runFrom;
@@ -70,6 +70,7 @@ pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             return;
         };
     }
+    if (s2_class == 0b110 and isX17Load(s1)) return execX17Load(state, bundle);
     if (s1_class == 0b011 and s2_class == 0b111) return execX17Imm(gpa, state, bundle);
     if (s2_class == 0b111) return execX17Alu(gpa, state, bundle);
     // Any S1 class but 000 (x17mve's) with S1[28]: 001 and 010 (609's row) measured, the rest
@@ -87,7 +88,6 @@ pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (s1_class == 0b000 and s2_class == 0b010) return execX17Mve(gpa, state, bundle);
     // x17sub ignores S1[31:29] (619, 620).
     if (s2_class == 0b001) return execX17Rsub(gpa, state, bundle);
-    if (s1_class == 0b100 and s2_class == 0b110) return execX17Xpm(gpa, state, bundle);
     if ((s1_class == 0b001 or s1_class == 0b010) and s2_class == 0b110 and ((bundle[0] >> 27) & 1) == 0) return execX17Xld(state, bundle);
     if (bundle[0] & 0x3FFFFFFF == 0x20200017 and s1 & 0xFFFFFFF0 == 0x60300000 and bundle[2] & 0xFFFFFFF0 == 0x80202000) return x17Skip(state, bundle);
     return RunError.UnknownForm;
@@ -118,50 +118,6 @@ fn x17Words(state: *State, bundle: []const u32) RunError!bool {
     {
         const k: u5 = @intCast(bundle[0] >> 28);
         state.setA(k, (state.readA(k) +% state.r[(bundle[2] >> 1) & 0xF]) & 0xFFFF);
-        return true;
-    }
-    // 1067: 8c000017 7802a021 c0054540, any p: s1 <- X:[A3] then A3 += 1, e5 <- e5 - 1, p2 <- (new e5 > 0,
-    // signed 16 bits).  1800 (kit 609): 8e82ad57 7802a021 c2054540 does the same beside c682ad45's s5 <-
-    // max(s5, s1), s1 read before the load.  Only those words.
-    const scan = bundle[0] == 0x8E82AD57 and bundle[1] == 0x7802A021 and bundle[2] == 0xC2054540;
-    if (scan or (bundle[0] == 0x8C000017 and bundle[1] == 0x7802A021 and bundle[2] == 0xC0054540)) {
-        if (scan) state.s[5] = peak1800(state);
-        const x: u32 = (state.readX(state.readA(3)) orelse 0) & M24;
-        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
-        state.s[1] = x;
-        state.e[5] = e5;
-        state.p[2] = @intFromBool(sx16(e5) > 0);
-        return true;
-    }
-    // 1057: 8c000017 4002a001 c0004800, any p: s2 <- X:[A2] (A2 kept), A3 += 1.
-    // Only that word.
-    if (bundle[0] == 0x8C000017 and bundle[1] == 0x4002A001 and bundle[2] == 0xC0004800) {
-        const x: u32 = (state.readX(state.readA(2)) orelse 0) & M24;
-        state.setA(3, (state.a[3] +% 1) & 0xFFFF);
-        state.s[2] = x;
-        return true;
-    }
-    // 1802 (kit 601): 2c000017 9802a034 .., 1046's of the scaled pass: s11 <- X:[A4], A8 <- A11 + 1, e5 and
-    // p3 the same.
-    if (wordsEq(bundle, &.{ 0x2C000017, 0x9802A034, 0xC0056D40 })) {
-        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.s[11] = (state.readX(state.readA(4)) orelse 0) & M24;
-        state.setA(8, (state.readA(11) +% 1) & 0xFFFF);
-        state.e[5] = e5;
-        state.p[3] = @intFromBool(sx16(e5) > 0);
-        return true;
-    }
-    // 1046: 1c000017 d802a034 c0056d40, any p: s11 <- X:[A6], A8 <- A7 + 1,
-    // e5 <- e5 - 1 and p3 <- (new e5 > 0, signed 16 bits), operands read first.  Only that word.
-    if (bundle[0] == 0x1C000017 and bundle[1] == 0xD802A034 and bundle[2] == 0xC0056D40) {
-        const x: u32 = (state.readX(state.readA(6)) orelse 0) & M24;
-        const a8: u32 = (state.readA(7) +% 1) & 0xFFFF;
-        const e5: u32 = (state.e[5] -% 1) & 0xFFFF;
-        state.s[11] = x;
-        state.setA(8, a8);
-        state.e[5] = e5;
-        state.p[3] = @intFromBool(sx16(e5) > 0);
         return true;
     }
     return false;
@@ -451,6 +407,49 @@ fn execX17Yld(state: *State, bundle: []const u32) RunError!void {
     if (dest != 0) state.s[dest] = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF;
 }
 
+/// S2 class 110's address layout: S1[13] set, S1[16], S1[14] and S1[3] clear, and S1[17] and S1[15] both set for the X
+/// load or both clear.  Every word measured has it but x17xld's own (141, 528).
+fn isX17Load(s1: u32) bool {
+    return s1 & 0x0001_6008 == 0x2000 and (s1 >> 17) & 1 == (s1 >> 15) & 1;
+}
+
+/// 1877 (kits 463 to 465, 469, 471, 489, 578, 586, 588, 601, 609, 658): an S2 of class 110 loads X, steps an A, counts an e
+/// and runs the head's ALU word, all from the registers as they were.
+///   s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>], with S1[17] and S1[15]
+///   sum = fn S2[24:20] of A<h[30:26]> and R<S1[21:18]> (6 to 11 wrapped by R<S2[5:2]>, 0x16's field: INFERRED)
+///   A<{S1[2:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
+///   e<S2[9:6]> <- e<S2[19:16]> - 1 and p<S1[7:4]> <- that > 0, signed 16 bits, with S1[28:27] = 11 (every word
+///   measured has the same e in both fields: which is the source is INFERRED)
+///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>
+fn execX17Load(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const loads = (s1 >> 17) & 1 == 1;
+    const ld_dest: u32 = if (loads) (s2 >> 10) & 0xF else 0;
+    const alu_dest: u32 = (h >> 15) & 0xF;
+    const counts = (s1 >> 27) & 3 == 3;
+    if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
+    if (!counts and ((s1 >> 27) & 3 != 0 or (s2 >> 6) & 0xF != 0)) return RunError.UnknownForm;
+    if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
+    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWordOv(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF]), true) orelse
+        return RunError.UnknownForm;
+    const fn_op: u32 = (s2 >> 20) & 0x1F;
+    const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);
+    const sum = if (aguWraps(fn_op) and (s2 >> 2) & 0xF != 0) wrapOnce(state, raw, (s2 >> 2) & 0xF) else raw;
+    const second = (sum +% state.readA((s1 >> 8) & 0x1F)) & 0xFFFF;
+    const count = (state.e[(s2 >> 16) & 0xF] -% 1) & 0xFFFF;
+
+    if (loads) state.s[ld_dest] = (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24;
+    if (alu_v) |v| state.s[alu_dest] = v;
+    const a_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
+    if (a_dest != 0) state.setA(a_dest, sum);
+    if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
+    if (!counts) return;
+    if ((s2 >> 6) & 0xF != 0) state.e[(s2 >> 6) & 0xF] = count;
+    if ((s1 >> 4) & 0xF != 0) state.p[(s1 >> 4) & 0xF] = @intFromBool(sx16(count) > 0);
+}
+
 /// x17xld's head ALU slot (528): add (code 0x01) with m = 5, #12.
 pub const xld_alu_open = [_]AluTriple{.{ .op = .add, .m = 5, .s = 12 }};
 
@@ -470,30 +469,6 @@ fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
     const a_idx: u32 = (8 * (s2 & 3) + (bundle[1] >> 29)) & 0x1F;
     state.s[ld_dest] = state.readX(state.readA(a_idx)) orelse 0;
     if (alu_v) |v| state.s[alu_dest] = v;
-}
-
-/// S1 class 100 / S2 class 110: s<S2[13:10]> <- X:[A<8*S2[1:0] + 4>].  985: with a p
-/// dest S1[7:4] (3282ad57 9802a076 c6044d01), A post-increments, e4 steps down (16-bit
-/// wrap) and p <- (new e4 > 0, signed): 2 -> 1 sets, 1 -> 0 and 0 -> 0xFFFF clear.
-/// head[24:21] does not pick the e (3 still counted e4); which field does is OPEN.
-fn execX17Xpm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    const s2 = bundle[2];
-
-    const dest_s: u32 = (s2 >> 10) & 0xF;
-    const a_half: u32 = s2 & 0x3;
-    const a_idx: u32 = (8 * a_half + 4) & 0x1F;
-
-    const addr: u32 = state.readA(a_idx);
-    const loaded: u32 = state.readX(addr) orelse 0;
-    const pd: u32 = (bundle[1] >> 4) & 0xF;
-    if (pd != 0) {
-        const count: u32 = (state.e[4] -% 1) & 0xFFFF;
-        state.e[4] = count;
-        state.p[pd] = @intFromBool(count != 0 and count & 0x8000 == 0);
-        state.setA(a_idx, (addr + 1) & M24);
-    }
-    state.s[dest_s] = loaded;
 }
 
 fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -977,6 +952,34 @@ test "x17sty k = 1 under p1 stores and runs on; fn 11 is y - i (fact 968)" {
     try testing.expectEqual(@as(?u32, 0x323), state.getY(0x1020));
     try testing.expectEqual(@as(u32, 0x2FFE), state.e[2]);
     try testing.expect(!state.stop_now);
+}
+
+test "S2 class 110 loads, steps two A and counts (1877, kits 625, 658)" {
+    const gpa = testing.allocator;
+    // Frame A: A<k> = 0x200 + 0x10k, R<k> = 0x3000 + k, e<k> = 0x1000 + 0x10k, X:[A<k>] = 0xE0000 + k.
+    for ([_]struct { w: [3]u32, s: u4, x: u32, a: u5, av: u32, e: u4 = 0, ev: u32 = 0, p: u4 = 0 }{
+        .{ .w = .{ 0x14000017, 0xC02AA003, 0xC0204400 }, .s = 1, .x = 0xE0006, .a = 6, .av = 0x325A },
+        .{ .w = .{ 0x0C000017, 0x402AA001, 0xC0204400 }, .s = 1, .x = 0xE0002, .a = 2, .av = 0x323A },
+        .{ .w = .{ 0xA4000017, 0x6002A001, 0xC0604814 }, .s = 2, .x = 0xE0003, .a = 3, .av = 0x291 },
+        .{ .w = .{ 0x1C000017, 0x2002A003, 0xC0504400 }, .s = 1, .x = 0xE0001, .a = 6, .av = 0x270 },
+        .{ .w = .{ 0x8C000017, 0xD802A034, 0xC06761D4 }, .s = 8, .x = 0xE0006, .a = 9, .av = 0x231, .e = 7, .ev = 0x106F, .p = 3 },
+        .{ .w = .{ 0x04000017, 0x20CEA500, 0xC0204801 }, .s = 2, .x = 0xE0009, .a = 3, .av = 0x3463 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        for (1..16) |k| {
+            const i: u32 = @intCast(k);
+            state.setA(@as(u5, @intCast(k)), 0x200 + 0x10 * i);
+            state.r[k] = 0x3000 + i;
+            state.e[k] = 0x1000 + 0x10 * i;
+            try state.putX(gpa, 0x200 + 0x10 * i, 0xE0000 + i);
+        }
+        try executeBundle(gpa, &state, &c.w);
+        try testing.expectEqual(c.x, state.s[c.s]);
+        try testing.expectEqual(c.av, state.readA(c.a));
+        if (c.e != 0) try testing.expectEqual(c.ev, state.e[c.e]);
+        if (c.p != 0) try testing.expectEqual(@as(u8, 1), state.p[c.p]);
+    }
 }
 
 test "x17 xpm counts e4 into p (fact 985)" {

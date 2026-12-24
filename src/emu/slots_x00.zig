@@ -3,16 +3,12 @@
 const std = @import("std");
 const testing = std.testing;
 
-const agu_zig = @import("agu.zig");
-const aguXrEval = agu_zig.aguXrEval;
-
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
-const sx16To24 = num_zig.sx16To24;
 const wordsEq = num_zig.wordsEq;
 
 const slots_zig = @import("slots.zig");
@@ -23,10 +19,6 @@ const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
-const hi1748 = transform_zig.hi1748;
-const mul1748 = transform_zig.mul1748;
-const pair1748 = transform_zig.pair1748;
-const put1748 = transform_zig.put1748;
 const rev1758 = transform_zig.rev1758;
 const shift1757 = transform_zig.shift1757;
 const y8_1610 = transform_zig.y8_1610;

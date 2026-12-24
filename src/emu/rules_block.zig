@@ -21,7 +21,6 @@ const Late = late_zig.Late;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const sx16 = num_zig.sx16;
 const wordsEq = num_zig.wordsEq;
 
 const slots_zig = @import("slots.zig");
@@ -257,7 +256,7 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     }
     // 1730: a run of words.
     if (Pre1730.read(state, bundle)) |pre| switch (pre.k) {
-        15, 19, 23, 33 => {
+        14, 18, 22, 27 => {
             pre.apply(state);
             return true;
         },

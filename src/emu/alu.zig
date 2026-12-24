@@ -279,6 +279,8 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     if (code == 0x2B and m == 1 and s_mod == 0) return @min(a24, b24);
     // 1443: code 0x2A likewise signed (its loop leaves the least of a run; INFERRED for a single one).
     if (code == 0x2A and m == 1 and s_mod == 0) return @as(u32, @bitCast(@min(a_s, b_s))) & M24;
+    // 1878 (kits 599, 609, 613): and the signed max with m = 5.
+    if (code == 0x2A and m == 5 and s_mod == 0) return @as(u32, @bitCast(@max(a_s, b_s))) & M24;
     // clr with modifiers: 0x22 writes 0 for every m and # (775), 0x20 too (877: m 0, # 7, and
     // flips of m, # and b), 0x2F under m 1 (kit 649); the other clr codes are OPEN.
     if (op == .clr) return if (code == 0x22 or code == 0x20 or (code == 0x2F and m == 1 and s_mod == 0)) 0 else null;
@@ -295,9 +297,9 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     // 0x4000 9, 8 20, -1 0); 971: b = 0 gives 24.
     if (code == 0x19 and m == 5 and s_mod == 0) return if (b24 == 0) 24 else @as(u32, @clz(b24)) - 8;
     // 970: code 6 m2 # 8 shifts b left by a (a = 4, 8 and 0x223 measured); 971: a < 0 shifts
-    // b right by -a (a = -4: 0x1234 gives 0x123).
+    // b right by -a (a = -4: 0x1234 gives 0x123), keeping its sign (1749).
     if (code == 6 and m == 2 and s_mod == 8) {
-        if (a_s < 0) return if (a_s <= -24) 0 else b24 >> @intCast(-a_s);
+        if (a_s < 0) return @as(u32, @bitCast(b_s >> @intCast(@min(-a_s, 31)))) & M24;
         return if (a_s >= 24) 0 else (b24 << @intCast(a_s)) & M24;
     }
     // 966: xori m3 is b & # (s3 0x323, # 7 gave 3), 502's table; the other m are unmeasured here.

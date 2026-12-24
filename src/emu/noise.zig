@@ -17,7 +17,6 @@ const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
 const add1613 = transform_zig.add1613;
-const sub1613 = transform_zig.sub1613;
 
 /// Register writes of one word of the noise-shaping block, computed before the word runs and landed after it:
 /// over the generic decode's, or alone (`own`) where that decode refuses the word.
@@ -202,11 +201,6 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         // c0000015 a56f7584: s11 <- X:[A19], e14 counts down on p2.
         t.put(.s, 11, load(state, state.readA(19)));
         down(t, state, 14, 2);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0xA4000017, 0x2002A004, 0xC0106001 })) {
-        // a4000017 2002a004 ..: A9 -= 1.
-        t.put(.a, 9, state.readA(9) -% 1);
         return true;
     }
     return false;

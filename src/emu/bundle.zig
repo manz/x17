@@ -10,7 +10,6 @@ const noiseShaping = noise_zig.noiseShaping;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const sx16 = num_zig.sx16;
 const wordsEq = num_zig.wordsEq;
 
 const scalar_zig = @import("scalar.zig");

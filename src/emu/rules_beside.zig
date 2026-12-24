@@ -11,9 +11,7 @@ const Late = late_zig.Late;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
-const sx24 = num_zig.sx24;
 const wordsEq = num_zig.wordsEq;
 
 const rules_zig = @import("rules.zig");
@@ -27,9 +25,7 @@ const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
 const transform_zig = @import("transform.zig");
-const hi1748 = transform_zig.hi1748;
 const mul1748 = transform_zig.mul1748;
-const pair1748 = transform_zig.pair1748;
 const patch1614 = transform_zig.patch1614;
 const y8_1610 = transform_zig.y8_1610;
 
@@ -159,18 +155,6 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
 
 /// 1575, 1579, 1595 to 1609 and 1756: a block's peak and the loads the generic decode misses.
 pub fn peakAndLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
-    // 1579 (kit 433): 3282ad57 9802a076 c6044d01 also loads s3 <- X:[old A12] beside the generic e4 -= 1, A12
-    // += 1 (0x111 at X:[0x2C0], 0x5B45 at X:[0x160]).  1756 (kit 599): and s5 <- max(s5, the old s3), signed:
-    // a block's running peak.  Only that word.
-    if (wordsEq(bundle, &.{ 0x3282AD57, 0x9802A076, 0xC6044D01 })) late.put(.dc, .{
-        .x = (state.getX(state.readA(12)) orelse 0) & M24,
-        .max = @as(u32, @bitCast(@max(sx24(state.s[5]), sx24(state.s[3])))) & M24,
-    });
-    // 1578's, from the band loops.
-    if (wordsEq(bundle, &.{ 0x005001D7, 0x8002A060, 0xC0005401 })) {
-        const a12 = state.readA(12);
-        late.put(.cb, .{ .e4 = state.e[4], .a12 = a12, .x = (state.getX(a12) orelse 0) & M24 });
-    }
     // 1575 (kits 404, 419, 424): its e4 is R1 + 0x10AD, not the generic immediate: route R1 = 0
     // 0x10AD, seed A (R1 = 0x3001) 0x40AE, seed B (0x1111) 0x21BE, whatever e4 was.
     if (wordsEq(bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 })) late.put(.w08856819, .{
@@ -305,17 +289,6 @@ pub fn orsAndCounts(state: *State, bundle: []const u32) RunError!bool {
     if (wordsEq(bundle, &.{ 0x30003019, 0x9A205505, 0x48683602, 0x8E000000 })) {
         state.s[10] = (state.s[10] << 2) & M24;
         state.e[10] = (state.r[6] +% 6) & 0xFFFF;
-        return true;
-    }
-    // 1263: ad0101d7 180020a5 c2010040 (an x17 with an S2 of class 110) counts e1 down: s2 <- s1,
-    // e1 <- e1 - 1, A11 <- A11 + 1, p10 <- (the new e1, signed 16-bit) > 0 (0x7F7 / 0x7FFF set
-    // it, 0 / 0xFFFF clear it).  Only that word.
-    if (wordsEq(bundle, &.{ 0xAD0101D7, 0x180020A5, 0xC2010040 })) {
-        const e1: u32 = (state.e[1] -% 1) & 0xFFFF;
-        state.s[2] = state.s[1];
-        state.e[1] = e1;
-        state.setA(11, state.readA(11) +% 1);
-        state.p[10] = @intFromBool(e1 != 0 and e1 & 0x8000 == 0);
         return true;
     }
     return false;

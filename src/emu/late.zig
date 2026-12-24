@@ -25,7 +25,6 @@ const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
 const Patch1614 = transform_zig.Patch1614;
-const hi1748 = transform_zig.hi1748;
 const put1748 = transform_zig.put1748;
 
 /// The writes a bundle makes after everything else it does.  A rule adds itself where it reads its
@@ -151,15 +150,6 @@ fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
         state.p[7] = v.p7;
         state.s[7] = v.y;
         state.e[4] = v.e4;
-    }
-    if (l.get(.cb)) |v| {
-        state.e[4] = v.e4;
-        state.setA(12, v.a12);
-        state.s[5] = v.x;
-    }
-    if (l.get(.dc)) |v| {
-        state.s[5] = v.max;
-        state.s[3] = v.x;
     }
     if (l.has(.e9w)) state.p[7] = 0;
     if (l.get(.w46)) |v| {
@@ -307,7 +297,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, x15_step, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, e9w, dc, cb, w08856819, w0a000019, s4_1606, s1_1606, w0000000200000110_1612, w0000000200002000_1612, w80600018_1612, p1614, x17_jump, is_x02_e2, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, x15_step, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w46, e9w, w08856819, w0a000019, s4_1606, s1_1606, w0000000200000110_1612, w0000000200002000_1612, w80600018_1612, p1614, x17_jump, is_x02_e2, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -315,9 +305,7 @@ const LateValues = struct {
     a1662: u32,
     a8_1397: u32,
     bit_1720: struct { to: u32, bit: u32 },
-    cb: struct { e4: u32, a12: u32, x: u32 },
     cnt1374: u32,
-    dc: struct { max: u32, x: u32 },
     e1_1667: u32,
     e4_1666: u32,
     e5_1669: u32,

@@ -18,7 +18,6 @@ const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 

@@ -22,11 +22,9 @@ const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const roundShr = num_zig.roundShr;
 const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
-const wordsEq = num_zig.wordsEq;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;

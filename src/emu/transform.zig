@@ -116,11 +116,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         state.e[2] = (state.e[2] -% 1) & 0xFFFF;
         state.e[3] = (state.e[3] +% 1) & 0xFFFF;
         state.setA(4, state.readA(6));
-    } else if (wordsEq(bundle, &.{ 0xA4000017, 0x2002A004, 0xC0005C01 })) {
-        // a4000017 2002a004 .. / a4000017 2002a004 ..: s7 <- X:[A9], A9 += 1.
-        const a9 = state.readA(9);
-        s[7] = (state.getX(a9) orelse 0) & M24;
-        state.setA(9, (a9 +% 1) & 0xFFFF);
     } else if (wordsEq(bundle, &.{ 0x00000002, 0x00002000, 0x000002E4, 0x00000000, 0x80120280, 0x00010201 })) {
         // 00000002 00002000 ..: s1:s5 <- 2 * s2 * s7, s6 <- X:[A9].
         const m = mul1748(s[2], s[7]);
@@ -151,12 +146,7 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
 /// all 0 / 1, no jump; 1610's y8 / mul / neg.  True when the bundle was one of them.
 fn aac1611(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0xA4000017, 0x2002A004, 0xC0004C01 })) {
-        // a4000017 2002a004 ..: s3 <- X:[A9], A9 += 1.
-        const a9 = state.readA(9);
-        s[3] = (state.getX(a9) orelse 0) & M24;
-        state.setA(9, (a9 +% 1) & 0xFFFF);
-    } else if (wordsEq(bundle, &.{ 0x1C400018, 0x52373502, 0x12360004, 0xE60201E4 })) {
+    if (wordsEq(bundle, &.{ 0x1C400018, 0x52373502, 0x12360004, 0xE60201E4 })) {
         // 1c400018 52373502 ..: s2 <- y8(e3), s4 <- 2 * s1 * s2 - s5:s4, s5 <- -s6, e3 += 1, A4 += 1.
         const s4 = hi1748(mul1748(s[1], s[2]) - pair1748(state, 5, 4));
         const s5 = neg1610(s[6]);
@@ -220,21 +210,7 @@ fn aac1613(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
     // 1753: these x19 words store X:[A] <- s[w1[31:28]] (read first) at the A they step, as the
     // generic's 9e000019 b0048bf1 .., 1e000019 e0048cd3 .. and 1D5F do.  Silicon: 1D57 left s14 at A6 and 1D63 s12 at A10 (kit 598,
     // cells a later row read back); the others INFERRED from the field, kit 600 to read them.
-    if (wordsEq(bundle, &.{ 0x080711F7, 0xD802A011, 0xCA055D40 })) {
-        // 080711f7 d802a011 ..: s7 <- X:[A6], e5 -= 1, A2 += 1, p1 <- (new e5 > 0, signed 16; "!= 0" OPEN),
-        // s14 <- s2 + s5 (1751: s14 is no part of the readouts; 3805a9f5 a1600301's sum gives it).
-        s[14] = add1613(s[2], s[5]);
-        s[7] = (state.getX(state.readA(6)) orelse 0) & M24;
-        state.e[5] = (state.e[5] -% 1) & 0xFFFF;
-        state.p[1] = @intFromBool(sx16(state.e[5]) > 0);
-        incA1613(state, 2);
-    } else if (wordsEq(bundle, &.{ 0x388729F7, 0xC002A007, 0xDC007401 })) {
-        // 388729f7 c002a007 ..: s13 <- X:[A14], A14 += 1, s14 <- s14 - s5 (1751: s13 as 2017e9f3 a8018000's and c886e9f5 a1600102's sums give
-        // it, s14 INFERRED from the head, whose bit 23 is set in every difference here).
-        s[14] = sub1613(s[14], s[5]);
-        s[13] = (state.getX(state.readA(14)) orelse 0) & M24;
-        incA1613(state, 14);
-    } else if (wordsEq(bundle, &.{ 0x8480B1F9, 0x9F680002, 0x80D40001, 0xC0050000 })) {
+    if (wordsEq(bundle, &.{ 0x8480B1F9, 0x9F680002, 0x80D40001, 0xC0050000 })) {
         // 8480b1f9 9f680002 ..: s1 <- s1 - s6, A10 += 1, and on p1 (inferred: 080711f7 d802a011 ..'s counter; kit 469 jumped with p all 1,
         // not with p all 0) jumps q + sx11(w1[28:18]). X:[A10] <- s12.
         try state.putX(gpa, state.readA(10), s[12] & M24);
@@ -366,11 +342,6 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
         // headroom, which 44200027's s1 <- e1 carries there; kit 437's readout has no e1.
         return .{ .e = 1, .ev = s[3] & 0xFFFF };
     }
-    if (wordsEq(bundle, &.{ 0x850198F7, 0x00002006, 0xC4500000 })) {
-        // 1759 (kit 601): 850198f7 00002006 ..'s A13 <- A1 (0xD00; A12 held it too: A1 INFERRED, A12 having left it
-        // when the route gets here).
-        return .{ .a = 13, .av = state.readA(1) & 0xFFFF };
-    }
     if (wordsEq(bundle, &.{ 0x10000016, 0x9C040022, 0x21FFD601 })) {
         // 1758 (kit 598): 10000016 9c040022 ..'s s6:s1 <- 2 * s1 * s7, its jump the generic's.
         const w: u64 = @bitCast(sat48(mul1748(s[1], s[7])));
@@ -449,12 +420,6 @@ fn copyWords(state: *State, bundle: []const u32) ?Patch1614 {
 /// The butterflies: sums and differences beside the next loads.
 fn butterflyWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!?Patch1614 {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0xAC8491F7, 0x0002A005, 0xCA006802 })) {
-        // ac8491f7 0002a005 ..: s9 <- s5 - s2, A11 += 1; 1654 (kits 515, 516, ck114, ck115): s10 <- X:[A16] (A16
-        // aimed at a plant reads it back; unset, the loader's A16 gave kits 469 / 514 / 515 their
-        // fixed 0xFFBF8F / 0xFFDC0F; the route's reads 0).
-        return .{ .s = 9, .sv = sub1613(s[5], s[2]), .s2 = 10, .s2v = loadX(state, 16), .a = 11, .av = nextA(state, 11) };
-    }
     if (wordsEq(bundle, &.{ 0x5C02D1F5, 0xA1600082 })) {
         // 5c02d1f5 a1600082: s1 <- X:[A9], s5 <- s7 + s10.
         return .{ .s = 1, .sv = loadX(state, 9), .s2 = 5, .s2v = add1613(s[7], s[10]) };
@@ -646,13 +611,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         state.pending_jmp_offset = 0x1308 - 0x14D1;
         // 1644 (ck104): s7 is 0 at b0003017 28000580 .. (c0000010 28b87f8d's delay bundles are nops).
         state.s[7] = 0;
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x0C000017, 0x4002A002, 0xC0504800 })) {
-        // 1630 (kit 489): 1ACB s2 <- X:[A2], A4 <- A3 (frames A / B, p 0 / 1; no jump).
-        const a3 = state.readA(3);
-        s[2] = (state.getX(state.readA(2)) orelse 0) & M24;
-        state.setA(4, a3);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
