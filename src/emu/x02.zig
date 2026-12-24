@@ -301,7 +301,7 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
                 16 => (x >> 1) +% y,
                 21 => x,
                 // 1758, 1892: fns 12 to 17 reverse the sum's low R<w3[18:15]> bits here, as 6 to 11 wrap it.
-                12...15, 17 => rev1758(sum, state.r[(w3 >> 15) & 0xF] & 0xF) +% y,
+                12...15, 17 => rev1758(sum, state.r[(w3 >> 15) & 0xF]) +% y,
                 else => sum +% y,
             };
             state.setA(dest_b, v & 0xFFFF);
@@ -610,6 +610,11 @@ test "fns 12 to 17 add the bit-reversed sum in the second A write (1758, 1892, k
     // A3 <- A3 + 1, A2 <- A13 + rev(A3 + 1) over R6 = 4 bits.
     try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 12 << 22 | 3 << 17, 6 << 15 | 2 << 10 | 13 << 5 | 3, 0x0800, 0 });
     try testing.expectEqual([2]u32{ 0x201, 0x1208 }, [2]u32{ state.readA(3), state.readA(2) });
+    // 1932: a width past 16 reverses nothing.
+    state.a[3] = 0x230;
+    state.r[6] = 0x3006;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 12 << 22 | 3 << 17, 6 << 15 | 2 << 10 | 13 << 5 | 3, 0x0800, 0 });
+    try testing.expectEqual(@as(u32, 0x1231), state.readA(2));
 }
 
 test "w5[16] with a read gives the third slot the X word (1892, kit 601)" {
