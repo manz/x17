@@ -68,6 +68,9 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         const dest_s: u32 = (bundle[2] >> 9) & 0xF;
         if ((bundle[5] >> 19) & 1 == 1) {
             try execX02Mpy(gpa, state, bundle);
+        } else if ((bundle[1] >> 11) & 7 == 4) {
+            // 1929 (kit 681): with the multiply's own mode the product lands here too.
+            try execX02MpyFrom(gpa, state, bundle, s_pre);
         } else if (dest_s != 0) state.s[dest_s] = 0;
         try execX02Ainc(gpa, state, bundle);
         return true;
@@ -91,21 +94,18 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         }
         state.s = merged;
         try execX02Ainc(gpa, state, bundle);
-        // 1165: the third slot and the low product on one s both land, ORed (184: against
-        // the w2 product the third slot's value stays, as below).
-        const plo_d: u32 = (bundle[4] >> 7) & 0xF;
-        const x3_d: u32 = ((bundle[5] & 3) << 2) | (bundle[4] >> 30);
-        const plo_v = state.s[plo_d];
-        try execX02X3Pre(gpa, state, bundle, s_pre);
-        if (plo_d != 0 and plo_d == x3_d) state.s[plo_d] |= plo_v;
+        try thirdOverLow(gpa, state, bundle, s_pre);
         return true;
     }
     if (w4_mode == 0) {
         // The third slot runs here too (fact 549, own-x02t3), and the w2 slot with its low half (1891).
         const s_pre = state.s;
-        try execX02Mpy(gpa, state, bundle);
+        // 1929 (kit 681): s<w4[6:3]> takes 0 in this mode.
+        const dest_s: u32 = (bundle[4] >> 3) & 0xF;
+        if (dest_s != 0) state.s[dest_s] = 0;
+        try execX02MpyFrom(gpa, state, bundle, s_pre);
         try execX02Ainc(gpa, state, bundle);
-        try execX02X3Pre(gpa, state, bundle, s_pre);
+        try thirdOverLow(gpa, state, bundle, s_pre);
         return true;
     }
     if (w4_mode == 2) {
@@ -119,6 +119,16 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         return true;
     }
     return false;
+}
+
+/// The third slot after the multiply.  1165, 1929 (kit 681, mode 0): it and the low product on one s both land, ORed
+/// (184: against the w2 product the third slot's value stays).
+fn thirdOverLow(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre: [16]u32) RunError!void {
+    const low_dest: u32 = (bundle[4] >> 7) & 0xF;
+    const third_dest: u32 = ((bundle[5] & 3) << 2) | (bundle[4] >> 30);
+    const low = state.s[low_dest];
+    try execX02X3Pre(gpa, state, bundle, s_pre);
+    if (low_dest != 0 and low_dest == third_dest) state.s[low_dest] |= low;
 }
 
 const X02Common = struct {
@@ -170,7 +180,8 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
     c.r_dest = (w3 >> 19) & 0xF;
     c.e_dest = (w1 >> 3) & 0xF;
     // 1890: the source w5[31:30] picks goes to R (w5[27:26] = 00), to e<w1[6:3]> with w5[17] and to A<w2[21:17]> with
-    // w5[18] (863, 1242, 1331, 1345, 1541, 1851); without w5[17] the e takes the AGU's step, with w5[11] = 1.
+    // w5[18] (863, 1242, 1331, 1345, 1541, 1851); without w5[17] the e takes the AGU's step, w5[11]
+    // only picking its table (1929, kit 681).
     const e_copies = (w5 >> 17) & 1 == 1;
     const to_r = c.r_dest != 0 and (w5 >> 26) & 3 == 0;
     const to_e = c.e_dest != 0 and e_copies;
@@ -183,9 +194,8 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
         c.a_dest = (w2 >> 17) & 0x1F;
         c.a_val = src;
     }
-    const steps = (w5 >> 11) & 1 == 1;
     if (c.e_dest != 0) {
-        if (to_e) c.e_val = src else if (steps) c.e_val = try x02Agu(state, bundle) else c.e_dest = 0;
+        c.e_val = if (to_e) src else try x02Agu(state, bundle);
     }
     if (c.r_dest != 0) c.r_val = switch ((w5 >> 26) & 3) {
         0 => src,
@@ -207,12 +217,13 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
     const w3 = bundle[3];
     const w4 = bundle[4];
     c.p_dest = (w2 >> 13) & 0xF;
-    // The count runs whatever p takes (1653: 00000062 00000040 .. steps e4).  From e0 it is unmeasured beside
-    // another p source: left out.
+    // The count runs whatever p takes (1653: 00000062 00000040 .. steps e4).  From e0 beside another
+    // p source the e takes the AGU's word instead (1929, kit 681: fn 0 of e0 gives 0; the word itself INFERRED).
     const selector = (w4 >> 14) & 3;
     const from = (w3 >> 23) & 0xF;
-    if (selector == 1 or from != 0) c.count_dest = ((w4 & 7) << 1) | (w3 >> 31);
-    c.count = (state.e[from] -% 1) & 0xFFFF;
+    c.count_dest = ((w4 & 7) << 1) | (w3 >> 31);
+    const counts = selector == 1 or from != 0;
+    c.count = (if (counts) state.e[from] -% 1 else if (c.count_dest != 0) try x02Agu(state, bundle) else 0) & 0xFFFF;
     switch (selector) {
         // A bundle that stores to X sets it (INFERRED: one word, both frames).
         0 => c.p_val = c.x_on or state.x_zero,
@@ -298,6 +309,18 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     }
 }
 
+/// The multiply on s as it stood before the bundle, its results landing over the other slots' writes.
+fn execX02MpyFrom(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre: [16]u32) RunError!void {
+    const written = state.s;
+    state.s = s_pre;
+    try execX02Mpy(gpa, state, bundle);
+    const products = state.s;
+    state.s = written;
+    for ([_]u32{ (bundle[2] >> 9) & 0xF, (bundle[4] >> 7) & 0xF }) |d| {
+        if (d != 0) state.s[d] = products[d];
+    }
+}
+
 fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     if (bundle.len < 6) return RunError.UnknownForm;
@@ -310,15 +333,16 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const b_s: u32 = (w2 >> 5) & 0xF;
     const dest_s: u32 = (w2 >> 9) & 0xF;
     // w5[19] = 1: the w2 slot takes the w4 slot's X read instead of P
-    // (fact 158, 161 / own-x02c6).
-    if ((bundle[5] >> 19) & 1 == 1) {
-        const a_idx: u32 = (bundle[4] >> 17) & 0x1F;
-        if (dest_s != 0) state.s[dest_s] = state.readX(state.readA(a_idx)) orelse 0;
+    // (fact 158, 161 / own-x02c6); the low half still lands (1929, kit 681).
+    const reads_x = (bundle[5] >> 19) & 1 == 1;
+    const plo_dest: u32 = (bundle[4] >> 7) & 0xF;
+    const x_word = if (reads_x) state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0 else 0;
+    if (reads_x and plo_dest == 0) {
+        if (dest_s != 0) state.s[dest_s] = x_word;
         return;
     }
     const pair = try multiply(state, w1, a_s, b_s);
-    const plo_dest: u32 = (bundle[4] >> 7) & 0xF;
-    if (dest_s != 0) state.s[dest_s] = pair.hi;
+    if (dest_s != 0) state.s[dest_s] = if (reads_x) x_word else pair.hi;
     if (plo_dest != 0) state.s[plo_dest] = pair.lo;
 }
 
@@ -723,5 +747,28 @@ test "x02's immediate goes to e, R and A by w5's bits (1851)" {
         b[c.i] ^= c.flip;
         try executeBundle(testing.allocator, &state, &b);
         try testing.expectEqual([4]u32{ c.e4, c.r2, c.a8, c.p7 }, [4]u32{ state.e[4], state.r[2], state.readA(8), state.p[7] });
+    }
+}
+
+test "0x02's slots under w4[13:11] = 0 and 1: products, the third slot's OR, s and e writes (1929, kit 681)" {
+    const Case = struct { word: u5, bit: u5, dest: enum { s, e }, reg: u4, want: u32 };
+    for ([_]Case{
+        .{ .word = 5, .bit = 0, .dest = .s, .reg = 4, .want = 0xBF237A },
+        .{ .word = 5, .bit = 19, .dest = .s, .reg = 4, .want = 0xBF237A },
+        .{ .word = 1, .bit = 5, .dest = .e, .reg = 4, .want = 0 },
+        .{ .word = 4, .bit = 1, .dest = .e, .reg = 4, .want = 0 },
+        .{ .word = 4, .bit = 6, .dest = .s, .reg = 8, .want = 0 },
+        .{ .word = 4, .bit = 11, .dest = .s, .reg = 3, .want = 0x12340F },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[1] = 0x123457;
+        state.s[2] = 0x7FFE0B;
+        state.s[8] = 0x823;
+        state.e[4] = 0x1040;
+        var word = [6]u32{ 0x00000002, 0x00002000, 3 << 9 | 2 << 5 | 1 << 1, 0, 4 << 7, 0 };
+        word[c.word] |= @as(u32, 1) << c.bit;
+        try executeBundle(testing.allocator, &state, &word);
+        try testing.expectEqual(c.want, if (c.dest == .s) state.s[c.reg] else state.e[c.reg]);
     }
 }
