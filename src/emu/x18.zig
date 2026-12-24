@@ -43,8 +43,8 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
-    // 745: w1[26] = 0 wedges the probe (6/6).
-    if ((w1 >> 26) & 1 == 0) return RunError.UnknownForm;
+    // 745, 1882 (kit 658): w1[26] = 0 arms the halt deadline, as class 000's w2[18].
+    if ((w1 >> 26) & 1 == 0) state.arm_now = true;
     const xe_val: u32 = state.e[(w3 >> 25) & 0xF];
     const y: u32 = state.r[(w3 >> 11) & 0xF];
     const dest_r: u32 = (w3 >> 7) & 0xF;
@@ -360,7 +360,8 @@ fn x18C3Unary644(code: u32, op: u32, n: u32, a: u32, b: u32, p3: bool) RunError!
         0x12...0x15, 0x24, 0x25 => true,
         else => false,
     };
-    if (n > 2 and !uses_s) return RunError.UnknownForm;
+    // 1880 (kits 625, 658): code 0x1C takes the whole #n; op 3 at n = 3 measured, a & 3.
+    if (n > 2 and !uses_s and code != 0x1C) return RunError.UnknownForm;
     const in_s = cond646(n, p3);
     const logic_imm = x18C3Logic(op, a, n);
     const logic_b = x18C3Logic(op, a, b);
@@ -1113,6 +1114,28 @@ test "x18 class 000 branches on the old p, two slots behind it, none in an open 
     for ([_]u32{ 5, 10 }) |k| state.setA(k, 0x100);
     _ = try run_zig.runFrom(testing.allocator, &state, &(back ++ marks ++ end), 0, 200);
     try testing.expectEqual([3]u32{ 5, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
+}
+
+test "class 011's code 0x1C masks a with #n and jumps (1880, kits 625, 658)" {
+    for ([_]struct { w: [4]u32, a: u5, p: u4, off: i32 }{
+        .{ .w = .{ 0xB8000018, 0x008D8001, 0x500000C8, 0x60000000 }, .a = 3, .p = 5, .off = 0x23 },
+        .{ .w = .{ 0xB8000018, 0x00998004, 0xB00000C8, 0x60000000 }, .a = 9, .p = 11, .off = 0x26 },
+    }) |c| for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[2] = 0x223;
+        state.p[c.p] = p;
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(@as(u32, 3), state.readA(c.a));
+        try testing.expectEqual(if (p == 1) @as(?i32, c.off) else null, state.pending_jmp_offset);
+    };
+}
+
+test "class 001 with w1[26] = 0 multiplies and arms the halt deadline (1882, kit 658)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x04000418, 0x08000000, 0x40B88000, 0x20000001 });
+    try testing.expect(state.arm_now);
 }
 
 test "a refused x18 class 111 stores nothing" {
