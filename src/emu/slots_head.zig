@@ -148,22 +148,6 @@ pub fn run0A(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 /// The jmp, plog and lda words.
 pub fn run0B(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
-    // 1088, 1090, 1102, 1105, 1107, 1108: head & 0xFFF07E1F == 0x8010200B is A<head[19:15]> <-
-    // Y:[e<head[8:5]>] (16 bits, e and the other A kept).  Measured for A1..A15 through e1, e2, e3, e6, e7,
-    // e9, e12.  1134: e13 too (one word loads A9 <- Y:[e13] = 0xE20D; why 1108 read something else is OPEN).
-    // 1118: A16 through e1 (read back by stx A16); A18+ and A16 / A17 through another e stay refused.  1481:
-    // 8018a02b, A17 through e1, is admitted on the 5-bit field 1118 showed (not measured on its own).
-    if (bundle.len == 1 and head & 0xFFF07E1F == 0x8010200B) {
-        const dest: u32 = (head >> 15) & 0x1F;
-        const src: u32 = (head >> 5) & 0xF;
-        const src_ok = switch (src) {
-            1, 2, 3, 6, 7, 9, 12, 13 => true,
-            else => false,
-        };
-        if (dest == 0 or dest > 17 or (dest >= 16 and src != 1) or !src_ok) return RunError.UnknownForm;
-        state.setA(dest, (state.getY(state.e[src]) orelse 0) & 0xFFFF);
-        return;
-    }
     const high3: u32 = (head >> 29) & 0x7;
     if (high3 == 0b010 or high3 == 0b011) return execJmp(gpa, state, head);
     if (high3 == 0b001 and (head >> 19) & 1 == 1) return execPlog(gpa, state, head);
@@ -264,7 +248,6 @@ test "A16 loads from Y:[e1] (fact 1118)" {
     state.e[1] = 0x700;
     try executeBundle(testing.allocator, &state, &.{0x8018202B});
     try testing.expectEqual(@as(u32, 0x0ABC), state.a[16]);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8018204B}));
 }
 
 test "the scan's peak is a signed maximum (fact 1800, kit 613)" {
@@ -314,17 +297,32 @@ test "the A <- Y:[e] form loads A<head[19:15]> through e<head[8:5]> (fact 1108)"
     }
 }
 
-test "the A <- Y:[e] form loads A9 through e13 and refuses A18+ (facts 1108, 1118, 1134, 1481)" {
+test "the A <- Y:[e] form loads A9 through e13, A17 and A20 (1108, 1118, 1134, 1481, 1903)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try state.putY(testing.allocator, 0x10D0, 0xE20D);
     state.e[13] = 0x10D0;
+    state.e[11] = 0x10B0;
+    try state.putY(testing.allocator, 0x10B0, 0xB0B);
     try executeBundle(testing.allocator, &state, &.{0x8014A1AB});
     try testing.expectEqual(@as(u32, 0xE20D), state.a[9]);
     state.e[1] = 0x10D0;
     try executeBundle(testing.allocator, &state, &.{0x8018A02B});
     try testing.expectEqual(@as(u32, 0xE20D), state.a[17]);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{0x8019202B}));
+    try executeBundle(testing.allocator, &state, &.{0x841A296B}); // e11
+    try testing.expectEqual(@as(u32, 0xB0B), state.a[20]);
+}
+
+test "A16 is the 5-bit field's 16 on 0x0E and 0x14 (1903, kit 662)" {
+    for ([_]struct { w: [2]u32, a16: u32 }{
+        .{ .w = .{ 0x460295EE, 0x6A050658 }, .a16 = 0x14AF },
+        .{ .w = .{ 0x40E29474, 0x420000D8 }, .a16 = 0x14A3 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(c.a16, state.a[16]);
+    }
 }
 
 test "A11 loads from Y:[e1] in the 1090 form (fact 1107)" {

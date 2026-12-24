@@ -6,6 +6,7 @@ const asm_mod = @import("asm");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
+const aDest = agu_zig.aDest;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10ImmEval = agu_zig.agu10ImmEval;
 const aguWraps = agu_zig.aguWraps;
@@ -209,14 +210,14 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
             else => return RunError.UnknownForm,
         };
     }
-    // 1024: under mux 1, A<{S1[2:0], h[31]}> <- #h[20:5] and p<S1[7:4]> <- 1 (R1 = seed, 0
+    // 1024: under mux 1, A<{S1[3:0], h[31]}> <- #h[20:5] and p<S1[7:4]> <- 1 (R1 = seed, 0
     // and -1 alike); the store still takes the old s.  Measured on one word only.
     if ((s2 >> 1) & 7 == 1) {
-        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        const dest_a = try aDest(h, s1);
         if (dest_a != 0) state.setA(dest_a, imm);
         const pd: u32 = (s1 >> 4) & 0xF;
         if (pd != 0) state.p[pd] = 1;
-    } else msFlagAndA(state, bundle);
+    } else try msFlagAndA(state, bundle);
     const st_src: u32 = (s1 >> 24) & 0xF;
     const st_val: u32 = state.s[st_src] & 0xFFFF;
     if (st_src != 0) state.putY(gpa, y_addr, st_val) catch return RunError.OutOfMemory;
@@ -230,9 +231,9 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 
 /// 1897 (kits 371, 593, 657): the other muxes load the same A, and p<S1[7:4]> by S1[11:8]: 10 sets it, 9 clears it while h[10:5]
 /// is 0 (it kept a set p at 0x20): the constants of 0x00's flag functions (1899).
-fn msFlagAndA(state: *State, bundle: []const u32) void {
+fn msFlagAndA(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
-    const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
+    const dest_a = try aDest(bundle[0], s1);
     if (dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
     const pd: u32 = (s1 >> 4) & 0xF;
     if (pd == 0) return;
@@ -427,7 +428,7 @@ fn isX17Load(s1: u32) bool {
 /// and runs the head's ALU word, all from the registers as they were.
 ///   s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>], with S1[17] and S1[15]
 ///   sum = fn S2[24:20] of A<h[30:26]> and R<S1[21:18]> (6 to 11 wrapped by R<S2[5:2]>, 0x16's field: INFERRED)
-///   A<{S1[2:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
+///   A<{S1[3:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
 ///   e<S2[9:6]> <- e<S2[19:16]> - 1 and p<S1[7:4]> <- that > 0, signed 16 bits, with S1[28:27] = 11 (every word
 ///   measured has the same e in both fields: which is the source is INFERRED)
 ///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>
@@ -452,7 +453,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
 
     if (loads) state.s[ld_dest] = (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24;
     if (alu_v) |v| state.s[alu_dest] = v;
-    const a_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
+    const a_dest = try aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
     if (!counts) return;
@@ -495,14 +496,14 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // s<S1[22:19]> <- 0 and R<S2[8:5]> <- #head[20:5].  Its Y side slot is OPEN.
     if (op == 0) {
         const h = bundle[0];
-        if ((s1 >> 3) & 1 == 1 or s2 >> 31 == 1) return RunError.UnknownForm;
+        if (s2 >> 31 == 1) return RunError.UnknownForm;
         const imm: u32 = (h >> 5) & 0xFFFF;
         // 878: p<S1[7:4]> <- rCond(head[24:21], R<S2[4:1]>), R read before the R write;
         // measured with head[25] = 1 (0 not split: refused).
         const pd: u32 = (s1 >> 4) & 0xF;
         if (pd != 0 and (h >> 25) & 1 == 0) return RunError.UnknownForm;
         const p_val: u8 = @intFromBool(rCond((h >> 21) & 0xF, state.r[(s2 >> 1) & 0xF]));
-        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        const dest_a = try aDest(h, s1);
         if (dest_a != 0) state.setA(dest_a, imm);
         if (pd != 0) state.p[pd] = p_val;
         const r_dest: u32 = (s2 >> 5) & 0xF;
@@ -514,9 +515,9 @@ fn execX17Rsub(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 1 with R2 = -1, 0 with R2 = 5 and 0).  Measured with S1[3] = 0, head[25] = 1, cond 13.
     if (op == 2) {
         const h = bundle[0];
-        if ((s1 >> 3) & 1 == 1 or s2 >> 31 == 1 or (h >> 25) & 1 == 0 or (h >> 21) & 0xF != 13) return RunError.UnknownForm;
+        if (s2 >> 31 == 1 or (h >> 25) & 1 == 0 or (h >> 21) & 0xF != 13) return RunError.UnknownForm;
         const imm: u32 = (h >> 5) & 0xFFFF;
-        const dest_a: u32 = ((s1 & 7) << 1) | (h >> 31);
+        const dest_a = try aDest(h, s1);
         if (dest_a != 0) state.setA(dest_a, imm);
         const pd: u32 = (s1 >> 4) & 0xF;
         // 1366 (mk142-mk145): for aba00017 0310a812 26000104 the p is cond 13 ("ge") on

@@ -73,6 +73,9 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 | A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown. x03.agu and lda pin A1..A30 and stx stores through them exactly (§1201, §1202); a call or return moves A26..A30 (§1202) |
 | p | 16 | 1 | predicates; p0 is hardwired true (§86) and writes to it are undefined (after §608) |
 
+- **Every A destination is 5 bits wide (§1903, kit 662).** The second word's field beside the head is
+  {S[3:0], h[31]} on 0x0E, 0x14, 0x16 and 0x17; 0x0F class 101 uses h[29:25] and 0x0B h[19:15]. S[3], h[29] and
+  h[19] had looked like switches that turn the write off: with them set the word writes A16..A30.
 - **A26..A30 do not survive a call (§1202).** After a call and its return, pins in A26..A30
   hold other values (in the probe, other pins of the same block), while A16..A25 keep theirs.
   Pin across calls in A1..A25, or re-pin A26..A30 after each call. x17 treats them as undefined

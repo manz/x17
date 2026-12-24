@@ -3,6 +3,7 @@
 const std = @import("std");
 
 const agu_zig = @import("agu.zig");
+const aDest = agu_zig.aDest;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10IEval = agu_zig.agu10IEval;
 const agu10qEval = agu_zig.agu10qEval;
@@ -39,8 +40,8 @@ pub fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[s_dest] = if (src == 0) @intFromBool(bit == 0) else (h >> 5) & 0xFFFF;
     }
     if (p_dest != 0) state.p[p_dest] = bit;
-    // 1391, 1689, 1898: A<{S[2:0], h[31]}> <- #h[20:5], in any p.
-    const a_dest = 2 * (sw & 7) + (h >> 31);
+    // 1391, 1689, 1898: A<{S[3:0], h[31]}> <- #h[20:5], in any p.
+    const a_dest = try aDest(h, sw);
     if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
 }
 

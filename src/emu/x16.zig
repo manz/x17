@@ -5,6 +5,7 @@ const asm_mod = @import("asm");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
+const aDest = agu_zig.aDest;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10bEval = agu_zig.agu10bEval;
 const aguWraps = agu_zig.aguWraps;
@@ -241,10 +242,9 @@ pub fn execX16Xld(state: *State, bundle: []const u32) RunError!void {
     const dest: u32 = (s1 >> 28) & 0xF;
     const addr: u32 = if (xi == 0) 0 else state.readA(xi & 0x1F);
     if (dest != 0) state.s[dest] = (state.readX(addr) orelse 0) & 0xFFFF;
-    // 1344: 440295f6 70178008 00000108 then loads A16 <- #h[20:5] = 0x14AF (its load read the
-    // old A16; the next X:[A16] read the cell at 0x14AF), as 1343's jump word does.  Which field names
-    // A16 is OPEN.  Only that word.
-    if (bundle[0] == 0x440295F6 and s1 == 0x70178008 and s2 == 0x00000108) state.setA(16, (bundle[0] >> 5) & 0xFFFF);
+    // 1344, 1903: then A<{S1[3:0], h[31]}> <- #h[20:5].
+    const a_dest = try aDest(bundle[0], s1);
+    if (a_dest != 0) state.setA(a_dest, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// S2 class 010 (fact 119, 208): the X16 ALU, plus x18's
@@ -269,11 +269,11 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     // 1699, 1852: p<S2[20:17]> <- tst's cond of the sum, the fn's number naming both.
     const p_dest: u32 = (s2 >> 17) & 0xF;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(tstCond(@intCast(fn_op), @truncate(agu)));
-    // 1038, 1852, 1876 (kit 656, every bit flipped): the sum also goes to A<{S1[2:0], h[31]}> unless S1[3], whichever
+    // 1038, 1852, 1876 (kit 656, every bit flipped): the sum also goes to A<{S1[3:0], h[31]}>, whichever
     // value S1[24] gives R<S2[16:13]>, and #h[20:5] to e<S1[23:20]> (00200016 42046001 40000080: A2 <- A1 + R1;
     // 0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).  That the A takes the wrapped sum too is INFERRED.
-    const a_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
-    if (a_dest != 0 and (s1 >> 3) & 1 == 0) state.setA(a_dest, if (wide) rv else agu);
+    const a_dest = try aDest(h, s1);
+    if (a_dest != 0) state.setA(a_dest, if (wide) rv else agu);
     if ((s1 >> 20) & 0xF != 0) state.e[(s1 >> 20) & 0xF] = imm;
 }
 
@@ -353,7 +353,7 @@ pub fn x16AluOp(sw: u32, a: u32, b: u32) RunError!u32 {
 
 /// S1/S2 class 000 (fact 115, 122, 217): S2[3] latches xi <- S2[8:4];
 /// source S1[14:12]: 101 = X:[A<xi>], 111 = 0, 110 with S1[26:25] = 11 =
-/// #head[20:5].  head[31] with S1[3] = 0: A<2*S1[2:0]+1> <- head[20:5].
+/// #head[20:5].  A<{S1[3:0], head[31]}> <- head[20:5].
 pub fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
@@ -375,8 +375,8 @@ pub fn execX16Ld(state: *State, bundle: []const u32) RunError!void {
     const dest: u32 = (h >> 21) & 0xF;
     // 1303: the X read below uses A as it stood before this word's A write (9ca32436 00045335
     // 0a0000b8 loads X:[old A11] while it sets A11 <- #h[20:5]).
-    const a_write = h >> 31 == 1 and (s1 >> 3) & 1 == 0;
-    defer if (a_write) state.setA(2 * (s1 & 7) + 1, (h >> 5) & 0xFFFF);
+    const a_dest = try aDest(h, s1);
+    defer if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
     if (dest == 0) return;
     const src: u32 = (s1 >> 12) & 7;
     const v: u32 = switch (src) {

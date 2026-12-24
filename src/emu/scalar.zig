@@ -446,8 +446,8 @@ pub fn execStk(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 }
 
 /// 0x0B with head[31:30] = 10 (fact 258, 259, 324): v = Y:[e<[8:5]>]; s<[29:26]> ([29] = bit 3,
-/// so classes 100 and 101 are one op), R<[25:22]> <- v, A<[18:15]> <- v when [14:13] = 01, else
-/// yd, only while [19] = 0 (862); e<[12:9]> <- v raw, s sign-extended (861).  [20] = 0 wedges
+/// so classes 100 and 101 are one op), R<[25:22]> <- v, A<[19:15]> <- v when [14:13] = 01, else
+/// yd (862, 1903); e<[12:9]> <- v raw, s sign-extended (861).  [20] = 0 wedges
 /// (258).  How the
 /// 16-bit value widens into a 24-bit A is unmeasured: refused when its bit 15 is set.
 pub fn execAset0b(state: *State, head: u32) RunError!void {
@@ -455,15 +455,14 @@ pub fn execAset0b(state: *State, head: u32) RunError!void {
     const v: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & 0xFFFF;
     const dest_s: u32 = (head >> 26) & 0xF;
     const dest_r: u32 = (head >> 22) & 0xF;
-    const dest_a: u32 = (head >> 15) & 0xF;
+    const dest_a: u32 = (head >> 15) & 0x1F;
+    if (dest_a == 31) return RunError.UnknownForm;
     const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & 0xFFFF;
-    // 862: [19] = 1 turns the A write off.
-    const a_on = (head >> 19) & 1 == 0;
     // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
     if (dest_r != 0) state.r[dest_r] = v;
-    if (a_on and dest_a != 0) state.setA(dest_a, a_val);
+    if (dest_a != 0) state.setA(dest_a, a_val);
     const dest_e: u32 = (head >> 9) & 0xF;
     if (dest_e != 0) state.e[dest_e] = v;
 }
