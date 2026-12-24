@@ -234,9 +234,6 @@ fn aac1613(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         s[14] = sub1613(s[14], s[5]);
         s[13] = (state.getX(state.readA(14)) orelse 0) & M24;
         incA1613(state, 14);
-    } else if (wordsEq(bundle, &.{ 0x2017E9F3, 0xA8018000 })) {
-        // 2017e9f3 a8018000: s15 <- s2 + s13.
-        s[15] = add1613(s[2], s[13]);
     } else if (wordsEq(bundle, &.{ 0x8480B1F9, 0x9F680002, 0x80D40001, 0xC0050000 })) {
         // 8480b1f9 9f680002 ..: s1 <- s1 - s6, A10 += 1, and on p1 (inferred: 080711f7 d802a011 ..'s counter; kit 469 jumped with p all 1,
         // not with p all 0) jumps q + sx11(w1[28:18]). X:[A10] <- s12.

@@ -108,7 +108,7 @@ pub const Pre1708 = struct {
 };
 
 /// 1715 (kits 575, 577): the Huffman handlers, 1c000016 00d50005 .. to 20003804 00000500 ..: what they write
-/// beside the generic. From 282151d3 a4018000 on the generic does not run.
+/// beside the generic.
 pub const words1715 = [_][]const u32{
     &.{ 0x00000018, 0x49400050, 0x800380E6, 0x0A000001 }, // 1
     &.{ 0x000001C2, 0x00000068, 0x000E0000, 0x48000000, 0x08000810, 0xA0060880 }, // 2
@@ -128,10 +128,8 @@ pub const words1715 = [_][]const u32{
     &.{ 0xD0000457, 0xF9938303, 0x01E2406E }, // 16
     &.{ 0x0C9001D7, 0x000C0400, 0x48000154 }, // 17
     &.{ 0x2200000E, 0x22750200 }, // 18
-    &.{ 0x282151D3, 0xA4018000 }, // 19
-    &.{ 0x285241D3, 0xA8018000 }, // 20
-    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 21
-    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 22
+    &.{ 0x80000457, 0xE98B8006, 0x01E2406E }, // 19
+    &.{ 0xD00000D7, 0x68128303, 0x05E48077 }, // 20
 };
 
 /// 1715: the registers those words read, taken before the generic runs.
@@ -203,8 +201,6 @@ pub const Pre1715 = struct {
                 state.r[4] = (pre.r[4] +% 7) & 0xFFFF;
                 state.e[7] = pre.e[7];
             },
-            19 => state.s[2] = (pre.s[10] +% pre.s[4]) & M24,
-            20 => state.s[4] = (pre.s[10] +% pre.s[8]) & M24,
             18 => if (!pre.p2) {
                 state.s[2] = (0 -% pre.s[2]) & M24;
             },
@@ -216,7 +212,7 @@ pub const Pre1715 = struct {
                 state.s[3] = (pre.e[2] -% pre.r[5]) & M24;
                 if (state.p[5] != 0) state.pending_jmp_offset = -5;
             },
-            21 => {
+            19 => {
                 state.s[1] = pre.yd;
                 state.e[13] = pre.e[15];
                 pre.count(state, 11, 1);
@@ -226,7 +222,7 @@ pub const Pre1715 = struct {
                 state.e[7] = (pre.r[10] +% pre.e[15]) & 0xFFFF;
                 pre.count(state, 11, 1);
             },
-            22 => {
+            20 => {
                 // 1740: on to the next value of the symbol.  INFERRED: the shift is s5, the width of
                 // one value; in the kits every register is past any shift.
                 state.s[2] = (pre.s[2] & M24) >> @intCast(@min(pre.s[5], 24));
