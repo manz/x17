@@ -32,6 +32,8 @@ const run_zig = @import("run.zig");
 const runFrom = run_zig.runFrom;
 const yAddrE = run_zig.yAddrE;
 
+const x16_zig = @import("x16.zig");
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -236,13 +238,14 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         }
         return;
     }
-    // S1[22:20] = 010 runs the slots, then one more bundle, then stops unhalted (457).
     const wedge_row = (s1 >> 20) & 7 == 0b010;
     if ((s1 >> 19) & 1 == 1 or (s1 >> 22) & 1 == 1 or ((s1 >> 21) & 1 == 1 and !wedge_row)) return RunError.UnknownForm;
     if (wedge_row) {
         // With S1[27:24] = 0 silicon stored s1, not nothing (465): refused.
         if ((s1 >> 24) & 0xF == 0) return RunError.UnknownForm;
-        state.wedge_pending = true;
+        // 1588, 1858: the row is a call to the arm's base + S2[21:9].  A flat program has nothing there: the
+        // run leaves it and stops unhalted (457).
+        if (state.map == null) state.wedge_pending = true else try x16_zig.x16Call(state, bundle);
     }
     const y_addr: u32 = state.e[(s1 >> 15) & 0xF];
     // S1[28] = 0 reads yd, the last Y read, instead of Y:[e] (550; 490's "0 in a plain program,

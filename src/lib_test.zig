@@ -4427,15 +4427,20 @@ test "000101c2 00000000 .. clears p7 (1587)" {
     try testing.expectEqual(@as(u8, 0), st.p[7]);
 }
 
-test "00029dd7 37208000 .. calls the base + 0x1AA9 (1588)" {
-    var st = emu.State{};
-    defer st.deinit(testing.allocator);
-    st.call_base = 0x100;
-    st.pc = 0x142E;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00029DD7, 0x37208000, 0xA0355202 });
-    try testing.expectEqual(@as(?i32, 0x1BA9 - 0x142E), st.pending_jmp_offset);
-    try testing.expectEqual(@as(u32, 0x14EE), st.e[1]);
-    try testing.expect(st.call_pending);
+test "an x17 stop-row word calls the base + S2[21:9] and stores s<S1[27:24]> (1588, 1599, 1858)" {
+    for ([_]u32{ 7, 8 }) |src| {
+        var st = emu.State{ .map = asm_mod.memmap.presetTable(0).? };
+        defer st.deinit(testing.allocator);
+        st.call_base = 0x100;
+        st.pc = 0x1000;
+        st.e[1] = 0x14F1;
+        st.s[src] = 0x507;
+        try emu.executeBundle(testing.allocator, &st, &.{ 0x00029DD7, 0x30208000 | src << 24, 0xA0355202 });
+        try testing.expectEqual(@as(?i32, 0x1BA9 - 0x1000), st.pending_jmp_offset);
+        try testing.expect(st.call_pending);
+        try testing.expectEqual(@as(?u32, 0x507), st.getY(0x14F1));
+        try testing.expectEqual(@as(u32, 0x14EE), st.e[1]);
+    }
 }
 
 test "00000003 00000080 .. to 017519c0 00000088 .. s15 and p writes (1589)" {
@@ -4502,16 +4507,6 @@ test "07c00012 22084000 writes p1 <- (A1 != 0x800) (1598)" {
         try emu.executeBundle(testing.allocator, &st, &.{ 0x07C00012, 0x22084000 });
         try testing.expectEqual(@as(u8, @intFromBool(a1 != 0x800)), st.p[1]);
     }
-}
-
-test "00029dd7 37208000 .. stores Y:[e1] <- s7 (1599)" {
-    var st = emu.State{};
-    defer st.deinit(testing.allocator);
-    st.e[1] = 0x14F1;
-    st.s[7] = 0x507;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00029DD7, 0x37208000, 0xA0355202 });
-    try testing.expectEqual(@as(?u32, 0x507), st.getY(0x14F1));
-    try testing.expectEqual(@as(u32, 0x14EE), st.e[1]);
 }
 
 test "06600019 08088d00 .. loads s3 from Y:[e1], R1 <- R2 + 5, A3 -= 1 (1600)" {

@@ -35,13 +35,9 @@ const shift1749 = transform_zig.shift1749;
 const x16_zig = @import("x16.zig");
 const x16Call = x16_zig.x16Call;
 
-/// 1588, 1796 to 1826: calls, the short windows' header and the group lengths.
+/// 1659, 1796 to 1826: calls, the short windows' header and the group lengths.
 pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1588 (ck50, kit 443): x17 00029dd7 37208000 a0355202 (S1[22:20] = 010, read as 457's stop) is a call to
-    // the arm's base + S2[21:9] = 40229286, whose first word loads A1 = 0x1494 (silicon's A1 after it; e1 <-
-    // #h[20:5] = 0x14EE before).  Delay bundles as 923's call, unmeasured.  Whether other stop-row words call
-    // is OPEN.  Only that word.  1599 (ck59, kit 457): it also stores Y:[e1] <- s7 before the e1 write, like
-    // the st.wr run around it. 1659 (k526, pkt_k1): 80029e76 01200000 .. call 80029e76 01200000 80332600 also
+    // 1659 (k526, pkt_k1): 80029e76 01200000 .. call 80029e76 01200000 80332600 also
     // does e1 <- #h[20:5] = 0x14F3, as 00029dd7 37208000 ..'s (without its Y:[e1] <- s7: Y:0 stays 0):
     // 20029e4f 20c38000's st.wr then puts s6 at Y:0x14F3 (silicon 1), not Y:[0].  Only that word. 1796:
     // 00025536 01080002 81fa6400 and 80025516 01080000 .. 80025516 01080000 81fa3800 load e<w1[1:0], h[31]>
@@ -91,12 +87,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         state.pending_jmp_offset = 7;
     }
     if (wordsEq(bundle, &.{ 0x80029E76, 0x01200000, 0x80332600 })) {
-        state.e[1] = (bundle[0] >> 5) & 0xFFFF;
-        try x16Call(state, bundle);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00029DD7, 0x37208000, 0xA0355202 })) {
-        try state.putY(gpa, state.e[1], state.s[7] & 0xFFFF);
         state.e[1] = (bundle[0] >> 5) & 0xFFFF;
         try x16Call(state, bundle);
         return true;
