@@ -142,11 +142,6 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         s[6] = s6;
         state.e[3] = (state.e[3] +% 1) & 0xFFFF;
         state.setA(14, (state.readA(14) +% 1) & 0xFFFF);
-    } else if (wordsEq(bundle, &.{ 0x80E00019, 0x30043004, 0x04DC0000, 0x06048000 })) {
-        // 80e00019 30043004 ..: s7 <- y8(e3), A9 += 1, X:[A14] <- s3 (1755, kit 600; w1[31:28] as 1753's words).
-        try state.putX(gpa, state.readA(14), s[3] & M24);
-        s[7] = y8_1610(state, state.e[3]);
-        state.setA(9, (state.readA(9) +% 1) & 0xFFFF);
     } else return false;
     return true;
 }
@@ -311,14 +306,6 @@ fn nextA(state: *State, k: u5) u32 {
 /// A radix stage's table, its group test, its block shift and the bit-reversed pointer.
 fn stageWords(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x104E0000, 0x01D62803 }) or
-        wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x10560000, 0x01D61803 }))
-    {
-        // 1768 (kit 588): 00200019 00045000 .. sets p2 (R5 0x1010, A12 0x2C0 and 0x160): R<w3[14:11]> >= A<w3[19:15]>,
-        // signed, the group just begun against the stage's count (kit 603: 40000005 0, 0x2C0 1, 40000005 1,
-        // 0x8000 0 against A12 0x2C0; 00200019 00045000 .., R3, the same).
-        return .{ .p = 2, .pv = @intFromBool(sx16(state.r[(bundle[3] >> 11) & 0xF]) >= sx16(state.readA((bundle[3] >> 15) & 0x1F))) };
-    }
     if (wordsEq(bundle, &.{ 0x00000002, 0x00002310, 0x00000248, 0x10000000, 0x000A2B18, 0x01C04A00 })) {
         // 1759 (kit 601): 00000002 00002310 ..'s s1:s6 <- 2 * s2 * s4.
         const w: u64 = @bitCast(sat48(mul1748(s[2], s[4])));
@@ -465,16 +452,6 @@ fn copyWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 1652 (kit 512): 00001000 02c80000 .. also s5 <- X:[old A12] (0xE000C).
         return .{ .s = 5, .sv = loadX(state, 12) };
     }
-    if (wordsEq(bundle, &.{ 0x00E5DB19, 0x01442000, 0x3B000000, 0x01D5B001 })) {
-        // 1645 (kits 504..506, 510, ck104), 1651 (ck105, ck111): 1325's p7 <- i16(R6) >= i16(A11):
-        // the A frame's A11 = 0x2B0 fits every constant bound the kits found (0x100 -> 0, 0x500 ->
-        // 1), the B frame's 0x158 its 0x1166 -> 1, and the route's A11 = 2 gives pass 1 (R6 1) 0
-        // and pass 2 (R6 2) 1, where silicon leaves.  The operand is INFERRED (A11 not varied).
-        // s7 <- R6, e4 <- 0x2ED8 are the generic's.
-        const r6: i16 = @bitCast(@as(u16, @truncate(state.r[6])));
-        const a11: i16 = @bitCast(@as(u16, @truncate(state.readA(11))));
-        return .{ .p = 7, .pv = @intFromBool(r6 >= a11) };
-    }
     return null;
 }
 
@@ -530,10 +507,6 @@ fn windowWords(state: *State, bundle: []const u32) ?Patch1614 {
     if (wordsEq(bundle, &.{ 0x30100019, 0xA6213500, 0x11803000, 0x4B508001 })) {
         // 1466 (1616): s2 <- y8(e5) (the generic kept Y[7:0]).
         return .{ .s = 2, .sv = y8_1610(state, state.e[5]) };
-    }
-    if (wordsEq(bundle, &.{ 0x00202019, 0x00345003, 0x014E0000, 0x00030002 })) {
-        // 00202019 00345003 .. (1616): A6 += 1.
-        return .{ .a = 6, .av = nextA(state, 6) };
     }
     if (wordsEq(bundle, &.{ 0x50000016, 0x8941A202, 0xA0A00148 })) {
         // 1481 (1616): s1 <- y8(e5), e5 += 1; 1754 (kit 598): s2 <- 2 * s1 * s2's high half (cut or
@@ -702,18 +675,6 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         state.e[3] = (state.e[3] -% 1) & 0xFFFF;
         state.e[5] = (state.e[5] +% 1) & 0xFFFF;
         state.setA(7, (bundle[0] >> 5) & 0xFFFF);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00200019, 0x12543003, 0x3ECC0330, 0x0A030000 })) {
-        // 1479: s1 <- y8(e5), e3 -= 1, e5 += 1, A6 += 1, p7 <- (new e3 > 0), signed 16-bit (1622,
-        // kits 481, 482: any Y:[e5] gave p7 1; e3 1 / 0 / 0x8001 gave 0, 0x8000 gave 1).  1755 (kit 600): X:[A6] <- the old s1.
-        try state.putX(gpa, state.readA(6), s[1] & M24);
-        const y = (state.getY(state.e[5]) orelse 0) & 0xFFFF;
-        s[1] = (y << 8) & M24;
-        state.e[3] = (state.e[3] -% 1) & 0xFFFF;
-        state.p[7] = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.e[3])))) > 0);
-        state.e[5] = (state.e[5] +% 1) & 0xFFFF;
-        incA1613(state, 6);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x8040200F, 0xA3708019 })) {

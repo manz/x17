@@ -71,11 +71,6 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
     // (INFERRED: the escape loop's other store is 00041770 40172000).  Only that word.
     if (wordsEq(bundle, &.{ 0x1C000016, 0x00F50000, 0xE9750002 }))
         try state.putY(gpa, state.e[11], state.s[2] & 0xFFFF);
-    // 1789 (packet 4's dump): 00000ff9 00240000 17010993 04000000 also clears Y:[e2], e2 read before the word: its loop empties the
-    // scale factors from 0x13CE before a channel's are read, so a band without data keeps 0 (silicon
-    // has 0 in all 19).  That the 0 is a constant is INFERRED.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000FF9, 0x00240000, 0x17010993, 0x04000000 }))
-        try state.putY(gpa, state.e[2], 0);
     // 1669 (kit 541): d8002819 00004502 0003b000 90000000 leaves e5 = R11 + 5 (0x3010 / 0x11C0 in kit 463's
     // frames), not #5: with R11 twice the slot, the output ring's next ready flag (Y:[5 + 2 slot]).  R11 is
     // read before the word.  Only that word.

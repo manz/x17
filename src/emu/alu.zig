@@ -280,8 +280,8 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     // 1443: code 0x2A likewise signed (its loop leaves the least of a run; INFERRED for a single one).
     if (code == 0x2A and m == 1 and s_mod == 0) return @as(u32, @bitCast(@min(a_s, b_s))) & M24;
     // clr with modifiers: 0x22 writes 0 for every m and # (775), 0x20 too (877: m 0, # 7, and
-    // flips of m, # and b); the other clr codes are OPEN.
-    if (op == .clr) return if (code == 0x22 or code == 0x20) 0 else null;
+    // flips of m, # and b), 0x2F under m 1 (kit 649); the other clr codes are OPEN.
+    if (op == .clr) return if (code == 0x22 or code == 0x20 or (code == 0x2F and m == 1 and s_mod == 0)) 0 else null;
     // mova/asr/asrrs/lsr with s == 0: modifier m is ignored.
     if ((op == .mova or op == .asr or op == .asrrs or op == .lsr) and s_mod == 0) {
         return alu05Eval(op, a_s, b_s);
@@ -305,7 +305,7 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     if (m == 0 and op == .shli) return (b24 << @as(u5, @intCast(s_mod & 0x1F))) & M24;
     if (m == 0 and code == 0x30) return b24;
     // xor at code 0x16 or 0x1F with the right m/s.
-    if ((s_mod == 0 and code == 0x16) or (code == 0x1F and m == 2 and s_mod == 0)) {
+    if ((s_mod == 0 and code == 0x16) or (code == 0x1F and (m == 1 or m == 2) and s_mod == 0)) {
         return xorM(m, a24, b24);
     }
     return RunError.UnknownForm;
@@ -362,6 +362,8 @@ fn aluAdd(code: u8, op: AluOp, m: u8, s_mod: u8, a_s: i32, b_s: i32, alu_sat: bo
     if (op == .sub) {
         if (try subOverflow(code, m, r, alu_sat)) |v| return v;
     }
+    // 1863: code 0x0F saturates under m as it does without (1241): b - a both ways in kit 598.
+    if (alu_sat and code == 0x0F and s_mod == 0) r = std.math.clamp(r, -0x800000, 0x7FFFFF);
     if (op == .add and code <= 2) {
         r = r << @as(u6, @intCast(s_mod & 0x3F));
     } else if (op == .add and code <= 5) {

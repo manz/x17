@@ -77,7 +77,6 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x00000019,
         0xC0000015,
         0xA4000017,
-        0x1E000019,
         => pointerWords(&t, state, bundle),
         0xC0000003,
         0x9C000012,
@@ -162,7 +161,6 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 
 /// The bands' pointers and the counts of a channel's coefficients.
 fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
-    const s = &state.s;
     const e = &state.e;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
@@ -209,12 +207,6 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     if (wordsEq(bundle, &.{ 0xA4000017, 0x2002A004, 0xC0106001 })) {
         // a4000017 2002a004 ..: A9 -= 1.
         t.put(.a, 9, state.readA(9) -% 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x1E000019, 0x80078807, 0x00DC0000, 0x00070040 })) {
-        // 1e000019 80078807 ..: A14 += 1, s8 <- -s8 (kit 607).
-        t.put(.a, 14, state.readA(14) +% 1);
-        t.put(.s, 8, sub1613(0, s[8]));
         return true;
     }
     return false;

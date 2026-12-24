@@ -347,9 +347,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 000 0, 011 0x5000?, 110 head[20:5]; an X store (OPEN).  144's (7,0,3) e <- I + (I & 0x7F) was the Y 0x2E80 map: it is I.  own-x19e
 # x19a3 (fact 149): classes (0,0,3)/(7,0,3): s<head[24:21]>, A<head[29:25]> <- AGU3[w3[24:20]](x = A<w3[19:15]>, y = R<w1[21:18]>,
 # i = 2*w3[14:0]); (0,0,3) R<w1[14:11]> <- AGU10[w1[10:7]](x = e<w3[28:25]>, y); its e<w1[6:3]> write is OPEN.  own-x19a3
-# x19k (534): dispatches on w2 = w3 = class 000 with w1[31:29] in {001, 011, 100, 101, 111} (w1[31:28] is the store source); R<w3[10:7]> <- (w2[25] ? AGU10 : AGU10B)[w1[27:24]](e<w3[28:25]>, R<w3[14:11]>); mux 0/7 write 0; all slots, ALU form included, fire together.  Y:[e<w3[28:25]>] <- s<w2[3:0]> when w2[26] = w2[16] = 1 (677); keep w1[18] = 1, 0 wedges after the bundle.  own-x19kr
 # x19alu X writes (533): X = X:[A<w2[26:22]>]; s<w2[7:4]> <- X; s<w2[30:27]> <- mux w2[3:1]: 5 X, 4 (X << 7)[15:0], 1 stale yd, 0 zero, others OPEN.  w1[2:0] beside modes 8/9/A refused only with an ALU destination.  own-x19alx
-# x19agu s write (532): s<head[24:21]> <- by w1[14:12]: 0 zero, 1 the AGU10 value, 4 (X << 7)[15:0], 5 X, X = X:[A<w2[21:17]>] or the stale yd when w3[1] = 0; other muxes OPEN, refused.  own-x19agx
 # x19a3 s mux (529): s<head[24:21]> <- by w1[17:15]: 1/2 the AGU3 value, 0 zero; 5 and 6 OPEN, refused (as are 3, 4, 7); A<head[29:25]> always takes AGU3.  own-x19a3m
 # Hidden sources (fact 150): x19e w1[14:12] 011/100/101 read H[15:0]/[16:1]/[23:8], H = H3 0x038A00 if w3[1], else H2
 # 0x920D00 if w2[26], else H1 0xA05000 (origin OPEN); they are the OPEN 0x8A00/0x38A/0xC500/0xA050/0x5000 of 97-149.
@@ -377,6 +375,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # The x02 multiply's X = xd[15:0]: the last X word read before the bundle (persists across runs).  own-x02mac
 # x03 (1860, kit 648, replacing 163, 164, 184's mux rows, 349, 519, 606, 610, 1536 and some 40 single words): ten = w1[10:7] of e<w3[30:27]>, y = R<w5[25:22]> (AGU10 with w5[20], else AGU10Q with q = e<w3[26:23]>); three = agu_xr[w2[26:22]](A<w3[4:0]>, y), fns 6 to 11 modulo R<w3[18:15]>, 21 to 31 with #{w5[0], w4[31:17]} for y under w5[8]; Y = Y:[e<w3[30:27]>] with w5[21], else yd; D by w5[31:30]: Y, the product's low 16, the ALU slot, 3 OPEN (0x1D00).  e<w1[6:3]> <- w5[4] ? D : ten; e<{w4[2:0], w3[31]}> <- w5[20] ? e<w3[26:23]> - 1 (fns 0 to 11) : ten; R<w3[22:19]> by w5[27:26]: D, ten, three, ten | three; A<w2[21:17]> <- w5[5] ? D : three; A<w3[14:10]> <- three + (w5[8] ? # : A<w3[9:5]>).
 # x03 (1860): p<w2[16:13]> by w4[15:14]: 0 set, 1 count > 0, 2 D = 0, 3 the compare of three (below).  s<w4[6:3]> by w4[13:11]: 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 Y) signed / unsigned, 3 Y << 8, 4 Y << 7, 5 Y or X (w5[1]), 0 / 7 zero, 6 OPEN.  Two writes on one register are ORed.  The multiplier is 0x18 class 110's, w1[17:11] as its w3[24:18].  Loops of these words are plain jumps with two slots: 1403 to 1457's blocks run as such, with no pass count of their own.
+# x19 with w3 class 000 (1863, kit 649, replacing 532, 534, 636, 637, 640, 859, 862, 871, 874, 885 to 887 and 19 single words): ten = w1[27:24] of e<w3[28:25]>, y = R<w3[14:11]> (AGU10 with w2[25], else AGU10Q with q = e<w2[7:4]>); three = agu_xr[w3[24:20]](A<w3[19:15]>, y).  e<w1[23:20]> <- w2[24] ? #h[20:5] : ten; e<w2[11:8]> <- w2[25] ? q - 1 : ten; R<w3[10:7]> <- w2[31] ? three : ten; A<{w1[3:0], h[31]}> <- w3[2] ? #h[20:5] : three; p<w2[30:27]> <- w3[0] ? the compare of three : count > 0 signed.
+# x19 (1863): s<h[24:21]> by w1[14:12]: 0 / 7 zero, 1 ten signed, 2 ten, 3 / 4 / 5 the word read << 8 / << 7 / << 0, 6 OPEN; the word is X:[A<w2[21:17]>] (w2[23:22] = 1, else the last X) with w3[1], else Y:[e<w3[28:25]>] (w2[26] = 1, w2[16] = 0, else the last Y).  s<w1[11:8]> <- ALU code h[30:25], m w1[17:15], of s<w1[7:4]> and s<w3[6:3]>; s<w2[15:12]> <- the Y word; two writes on one register are ORed.  X:[A<w2[21:17]>] <- s<w1[31:28]> with w2[23:22] = 3; Y:[e<w3[28:25]>] <- s<w2[3:0]> with w2[26] and w2[16].  w1[19:18] = 0 left the kit (three rows), refused.
 # The address units' compare (1860; p by three in x00, x03, x04, x0C): fns 0 to 21 three > 0 (16 even), 22 to 27 R >, >=, <=, <, !=, == 0, 28 to 31 R <, >=, !=, == A; with an immediate 26 to 31 A >=, <, >, <=, !=, == # (21 to 25 OPEN).
 # x03 w2 slot (165): 0x02's multiply (156, 161), same fields.  own-x03mpy
 # x03 (166): inert class bits w3[29], w4[29], w5[31]; head[29], w2[31:29], w5[29] are fields (OPEN).
@@ -683,11 +683,8 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x16alu, S2 class 010 (fact 119 pass 145): the 116 ALU alone, s<S1[11:8]> <- by S1[15], S1[18:16]: 0: 4 a+b 5 a 6 a-1 7 -a; 1: 4 a-b 5 a+1 6 a 7 a
 # (a = s<S2[28:25]>, b = s<S1[7:4]>; the same table holds under class-111 S2); head[24:21] bit b zeroes s<1 << b>, S2[16:13] bit b zeroes R<1 << b>.  own-x16alu2
 # x19a3st s write (612): 529's mux too, 0 zero / 2 AGU3 (measured with w1[31:29] = 0 and 7, 1-6 INFERRED), others refused; w1[31:29] = 7: e<w1[6:3]> <- #head[20:5] (148), A<w1[26:22]> (x99 only) refused; others: R<w1[14:11]> <- AGU10[w1[10:7]](e<w3[28:25]>, R<w1[21:18]>) (144/149); the Y store reads s before it.  Mux 3 (any class) is not the raw AGU x: OPEN.
-# x19agu (640, correcting 270): w2[24] puts #h[20:5] into e<w1[23:20]> only, R<w3[10:7]> keeps AGU10; w2[30] inert (w2 class 010 same form); s mux 6 writes 0.  own-x19aimm, own-x19r
 # x16mul head immediate (639): s<h[24:21]> <- #h[20:5] for S1[14:13] 00/01/11; 10 refused.  own-x16i
 # x16agu 120 form s mux 3 (638): Y:[e<S2[24:21]>][7:0] << 8, no gate seen; agumul (S1[30:28] = 000) runs it beside the multiply, both reading the old s; one s for both refused.  own-x16y
-# x19agu s mux 3 (637): Y:[e<w3[28:25]>][7:0] << 8, only with w2[26] = 1, w2[16] = 0, w3[1] = 0; otherwise refused.  own-x19m3
-# x19agu s mux 2 (636): (w2[25] ? AGU10 : AGU10Q)[w1[27:24]](x = e<w3[28:25]>, y = R<w3[14:11]>, q = e<w2[7:4]>); AGU10Q = x y q -x -y q+1 x+y x-y 0 0 y y y-q q-y y-q+1 y-q-1 (16/16); AGU10B (120) is AGU10Q with q = 0.  own-x19q
 # ldi2 (634): h[31:30] = 00; s<h[24:21]> <- sx16 #, A<h[29:25]> <- # (A0 skipped, INFERRED); second S[20:19] = 11 with S[18:0] = 0 stores Y:[e<S[28:25]>] <- old s<S[24:21]>; class-001 IMM10_SECONDS (74: 20040000, 20400000, 20440000, 22463000) admitted as no-store, with A<h[29:25]> != 0 refused there; other seconds refused.  own-ldi2y
 # ptst op 0x1E (632, 633): p<h[29:26]> <- (s<h[14:11]> & b) != 0, only with h[18:15] = 10 and c 14 (b = s10) or 15 (b = s12); the b index rule is OPEN, the rest refused.  own-ptst-and, own-ptst-and12
 # x17agu2 (630, 631): AGU x = e<S2[24:21]>; S2[5:2] = k != 0 writes e<k> <- e<{S2[1:0], S1[31:30]}> - 1, read before the writes (S1[31:30] is inert only when k = 0); k = the AGU dest e refused.  own-x17a2x, own-x17a2e
@@ -719,8 +716,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # yld10 (0x10 with S class 111; fact 123 pass 149): s<head[24:21]> <- by S[23:22], S[17:16]: 01/10 Y:[e<S[28:25]>] (e0 reads 0), 00/10 0, 11/10 0x700?, S[17:16] != 10 yd;
 # 844, 845: e<2*S[2:0] + head[31]> <- #head[20:5] beside the load (measured into e5 and e8).
 # x16 b16 (855): e<S1[23:20]> <- #head[20:5] (S2[20] = S2[17] = 1; either clear writes 0) and A<2*S1[3:0] + head[31]> <- #head[20:5] (840's A17 is this route).
-# x19k (859, 862): e<w1[23:20]> <- #head[20:5] after the slots read e; p<w2[30:27]> <- cond w3[23:20] of R<w3[14:11]> (864, 865 over 0, 1, 9, 0x7FFF, 0x8000, 0xFFFF: 0 1; 1/5 0; 6 >0; 7/13 >=0; 8 <=0; 9/12 <0; 10/14 !=0; 11/15 ==0; 867 over 13 values: 2 (R+1) > 0, 3 (R-1) > 0, 4 -R > 0, 16-bit wrap).
-# x19k s slot (871, 874): mux 1/2 run AGU10 with w2[25] = 1 (own-x19kmux2), else AGU10B, whose fn 2 reads e<w2[7:4]> here.
 # x15 pt (860): e<2*S[2:0] + head[31]> <- #head[20:5] beside the s <- p slot; S[23:20] inert here.
 # aset0b (861): e<[12:9]> <- the raw Y word and s<[29:26]> sign-extended, as dld (854).
 # aset0b A write (862): only while [19] = 0 (324 called [19] inert); [14:13] also changes the word read (address mode, OPEN).
@@ -741,8 +736,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x19alu mode 0xE (883): op 2 writes s<w1[27:24]> <- 0; other ops OPEN.
 # x19alu X mux 100 (884): X[15:0] << 7 over 24 bits.
 # x18 class 011 store (885): w3[5:4] = 11, w2[22] = 0: X:[A<w2[21:18]>] <- s<w2[13:10]>, old values.
-# x19k (885, 886): A<{w1[2:0], head[31]}> <- #head[20:5] while w1[3] = 0; e<w2[11:8]> <- e<w2[7:4]> - 1 (w2[25] = 1), 0 (w2[25] = 0); fn 0 only.
-# x19k p (887): with e<w2[11:8]> live, cond 0 writes p <- sx16(e result) > 0; other conds OPEN.
 # x00 ctl 4 (888, 926, 928): call to base + w1[31:18], two delay bundles; base = the decode arm's +0x988 entry, 0 under pass-1.
 # class 0A z move (889): [30] = 1, not par: R<[25:22]> <- z, s<[29:26]> <- sx16(z); z has no known writer (0 in a measured packet run).
 # ystm (890): h[26] = 0, store off, fn 10: e<h[12:9]> <- y + i, R<S[28:25]> <- the Y word; other fns OPEN.

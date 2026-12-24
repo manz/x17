@@ -1898,8 +1898,8 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x19kabs",
-        // Pre s3 = 0xFFFD (-3 as 16-bit signed); s4 <- |s3| = 3.
-        .pre = &.{.{ .bank = .s, .index = 3, .value = 0xFFFD }},
+        // Pre s3 = -3; s4 <- |s3| = 3.
+        .pre = &.{.{ .bank = .s, .index = 3, .value = 0xFFFFFD }},
         .src =
         \\x19.kabs s9, s4, s3
         \\x17.halt
