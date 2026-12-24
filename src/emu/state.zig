@@ -69,6 +69,8 @@ pub const State = struct {
     jump_no_slot: bool = false,
     /// 1854: x18's loop is open: its branches run no delay slots.
     loop_mode: bool = false,
+    /// 1862: in that mode, p as the last two bundles found it.
+    loop_p: [2][16]u8 = @splat(@splat(0)),
     /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
     /// the c0400668 that closes its loop (which clears it).
     loop1379: bool = false,

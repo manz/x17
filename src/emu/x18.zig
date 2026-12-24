@@ -940,11 +940,15 @@ fn x18Branch(state: *State, bundle: []const u32) RunError!void {
     const w2 = bundle[2];
     if ((w2 >> 18) & 1 == 1) {
         state.loop_mode = true;
+        state.loop_p[1] = state.p;
         return;
     }
     const p: u32 = (bundle[3] >> 7) & 0xF;
     const off = @as(i32, @bitCast((w2 >> 19) << 21)) >> 21;
-    if (p != 0 and state.p[p] == 0) {
+    // 1862: a branch without slots is decided a bundle early: it does not see what the bundle before it wrote (INFERRED
+    // from a loop that a count of n in that bundle runs n + 1 times).
+    const flag = if (state.loop_mode) state.loop_p[0][p] else state.p[p];
+    if (p != 0 and flag == 0) {
         state.loop_mode = false;
         return;
     }
@@ -1100,14 +1104,15 @@ test "x18 class 000 branches on the old p, two slots behind it, none in an open 
         for (&got, [_]u32{ 10, 5, 6, 7, 9 }) |*g, k| g.* = state.readA(k) - 0x100;
         try testing.expectEqual(c.a, got);
     }
-    // Opened by w2[18] the same loop runs no slots.
+    // Opened by w2[18] the same loop runs no slots, and once more: its branch reads p7 a bundle late.
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[8] = 4;
     state.loop_mode = true;
+    state.p[7] = 1;
     for ([_]u32{ 5, 10 }) |k| state.setA(k, 0x100);
     _ = try run_zig.runFrom(testing.allocator, &state, &(back ++ marks ++ end), 0, 200);
-    try testing.expectEqual([3]u32{ 4, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
+    try testing.expectEqual([3]u32{ 5, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
 }
 
 test "a refused x18 class 111 stores nothing" {

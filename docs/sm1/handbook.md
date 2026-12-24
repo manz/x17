@@ -503,7 +503,8 @@ unknown.
   p<w1[7:4]> <- (that > 0, signed). Two delay slots, which run on every pass; offset 0 repeats the word.
   Since the branch reads the old p, a word that counts for itself runs one pass more than its count.
   With w2[18:17] = 10 the word arms the halt deadline instead, and the branches after it run no slots until
-  one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Armed code stops 32
+  one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Such a branch reads its p as the bundle before
+  it found it (§1862, inferred), so a count of n there runs n + 1 passes. Armed code stops 32
   syllables after the start of the arming word (kits 641, 642).
 - **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
   opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
