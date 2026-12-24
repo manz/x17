@@ -400,7 +400,25 @@ A shared word D is, by w5[26:25], the last or a fresh Y read (0), the multiply's
 | R<{w4[0], w3[31:29]}> | w5[22:21]: 0 D, 1 ten, 2 three |
 | A<w3[24:20]> | D with w4[21], else three |
 | A<w3[19:15]> | three + A<w3[14:10]> |
-| p<w2[17:14]> | w5[31:30]: 0 sets it (ALU code 0), 1 count > 0, 2 D = 0, 3 three != 0 |
+| p<w2[17:14]> | w5[31:30]: 0 sets it (ALU code 0), 1 count > 0, 2 D = 0, 3 0x03's compare |
+
+**0x03's address units (§1860).** The layout 0x04 shifts. y = R<w5[25:22]>, i = #{w5[0], w4[31:17]}. *ten* is fn
+w1[10:7] of e<w3[30:27]> and y, AGU10 with w5[20] = 1 and 0x00's other table with 0, q = e<w3[26:23]>; *three* is fn
+w2[26:22] of A<w3[4:0]> and y, wrapped modulo R<w3[18:15]> in fns 6 to 11 and taking i for y in fns 21 to 31 with
+w5[8]. D is by w5[31:30] a Y read (0: fresh with w5[21], else the last), the multiply's low half (1) or the ALU slot (2).
+
+| dest | value |
+|---|---|
+| e<w1[6:3]> | D with w5[4], else ten |
+| e<{w4[2:0], w3[31]}> | e<w3[26:23]> - 1 with w5[20], else ten |
+| R<w3[22:19]> | w5[27:26]: 0 D, 1 ten, 2 three, 3 ten OR three |
+| A<w2[21:17]> | D with w5[5], else three |
+| A<w3[14:10]> | three + A<w3[9:5]>, or + i with w5[8] |
+| s<w4[6:3]> | w4[13:11]: 1 (signed) or 2 the word of w5[29:28] (1 three, 2 ten, 3 Y); 3 Y << 8; 4 Y << 7; 5 Y or X |
+| p<w2[16:13]> | w4[15:14]: 0 sets it, 1 count > 0, 2 D = 0, 3 the compare |
+
+The compare looks at the inputs of *three*: fns 22 to 27 are y >, >=, <=, <, !=, == 0 and 28 to 31 y <, >=, !=, == x;
+with i, fns 26 to 31 are x >=, <, >, <=, !=, == i; the others test three > 0. 0x00, 0x04 and 0x0C share it.
 
 **0x04's address units (§1856).** The same two, with y = R<h[30:27]>, i = #h[26:11] and an 0x03 layout whose
 w5 sits four bits higher. *ten* is fn w1[10:7] of e<w3[30:27]>, y and i (8 is i, 10 y + i, 11 y - i), AGU10 with w5[24] = 1 and 0x00's
@@ -485,7 +503,8 @@ unknown.
   p<w1[7:4]> <- (that > 0, signed). Two delay slots, which run on every pass; offset 0 repeats the word.
   Since the branch reads the old p, a word that counts for itself runs one pass more than its count.
   With w2[18:17] = 10 the word arms the halt deadline instead, and the branches after it run no slots until
-  one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Armed code stops 32
+  one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Such a branch reads its p as the bundle before
+  it found it (§1862, inferred), so a count of n there runs n + 1 passes. Armed code stops 32
   syllables after the start of the arming word (kits 641, 642).
 - **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
   opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
@@ -540,7 +559,8 @@ unknown.
   nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
 - **0x10 head ALU:** under S classes 100 (x10alu) and 000 (bcc) the head is also an ALU word
   into s<h[18:15]> (§846); bcc's copy is measured on the fall-through only.
-- **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load
+- **yld10 e write:** yld10 also writes e<2*S[2:0] + head[31]> <- #head[20:5] beside its Y load, and has an
+  ALU slot, s<S[6:3]> <- s<S[15:12]> op s<S[10:7]>, read for the signed minimum only (§1861)
   (§844, §845).
 - **x00 double:** an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3] makes the x18 class-000
   step + store and ystm bundles execute twice until the run halts; rop, x17.styi and the

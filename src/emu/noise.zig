@@ -133,29 +133,6 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.a, 5, s[1] *% s[3]);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x00000003, 0x20006800, 0x81820284, 0x000388C1, 0x00000100, 0x00001400 })) {
-        // 00000003 20006800 .. (kit 607): s1:s2 <- s1:s10 + 2 * s2 * s4, A1 steps round R7, A2 <- A6 + it.
-        t.own = true;
-        const acc = mac(state);
-        t.put(.s, 1, @truncate(acc >> 24));
-        t.put(.s, 2, @truncate(acc));
-        t.put(.a, 1, ring(state.readA(1) +% 1, r[7]));
-        t.put(.a, 2, state.readA(6) +% ring(state.readA(1) +% 1, r[7]));
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00000000, 0x00800000, 0x63D01405, 0x2FD80006, 0x02B00100 })) {
-        // 00000003 00000000 ..: e12 <- e7 - 1, R10 <- Y:[e12], A5 += R10 + 0x17EC (the sine table's middle).
-        t.own = true;
-        t.put(.e, 12, e[7] -% 1);
-        t.put(.r, 10, state.getY(e[12]) orelse 0);
-        t.put(.a, 5, state.readA(5) +% r[10] +% 0x17EC);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000003, 0x00000000, 0x01400000, 0x38481806, 0x28A80000, 0x00200100 })) {
-        // 1005: A6 += 0x1454.
-        t.put(.a, 6, state.readA(6) +% 0x1454);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x00000002, 0x00000150, 0x00002000, 0x56380000, 0x00004006, 0x00001800 })) {
         // 00000002 00000150 ..: e10 += 1, e12 counts down on p1.
         t.put(.e, 10, e[10] +% 1);
@@ -192,13 +169,6 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     if (wordsEq(bundle, &.{ 0x9C22A014, 0x42000A12 })) {
         // 9c22a014 42000a12: A5 <- #0x1500.
         t.put(.a, 5, 0x1500);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x110518C3, 0x013C0000, 0x19400000, 0x00001406, 0x28A80000, 0x00024100 })) {
-        // 110518c3 013c0000 ..: A5 <- A6 + 0x1454, s10 <- 0 (a product's high half: OPEN).
-        t.own = true;
-        t.put(.s, 10, 0);
-        t.put(.a, 5, state.readA(6) +% 0x1454);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x0A028A8F, 0xA00B8050 })) {
@@ -253,42 +223,8 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 /// The filter's loops and the limits of its bands.
 fn filterWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const s = &state.s;
-    const e = &state.e;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
-    if (wordsEq(bundle, &.{ 0xC0000003, 0x20006800, 0x01828284, 0x060508C1, 0x00006D26, 0x00141402 })) {
-        // c0000003 20006800 .. (kit 607): s1:s10 += 2 * s2 * s4, s4 <- X:[A3], A1 steps round R10, A2 <- A6 + it, e12
-        // counts down on p4.
-        t.own = true;
-        const acc = mac(state);
-        t.put(.s, 1, @truncate(acc >> 24));
-        t.put(.s, 10, @truncate(acc));
-        t.put(.s, 4, load(state, state.readA(3)));
-        t.put(.a, 1, ring(state.readA(1) +% 1, r[10]));
-        t.put(.a, 2, state.readA(6) +% ring(state.readA(1) +% 1, r[10]));
-        // p4 stays set at e12 = 0 for one more pass (INFERRED: ck161's e12 0xFFFF, A3 0x118B).
-        t.put(.e, 12, e[12] -% 1);
-        t.put(.p, 4, @intFromBool(sx16(e[12]) > 0));
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0xC0000003, 0x20000001, 0xB00E8000, 0x83800007, 0x00004003, 0x001D0000 })) {
-        // c0000003 20000001 ..: A7 += 1, e7 counts down on p4; again while the old p4 is set.
-        if (state.p[4] != 0) t.jump = 0 else t.stay = true;
-        t.put(.a, 7, state.readA(7) +% 1);
-        down(t, state, 7, 4);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0xC0000003, 0x1F140070, 0x1D8C0000, 0x60700000, 0x00002840, 0x0A548002 })) {
-        // c0000003 1f140070 ..: s8 <- X:[A3], e14 <- e12, R14 and A6 <- R9.  Back to 72028a8c on p2
-        // (w1[28:18], 8480b1f9 9f680002 ..'s field).
-        t.own = true;
-        if (state.p[2] != 0) t.jump = -0x3B;
-        t.put(.s, 8, load(state, state.readA(3)));
-        t.put(.e, 14, e[12]);
-        t.put(.r, 14, r[9]);
-        t.put(.a, 6, r[9]);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x9C000012, 0xE3906003 })) {
         // 1022: e12 counts down on p1.
         down(t, state, 12, 1);
@@ -488,7 +424,7 @@ test "the noise-shaping filter: the 48-bit accumulator and its ring (1777, kit 6
     try testing.expectEqual(@as(u32, @intCast(want & M24)), state.s[10]);
     try testing.expectEqual(@as(u32, 0), state.readA(1));
     try testing.expectEqual(@as(u32, 0x1447), state.readA(2));
-    try testing.expectEqual(@as(u8, 1), state.p[4]);
+    try testing.expectEqual(@as(u8, 0), state.p[4]); // the stepped count, e12 - 1 = 0
     // 00000003 20006800 ..: the last product lands in s1:s2.
     try executeBundle(gpa, &last, &.{ 0x00000003, 0x20006800, 0x81820284, 0x000388C1, 0x00000100, 0x00001400 });
     try testing.expectEqual(@as(u32, @intCast(want & M24)), last.s[2]);

@@ -211,6 +211,7 @@ const Run = struct {
 
     fn execute(r: *Run, slice: []const u32) RunError!void {
         const state = r.state;
+        if (state.loop_mode) state.loop_p = .{ state.loop_p[1], state.p };
         if (r.wedge_shadow) {
             var before = state.y_mem.clone(r.gpa) catch return RunError.OutOfMemory;
             defer before.deinit(r.gpa);

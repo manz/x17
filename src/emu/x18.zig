@@ -30,8 +30,9 @@ const State = state_zig.State;
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
 
-const x03_zig = @import("x03.zig");
-const mac48 = x03_zig.mac48;
+const mac_zig = @import("mac.zig");
+const Mac = mac_zig.Mac;
+const mac48 = mac_zig.mac48;
 
 /// Class 001 (fact 199): R slot R<w3[10:7]> <- head[30] = 0:
 /// AGU10B[w1[31:28]](x = e<w3[28:25]>, y = R<w3[14:11]>); head[30] = 1:
@@ -168,7 +169,7 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     const p_only = mode == 4 and !w23;
     const uses_x = (hi_dest != 0 or lo_dest != 0) and !p_only;
     if (uses_x and (xs_idx == 0 or x_reg == 0) and state.xd > 0xFFFF) return RunError.UnknownForm;
-    const m: Mpy18 = .{
+    const m: Mac = .{
         .integer = integer,
         .w21 = w21,
         .w22 = (w3 >> 22) & 1 == 1,
@@ -184,154 +185,10 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
         .field = x_reg != 0,
     };
     const lo: u32 = if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
-    const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else if (integer) try m.hiInteger(try m.product()) else m.hiFraction();
+    const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & 0xFFFF;
     if (lo_dest != 0) state.s[lo_dest] = lo;
     if (hi_dest != 0) state.s[hi_dest] = hi;
 }
-
-/// What the multiply's hi and lo outputs are made of, read before the writes.
-const Mpy18 = struct {
-    /// w3[24]: the product as it is, not doubled.
-    integer: bool,
-    w21: bool,
-    /// w3[22]: round, or in integer mode a signed product.
-    w22: bool,
-    /// w3[23] = 1 is a second table (718, 719, 721), measured in every form and mode.
-    w23: bool,
-    mode: u32,
-    a: u32,
-    b: u32,
-    /// P mod 2^24.
-    p_lo: u32,
-    /// The index X and the field X.
-    xi: u32,
-    xf: u32,
-    field: bool,
-
-    /// Doubled mode (600): hi = P[39:24] of the signed product, w3[22] = 1 rounding half up,
-    /// 0 flooring.  Integer mode (after 600): no rounding; w3[22] = 1 a signed product,
-    /// 0 unsigned 24-bit (b measured negative, a only positive: a negative a refuses).
-    fn product(m: Mpy18) RunError!u32 {
-        if (m.integer) {
-            if (!m.w22) {
-                if (sx24(m.a) < 0) return RunError.UnknownForm;
-                return @truncate(((@as(u64, m.a & M24) * (m.b & M24)) >> 24) & M24);
-            }
-            const sp: i64 = @as(i64, sx24(m.a)) * sx24(m.b);
-            return @as(u32, @truncate(@as(u64, @bitCast(sp >> 24)))) & M24;
-        }
-        const sp: i64 = (@as(i64, sx24(m.a)) * sx24(m.b)) << 1;
-        const half: i64 = if (m.w22) 1 << 23 else 0;
-        return @as(u32, @truncate(@as(u64, @bitCast((sp + half) >> 24)))) & M24;
-    }
-
-    /// The lo output, except where it is P alone (mode 4 with w3[23] = 0).
-    fn lo(m: Mpy18) RunError!u32 {
-        const p = m.p_lo;
-        const b = m.b & M24;
-        const v: u32 = if (m.integer) (if (m.w23) switch (m.mode) {
-            // 719, 721: integer; w3[21] only moves mode 0, which is 2 * (P + Xf) under
-            // w3[21] = 1 (721, 722).
-            0 => if (!m.w21) p +% m.xf else (p +% m.xf) << 1,
-            1, 2 => b,
-            3 => b +% m.xf,
-            4 => p,
-            else => p +% m.xf,
-        } else switch (m.mode) {
-            // 713, 717: P + X / P - X whatever w3[21]; other integer modes unmeasured.
-            5 => p +% m.xf,
-            6 => p -% m.xf,
-            else => return RunError.UnknownForm,
-        }) else if (!m.w21) (if (m.w23) switch (m.mode) {
-            // 719: fractional, w3[21] = 0; modes 3, 6 and 7 add no X to lo.
-            0 => p -% m.xf,
-            1, 2, 3 => b,
-            4 => b +% m.xf,
-            5 => b -% m.xf,
-            else => p,
-        } else switch (m.mode) {
-            // 713: the field went to hi and lo is P (modes 5, 6); mode 3 is +X (719).
-            3 => m.xf,
-            5, 6 => p,
-            else => return RunError.UnknownForm,
-        }) else if (m.w23) switch (m.mode) {
-            0 => m.xf -% p,
-            1, 2 => b,
-            3, 4 => b +% m.xf,
-            5 => b -% m.xf,
-            else => p +% m.xf,
-        } else switch (m.mode) {
-            0 => 0,
-            1 => b +% m.xf,
-            2 => b -% m.xf,
-            3 => m.xf,
-            5 => p +% m.xf,
-            6 => p -% m.xf,
-            else => m.xf -% p,
-        };
-        return v & M24;
-    }
-
-    /// Integer hi; p is the product's own.
-    fn hiInteger(m: Mpy18, p: u32) RunError!u32 {
-        if (m.w23) return (if (m.w21) switch (m.mode) {
-            // 719, 721: integer, w3[21] = 1; mode 0 is 2P (Xi does not enter).
-            0 => p << 1,
-            1, 2 => m.a,
-            3 => m.a +% m.xi,
-            4 => p,
-            else => p +% m.xi,
-        } else switch (m.mode) {
-            // 721: integer, w3[21] = 0; hi drops Xi except in mode 5.
-            1, 2, 3 => m.a,
-            5 => p +% m.xi,
-            else => p,
-        }) & 0xFFFF;
-        // w3[21] = 0 with a field: no X term (712, 713); w3[21] = 1: hi +- the index X (714).
-        if (m.mode != 5 and m.mode != 6) return RunError.UnknownForm;
-        if (!m.w21) return if (m.field) p else RunError.UnknownForm;
-        return (if (m.mode == 5) p +% m.xi else p -% m.xi) & 0xFFFF;
-    }
-
-    /// Fractional hi: the terms sit at acc[47:24].
-    fn hiFraction(m: Mpy18) u32 {
-        const xi: i64 = @as(i64, sx24(m.xi)) << 24;
-        const xf: i64 = @as(i64, sx24(m.xf)) << 24;
-        const a_hi: i64 = @as(i64, m.a & M24) << 24;
-        const sp: i64 = (@as(i64, sx24(m.a)) * sx24(m.b)) << 1;
-        // Mode 3 under w3[23] = 0 is +index X with any index, 0 included (719, 720; 689's ~
-        // cell is withdrawn).
-        const acc: i64 = if (m.w23 and m.w21) switch (m.mode) {
-            0 => xi - sp,
-            1, 2 => a_hi,
-            3, 4 => a_hi + xi,
-            5 => a_hi - xi,
-            else => sp + xi,
-        } else if (m.w23) switch (m.mode) {
-            // 719: fractional, w3[21] = 0.  Mode 0 is P + ~Xi, with no rounding carry.
-            0 => sp + ~xi,
-            1, 2 => a_hi,
-            3 => a_hi + xf,
-            4 => a_hi + xi,
-            5 => a_hi - xi,
-            else => sp + xf,
-        } else blk: {
-            const x = if (m.w21 or m.mode == 3) xi else xf;
-            break :blk switch (m.mode) {
-                0 => 0,
-                1 => a_hi + x,
-                2 => a_hi - x,
-                3 => x,
-                5 => sp + x,
-                6 => sp - x,
-                else => x - sp,
-            };
-        };
-        const no_round = m.mode == 3 or (m.w23 and !m.w21 and m.mode == 0);
-        const half: i64 = if (m.w22 and !no_round) 1 << 23 else 0;
-        return @as(u32, @truncate(@as(u64, @bitCast((acc + half) >> 24)))) & 0xFFFF;
-    }
-};
 
 fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
@@ -1083,11 +940,15 @@ fn x18Branch(state: *State, bundle: []const u32) RunError!void {
     const w2 = bundle[2];
     if ((w2 >> 18) & 1 == 1) {
         state.loop_mode = true;
+        state.loop_p[1] = state.p;
         return;
     }
     const p: u32 = (bundle[3] >> 7) & 0xF;
     const off = @as(i32, @bitCast((w2 >> 19) << 21)) >> 21;
-    if (p != 0 and state.p[p] == 0) {
+    // 1862: a branch without slots is decided a bundle early: it does not see what the bundle before it wrote (INFERRED
+    // from a loop that a count of n in that bundle runs n + 1 times).
+    const flag = if (state.loop_mode) state.loop_p[0][p] else state.p[p];
+    if (p != 0 and flag == 0) {
         state.loop_mode = false;
         return;
     }
@@ -1243,14 +1104,15 @@ test "x18 class 000 branches on the old p, two slots behind it, none in an open 
         for (&got, [_]u32{ 10, 5, 6, 7, 9 }) |*g, k| g.* = state.readA(k) - 0x100;
         try testing.expectEqual(c.a, got);
     }
-    // Opened by w2[18] the same loop runs no slots.
+    // Opened by w2[18] the same loop runs no slots, and once more: its branch reads p7 a bundle late.
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[8] = 4;
     state.loop_mode = true;
+    state.p[7] = 1;
     for ([_]u32{ 5, 10 }) |k| state.setA(k, 0x100);
     _ = try run_zig.runFrom(testing.allocator, &state, &(back ++ marks ++ end), 0, 200);
-    try testing.expectEqual([3]u32{ 4, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
+    try testing.expectEqual([3]u32{ 5, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
 }
 
 test "a refused x18 class 111 stores nothing" {

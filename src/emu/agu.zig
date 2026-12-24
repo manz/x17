@@ -1,5 +1,8 @@
 //! The address units' functions: AGU3, AGUA, AGU10 and their immediate forms.
 
+const num_zig = @import("num.zig");
+const sx16 = num_zig.sx16;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -155,6 +158,44 @@ pub fn wrapOnce(state: *const State, sum: u32, k: u32) u32 {
     const m: u32 = state.r[k];
     if (sum & 0x8000 != 0) return (sum +% m) & 0xFFFF;
     return if (sum >= m) (sum -% m) & 0xFFFF else sum;
+}
+
+/// The compare the AGU makes beside aguXrEval's `result`, signed 16 bits (378, 1230, 1564): fns 0 to 21 result > 0
+/// (16 tests the bit it shifts out), 22 to 27 R > 0, >= 0, <= 0, < 0, != 0, == 0, 28 to 31 R <, >=, !=, == x.
+pub fn aguFlag(fn_op: u32, x: u32, r: u32, result: u32) bool {
+    const rs = sx16(r & 0xFFFF);
+    const xs = sx16(x & 0xFFFF);
+    return switch (fn_op & 0x1F) {
+        16 => x & 1 == 0,
+        22 => rs > 0,
+        23 => rs >= 0,
+        24 => rs <= 0,
+        25 => rs < 0,
+        26 => rs != 0,
+        27 => rs == 0,
+        28 => rs < xs,
+        29 => rs >= xs,
+        30 => rs != xs,
+        31 => rs == xs,
+        else => sx16(result & 0xFFFF) > 0,
+    };
+}
+
+/// aguFlag with an immediate: fns 26 to 31 are x >=, <, >, <=, !=, == i (1838 on 0x19; 0x03's words 1570, 1648,
+/// 1719).  21 to 25 are OPEN.
+pub fn aguFlagImm(fn_op: u32, x: u32, r: u32, result: u32, i: u32) RunError!bool {
+    const xs = sx16(x & 0xFFFF);
+    const is = sx16(i & 0xFFFF);
+    return switch (fn_op & 0x1F) {
+        21...25 => RunError.UnknownForm,
+        26 => xs >= is,
+        27 => xs < is,
+        28 => xs > is,
+        29 => xs <= is,
+        30 => xs != is,
+        31 => xs == is,
+        else => aguFlag(fn_op, x, r, result),
+    };
 }
 
 pub fn aguXrEval(fn_op: u32, x: u32, r: u32) u32 {

@@ -5,24 +5,37 @@ const asm_mod = @import("asm");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
+const agu10IEval = agu_zig.agu10IEval;
+const aguFlag = agu_zig.aguFlag;
+const aguFlagImm = agu_zig.aguFlagImm;
+const agu10qEval = agu_zig.agu10qEval;
+const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
+const wrapOnce = agu_zig.wrapOnce;
 
 const alu_zig = @import("alu.zig");
-const ALU05 = alu_zig.ALU05;
-const alu05Eval = alu_zig.alu05Eval;
+const adderM = alu_zig.adderM;
+const aluWord = alu_zig.aluWord;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
+const mac_zig = @import("mac.zig");
+const Mac = mac_zig.Mac;
+const mac48 = mac_zig.mac48;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const roundShr = num_zig.roundShr;
 const sx16 = num_zig.sx16;
+const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+
+const x00_zig = @import("x00.zig");
+const cond646 = x00_zig.cond646;
 
 const x02_zig = @import("x02.zig");
 const mpyOperand = x02_zig.mpyOperand;
@@ -30,465 +43,363 @@ const mpyOperand = x02_zig.mpyOperand;
 const x18_zig = @import("x18.zig");
 const SWrite = x18_zig.SWrite;
 
-/// x03 jumps (394, 679, 680, 682): w2[28] = 1 is jr q + sext(w1[28:18]) on p<w5[17:14]>, if set
-/// with w2[27] = 1, if clear with w2[27] = 0; w2[31:29] is ignored; p0 reads 1, so k = 0 with
-/// w2[27] = 1 always jumps.  w2[28:27] = 01 is unconditional (329).  Two delay slots, both run on every pass of a loop (680).
-/// With w2[28] = 1 the e counter e<2*w4[2:0] + w3[31]> <- e<w3[26:23]> - 1 (349) also writes
-/// p<w2[16:13]> <- (e_new > 0, signed 16) (915, 922) after the jump has read p, so it sees it one pass late
-/// (675): an offset-0 jump on p3 with e = N - 1 and p3 = 1 runs the bundle and its slots N times.
-/// Measured on mode-0 rows only.
-pub fn x03CondJump(state: *State, bundle: []const u32) RunError!void {
+/// 1860 (kit 648, one field at a time), every slot reading before any writes, two slots on one register writing
+/// their OR:
+///   ten = fn w1[10:7] of e<w3[30:27]>, R<w5[25:22]>: AGU10 with w5[20], else AGU10Q with q = e<w3[26:23]>
+///   three = aguXrEval[w2[26:22]](A<w3[4:0]>, R<w5[25:22]>), fns 6 to 11 modulo R<w3[18:15]>, stepped8 with w5[8]
+///   Y = Y:[e<w3[30:27]>] with w5[21], else yd; X = X:[A<{w1[2:0], h[31:30]}>] with w5[19:18] = 1, else xd
+///   D by w5[31:30]: 0 Y, 1 the product's low half, 2 the ALU slot
+///   e<w1[6:3]> <- D with w5[4], else ten
+///   e<{w4[2:0], w3[31]}> <- the count: e<w3[26:23]> - 1 with w5[20] (another function in fns 12 to 15), else ten
+///   p<w2[16:13]> <- by w4[15:14]: 0 set, 1 the count > 0 (signed), 2 D = 0, 3 three's compare
+///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
+///   A<w2[21:17]> <- D with w5[5], else three; A<w3[14:10]> <- three + (w5[8] ? #{w5[0], w4[31:17]} : A<w3[9:5]>)
+///   s<w4[6:3]> <- by w4[13:11]: 0 and 7 zero, 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 Y) signed / not, 3
+///     Y << 8, 4 Y << 7, 5 Y or X with w5[1]
+///   s<h[18:15]> <- the ALU slot, or X with w5[3]; s<w2[12:9]> <- the product's high half, or X with w5[6];
+///     s<w4[10:7]> <- its low half
+///   X:[A<{w1[2:0], h[31:30]}>] <- s<{w2[0], w1[31:29]}> with w5[19:18] = 3; Y:[e<w3[30:27]>] <- s<w5[12:9]> with
+///     w5[21] and w5[13] (902)
+/// One source is not understood: s mode 6, w5[29:28] = 0 and w5[31:30] = 3 all read 0x1D00 in the kit; refused.
+pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    const w1 = bundle[1];
     const w2 = bundle[2];
-    const cond = (w2 >> 28) & 1 == 1;
-    const sense = (w2 >> 27) & 1 == 1;
-    if (!cond and !sense) return;
+    const w3 = bundle[3];
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const dst = Dests.of(bundle);
+    // 1206 (inferred): a step from A0 right after a head immediate may read A0 as that immediate (649).
+    if (dst.a != 0 and (w5 >> 5) & 1 == 0 and w3 & 0x1F == 0 and state.head_imm_last) return RunError.UnknownForm;
+    const y_addr: u32 = state.e[(w3 >> 27) & 0xF];
+    const y_store = (w5 >> 21) & 1 == 1 and (w5 >> 13) & 1 == 1;
+    const x_addr: u32 = state.readA(((w1 & 7) << 2) | (bundle[0] >> 30));
+    var v = try Values.of(state, bundle, y_addr, y_store);
+    if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
+    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = try aluSlot(state, bundle);
+
+    const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
+    const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
+        0 => true,
+        1 => sx16(count) > 0,
+        2 => (try v.d(state, bundle)) == 0,
+        else => try threeFlag(state, bundle, v.three),
+    };
+    const e_val = if (dst.e != 0 and (w5 >> 4) & 1 == 1) try v.d(state, bundle) else v.ten;
+    const r_val = if (dst.r == 0) 0 else switch ((w5 >> 26) & 3) {
+        0 => try v.d(state, bundle),
+        1 => v.ten,
+        2 => v.three,
+        else => v.ten | v.three,
+    };
+    const a_val = if (dst.a != 0 and (w5 >> 5) & 1 == 1) try v.d(state, bundle) else v.three;
+    const a2_val = if (dst.a2 != 0) secondStep(state, bundle, v.three) else 0;
+    const s_val = if (dst.s != 0) try sValue(bundle, v) else 0;
+    const alu_val = if ((w5 >> 3) & 1 == 1) v.x else v.alu;
+    const xf: u32 = (w5 >> 9) & 0xF;
+    const hi: ?SWrite = if ((w5 >> 6) & 1 == 1) .{ .dest = (w2 >> 9) & 0xF, .value = v.x } else try productHigh(state, bundle, xf);
+    // w5[7] cleared the low half beside yd = 0: what it selects is OPEN.
+    if ((w5 >> 7) & 1 == 1 and (w4 >> 7) & 0xF != 0) return RunError.UnknownForm;
+    const lo = try productLowSlot(state, bundle, xf);
+    const x_word = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
+    const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
+
+    try control(state, bundle, dst.p);
+    if ((w5 >> 18) & 3 == 3) try state.putX(gpa, x_addr, x_word);
+    if (y_store) state.putY(gpa, y_addr, y_word) catch return RunError.OutOfMemory;
+    if ((w5 >> 21) & 1 == 1 and !y_store) state.yd = v.y;
+    if (dst.p != 0) state.p[dst.p] = @intFromBool(flag);
+    if (dst.e != 0) state.e[dst.e] = e_val;
+    if (dst.count != 0) state.e[dst.count] = if (dst.count == dst.e) e_val | count else count;
+    if (dst.r != 0) state.r[dst.r] = r_val;
+    if (dst.a != 0) state.setA(dst.a, a_val);
+    if (dst.a2 != 0) {
+        state.setA(dst.a2, if (dst.a2 == dst.a) a_val | a2_val else a2_val);
+        // 1201: an x03.agu pin of A31 is an address stx stores through.
+        if (dst.a2 == 31) state.a31_by = .agu;
+    }
+    var put = SPut{ .state = state };
+    put.word(dst.alu, alu_val);
+    put.word(dst.s, s_val);
+    if (hi) |w| put.word(w.dest, w.value);
+    if (lo) |w| put.word(w.dest, w.value);
+}
+
+/// s writes of one bundle: two on one register leave their OR (kit 648).
+const SPut = struct {
+    state: *State,
+    done: u16 = 0,
+
+    fn word(self: *SPut, dest: u32, value: u32) void {
+        if (dest == 0) return;
+        const bit = @as(u16, 1) << @intCast(dest);
+        self.state.s[dest] = if (self.done & bit != 0) self.state.s[dest] | value else value;
+        self.done |= bit;
+    }
+};
+
+const Dests = struct {
+    alu: u32,
+    e: u32,
+    count: u32,
+    p: u32,
+    r: u32,
+    a: u32,
+    a2: u32,
+    s: u32,
+
+    fn of(bundle: []const u32) Dests {
+        return .{
+            .alu = (bundle[0] >> 15) & 0xF,
+            .e = (bundle[1] >> 3) & 0xF,
+            .count = ((bundle[4] & 7) << 1) | (bundle[3] >> 31),
+            .p = (bundle[2] >> 13) & 0xF,
+            .r = (bundle[3] >> 19) & 0xF,
+            .a = (bundle[2] >> 17) & 0x1F,
+            .a2 = (bundle[3] >> 10) & 0x1F,
+            .s = (bundle[4] >> 3) & 0xF,
+        };
+    }
+};
+
+/// The words the slots select from.
+const Values = struct {
+    ten: u32,
+    three: u32,
+    y: u32,
+    x: u32,
+    alu: u32 = 0,
+    y_store: bool,
+
+    fn of(state: *const State, bundle: []const u32, y_addr: u32, y_store: bool) RunError!Values {
+        const w3 = bundle[3];
+        const w5 = bundle[5];
+        const fn_op = bundle[1] >> 7;
+        const r = state.r[(w5 >> 22) & 0xF];
+        const x = state.e[(w3 >> 27) & 0xF];
+        return .{
+            .ten = if ((w5 >> 20) & 1 == 1) try agu10IEval(fn_op, x, r, 0) else agu10qEval(fn_op, x, r, state.e[(w3 >> 23) & 0xF]),
+            .three = three(state, bundle, r),
+            .y = if ((w5 >> 21) & 1 == 1 and !y_store) (state.getY(y_addr) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
+            .x = state.xd & M24,
+            .y_store = y_store,
+        };
+    }
+
+    fn d(v: Values, state: *const State, bundle: []const u32) RunError!u32 {
+        return switch (bundle[5] >> 30) {
+            // A bundle that stores Y read back 0x1101 (519): OPEN.
+            0 => if (v.y_store) RunError.UnknownForm else v.y,
+            1 => (try lowHalf(state, bundle, (bundle[5] >> 9) & 0xF)) & 0xFFFF,
+            2 => v.alu & 0xFFFF,
+            else => RunError.UnknownForm,
+        };
+    }
+};
+
+fn three(state: *const State, bundle: []const u32, r: u32) u32 {
+    const w3 = bundle[3];
+    const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
+    const x = state.readA(w3 & 0x1F);
+    if ((bundle[5] >> 8) & 1 == 1 and fn_op >= 21) return stepped8(fn_op, x, r, immediate(bundle));
+    const sum = aguXrEval(fn_op, x, r);
+    return if (aguWraps(fn_op)) wrapOnce(state, sum, (w3 >> 15) & 0xF) else sum;
+}
+
+fn threeFlag(state: *const State, bundle: []const u32, step: u32) RunError!bool {
+    const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
+    const x = state.readA(bundle[3] & 0x1F);
+    const r = state.r[(bundle[5] >> 22) & 0xF];
+    if ((bundle[5] >> 8) & 1 == 1) return aguFlagImm(fn_op, x, r, step, immediate(bundle));
+    return aguFlag(fn_op, x, r, step);
+}
+
+fn immediate(bundle: []const u32) u32 {
+    return ((bundle[5] & 1) << 15) | (bundle[4] >> 17);
+}
+
+/// three's fns 21 to 31 with w5[8] (1225, 1842, kit 647).
+fn stepped8(fn_op: u32, x: u32, r: u32, i: u32) u32 {
+    return switch (fn_op) {
+        22 => r,
+        23, 24 => x -% r,
+        25 => 0,
+        else => x -% i,
+    } & 0xFFFF;
+}
+
+/// A<w3[14:10]>: three plus z or the immediate; fn 16 halves x first, and the fns that already took it add none.
+fn secondStep(state: *const State, bundle: []const u32, step: u32) u32 {
+    const w3 = bundle[3];
+    const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
+    const imm = (bundle[5] >> 8) & 1 == 1;
+    if (fn_op == 21 or (imm and fn_op >= 26)) return step;
+    const base = if (fn_op == 16) (state.readA(w3 & 0x1F) & 0xFFFF) >> 1 else step;
+    return (base +% if (imm) immediate(bundle) else state.readA((w3 >> 5) & 0x1F)) & 0xFFFF;
+}
+
+fn countOf(state: *const State, bundle: []const u32, ten: u32) u32 {
+    const w5 = bundle[5];
+    if ((w5 >> 20) & 1 == 0) return ten;
+    const q = state.e[(bundle[3] >> 23) & 0xF];
+    const y = state.r[(w5 >> 22) & 0xF] & 0xFFFF;
+    return switch ((bundle[1] >> 7) & 0xF) {
+        12 => y,
+        13 => ten,
+        14 => y >> 1,
+        15 => q +% (y >> 1),
+        else => q -% 1,
+    } & 0xFFFF;
+}
+
+fn sValue(bundle: []const u32, v: Values) RunError!u32 {
+    const w5 = bundle[5];
     const mode: u32 = (bundle[4] >> 11) & 7;
-    const off11: u32 = (bundle[1] >> 18) & 0x7FF;
-    const off: i32 = @as(i32, @bitCast(off11 << 21)) >> 21;
-    if (!cond) {
-        // w2[28:27] = 01: unconditional, mode 0 and the tap row (329, 679, 682); a jump to
-        // itself runs away.
-        if (off == 0 or (mode != 0 and mode != 5)) return RunError.UnknownForm;
-        state.pending_jmp_offset = off;
-        return;
+    const takes_y = mode == 3 or mode == 4 or (mode == 5 and (w5 >> 1) & 1 == 0) or ((mode == 1 or mode == 2) and (w5 >> 28) & 3 == 3);
+    if (takes_y and v.y_store) return RunError.UnknownForm;
+    switch (mode) {
+        0, 7 => return 0,
+        1, 2 => {
+            const word = switch ((w5 >> 28) & 3) {
+                1 => v.three,
+                // 519: fn 2 with e index 0 read 0x3422 here: OPEN.
+                2 => if ((bundle[1] >> 7) & 0xF == 2 and w5 >> 20 & 1 == 0 and (bundle[3] >> 23) & 0xF == 0) return RunError.UnknownForm else v.ten,
+                3 => v.y,
+                else => return RunError.UnknownForm,
+            } & 0xFFFF;
+            return if (mode == 1) sx16To24(word) else word;
+        },
+        3 => return v.y << 8,
+        4 => return v.y << 7,
+        5 => return if ((w5 >> 1) & 1 == 1) v.x else v.y,
+        else => return RunError.UnknownForm,
+    }
+}
+
+/// The ALU slot: the head's class-05 fields, a = s<h[14:11]>, b = s<h[29:26]>.  Codes 0x14 and 0x23 read
+/// cond646[h[22:19]] on p<w5[17:14]> as 0x00's do (INFERRED from 1855; 569, 570, 606 saw the bits matter).
+fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
+    const h = bundle[0];
+    const a = sx24(state.s[(h >> 11) & 0xF]);
+    const b = sx24(state.s[(h >> 26) & 0xF]);
+    const code: u32 = (h >> 5) & 0x3F;
+    const k: u32 = (bundle[5] >> 14) & 0xF;
+    if (k != 0 and (code == 0x14 or code == 0x23)) {
+        const on = cond646((h >> 19) & 0xF, state.p[k] != 0);
+        const t = adderM(@intCast((h >> 23) & 7), a, b, 0);
+        const sum: i64 = if (on) t.x + t.y + t.c else if (code == 0x23) a else ~t.x + ~t.y + t.c;
+        return @as(u32, @truncate(@as(u64, @bitCast(sum)))) & M24;
+    }
+    return (try aluWord(h, a, b)) orelse RunError.UnknownForm;
+}
+
+/// Jumps to q + sx11(w1[28:18]), two delay slots (329, 394, 679, 680, 682): w2[28:27] = 01 always; w2[28] = 1 on
+/// p<w5[17:14]>, p0 reading 1, taken when it equals w2[27] | w2[29] (1337, 1619, 1806).  p is read before the
+/// count writes it, so a loop on its own count sees it one pass late (675).
+fn control(state: *State, bundle: []const u32, p_dest: u32) RunError!void {
+    const w2 = bundle[2];
+    const by_p = (w2 >> 28) & 1 == 1;
+    const sense = ((w2 >> 27) | (w2 >> 29)) & 1 == 1;
+    if (!by_p) {
+        // w2[31:29] = 001 never came back (kit 648), 011 hung later beside w4 mode 5 (673); 902's 011 ran.
+        const class = w2 >> 29;
+        if (class == 1 or (class == 3 and (bundle[4] >> 11) & 7 == 5)) return RunError.UnknownForm;
+        if ((w2 >> 27) & 1 == 0) return;
     }
     const k: u32 = (bundle[5] >> 14) & 0xF;
-    // 1337 (mk59, mk99): c0000003 c0000002 b0174000 8080000b 00004000 001e8000 (counter e1 - 1 into p10,
-    // offset 0) jumps on p10 SET although w2[27] = 0, reading p10 before the counter writes it
-    // (675's one-pass-late read): from p10 = 0 one pass (e1 3 -> 2, p10 <- 1); from p10 = 1 it
-    // loops until the count goes negative (e1 3 -> 0xFFFF in four passes, p10 <- 0).  Only that word.
-    const set_sense = bundle.len == 6 and bundle[0] == 0xC0000003 and bundle[1] == 0xC0000002 and bundle[2] == 0xB0174000 and
-        bundle[3] == 0x8080000B and bundle[4] == 0x00004000 and bundle[5] == 0x001E8000;
-    if (set_sense) {
-        const p_old = state.p[k] != 0;
-        const e_n: u32 = (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
-        state.e[1] = e_n;
-        state.p[10] = @intFromBool(sx16(e_n) > 0);
-        if (p_old) state.pending_jmp_offset = 0;
-        return;
-    }
-    // p0 reads 1 here whatever it holds (682).
-    const p_set = k == 0 or state.p[k] != 0;
-    const taken = p_set == sense;
-    if (mode == 5) {
-        // The tap row (672) jumps like mode 0, both senses (682).  Its counter does not count
-        // (1216, execX03Agu): p<w2[16:13]> <- 1 and e <- 0, so a jump to itself never ends.
-        if (off == 0) return if (taken) RunError.RunawayProgram else RunError.UnknownForm;
-        if (taken) state.pending_jmp_offset = off;
-        return;
-    }
-    // the counter on modes 1-4, 6, 7 is unmeasured.  1322 (mk85): mode 1 with no counter
-    // destination (e index 0, p<w2[16:13]> = p0) jumps like mode 0 (00000003 00680000 18000000
-    // 40180000 00000818 30204000: +0x1A on p1 set skipped part of the kit's dump under p all 1 only).
-    const no_counter = ((bundle[4] & 7) << 1) | (bundle[3] >> 31) == 0 and (w2 >> 13) & 0xF == 0;
-    if (mode == 1 and no_counter) {
-        if (off == 0 and taken) return RunError.RunawayProgram;
-        if (taken) state.pending_jmp_offset = off;
-        return;
-    }
-    if (mode != 0) return RunError.UnknownForm;
-    const e_new: u32 = (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
-    const ec_dest: u32 = ((bundle[4] & 7) << 1) | (bundle[3] >> 31);
-    if (ec_dest != 0) state.e[ec_dest] = e_new;
-    // 915, 922: the counter writes p<w2[16:13]> (p3 in 675's loops, p10 and p8 in two measured jrs),
-    // read by the jump before the write.  Index 0 writes nothing (p0 reads 1; own-x03jrc).
-    const pd: u32 = (w2 >> 13) & 0xF;
-    // Without the e write (ec_dest 0) the p8 jr writes 1 whatever e0, s3 or e8 hold (922): the
-    // source is OPEN, the measured constant is kept.
-    if (pd != 0) state.p[pd] = if (ec_dest == 0) 1 else @intFromBool(sx16(e_new) > 0);
-    if (off == 0 and taken and k != pd) return RunError.RunawayProgram;
-    if (taken) state.pending_jmp_offset = off;
+    const taken = !by_p or (k == 0 or state.p[k] != 0) == sense;
+    if (by_p) state.shadow_jr = if (taken) .taken else .not_taken;
+    if (!taken) return;
+    const off = @as(i32, @bitCast(((bundle[1] >> 18) & 0x7FF) << 21)) >> 21;
+    if (off == 0 and (!by_p or k != p_dest or k == 0)) return RunError.RunawayProgram;
+    state.pending_jmp_offset = off;
 }
 
-fn execX03Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 6) return RunError.UnknownForm;
-    const w1 = bundle[1];
-    const w2 = bundle[2];
-    const dest_s: u32 = (w2 >> 9) & 0xF;
-    const a_s: u32 = (w2 >> 1) & 0xF;
-    const b_s: u32 = (w2 >> 5) & 0xF;
-    // w5[6] = 1: the w2 slot reads X:[A<{w1[2:0], head[31:30]}>] instead
-    // of multiplying (fact 192 / own-x03xw2).
-    if ((bundle[5] >> 6) & 1 == 1) {
-        if (dest_s != 0) state.s[dest_s] = state.readX(state.readA(x03AIndex(bundle))) orelse 0;
-        return;
-    }
-    const mode: u32 = (w1 >> 11) & 0x7;
-    // Same signedness and scaling bits as 0x02 (fact 185, 191).
-    const b15: u32 = (w1 >> 15) & 1;
-    const b16: u32 = (w1 >> 16) & 1;
-    const av: i64 = mpyOperand(state.s[a_s], b15 != b16);
-    const bv: i64 = mpyOperand(state.s[b_s], b15 == 1);
-    const prod: i64 = av * bv;
-    const p: i64 = if ((w1 >> 17) & 1 == 1)
-        prod >> 24
-    else
-        roundShr(prod, 23);
-    if (dest_s != 0) {
-        const v: i64 = switch (mode) {
-            4 => p,
-            // mode 5: P + X; w1[14] = 1 takes X from s<{w2[0], w1[31:29]}>
-            // (fact 254 / own-x03xsn, 605); X index 0 is OPEN.
-            5 => blk: {
-                if ((w1 >> 14) & 1 == 0) return;
-                const x_s: u32 = x03AccXIndex(bundle);
-                if (x_s == 0) return RunError.UnknownForm;
-                break :blk p + @as(i64, state.s[x_s] & M24);
-            },
-            else => return,
+/// The multiplier (156, 185, 254, 603-605, 663, 701, 1860): 0x18's class 110 unit, a = s<w2[4:1]>, b = s<w2[8:5]>,
+/// mode w1[13:11] of the table w1[16] picks.  w1[14] = 1 adds the pair {s<{w2[0], w1[31:29]}> : s<xf>}, 0 the one
+/// register s<xf> on the high half, index 0 being xd << 8; w1[15] rounds the high half; w1[17] keeps the product
+/// undoubled.
+const Product = struct {
+    m: Mac,
+    /// The 48-bit accumulate of the running MAC (701), its low half carrying into the high one.
+    acc: ?i64,
+
+    fn of(state: *const State, bundle: []const u32, xf: u32) Product {
+        const w1 = bundle[1];
+        const w2 = bundle[2];
+        const xi = ((w2 & 1) << 3) | (w1 >> 29);
+        const integer = (w1 >> 17) & 1 == 1;
+        const a = state.s[(w2 >> 1) & 0xF];
+        const b = state.s[(w2 >> 5) & 0xF];
+        const p: u64 = @as(u64, a & M24) * (b & M24);
+        const latch = (state.xd << 8) & M24;
+        const m = Mac{
+            .integer = integer,
+            .w21 = (w1 >> 14) & 1 == 1,
+            .w22 = (w1 >> 15) & 1 == 1,
+            .w23 = (w1 >> 16) & 1 == 1,
+            .mode = (w1 >> 11) & 7,
+            .a = a,
+            .b = b,
+            .p_lo = @truncate((if (integer) p else p << 1) & M24),
+            .xi = if (xi == 0) latch else state.s[xi],
+            .xf = if (xf == 0) latch else state.s[xf],
+            .field = xf != 0,
         };
-        state.s[dest_s] = @truncate(@as(u64, @bitCast(v)) & M24);
+        const pair = m.w21 and !m.w23 and !integer and m.mode >= 4;
+        // Index 0 is xd << 8 on the high half alone (kit 648).
+        const x_lo = if (xf == 0) 0 else m.xf;
+        return .{ .m = m, .acc = if (pair) mac48(m.mode, m.xi, x_lo, a, b) else null };
     }
-    if (try x03ProductLow(state, bundle)) |w| state.s[w.dest] = w.value;
-}
 
-/// x03's accumulate X_hi index {w2[0], w1[31:29]} (605, the store's index).
-fn x03AccXIndex(bundle: []const u32) u32 {
-    return ((bundle[2] & 1) << 3) | (bundle[1] >> 29);
-}
+    fn high(p: Product, state: *const State, bundle: []const u32) RunError!u32 {
+        const m = p.m;
+        if (p.acc) |acc| {
+            const half: i64 = if (m.w22) 1 << 23 else 0;
+            return @truncate(@as(u64, @bitCast(std.math.clamp(acc + half, -(1 << 47), (1 << 47) - 1) >> 24)) & M24);
+        }
+        if (m.integer) return if (m.mode == 0 and !m.w23) 0 else m.hiInteger(shifted(state, bundle)) catch |err| if (m.mode == 4) shifted(state, bundle) else err;
+        return if (m.mode == 4 and !m.w23) m.product() else m.hiFraction();
+    }
 
-/// x03's high dest beside w4 mode 5 (604, 605): s<w2[12:9]> <- the 40-bit
-/// {X_hi : X_lo} op 2ab, [39:24]; X_hi = s<{w2[0], w1[31:29]}>, X_lo = s<w5[12:9]>; op by
-/// mode 4 P, 5 X + P, 6 P - X, 7 X - P; w1[15] = 1 adds 2^23 first, 0 floors.  Mode 5 takes
-/// X_lo unsigned (670).  Measured with
-/// w1[14] = 1 and w1[17:16] = 0 only, the operands signed (0x7000 * -0x123 floors to -1).
-/// The running MAC's accumulator (701): 48 bits, hi = acc[47:24] and lo = acc[23:0], both
-/// 24-bit, fed back as X = sx24(hi) << 24 + lo (unsigned); 24-bit signed operands, P = 2ab.
-/// The sum saturates at both ends of [-2^47, 2^47 - 1] (701, 702).
-/// Modes 6 / 7 run the same acc as 2ab - X / X - 2ab (737).
-pub fn mac48(mode: u32, x_hi: u32, x_lo: u32, a: u32, b: u32) i64 {
-    const x: i64 = (@as(i64, sx24(x_hi)) << 24) + (x_lo & M24);
-    const p: i64 = 2 * @as(i64, sx24(a)) * sx24(b);
-    const acc: i64 = switch (mode) {
-        4 => p,
-        6 => p - x,
-        7 => x - p,
-        else => x + p,
-    };
-    return std.math.clamp(acc, -(@as(i64, 1) << 47), (@as(i64, 1) << 47) - 1);
-}
+    fn low(p: Product) RunError!u32 {
+        const m = p.m;
+        if (p.acc) |acc| return @truncate(@as(u64, @bitCast(acc)) & M24);
+        if (!m.w23 and m.mode == 0) return 0; // 1856
+        return if (m.mode == 4 and !m.w23) m.p_lo else m.lo();
+    }
+};
 
-/// x03 modes 4-7 with w1[15] = 0 and w1[17:16] = 0 (670's row): the 701 running MAC;
-/// mode 4 starts it, acc = 2ab with the X registers ignored (702); 6 / 7 subtract (737).
-fn x03Mac48(state: *const State, bundle: []const u32) RunError!?i64 {
-    const w1 = bundle[1];
-    const w2 = bundle[2];
-    const mode = (w1 >> 11) & 7;
-    if (mode < 4 or (w1 >> 14) & 1 == 0 or (w1 >> 15) & 7 != 0) return null;
-    const a = state.s[(w2 >> 1) & 0xF];
-    const b = state.s[(w2 >> 5) & 0xF];
-    if (mode == 4) return mac48(4, 0, 0, a, b);
-    const x_hi_s = x03AccXIndex(bundle);
-    if (x_hi_s == 0) return RunError.UnknownForm;
-    return mac48(mode, state.s[x_hi_s], state.s[(bundle[5] >> 9) & 0xF], a, b);
-}
-
-/// The rounded product s<w2[4:1]> * s<w2[8:5]> of mode 4 (185, 191; beside a tap 1842, kit 629).
-fn productRounded(state: *const State, bundle: []const u32) u32 {
+/// The undoubled product >> 24 (185): b signed with w1[15], a with w1[15] != w1[16].
+fn shifted(state: *const State, bundle: []const u32) u32 {
     const w1 = bundle[1];
     const b15 = (w1 >> 15) & 1 == 1;
     const b16 = (w1 >> 16) & 1 == 1;
-    const prod: i64 = mpyOperand(state.s[(bundle[2] >> 1) & 0xF], b15 != b16) * mpyOperand(state.s[(bundle[2] >> 5) & 0xF], b15);
-    const p: i64 = if ((w1 >> 17) & 1 == 1) prod >> 24 else roundShr(prod, 23);
-    return @truncate(@as(u64, @bitCast(p)) & M24);
+    const p = mpyOperand(state.s[(bundle[2] >> 1) & 0xF], b15 != b16) * mpyOperand(state.s[(bundle[2] >> 5) & 0xF], b15);
+    return @truncate(@as(u64, @bitCast(p >> 24)) & M24);
 }
 
-pub fn x03ProductHigh(state: *const State, bundle: []const u32) RunError!?SWrite {
-    const w1 = bundle[1];
-    const w2 = bundle[2];
-    const dest: u32 = (w2 >> 9) & 0xF;
-    if (dest == 0) return null;
-    const mode: u32 = (w1 >> 11) & 0x7;
-    if (mode == 0) return .{ .dest = dest, .value = 0 }; // 1856
-    if ((w1 >> 14) & 1 == 0 and mode == 4) return .{ .dest = dest, .value = productRounded(state, bundle) };
-    if ((w1 >> 14) & 1 == 0 or (w1 >> 16) & 3 != 0 or mode < 4) return RunError.UnknownForm;
-    if (try x03Mac48(state, bundle)) |acc| return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(acc >> 24)) & M24) };
-    const x_hi_s = x03AccXIndex(bundle);
-    if (mode != 4 and x_hi_s == 0) return RunError.UnknownForm;
-    // w1[15]: the same 48 bits rounded (1748's words, 1759, 1856).
-    const a = state.s[(w2 >> 1) & 0xF];
-    const b = state.s[(w2 >> 5) & 0xF];
-    const x_lo = state.s[(bundle[5] >> 9) & 0xF];
-    const acc = mac48(mode, state.s[x_hi_s], x_lo, a, b) + (1 << 23);
-    return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(std.math.clamp(acc, -(1 << 47), (1 << 47) - 1) >> 24)) & M24) };
+/// s<w2[12:9]> <- the high half; `xf` is the pair's low register.
+pub fn productHigh(state: *const State, bundle: []const u32, xf: u32) RunError!?SWrite {
+    const dest: u32 = (bundle[2] >> 9) & 0xF;
+    return if (dest == 0) null else .{ .dest = dest, .value = try Product.of(state, bundle, xf).high(state, bundle) };
 }
 
-/// x03's product low half s<w4[10:7]> (191, 603): (X op P) mod 2^24, unmasked (663), P = a * b over
-/// s<w2[4:1]>, s<w2[8:5]> (<< 1 unless w1[17]), X = s<w5[12:9]>, op by mode w1[13:11]:
-/// 4 P, 5 X + P, 6 P - X, 7 X - P.  w1[14] = 0 is measured for mode 4 only (own-x03plo).
-pub fn x03ProductLow(state: *const State, bundle: []const u32) RunError!?SWrite {
-    const w1 = bundle[1];
-    const w2 = bundle[2];
+/// s<w4[10:7]> <- the low half, all 24 bits (663).
+pub fn productLowSlot(state: *const State, bundle: []const u32, xf: u32) RunError!?SWrite {
     const dest: u32 = (bundle[4] >> 7) & 0xF;
-    if (dest == 0) return null;
-    const mode: u32 = (w1 >> 11) & 0x7;
-    if (mode == 0) return .{ .dest = dest, .value = 0 }; // 1856
-    if ((w1 >> 14) & 1 == 0 and mode != 4) return RunError.UnknownForm;
-    if (try x03Mac48(state, bundle)) |acc| return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(acc)) & M24) };
-    const b15: u32 = (w1 >> 15) & 1;
-    const b16: u32 = (w1 >> 16) & 1;
-    const prod: i64 = mpyOperand(state.s[(w2 >> 1) & 0xF], b15 != b16) * mpyOperand(state.s[(w2 >> 5) & 0xF], b15 == 1);
-    const pl: i64 = if ((w1 >> 17) & 1 == 1) prod else prod *% 2;
-    const x: i64 = sx24(state.s[(bundle[5] >> 9) & 0xF]);
-    const lv: i64 = switch (mode) {
-        4 => pl,
-        5 => x + pl,
-        6 => pl - x,
-        7 => x - pl,
-        else => return RunError.UnknownForm,
-    };
-    return .{ .dest = dest, .value = @truncate(@as(u64, @bitCast(lv)) & M24) };
+    return if (dest == 0) null else .{ .dest = dest, .value = try lowHalf(state, bundle, xf) };
 }
 
-pub fn execX03Mode0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const e_w = try x03EWalk(state, bundle);
-    const y_st = x03YStore(state, bundle);
-    try execX03Mode0Slots(gpa, state, bundle);
-    if (y_st) |w| state.putY(gpa, w.addr, w.value) catch return RunError.OutOfMemory;
-    if (e_w) |w| state.e[w.dest] = w.value;
+pub fn lowHalf(state: *const State, bundle: []const u32, xf: u32) RunError!u32 {
+    return Product.of(state, bundle, xf).low();
 }
 
-const EWrite = struct { dest: u32, value: u32 };
-const YWrite = struct { addr: u32, value: u32 };
-
-/// Fact 902: with w0[0] = 1 and w5[4] = 1, e<w1[6:3]> <- op w0[25:23] of s<w0[29:26]>:
-/// 010 copy, 011 +1, 110 negate.  Op 000, w0[10] (gives 0) and w0[22] (wedges) are refused.
-fn x03EWalk(state: *const State, bundle: []const u32) RunError!?EWrite {
-    const w0 = bundle[0];
-    const dest: u32 = (bundle[1] >> 3) & 0xF;
-    if (dest == 0 or w0 & 1 == 0 or (bundle[5] >> 4) & 1 == 0) return null;
-    // w0[22] wedged beside 910's plain row; beside a counted jr (w2[28] = 1, the p8 one) it
-    // changes nothing (922).
-    if ((w0 >> 10) & 1 == 1 or ((w0 >> 22) & 1 == 1 and (bundle[2] >> 28) & 1 == 0)) return RunError.UnknownForm;
-    // 1316: op 000 with source s0 loads e<dst> <- Y:[e<dst>] (16 bits, the old e as the address:
-    // e8 = 0x2EC7 / 0x7C0 over Y = 0x456 / 0x123).  Op 000 with another
-    // source is unmeasured.
-    if ((w0 >> 23) & 7 == 0 and (w0 >> 26) & 0xF == 0) return .{ .dest = dest, .value = (state.getY(state.e[dest]) orelse 0) & 0xFFFF };
-    return .{ .dest = dest, .value = try walkOp((w0 >> 23) & 7, state.s[(w0 >> 26) & 0xF]) };
-}
-
-/// The e walk op (fact 902, 908): 010 copy, 011 +1, 110 negate, 16 bits; others refused.
-pub fn walkOp(op: u32, sv: u32) RunError!u32 {
-    const v: u32 = switch (op) {
-        2 => sv,
-        3 => sv +% 1,
-        6 => 0 -% sv,
-        else => return RunError.UnknownForm,
-    };
-    return v & 0xFFFF;
-}
-
-/// Fact 902 / 898: with w0[0] = 1, w5[13] = w5[21] = 1 and no R read or w5[20] row,
-/// Y:[e<w3[30:27]>] <- s<w5[12:9]>, both read before the bundle's writes.
-fn x03YStore(state: *const State, bundle: []const u32) ?YWrite {
-    const w5 = bundle[5];
-    if (bundle[0] & 1 == 0 or (w5 >> 13) & 1 == 0 or (w5 >> 21) & 1 == 0) return null;
-    // 1536 (mk385, mk386): w5[20] = 1 stores too: c0000003 .. a2800007 00004002 003ce600 put s3 at Y:[e4]
-    // (both seed sets, s3 0x4321 at 0x1040; route Y:[0x13C8] <- 8).
-    if ((bundle[3] >> 19) & 0xF != 0) return null;
-    return .{ .addr = state.e[(bundle[3] >> 27) & 0xF], .value = state.s[(w5 >> 9) & 0xF] & 0xFFFF };
-}
-
-fn execX03Mode0Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    try execX03XStore(gpa, state, bundle);
-    try execX03Alu(gpa, state, bundle);
-    try execX03Mpy(gpa, state, bundle);
-    return execX03RSlot(gpa, state, bundle);
-}
-
-pub fn x03AIndex(bundle: []const u32) u32 {
-    return (((bundle[1] & 0x7) << 2) | ((bundle[0] >> 30) & 0x3)) & 0xF;
-}
-
-/// w5[19:18] = 11: X:[A<{w1[2:0], head[31:30]}>] <- s<{w2[0], w1[31:29]}>, all 24 bits
-/// (fact 255 / own-x03xst, 708).  w5[18] alone stores nothing.
-fn execX03XStore(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    if (((bundle[5] >> 18) & 0x3) != 0b11) return;
-    const src_s: u32 = ((bundle[2] & 1) << 3) | ((bundle[1] >> 29) & 0x7);
-    try state.putX(gpa, state.readA(x03AIndex(bundle)), state.s[src_s] & M24);
-}
-
-/// x03's R slot Y read (fact 519, own-x03ry): w5[21] = 1 with w5[27:26] = 00 gives
-/// R<w3[22:19]> <- Y:[e<w3[30:27]>], fresh (w5[21] = 0 keeps the stale latch).  Refused where
-/// it is OPEN: beside w5[20] (a row storing Y in the same bundle read 0x1101), at e index 0 (no
-/// row measured), and beside the AGU fns 10 / 14 that write the same R.  Nothing
-/// else in the bundle reads R, so it lands first.
-pub fn x03RYRead(state: *State, bundle: []const u32) RunError!void {
-    const w5 = bundle[5];
-    const dest_r: u32 = (bundle[3] >> 19) & 0xF;
-    if (dest_r == 0 or (w5 >> 21) & 1 == 0 or (w5 >> 26) & 3 != 0) return;
-    const idx: u32 = (bundle[3] >> 27) & 0xF;
-    const fn_op: u32 = (bundle[1] >> 7) & 0xF;
-    if ((w5 >> 20) & 1 == 1 or idx == 0 or fn_op == 10 or fn_op == 14) return RunError.UnknownForm;
-    const v: u32 = (state.getY(state.e[idx]) orelse 0) & 0xFFFF;
-    state.r[dest_r] = v;
-    // 1527 (census t1): A<w2[21:17]> takes the word too (00000003 .. A12 = R12).
-    const a_dest: u32 = (bundle[2] >> 17) & 0x1F;
-    if (a_dest != 0) state.setA(a_dest, v);
-}
-
-/// x03's R slot without w5[20] (fact 250): fn 10 y, fn 14 y + 1 (AGU10B's); other fns
-/// write nothing.  w5[27]'s "+1" (265) holds only in fresh state (547): refused.
-fn x03RAgu10b(state: *State, bundle: []const u32) RunError!void {
-    const dest_r: u32 = (bundle[3] >> 19) & 0xF;
-    if (dest_r == 0) return;
-    if ((bundle[5] >> 27) & 1 == 1) return RunError.UnknownForm;
-    const y_val: u32 = state.r[(bundle[5] >> 22) & 0xF];
-    state.r[dest_r] = switch ((bundle[1] >> 7) & 0xF) {
-        10 => y_val & 0xFFFF,
-        14 => (y_val +% 1) & 0xFFFF,
-        else => return,
-    };
-}
-
-/// 0x03 carries 0x02's R slot (fact 250).  w5[20] = 1 switches it
-/// from AGU10B to AGU10 with i = 0 (fact 252 / own-x03ragu10).
-fn execX03RSlot(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if ((bundle[5] >> 20) & 1 == 0) return x03RAgu10b(state, bundle);
-    const fn_op: u32 = (bundle[1] >> 7) & 0xF;
-    const dest_r: u32 = (bundle[3] >> 19) & 0xF;
-    const y_r: u32 = (bundle[5] >> 22) & 0xF;
-    if (dest_r == 0) return;
-    const y_val: u32 = state.r[y_r];
-    state.r[dest_r] = switch (fn_op) {
-        3 => (y_val +% 1) & 0xFFFF,
-        else => return,
-    };
-}
-
-fn execX03Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (try x03AluValue(state, bundle)) |w| state.s[w.dest] = w.value;
-}
-
-/// The head's ALU slot: s<head[18:15]> <- op head[10:5] of s<head[14:11]>, s<head[29:26]>.
-pub fn x03AluValue(state: *State, bundle: []const u32) RunError!?struct { dest: u32, value: u32 } {
-    const head = bundle[0];
-    const dest_s: u32 = (head >> 15) & 0xF;
-    const a_s: u32 = (head >> 11) & 0xF;
-    const b_s: u32 = (head >> 26) & 0xF;
-    const code: u32 = (head >> 5) & 0x3F;
-    if (dest_s == 0) return null;
-    // w5[16:14] can force an add (569, 570, 606), gated by head[22:19] with no rule: OPEN.
-    if ((bundle[5] >> 14) & 7 != 0) return RunError.UnknownForm;
-    const av: u32 = if (a_s == 0) 0 else state.s[a_s];
-    const bv: u32 = if (b_s == 0) 0 else state.s[b_s];
-    return .{ .dest = dest_s, .value = alu05Eval(ALU05[code], sx24(av), sx24(bv)) };
-}
-
-/// 0x04 slots, inputs latched (fact 276, 290, 292, 293):
-/// R<w3[22:19]> <- w5[27:26] = 01: AGU10[w1[10:7]](y = R<head[30:27]>,
-/// i = head[26:11]), 10 = y+i, 11 = y-i; = 00: the Y read.  The Y read is
-/// Y:[e<w3[30:27]>] and also goes to s<w4[6:3]> when w5[27:26] = 00.  X store
-/// (w5[23:22] = 11) of sx24 s<{w2[0], w1[31:29]}> at X:[A<w4[21:17]>].
 /// The multiply's low half as an R slot reads it (fact 516, 522): (a * b)[15:0], the
 /// product doubled first unless w1[17].
 pub fn productLow(a: u32, b: u32, w1: u32) u32 {
     const prod: u64 = @bitCast(@as(i64, sx24(a)) * sx24(b));
     const sh: u6 = if ((w1 >> 17) & 1 == 1) 0 else 1;
     return @truncate((prod << sh) & 0xFFFF);
-}
-
-pub fn execX03Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32, e_pre: [16]u32) RunError!void {
-    _ = gpa;
-    const w2 = bundle[2];
-    const w3 = bundle[3];
-    const w4 = bundle[4];
-    const w5 = bundle[5];
-    const fn_op: u32 = (w2 >> 22) & 0x1F;
-    const dest_a: u32 = (w3 >> 10) & 0x1F;
-    const x_val: u32 = state.readA(w3 & 0x1F);
-    const i_val: u32 = ((w5 & 1) << 15) | ((w4 >> 17) & 0x7FFF);
-    // Second A dest (fact 193): A<w2[21:17]> <- fn(A<w3[4:0]>) by w2[26:22], fn 5 = x (670),
-    // fn 0 = x + 1 (672, the one-bundle tap's pointer step), fns 1-3 agu_xr's x - 1, x + r,
-    // x - r with r = R<w5[25:22]> (740, 741); other fns unmeasured. With w5[5] = 1 it is the
-    // Y read Y:[e<w3[30:27]>].
-    const acp_dest: u32 = (w2 >> 17) & 0x1F;
-    // 1206 (inferred): x03.acp from A0 right after a head immediate may read A0 as that
-    // immediate (649): refused. The #1 (Y read) form after lde matches x17 at 0, 1 and 2 nops.
-    if (acp_dest != 0 and (w5 >> 5) & 1 == 0 and w3 & 0x1F == 0 and state.head_imm_last) return RunError.UnknownForm;
-    const acp_val: u32 = if ((w5 >> 5) & 1 == 1) (state.getY(state.e[(w3 >> 27) & 0xF]) orelse 0) & 0xFFFF else switch (fn_op) {
-        5 => x_val,
-        0 => (x_val +% 1) & M24,
-        21 => (x_val -% i_val) & 0xFFFF, // 1842
-        1, 2, 3 => aguXrEval(fn_op, x_val, state.r[(w5 >> 22) & 0xF]),
-        else => if (acp_dest != 0) return RunError.UnknownForm else 0,
-    };
-    // AGU table "5" = x + i (fact 164); 1225: every fn, measured with w3[18:15] = 0.
-    if (dest_a != 0) {
-        if (fn_op != 5 and (w3 >> 15) & 0xF != 0) return RunError.UnknownForm;
-        state.setA(dest_a, x03AguSecond(fn_op, x_val, state.r[(w5 >> 22) & 0xF], i_val));
-        // 1201: an x03.agu pin of A31 is an address stx stores through.
-        if (dest_a == 31) state.a31_by = .agu;
-    }
-    if (acp_dest != 0 and acp_dest != dest_a) state.setA(acp_dest, acp_val);
-    // The e counter (fact 349): e<2 * w4[2:0] + w3[31]> <- e<w3[26:23]> - 1, the source read
-    // before the bundle; e0 as the destination is off.  Measured on the mode-5 A copy.
-    // 1216: with the jump's w2[28] = 1 (the tap row) it writes 0 whatever e held (two values).
-    const ec_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
-    const jump_counter = (bundle[2] >> 28) & 1 == 1;
-    if (ec_dest != 0) state.e[ec_dest] = if (jump_counter) 0 else (e_pre[(w3 >> 23) & 0xF] -% 1) & 0xFFFF;
-}
-
-/// 1843 (kit 629, w5[20] = 1): AGU10[w1[10:7]](x = e<w3[30:27]>, y = R<w5[25:22]>) into e<w1[6:3]> and R<w3[22:19]>,
-/// beside a tap or w4 mode 0; fn 6 (x + y) into e and fn 2 (x + 1) into R are measured.
-pub fn x03EAgu(state: *const State, bundle: []const u32) ?struct { e: u32, r: u32, value: u32 } {
-    const w5 = bundle[5];
-    if ((w5 >> 20) & 1 == 0 or (w5 >> 21) & 1 == 1) return null;
-    const fn_op = (bundle[1] >> 7) & 0xF;
-    const e_dest = (bundle[1] >> 3) & 0xF;
-    const r_dest = (bundle[3] >> 19) & 0xF;
-    const x = state.e[(bundle[3] >> 27) & 0xF];
-    return switch (fn_op) {
-        6 => .{ .e = e_dest, .r = 0, .value = (x +% state.r[(w5 >> 22) & 0xF]) & 0xFFFF },
-        2 => .{ .e = 0, .r = r_dest, .value = (x +% 1) & 0xFFFF },
-        else => null,
-    };
-}
-
-/// x03.agu's A<w3[14:10]> (1225): T[fn](x, r) + i over 16 bits.  fns 0-15 are agu_xr's
-/// period-6 table; 16 is x >> 1, 17 x, 18 r + 1, 19 r - 1, 20 -r, 22 r, 23 / 24 x - r, 25 0,
-/// and 21 / 26-31 subtract i from x instead of adding it.
-fn x03AguSecond(fn_op: u32, x: u32, r: u32, i: u32) u32 {
-    const v: u32 = switch (fn_op & 0x1F) {
-        16 => ((x & 0xFFFF) >> 1) +% i,
-        17 => x +% i,
-        18 => r +% 1 +% i,
-        19 => r -% 1 +% i,
-        20 => (0 -% r) +% i,
-        21, 26, 27, 28, 29, 30, 31 => x -% i,
-        22 => r +% i,
-        23, 24 => x -% r +% i,
-        25 => i,
-        else => |f| aguXrEval(f, x, r) +% i,
-    };
-    return v & 0xFFFF;
-}
-
-pub fn execX03Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 6) return RunError.UnknownForm;
-    const head = bundle[0];
-    const w1 = bundle[1];
-    const w4 = bundle[4];
-    const dest_s: u32 = (w4 >> 3) & 0xF;
-    const a_hi: u32 = w1 & 0x7;
-    const a_lo: u32 = (head >> 30) & 0x3;
-    const a_idx: u32 = ((a_hi << 2) | a_lo) & 0x1F;
-    // w5[1] = 1: X:[A<4*w1[2:0] + h[31:30]>] whatever w5[21] says (565).  w5[1] = 0: w5[21] = 1
-    // reads Y:[e<w3[30:27]>] (190 / own-x03yrd), 0 delivers yd (565).
-    const w5 = bundle[5];
-    const fresh = (w5 >> 1) & 1 == 0 and (w5 >> 21) & 1 == 1;
-    const v: u32 = if ((w5 >> 1) & 1 == 1)
-        state.readX(state.readA(a_idx)) orelse 0
-    else if (fresh)
-        (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF
-    else
-        state.yd;
-    if (fresh) state.yd = v;
-    if (dest_s != 0) state.s[dest_s] = v;
 }
 
 test "x03's Y load beside w5[29:28] = 3 is signed in w4 mode 1, unsigned in mode 2 (fact 1844)" {
@@ -541,4 +452,62 @@ test "x03.acp's A0 base right after a head immediate refuses (1206)" {
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, acp.slice()));
     try executeBundle(testing.allocator, &state, (try asm_mod.assembleOne("alu s0, s0, s0, #0")).slice());
     try executeBundle(testing.allocator, &state, acp.slice());
+}
+
+/// Kit 648's frame: e<k> 0x1000 + 0x10 k, R<k> 0x3000 + k, A<k> 0x200 + 0x10 k, s<k> 0x100 k + 0x23, Y:[e<k>] 0xA00 + k.
+fn kit648(state: *State) !void {
+    for (1..16) |i| {
+        const k: u32 = @intCast(i);
+        state.e[k] = 0x1000 + 0x10 * k;
+        state.r[k] = 0x3000 + k;
+        state.setA(k, 0x200 + 0x10 * k);
+        state.s[k] = 0x100 * k + 0x23;
+        try state.putY(testing.allocator, state.e[k], 0xA00 + k);
+    }
+}
+
+/// An 0x03 word of kit 648: e3 and R1 <- ten or by `w5`, A7 <- three, e2 the count, p3; x = e4 or A4, y = R6, q = e5.
+fn word648(fn_ten: u32, fn_three: u32, p_mode: u32, w5: u32) [6]u32 {
+    return .{ 5 << 26 | 7 << 15 | 4 << 11 | 3, fn_ten << 7 | 3 << 3, fn_three << 22 | 7 << 17 | 3 << 13, 4 << 27 | 5 << 23 | 1 << 19 | 9 << 10 | 11 << 5 | 4, p_mode << 14 | 1, w5 | 6 << 22 };
+}
+
+test "x03's e, R and count slots: ten, and the stepped count with w5[20] (1860, kit 648)" {
+    for ([_][3]u32{ .{ 0, 0, 0x1040 }, .{ 1, 0, 0x3006 }, .{ 2, 0, 0x1050 }, .{ 2, 1, 0x1041 }, .{ 4, 0, 0xCFFA }, .{ 4, 1, 0x103F }, .{ 5, 0, 0x1051 }, .{ 5, 1, 0x3005 }, .{ 6, 0, 0x4046 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try kit648(&state);
+        try executeBundle(testing.allocator, &state, &word648(c[0], 5, 1, 1 << 26 | c[1] << 20));
+        const count: u32 = if (c[1] == 1) 0x104F else c[2];
+        try testing.expectEqual([4]u32{ c[2], c[2], count, @intFromBool(sx16(count) > 0) }, [4]u32{ state.e[3], state.r[1], state.e[2], state.p[3] });
+    }
+}
+
+test "x03's A slots: three, and three + A<w3[9:5]> (1860, kit 648)" {
+    for ([_][2]u32{ .{ 2, 0x3246 }, .{ 4, 0xFDC0 }, .{ 22, 0x3006 }, .{ 26, 0x3006 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try kit648(&state);
+        try executeBundle(testing.allocator, &state, &word648(0, c[0], 0, 2 << 26));
+        try testing.expectEqual([3]u32{ c[1], (c[1] + 0x2B0) & 0xFFFF, c[1] }, [3]u32{ state.readA(7), state.readA(9), state.r[1] });
+    }
+}
+
+test "x03's D, the ALU slot here, goes where w5[5:4] send it; R takes D, ten, three or both (1860, kit 648)" {
+    const Row = struct { mux: u32, r: u32, want: [3]u32 };
+    for ([_]Row{
+        .{ .mux = 0, .r = 0, .want = .{ 0x4046, 0x946, 0x240 } },
+        .{ .mux = 1, .r = 0, .want = .{ 0x946, 0x946, 0x240 } },
+        .{ .mux = 2, .r = 0, .want = .{ 0x4046, 0x946, 0x946 } },
+        .{ .mux = 3, .r = 0, .want = .{ 0x946, 0x946, 0x946 } },
+        .{ .mux = 0, .r = 1, .want = .{ 0x4046, 0x4046, 0x240 } },
+        .{ .mux = 0, .r = 2, .want = .{ 0x4046, 0x240, 0x240 } },
+        .{ .mux = 0, .r = 3, .want = .{ 0x4046, 0x4246, 0x240 } },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try kit648(&state);
+        try executeBundle(testing.allocator, &state, &word648(6, 5, 0, 2 << 30 | c.r << 26 | c.mux << 4));
+        try testing.expectEqual(c.want, [3]u32{ state.e[3], state.r[1], state.readA(7) });
+        try testing.expectEqual(@as(u32, 0x946), state.s[7]);
+    }
 }

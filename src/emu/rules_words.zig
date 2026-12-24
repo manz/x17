@@ -141,12 +141,6 @@ pub fn loadsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     // 1568 (kit 414, ck38): x17 00000017 00028039 61915008 also loads e2 <- Y:[e5] (0x550 from Y:[0x500] with
     // 402's presets, R 0 / 0x100; the route's 0x400 at 42ed6047), after the generic handler.  Only that word.
     if (wordsEq(bundle, &.{ 0x00000017, 0x00028039, 0x61915008 })) late.put(.w00000017_y, (state.getY(state.e[5]) orelse 0) & 0xFFFF);
-    // 1485 (mk329, mk330), 1570 (kits 415, 416): 00000003 00000000 0798e000 1860000c 0002c000 00200120 writes
-    // p7 <- (old A12 != 1): 0 for A12 = 1 alone among 0, 2-5, 7, 8, 0x11, 0x101, 0xC00, 0xC01, 0x880, 0x881,
-    // 0x7FFF-0x8001, 0xFFFE, 0xFFFF; X:[A12] and R12 do not move it.  Its A fn w2[26:22] = 30 is x - i on
-    // x03.agu (1225), so i = 1 (inferred); no other p moves.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000003, 0, 0x0798E000, 0x1860000C, 0x0002C000, 0x00200120 }))
-        late.put(.w00000003_p7, @intFromBool(state.readA(12) & 0xFFFF != 1));
     // 1572 (kit 417): a run of words words, each measured alone on two seed sets and with 402's presets, p
     // all 0 and all 1.  Their jumps (00200016 04005000 .., 00200016 03005000 .. at p all 1) are OPEN. x19
     // 00007ff9 00540005 05010001 0c560000: e5 <- #h[20:5] (0x3FF), A10 <- A12. 1769 (ck149): and
@@ -178,19 +172,6 @@ pub fn loadsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         state.e[2] = (bundle[0] >> 5) & 0xFFFF;
         return true;
     }
-    // 1500 (mk342 - mk344): x03 00000003 07880000 1dc90000 20200000 0000c838 31a18020 loads Y:[e4] into s7
-    // (sign-extended), R4 and A4 (16 bits) and sets p8 (only e4 of e1..e15 addressed it; silicon's program
-    // read 0x480 from x17's Y:0x14E4 there).  On p6 it jumps to q + 0x1E2 (mk343); A4 and p8 were seen
-    // written then too, s7 and R4 are assumed alike.
-    if (wordsEq(bundle, &.{ 0x00000003, 0x07880000, 0x1DC90000, 0x20200000, 0x0000C838, 0x31A18020 })) {
-        const y = (state.getY(state.e[4]) orelse 0) & 0xFFFF;
-        state.s[7] = if (y & 0x8000 != 0) y | 0xFF0000 else y;
-        state.r[4] = y;
-        state.setA(4, y);
-        state.p[8] = 1;
-        if (state.p[6] != 0) state.pending_jmp_offset = 0x1E2;
-        return true;
-    }
     return false;
 }
 
@@ -203,13 +184,6 @@ pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
         state.s[3] = state.s[5];
         state.s[5] = 0;
         state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
-        return true;
-    }
-    // 1502 (mk346): 5405db10 e00c5a9a writes s3 <- s5 and e4 <- 0x2ED8 (h[20:5], the same from both seed
-    // sets), whatever p, and never jumps.  Only that word.
-    if (wordsEq(bundle, &.{ 0x5405DB10, 0xE00C5A9A })) {
-        state.s[3] = state.s[5];
-        state.e[4] = (bundle[0] >> 5) & 0xFFFF;
         return true;
     }
     // 1503 (mk349, mk350): 10946890 4016010b writes A4 <- Y:[e4] (e4 read first; only e4 of e1..e15 addressed

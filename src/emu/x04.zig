@@ -5,6 +5,7 @@ const std = @import("std");
 const agu_zig = @import("agu.zig");
 const agu10IEval = agu_zig.agu10IEval;
 const agu10qIEval = agu_zig.agu10qIEval;
+const aguFlag = agu_zig.aguFlag;
 const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
@@ -26,20 +27,21 @@ const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
 const x03_zig = @import("x03.zig");
-const productLow = x03_zig.productLow;
 
 /// 1856 (kit 643, one bit at a time), every slot reading before any writes:
 ///   ten = fn w1[10:7] of e<w3[30:27]>, R<h[30:27]> and #h[26:11]: AGU10 with w5[24], else AGU10Q (kit 646), q =
 ///     e<w3[26:23]> (index INFERRED: it was 0)
 ///   three = aguXrEval[w2[26:22]](A<w3[4:0]>, R<h[30:27]>), fns 6 to 11 modulo R<w3[18:15]>
-///   D by w5[31:30]: 0 Y:[e<w3[30:27]>] with w5[25], else yd; 1 the product's low half in mode w1[13:11] = 4; 2 the ALU slot
+///   D by w5[31:30]: 0 Y:[e<w3[30:27]>] with w5[25], else yd; 1 the product's low half; 2 the ALU slot
 ///   e<{w1[2:0], h[31]}> <- D with w5[17], else ten
 ///   e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1 with w5[24], else ten
-///   p<w2[16:13]> <- by w4[16:14]: 1 the count > 0 (signed), 0 set, the rest OPEN (no write)
-///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three
+///   p<w2[16:13]> <- by w4[15:14]: 0 set, 1 the count > 0 (signed); 2 D = 0 and 3 three's compare are 0x03's
+///     (1860), INFERRED
+///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[18], else three; A<w3[14:10]> <- three + A<w3[9:5]>
 ///   s<w4[6:3]> <- by w4[13:11]: 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 D) signed / not, 5 X:[A<w4[21:17]>]
-///   s<{w5[1:0], w4[31:30]}> <- the ALU slot; s<w2[12:9]>, s<w4[10:7]> <- 0x03's products
+///   s<{w5[1:0], w4[31:30]}> <- the ALU slot; s<w2[12:9]>, s<w4[10:7]> <- 0x03's products, X's low s<w5[16:13]>
+///     (INFERRED, w5 being up four bits)
 ///   X:[A<w4[21:17]>] <- s<{w2[0], w1[31:29]}> with w5[23:22] = 3
 ///   control w2[31:27], 0x00's codes
 pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -57,12 +59,13 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         .d = dValue(state, bundle, alu),
     };
     const count: u32 = if ((w5 >> 24) & 1 == 1) (state.e[(w3 >> 23) & 0xF] -% 1) & 0xFFFF else try v.or0(((w4 & 7) << 1) | (w3 >> 31), v.ten);
-    const flag: ?bool = switch ((w4 >> 14) & 7) {
+    const pd: u32 = (w2 >> 13) & 0xF;
+    const flag: bool = pd != 0 and switch ((w4 >> 14) & 3) {
         0 => true,
         1 => sx16(count) > 0,
-        else => null,
+        2 => (try v.d) == 0,
+        else => aguFlag((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), y, v.three),
     };
-    const pd: u32 = (w2 >> 13) & 0xF;
 
     const e_dest: u32 = ((w1 & 7) << 1) | (h >> 31);
     const e_val = try v.or0(e_dest, if ((w5 >> 17) & 1 == 1) v.d else v.ten);
@@ -71,7 +74,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         0 => v.d,
         1 => v.ten,
         2 => v.three,
-        else => RunError.UnknownForm,
+        else => (try v.ten) | v.three,
     });
     const a_dest: u32 = (w2 >> 17) & 0x1F;
     const a_val = try v.or0(a_dest, if ((w5 >> 18) & 1 == 1) v.d else v.three);
@@ -79,8 +82,8 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a2_val = (v.three +% state.readA((w3 >> 5) & 0x1F)) & 0xFFFF;
     const s_dest: u32 = (w4 >> 3) & 0xF;
     const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v);
-    const hi = try x03_zig.x03ProductHigh(state, bundle);
-    const lo = try x03_zig.x03ProductLow(state, bundle);
+    const hi = try x03_zig.productHigh(state, bundle, (w5 >> 13) & 0xF);
+    const lo = try x03_zig.productLowSlot(state, bundle, (w5 >> 13) & 0xF);
 
     try control(state, bundle);
     if ((w5 >> 22) & 3 == 3)
@@ -88,9 +91,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (e_dest != 0) state.e[e_dest] = e_val;
     const c_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
     if (c_dest != 0) state.e[c_dest] = count;
-    if (flag) |set| if (pd != 0) {
-        state.p[pd] = @intFromBool(set);
-    };
+    if (pd != 0) state.p[pd] = @intFromBool(flag);
     if (r_dest != 0) state.r[r_dest] = r_val;
     if (a2_dest != 0) state.setA(a2_dest, a2_val);
     if (a_dest != 0) state.setA(a_dest, a_val);
@@ -127,13 +128,10 @@ fn three(state: *const State, w2: u32, w3: u32, y: u32) u32 {
 }
 
 fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
-    const w1 = bundle[1];
-    const w2 = bundle[2];
     const w5 = bundle[5];
-    if (w5 >> 30 == 1 and (w1 >> 11) & 7 == 4) {
-        if ((w5 >> 25) & 1 == 1) return RunError.UnknownForm;
-        return productLow(state.s[(w2 >> 5) & 0xF], state.s[(w2 >> 1) & 0xF], w1);
-    }
+    // 522: beside a mode other than 4, w5[30] left the Y read; on 0x03 (kit 648) mode 0 gives 0.
+    const product = w5 >> 30 == 1 and (bundle[1] >> 11) & 7 == 4;
+    if (product) return (try x03_zig.lowHalf(state, bundle, (w5 >> 13) & 0xF)) & 0xFFFF;
     return switch (w5 >> 30) {
         0, 1 => if ((w5 >> 25) & 1 == 1) (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
         2 => alu & 0xFFFF,
@@ -220,6 +218,7 @@ test "x04's slots by field (1856, kit 643)" {
         .{ .i = 4, .bit = 31, .f = .s, .k = 2, .v = 0 },
         .{ .i = 5, .bit = 18, .f = .a, .k = 10, .v = 0 },
         .{ .i = 5, .bit = 26, .f = .r, .k = 1, .v = 0 },
+        .{ .i = 5, .bit = 27, .f = .r, .k = 1, .v = 0x33A1 },
     }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);

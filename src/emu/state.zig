@@ -69,6 +69,8 @@ pub const State = struct {
     jump_no_slot: bool = false,
     /// 1854: x18's loop is open: its branches run no delay slots.
     loop_mode: bool = false,
+    /// 1862: in that mode, p as the last two bundles found it.
+    loop_p: [2][16]u8 = @splat(@splat(0)),
     /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
     /// the c0400668 that closes its loop (which clears it).
     loop1379: bool = false,
@@ -167,12 +169,6 @@ pub const State = struct {
     /// When set, a bundle refused as UnknownForm is reported here and skipped as a nop instead
     /// of ending the run (`x17 play --trap-list`).  The state after a skip is a guess.
     on_unknown: ?UnknownHook = null,
-    /// 1411: extra steps 00000003 00300120 .. leaves for 990281e3 a0000119 ..'s loop (1 entered with p9
-    /// clear, 2 with p9 set); 990281e3 a0000119 .. consumes it.
-    w990281e3_bump: u2 = 0,
-    /// 1411: 990281e3 a0000119 ..'s loop ran after 00000003 00300120 .. entered with p9 set; silicon only
-    /// completes when 1e000019 500d0603 ..'s bundle comes next, so any other bundle is refused.
-    w990281e3_needs_1e000019: bool = false,
     /// When set, called with each bundle whose alu sub saturated (1209; `x17 play --trace-sat`).
     on_sat: ?UnknownHook = null,
     /// Set by a saturating alu sub while on_sat is set; runFrom reports and clears it.

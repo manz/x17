@@ -239,8 +239,7 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s1 = bundle[1];
-    // S[6:3] names an s write whose source is OPEN (fact 542, revising 123's clears).
-    if ((s1 >> 3) & 0xF != 0) return RunError.UnknownForm;
+    const low = try yldAlu(state, head, s1);
     const dest_s: u32 = (head >> 21) & 0xF;
     const src_e: u32 = (s1 >> 25) & 0xF;
     const addr: u32 = state.e[src_e];
@@ -250,7 +249,18 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // e8 <- 0xFD83 seen).  Measured landing in e5 and e8.
     const dest_e: u32 = ((s1 & 7) << 1) | (head >> 31);
     if (dest_e != 0) state.e[dest_e] = (head >> 5) & 0xFFFF;
+    if (low) |r| state.s[(s1 >> 3) & 0xF] = r;
     state.yd = v; // 571
+}
+
+/// 1861: yld10's ALU slot, s<S[6:3]> <- s<S[15:12]> op s<S[10:7]>, op by h[30:25].  Only 0x2A, the signed minimum,
+/// is read (kits 237 to 239; 1502's word has a = b); the other codes are OPEN (fact 542), refused.
+fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
+    if ((s1 >> 3) & 0xF == 0) return null;
+    if ((head >> 25) & 0x3F != 0x2A or (s1 >> 18) & 3 != 3) return RunError.UnknownForm;
+    const a = sx24(state.s[(s1 >> 12) & 0xF]);
+    const b = sx24(state.s[(s1 >> 7) & 0xF]);
+    return @as(u32, @bitCast(@min(a, b))) & M24;
 }
 
 /// What a pair writes to its e and R (1836, kits 625, 626): #head[20:5] with S[15] = 1; else Y:[e<S[28:25]>] with
