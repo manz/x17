@@ -138,26 +138,6 @@ pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
         state.p[1] = @intFromBool(state.e[13] != 0);
         return true;
     }
-    // 1507 (mk361): 002001d6 13402040 a1aba700 writes e13 and R13 <- e13 - 1 (16 bits; gen.py and shifted
-    // seeds, p all 0) and nothing else the census frame reads. 1548 (kit 397): its sibling 001801d6 00002160
-    // a18aeb00 writes R7 <- e12 and keeps e12 (two seed sets).  Both read e<S2[24:21]> and write
-    // R<S2[16:13]>.  1553 (kit 403): 002001d6 08002040 a0e2a700 writes R5 <- e7 + 1 (16 bits, 0xFFFF -> 0)
-    // and keeps e7.  So S1[27:24] picks the step (0 copy, 3 -1, 8 +1) and S1[28] the e write-back (002001d6
-    // 13402040 .. only). Other S1 values, and whether these fields hold beyond these three words, are OPEN.
-    if (wordsEq(bundle, &.{ 0x002001D6, 0x13402040, 0xA1ABA700 }) or
-        wordsEq(bundle, &.{ 0x001801D6, 0x00002160, 0xA18AEB00 }) or
-        wordsEq(bundle, &.{ 0x002001D6, 0x08002040, 0xA0E2A700 }))
-    {
-        const ei: u32 = (bundle[2] >> 21) & 0xF;
-        const v: u32 = switch ((bundle[1] >> 24) & 0xF) {
-            3 => state.e[ei] -% 1,
-            8 => state.e[ei] +% 1,
-            else => state.e[ei],
-        } & 0xFFFF;
-        if ((bundle[1] >> 28) & 1 == 1) state.e[ei] = v;
-        state.r[(bundle[2] >> 13) & 0xF] = v;
-        return true;
-    }
     return false;
 }
 

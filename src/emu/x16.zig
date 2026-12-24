@@ -176,7 +176,29 @@ pub fn execX16AguMul(state: *State, bundle: []const u32) RunError!void {
 pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     if (bundle[2] & 3 != 0) return RunError.UnknownForm;
     const w = try x16Agu2Slot(state, bundle);
+    // 1896 (kits 361, 397, 403, 657): R<S2[16:13]> and e<S1[25:22]> take the same step of e<S2[24:21]> whatever the s mux.
+    const dest_r: u32 = (bundle[2] >> 13) & 0xF;
+    const dest_e: u32 = (bundle[1] >> 22) & 0xF;
+    const v = if (dest_r | dest_e != 0) try x16Agu2Step(state, bundle) else 0;
     if (w.dest != 0) state.s[w.dest] = w.val;
+    if (dest_r != 0) state.r[dest_r] = v;
+    if (dest_e != 0) state.e[dest_e] = v;
+    x16Agu2Flag(state, bundle);
+}
+
+/// 1896: p<S2[20:17]> from p<S1[8:5]> by h[24:19]: 4 ors it in (608's word), 7 and 9 take its complement (1315, 1708), 20 a copy (only
+/// p0, which reads 1).  Other codes are OPEN and write nothing.
+fn x16Agu2Flag(state: *State, bundle: []const u32) void {
+    const dest: u32 = (bundle[2] >> 17) & 0xF;
+    if (dest == 0) return;
+    const src: u32 = (bundle[1] >> 5) & 0xF;
+    const p: u8 = if (src == 0) 1 else state.p[src];
+    switch ((bundle[0] >> 19) & 0x3F) {
+        4 => state.p[dest] |= p,
+        7, 9 => state.p[dest] = 1 - p,
+        20 => state.p[dest] = p,
+        else => {},
+    }
 }
 
 /// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
@@ -185,20 +207,28 @@ fn x16Agu2Slot(state: *State, bundle: []const u32) RunError!struct { dest: u32, 
     const s2 = bundle[2];
     const mux: u32 = (s1 >> 15) & 7;
     if ((s1 >> 13) & 1 == 0 or (s1 >> 30) & 1 == 1) return RunError.UnknownForm;
-    const fn_op: u32 = (s1 >> 26) & 0xF;
     const x: u32 = state.e[(s2 >> 21) & 0xF];
-    const y: u32 = state.r[(s1 >> 18) & 0xF];
     const dest: u32 = (s1 >> 9) & 0xF;
     const v: u32 = switch (mux) {
         // 610: mux 0's 0 reads the head code h[10:5] somehow (code 12 gave 1): only code 14's 0
         // is measured.
         0 => if (dest != 0 and (bundle[0] >> 5) & 0x3F != 14) return RunError.UnknownForm else 0,
-        1 => if ((s2 >> 8) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10bEval(fn_op, x, y),
+        1 => try x16Agu2Step(state, bundle),
         // 638: Y:[x][7:0] << 8; no gate seen (not swept).
         3 => ((state.getY(x) orelse 0) & 0xFF) << 8,
         else => return RunError.UnknownForm,
     };
     return .{ .dest = dest, .val = v };
+}
+
+/// (S2[8] ? AGU10 : AGU10B)[S1[29:26]](e<S2[24:21]>, R<S1[21:18]>).
+fn x16Agu2Step(state: *const State, bundle: []const u32) RunError!u32 {
+    const s1 = bundle[1];
+    const s2 = bundle[2];
+    const fn_op: u32 = (s1 >> 26) & 0xF;
+    const x: u32 = state.e[(s2 >> 21) & 0xF];
+    const y: u32 = state.r[(s1 >> 18) & 0xF];
+    return if ((s2 >> 8) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10bEval(fn_op, x, y);
 }
 
 /// S1 class 011, S2 class 000: S2[3] latches xi <- S2[8:4], then
@@ -252,7 +282,8 @@ fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
     const s2 = bundle[2];
     return switch ((bundle[1] >> 12) & 7) {
         // 1852 (kit 638): 0 and 3 write 0, 1 the immediate sign-extended; 1038: 6 writes 0.
-        0, 3, 6 => 0,
+        0, 3 => 0,
+        6 => (bundle[0] >> 5) & 0xFFFF, // 1896: 1038's 0 was the immediate
         1 => sx16To24((bundle[0] >> 5) & 0xFFFF),
         5 => switch ((s2 >> 11) & 3) {
             0 => 0,
@@ -424,17 +455,18 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         const taken = try x16Taken(state, s1);
         const rd_j: u32 = (s1 >> 11) & 0xF;
         if (taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+        const word_j: u32 = if ((s1 >> 24) & 1 == 1) (h >> 5) & 0xFFFF else if (dest_e != 0 or rd_j != 0) try x16Agu100Alu(state, h, s1, bundle[2] & ~@as(u32, 0x01FFFE00)) & 0xFFFF else 0;
         if (sd_j != 0) state.s[sd_j] = (state.e[(s1 >> 15) & 0xF] +% ((s1 >> 8) & 1)) & 0xFFFF;
-        if (dest_e != 0) state.e[dest_e] = (h >> 5) & 0xFFFF;
+        if (dest_e != 0) state.e[dest_e] = word_j;
         // 1583 (kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside the jump too (00000036 01780838
         // 80001000: R1 <- 1 not taken, q + 8 on p7).  Taken, the write is unmeasured (the kit's dump was
         // skipped).
-        if (rd_j != 0) state.r[rd_j] = (h >> 5) & 0xFFFF;
+        if (rd_j != 0) state.r[rd_j] = word_j;
         return;
     }
     const alu_dest: u32 = (s1 >> 25) & 0xF;
     const rd: u32 = (s1 >> 11) & 0xF;
-    const r_from_cell = rd != 0 and (s1 >> 24) & 1 == 0;
+    const r_from_cell = (rd != 0 or dest_e != 0) and (s1 >> 24) & 1 == 0;
     // 589, 591: the cell runs without an s destination too, feeding R.
     const alu_val: u32 = if (alu_dest == 0 and !r_from_cell) 0 else try x16Agu100Alu(state, h, s1, bundle[2]);
     const f: u32 = (s1 >> 7) & 0xF;
@@ -449,6 +481,7 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const hd: u32 = (h >> 21) & 0xF;
     if (hd != 0) state.s[hd] = v;
     if (rd != 0) state.r[rd] = rv;
+    if (dest_e != 0) state.e[dest_e] = rv; // 1896
     if (alu_dest != 0) state.s[alu_dest] = alu_val;
 }
 
@@ -503,7 +536,8 @@ const X16_EXTRA_HI = blk: {
 fn x16S2b8Inert(h30: u32, mx: u32, c: u32) bool {
     const k = h30 * 64 + mx * 8 + c;
     return switch (k) {
-        0, 1 * 8 + 4, 3 * 8 + 2, 7 * 8 + 4, 64 + 4 => true,
+        // 5: 1655, 1666
+        0, 5, 1 * 8 + 4, 3 * 8 + 2, 7 * 8 + 4, 64 + 4 => true,
         else => false,
     };
 }
@@ -588,6 +622,8 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
         if ((row == 3 * 4 + 2 and s1 >> 29 == 0) or (row == 4 * 4 and s1 >> 29 == 7))
             return state.s[(s2 >> 25) & 0xF] & M24;
     }
+    // 589: s0 gives 0 there with head[30] = 1.
+    if ((h >> 25) & 3 == 0 and (h >> 30) & 1 == 1 and (s2 >> 25) & 0xF == 0) return 0;
     if ((h >> 25) & 3 != 0 or (h >> 30) & 1 == 1) return RunError.UnknownForm;
     const a: u32 = state.s[(s2 >> 25) & 0xF] & M24;
     const n: u5 = @intCast(s1 >> 29);
@@ -602,9 +638,8 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
             2 => a,
             else => a +% 1,
         },
-        // 517: mux 7 codes 6 / 7 at n = 7 give a >> 12 (positive a only; the rest of the row
-        // is OPEN).
-        7 => if ((code == 6 or code == 7) and n == 7 and a & 0x800000 == 0) a >> 12 else return RunError.UnknownForm,
+        // 1896 (kit 657, correcting 517): mux 7 codes 6 and 7 give a & n (n = 7 measured, the others INFERRED).
+        7 => if (code == 6 or code == 7) a & n else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
     };
     return r & M24;
@@ -652,6 +687,8 @@ fn x16Agu100Extra(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
 fn x16Agu100Row2(cell: u32, b8: bool, a: u32, b: u32) RunError!u32 {
     const op: X16Op = switch (cell) {
         128, 128 + 4 => .b,
+        // 1738: an amount past 24 gives 0.
+        16 + 4 => if (b >= 24) .zero else .rsh_rnd,
         16 + 5 => .lsh,
         3 * 16 + 4 => .a,
         128 + 12 => .zero,
@@ -890,12 +927,12 @@ const X16_POST: PostTable = blk: {
     break :blk t;
 };
 
-test "x16 mux 7 code 6 at n 7: s5 <- s3 >> 12 (fact 517)" {
+test "x16 mux 7 code 6 at n 7: s5 <- s3 & 7 (517, 1896)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    state.s[3] = 0x3303;
+    state.s[3] = 0x3305;
     try executeBundle(testing.allocator, &state, &.{ 0xb80211d6, 0xeb000007, 0x86000006 });
-    try testing.expectEqual(@as(u32, 3), state.s[5]);
+    try testing.expectEqual(@as(u32, 5), state.s[5]);
 }
 
 test "x16 mux 0 on s0 clears e1 and A4, A11 untouched (fact 966)" {
