@@ -133,15 +133,16 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     // 1713 (kit 574): 00800410 with S1[15:14] = 01 reads one stream bit while p<S1[20:17]> is clear,
     // p<S1[28:25]> <- its negation (00800410 84044000 p2, 00800410 82024000 p1, 00800410 8a0a4000 p5); set,
     // it does nothing.
-    // 1936 (kits 657, 686): with m 0 the count is h[22:19], and 0 reads no bit: 00000410 80c04000 gives R6 <- 0, and
-    // 40000410 84040003 sets p2.
-    if ((h >> 5) & 0x3F == 0x20 and h & 0x3F7FF800 == 0) {
-        if ((s1 >> 14) & 3 == 1 and state.p[ps] != 0 and ps != 0) return;
-        const m1 = (h >> 23) & 7 == 1;
-        const bit = if (m1) streamBits(state, 1) orelse return else 0;
+    // 1938 (kits 672, 689; replaces 1936 and the word rules of 1716 and 1722): with m 0 it reads h[22:19] + 1 bits
+    // whatever p is, R<S1[24:21]> <- the bits and p<S1[28:25]> <- their value is 0 (the flag INFERRED past one bit).
+    const m = (h >> 23) & 7;
+    const n = (h >> 19) & 0xF;
+    if ((h >> 5) & 0x3F == 0x20 and h & 0x3F07F800 == 0 and (m == 0 or m == 1 and n == 0)) {
+        if (m == 1 and (s1 >> 14) & 3 == 1 and state.p[ps] != 0 and ps != 0) return;
+        const v = streamBits(state, n + 1) orelse return;
         const rd = (s1 >> 21) & 0xF;
-        if (!m1 and rd != 0) state.r[rd] = 0;
-        if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(bit == 0);
+        if (m == 0 and rd != 0) state.r[rd] = v;
+        if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(v == 0);
         return;
     }
     // 1712 (kits 568, 570, 573): 09da1bb0 is s<h[18:15]> <- s<h[14:11]> & s<h[29:26]>, with p<S1[28:25]> <-
@@ -466,10 +467,22 @@ test "a bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
 }
 
-test "00000410 80c04000 reads no stream bit and clears R6 (1936)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.r[6] = 0x3006;
-    try executeBundle(testing.allocator, &state, &.{ 0x00000410, 0x80C04000 });
-    try testing.expectEqual(@as(u32, 0), state.r[6]);
+test "0x10's stream read takes h[22:19] + 1 bits whatever p is (1938)" {
+    // The word, whether p2 is set, the bits it took and R<S1[24:21]>.
+    const rows = [_]struct { w: [2]u32, r: u4, v: u32, bits: usize }{
+        .{ .w = .{ 0x00000410, 0x80C04000 }, .r = 6, .v = 1, .bits = 1 },
+        .{ .w = .{ 0x00080410, 0x80804000 }, .r = 4, .v = 2, .bits = 2 },
+        .{ .w = .{ 0x00180410, 0x81004000 }, .r = 8, .v = 9, .bits = 4 },
+        .{ .w = .{ 0x40000410, 0x84040003 }, .r = 0, .v = 0, .bits = 1 },
+    };
+    for (rows) |c| for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        @memset(&state.p, p);
+        state.stream_on = true;
+        try state.stream.appendSlice(testing.allocator, &.{ 0x92, 0x34 });
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(c.v, state.r[c.r]);
+        try testing.expectEqual(c.bits, state.stream_bit);
+    };
 }

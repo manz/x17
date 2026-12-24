@@ -135,15 +135,11 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         }
         late.put(.pre1708, pre);
     }
-    // 1716 (kits 575, 577): three more stream reads in the Huffman handlers.  4140002e 0204e000 and 4100002e
-    // 0504e000 drop one bit and write s10 / s8 <- 1; 00180410 81004000 is R8 <- 4 bits.
-    if (wordsEq(bundle, &.{ 0x00180410, 0x81004000 })) {
-        state.r[8] = streamBits(state, 4) orelse return true;
-        return true;
-    }
+    // 1716 (kits 575, 577): two more stream reads in the Huffman handlers.  4140002e 0204e000 and 4100002e
+    // 0504e000 drop one bit and write s10 / s8 <- 1.
     // 1720 (kits 578 to 585): the section data's reads.  b0000417 0c033b06 .. is R7 <- 9 bits and e13 <- e6 +
     // R6; 00982450 80e04000 and 40993c45 are 1727's decode; c0000416 92404384 .. is s2 <- 5 bits beside
-    // 1719's.  00280410 81004000 is R8 <- 6 bits.
+    // 1719's.
     if (wordsEq(bundle, &.{ 0xB0000417, 0x0C033B06, 0x60002002 })) {
         const v = streamBits(state, 9) orelse return true;
         state.e[13] = (state.e[6] +% state.r[6]) & 0xFFFF;
@@ -160,10 +156,6 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.
     if (wordsEq(bundle, &.{0xC0C006E8})) {
         try state.putY(gpa, state.e[7], state.s[3] & 0xFFFF);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00280410, 0x81004000 })) {
-        state.r[8] = streamBits(state, 6) orelse return true;
         return true;
     }
     if (wordsEq(bundle, &.{ 0x4140002E, 0x0204E000 }) or wordsEq(bundle, &.{ 0x4100002E, 0x0504E000 })) {
