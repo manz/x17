@@ -30,6 +30,8 @@ const State = state_zig.State;
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
 
+const x02_zig = @import("x02.zig");
+
 const mac_zig = @import("mac.zig");
 const Mac = mac_zig.Mac;
 const mac48 = mac_zig.mac48;
@@ -980,10 +982,10 @@ fn x18Branch(state: *State, bundle: []const u32) RunError!void {
 /// e slot e<w2[11:8]> <- e<w2[7:4]> -1 (w2[20] = 1) or +1; Y store
 /// (w2[22:21] = 11) of s<w2[3:0]> at Y:[e<w3[28:25]>]; R slot
 /// R<{w3[2:0], w2[31]}> <- AGU10[w1[10:7]](e<w3[28:25]>, R<w2[26:23]>) with
-/// w2[20] = 1 (the other table is unmeasured); multiply s<w3[16:13]> <- mode
-/// w1[13:11] = 4, round(s<w3[20:17]> * s<w3[24:21]> / 2^23); shift
+/// w2[20] = 1 (the other table is unmeasured); multiply s<w3[16:13]> and s<w2[15:12]> <- the
+/// halves of s<w3[20:17]> * s<w3[24:21]>, mode w1[13:11] = 4 (0x02's); shift
 /// s<w1[27:24]> <- s<w2[19:16]> by w1[23:20] (head[27] = 1: right,
-/// rounding); X slot s<head[24:21]> <- Y:[e<w3[28:25]>][7:0] << 8 when
+/// rounding); X slot s<head[24:21]> <- Y:[e<w3[28:25]>] << 8 when
 /// w2[22:21] = 01 and w3[12:10] = 011.
 pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -1005,10 +1007,11 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         break :blk try agu10Eval((w1 >> 7) & 0xF, xe_val, state.r[(w2 >> 23) & 0xF]);
     };
     const dest_m: u32 = (w3 >> 13) & 0xF;
-    const m_val: u32 = if (dest_m == 0) 0 else blk: {
+    const dest_lo: u32 = (w2 >> 12) & 0xF;
+    // 197, 1904 (kit 593): 0x02's multiplier, both halves.
+    const pair: x02_zig.Pair = if (dest_m == 0 and dest_lo == 0) .{ .hi = 0, .lo = 0 } else blk: {
         if (((w1 >> 11) & 7) != 4) return RunError.UnknownForm;
-        const prod: i64 = sx16(state.s[(w3 >> 17) & 0xF]) * sx16(state.s[(w3 >> 21) & 0xF]);
-        break :blk @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & 0xFFFF);
+        break :blk try x02_zig.multiply(state, w1, (w3 >> 17) & 0xF, (w3 >> 21) & 0xF);
     };
     const dest_sh: u32 = (w1 >> 24) & 0xF;
     const sh_val: u32 = if (dest_sh == 0) 0 else blk: {
@@ -1022,14 +1025,15 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_x: u32 = (h >> 21) & 0xF;
     const x_val: u32 = if (dest_x == 0) 0 else blk: {
         if (ysel != 1 or ((w3 >> 10) & 7) != 3) return RunError.UnknownForm;
-        break :blk ((state.getY(xe_val) orelse 0) & 0xFF) << 8;
+        break :blk ((state.getY(xe_val) orelse 0) << 8) & M24;
     };
     if (ysel == 3) state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_r != 0) state.r[dest_r] = r_val;
     if (dest_e2 != 0) state.e[dest_e2] = r_val;
     if (dest_p != 0) state.p[dest_p] = @intFromBool(sx16(e_val) > 0);
-    if (dest_m != 0) state.s[dest_m] = m_val;
+    if (dest_m != 0) state.s[dest_m] = pair.hi;
+    if (dest_lo != 0) state.s[dest_lo] = pair.lo;
     if (dest_sh != 0) state.s[dest_sh] = sh_val;
     if (dest_x != 0) state.s[dest_x] = x_val;
 }
@@ -1184,4 +1188,18 @@ test "a refused x18 class 111 stores nothing" {
     state.e[1] = 0x1100;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00000018, 0x03200000, 3 << 21, 0xE2000000 }));
     try testing.expectEqual(@as(?u32, null), state.getY(0x1100));
+}
+
+test "class 100's multiply keeps both halves of the 48-bit product (1904)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.e[6] = 0x1060;
+    try state.putY(gpa, 0x1060, 0xCD59);
+    state.s[1] = 0xCD6900;
+    state.s[3] = 0x200001;
+    const p: u64 = @bitCast(2 * @as(i64, @as(i32, 0xCD6900) - 0x1000000) * 0x200001);
+    try executeBundle(gpa, &state, &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 });
+    const want = [3]u32{ @truncate((p >> 24) & 0xFFFFFF), 0xCD5900, @truncate(p & 0xFFFFFF) };
+    try testing.expectEqual(want, [3]u32{ state.s[1], state.s[2], state.s[3] });
 }

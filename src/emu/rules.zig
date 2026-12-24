@@ -83,7 +83,6 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x9C00100E_30060301,
         0xCC82A9D5_A1600180,
         0xFFFC01E0_0000E837,
-        0x00400018_00042080,
         0x00000018_21040000,
         0x0C02FB4F_A00C0210,
         0x040238AF_A00C0048,
