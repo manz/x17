@@ -209,8 +209,13 @@ pub fn runX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 1675 (kit 549, retracting 1325's single slot): 0d5001c3 00240040 18190000 00000000 00000000
     // 80008030 (jump +9 on p2 set) runs two delay bundles like the others.  In the slot of a taken jump
     // (4862ac2b) its second is the first bundle at that jump's target.
-    try x03RYRead(state, bundle);
     const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
+    const agu = if (w4_mode == 5 or w4_mode == 0) x03_zig.x03EAgu(state, bundle) else null;
+    defer if (agu) |w| {
+        if (w.e != 0) state.e[w.e] = w.value;
+        if (w.r != 0) state.r[w.r] = w.value;
+    };
+    try x03RYRead(state, bundle);
     switch (w4_mode) {
         5 => return x03Tap(gpa, state, bundle),
         0 => return x03Plain(gpa, state, bundle),
@@ -248,7 +253,13 @@ fn x03Tap(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!v
 
 /// w4 mode 0, and the step of the X store's A.
 fn x03Plain(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    try execX03Mode0(gpa, state, bundle);
+    // 1842 (kit 629): with w5[8] = 1 the tap's A steps run here too, their operands read first.
+    if ((bundle[5] >> 8) & 1 == 1) {
+        var pre = state.*;
+        try execX03Mode0(gpa, state, bundle);
+        try execX03Agu(gpa, &pre, bundle, pre.e);
+        for ([_]u32{ (bundle[2] >> 17) & 0x1F, (bundle[3] >> 10) & 0x1F }) |k| if (k != 0) state.setA(k, pre.readA(k));
+    } else try execX03Mode0(gpa, state, bundle);
     // w3[31] is the counter's index bit, not a repeat (679): one pass.  Loops are
     // x03CondJump's jumps.  With w2[28] = 1 the X store post-increments its A on every
     // pass (675, 679); the field is not separated from the jump.  The step is agu_xr
@@ -278,13 +289,14 @@ fn x03Lane(state: *State, bundle: []const u32, w4_mode: u32) RunError!bool {
         return true;
     }
     // w4 mux 001 / 010 with w5[29:28] = 11: s<w4[6:3]> <- Y:[e<w3[30:27]>] with w5[21],
-    // else yd (602, 565's rule).  The fresh read sets yd (after 602).
+    // else yd (602, 565's rule).  The fresh read sets yd (after 602).  Mode 1 extends the sign to 24 bits, mode 2
+    // does not (1844, kit 633: 0xFFDA, 0x8000 and 0x7FFF; five other bits flipped do nothing).
     if ((w4_mode == 1 or w4_mode == 2) and ((bundle[5] >> 28) & 0x3) == 0b11) {
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
         const fresh = (bundle[5] >> 21) & 1 == 1;
         const v: u32 = if (fresh) (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF else state.yd;
         if (fresh) state.yd = v;
-        if (dest_s != 0) state.s[dest_s] = v;
+        if (dest_s != 0) state.s[dest_s] = if (w4_mode == 1) @intCast(sx16To24(v)) else v;
         return true;
     }
     // w4 mux 001 / 010 with w5[29:28] = 10: s<w4[6:3]> <- e<w3[30:27]>, or e<w3[26:23]>
