@@ -113,9 +113,6 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     // 1693 (kit 560): 00000003 00400000 1d800000 10082800 278e0000 00a0c100 also writes A10 <- R2 + 0x13C7
     // (w4[31:17]; 0x3002 gave 0x43C9), R2 read before the word.
     if (wordsEq(bundle, &.{ 0x00000003, 0x00400000, 0x1D800000, 0x10082800, 0x278E0000, 0x00A0C100 })) late.put(.a10_1693, (state.r[2] +% 0x13C7) & 0xFFFF);
-    // 1694 (kit 560): 28000012 a8551535 also counts e2 <- e2 - 1, p4 <- (new e2 > 0), as 00000010 a0064840
-    // does.  Only that word.
-    if (wordsEq(bundle, &.{ 0x28000012, 0xA8551535 })) late.put(.e2_1694, (state.e[2] -% 1) & 0xFFFF);
     // 1699 (kit 566): 1c000016 14050400 42020742 also writes p1 <- (R8 >= the group's end), 16-bit signed:
     // clear with R8 = 0 alone, set with every register 0.  INFERRED: the end is A10, as 8050aeac's test (no
     // single zero in s, e or A clears p1).

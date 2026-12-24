@@ -365,7 +365,6 @@ fn filterWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 /// The headroom search, the shifts and the filter's ring.
 fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const s = &state.s;
-    const e = &state.e;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x28000004, 0x00000586, 0x01820000, 0x000514C1, 0x00000000, 0x01000000 })) {
@@ -388,11 +387,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.s, 2, load(state, state.readA(7)));
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x9441E152, 0xA4000001 })) {
-        // 9441e152 a4000001: p2 <- (e10 > 0, signed): another coefficient to go.
-        t.put(.p, 2, @intFromBool(sx16(e[10]) > 0));
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x48000019, 0x07000570, 0x03800000, 0x41200A2A })) {
         // 48000019 07000570 ..: A19 <- R15 + 0x1454, the next reflection coefficient's cell (INFERRED: ck161's s8
         // at 1e000019 80078807 .. is a + k2 * a, k2 at 0x1470; the kits' dump has no A19), X:[A14] <- s4, the
@@ -406,11 +400,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.own = true;
         t.put(.s, 1, 0);
         t.put(.p, 1, 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x0003D812, 0xA0110580 })) {
-        // 0003d812 a0110580: e12 <- R14.
-        t.put(.e, 12, r[14]);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x0D819C70, 0x80E24000 })) {

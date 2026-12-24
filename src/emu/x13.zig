@@ -1,12 +1,17 @@
 //! Low5 0x13.
 
 const std = @import("std");
+const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const agu3Eval = agu_zig.agu3Eval;
 
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
+
+const bundle_zig = @import("bundle.zig");
+const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -74,7 +79,30 @@ pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // R6 took the old e2 = 0 on silicon, not 0x2ED4).
     const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
     const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
-    if (dest_e != 0) state.e[dest_e] = imm;
     const v = try agu10Eval(fn_op, x_val, y_val);
+    // 1850 (kit 637): A<{S[3:0], h[31]}> <- AGU3 fn h[25:21] of A<h[30:26]> and R<S[16:13]> (10a07ff3 2c038305: A10 <-
+    // A4; 14429ed3 2000ee07: A14 <- A5 + R7).
+    const dest_a: u32 = 2 * (s1 & 0xF) + (head >> 31);
+    if (dest_a != 0) state.setA(dest_a, agu3Eval((head >> 21) & 0x1F, state.readA((head >> 26) & 0x1F), y_val, 0));
+    if (dest_e != 0) state.e[dest_e] = imm;
     if (dest_r != 0) state.r[dest_r] = v;
+}
+
+test "a class-001 x13 moves an A register beside its R and e writes (1850)" {
+    for ([_]struct { w: [2]u32, a10: u32 = 0x240, r6: u32 = 0x300C }{
+        .{ .w = .{ 0x10A07FF3, 0x2C038305 } },
+        .{ .w = .{ 0x10807FF3, 0x2C038305 }, .a10 = 0xFDC0 },
+        .{ .w = .{ 0x10E07FF3, 0x2C038305 }, .a10 = 0x23F },
+        .{ .w = .{ 0x14A07FF3, 0x2C038305 }, .a10 = 0x250 },
+        .{ .w = .{ 0x10A07FF3, 0x2C018305 }, .r6 = 0 },
+        .{ .w = .{ 0x10A07FF3, 0x2C078305 }, .r6 = 0x300D },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(4, 0x240);
+        state.setA(5, 0x250);
+        state.r[12] = 0x300C;
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual([3]u32{ c.a10, c.r6, 0x3FF }, [3]u32{ state.readA(10), state.r[6], state.e[1] });
+    }
 }

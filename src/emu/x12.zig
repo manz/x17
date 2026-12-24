@@ -5,12 +5,14 @@ const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const agu3Eval = agu_zig.agu3Eval;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
+const sx16 = num_zig.sx16;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -60,8 +62,8 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s = bundle[1];
-    // 1560 (kit 411): A<2 * S[2:0] + h[31]> (82c0a012 a0000000: A1 <- R5).
-    const dest_a: u32 = 2 * (s & 0x7) + (head >> 31);
+    // 1560 (kit 411): A<2 * S[3:0] + h[31]> (82c0a012 a0000000: A1 <- R5).
+    const dest_a: u32 = 2 * (s & 0xF) + (head >> 31);
     const src_r: u32 = (head >> 13) & 0xF;
     // fact 522: S[10:8] = 101 also stores X:[A<S[19:15]>] <- sx24 s<S[7:4]>, the address
     // read before this bundle's A write.  Source index 0 is OPEN (neither s0 nor a constant).
@@ -71,25 +73,24 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         const addr: u32 = state.readA((s >> 15) & 0x1F);
         state.putX(gpa, addr, state.s[src_s] & M24) catch return RunError.OutOfMemory;
     }
-    // 1542 (kit 391): e<h[12:9]> <- R<h[16:13]> + e<h[8:5]>, read before the bundle's writes (02cd35f2
-    // a0100001: e10 <- R9 + e15 under two seed sets).
+    // 1542, 1850: e<h[12:9]> <- AGU10 fn h[20:17] of e<h[8:5]> and R<h[16:13]> (02cd35f2 a0100001: e10 <- R9 + e15,
+    // fn 6; 14402492 a0100001: e2 <- e4, fn 0; 0003d812 a0110580: e12 <- R14, fn 1).
+    const y = if (src_r == 0) 0 else state.r[src_r];
+    const x_e: u32 = (head >> 5) & 0xF;
+    const e_val = try agu10Eval((head >> 17) & 0xF, if (x_e == 0) 0 else state.e[x_e], y);
     const dest_e: u32 = (head >> 9) & 0xF;
-    const e_val: u32 = (state.r[src_r] +% state.e[(head >> 5) & 0xF]) & 0xFFFF;
+    // 1850 (kit 637): e<S[24:21]> and p<S[28:25]> <- (it > 0, signed), from e<S[14:11]> - 1 with S[20] = 1 (20000012
+    // ae9425a4: e4, p7), else from the head's e value (9441e152 a4000001: p2 <- e10 > 0).
+    const count = if ((s >> 20) & 1 == 1) (state.e[(s >> 11) & 0xF] -% 1) & 0xFFFF else e_val;
+    // 1554, 1571, 1764, 1850: A<{S[3:0], h[31]}> <- AGU3 fn h[25:21] of A<h[30:26]> and R<h[16:13]>.  23 is R alone, as
+    // measured from A0.
+    const fn_a: u32 = (head >> 21) & 0x1F;
+    const x_a = state.readA((head >> 26) & 0x1F);
+    const a_val = if (fn_a == 23) y else agu3Eval(fn_a, x_a, y, 0);
     if (dest_e != 0) state.e[dest_e] = e_val;
-    if (dest_a == 0) return;
-    // 1554 (kit 365): plus A<h[29:26]> (20408012 a0000004: A8 <- A8 + R4, two seed sets); h[29:26] = 0 adds
-    // nothing.
-    const base: u32 = if ((head >> 26) & 0xF == 0) 0 else state.readA((head >> 26) & 0xF);
-    // fact 124, 1571 (kit 417): the addend by h[25:21]: 0 / 6 give 1, 21 gives 0, 22 / 23 (and 1554's 2)
-    // R<h[16:13]>.  With 1554's base, h[25:21] = 0 is an A step (28000012 a0050515: A10 <- A10 + 1; 20000012
-    // a0040514: A8 <- A8 + 1, two seed sets and 402's).
-    const addend: u32 = switch ((head >> 21) & 0x1F) {
-        0, 6 => 1,
-        1 => M24, // 1764 (kit 588): 1 steps down (10200012 a0000002: A4 <- A4 - 1)
-        21 => 0,
-        else => if (src_r == 0) 0 else state.r[src_r],
-    };
-    state.setA(dest_a, (base +% addend) & M24);
+    if ((s >> 21) & 0xF != 0) state.e[(s >> 21) & 0xF] = count;
+    if ((s >> 25) & 0xF != 0) state.p[(s >> 25) & 0xF] = @intFromBool(sx16(count) > 0);
+    if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
 pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -170,4 +171,26 @@ test "0bcd20b2 23b80068 sets p1 (1493)" {
     defer state.deinit(testing.allocator);
     try executeBundle(testing.allocator, &state, &.{ 0x0BCD20B2, 0x23B80068 });
     try testing.expectEqual(@as(u8, 1), state.p[1]);
+}
+
+test "a class-101 x12 counts an e register into a flag beside its A step (1850)" {
+    const Row = struct { w: [2]u32, e4: u32 = 0x1040, e5: u32 = 0x1050, a8: u32 = 0x280, p7: u8 = 1 };
+    for ([_]Row{
+        .{ .w = .{ 0x20000012, 0xAE9425A4 }, .e4 = 0x103F, .a8 = 0x281 },
+        .{ .w = .{ 0x20200012, 0xAE9425A4 }, .e4 = 0x103F, .a8 = 0x27F },
+        .{ .w = .{ 0x20800012, 0xAE9425A4 }, .e4 = 0x103F, .a8 = 0xFD80 },
+        .{ .w = .{ 0x24000012, 0xAE9425A4 }, .e4 = 0x103F, .a8 = 0x291 },
+        .{ .w = .{ 0x20000012, 0xAE9405A4 }, .e4 = 0xFFFF, .a8 = 0x281, .p7 = 0 },
+        .{ .w = .{ 0x20000012, 0xAE8425A4 }, .e4 = 0, .a8 = 0x281, .p7 = 0 },
+        .{ .w = .{ 0x20000012, 0xAEB425A4 }, .e5 = 0x103F, .a8 = 0x281 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[4] = 0x1040;
+        state.e[5] = 0x1050;
+        state.setA(8, 0x280);
+        state.setA(9, 0x290);
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual([4]u32{ c.e4, c.e5, c.a8, c.p7 }, [4]u32{ state.e[4], state.e[5], state.readA(8), state.p[7] });
+    }
 }

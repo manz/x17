@@ -164,10 +164,7 @@ pub fn bandLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
     // the kits), are OPEN.  Only that word. 1576 (kits 421-427): p7 <- (sx16(A4) < 4), replacing 1556's
     // clear: A4 = 0..3, 0x8000 and 0xFFFF set it, 4..0xF, 0x10, 0x240 and 0x7FFF clear it, from the route
     // frame and from seeds. 1574 (kit 423): it also loads s7 <- Y:[old e4] (sign-extended 16 bits as 1572's
-    // loads; 0x123, 0x111 and 0 measured).  p7 does not follow that load (kits 421-423). 1577 (kit 430): x12
-    // 10a00012 ae902006 also steps e<S[24:21]> = e4 down by 1 and sets p<S[28:25]> = p7 (0x3FF -> 0x3FE, p7 0
-    // -> 1); p7 <- sx16(e4) > 0 as 1572's x15 steps, only the positive case measured.  Only that word.
-    if (wordsEq(bundle, &.{ 0x10A00012, 0xAE902006 })) late.add(.c9);
+    // loads; 0x123, 0x111 and 0 measured).  p7 does not follow that load (kits 421-423).
     // 1578 (kits 431, 432): 005001d7 8002a060 c0005401 loads s5 <- X:[A12] and steps neither e4 nor A12
     // (x17's generic x17 read stepped both); its p6 is the generic one.  Only that word. 1582 (kits 437,
     // 438): x17 60a739d7 0d000500 000e0010 and x04 609e4004 0044053a 60180000 20000000 00000000 03040000
@@ -225,14 +222,7 @@ pub fn peakAndLoads(state: *State, bundle: []const u32, late: *Late(true)) void 
     // mk61-mk64 and a measured p10 / e9 progression (1283): an x17 with S2[31:24] = 0x61 also jumps to q +
     // sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, the jump 1007-1009 measured on an x17ld row (two
     // loops: -14 and -7 on p10); loops of this shape count e9 into p10 in their bodies, so the jump runs the
-    // body until e9 reaches 0.  Its other slots run as x17 has them. 1595 (kit 454): 84a29db3 62240303 also
-    // writes A7 <- A1 (x17's generic left A7); 1596: 14402492 a0100001 writes e2 <- e4 (x17's generic wrote
-    // another value).  Both on two seed sets, p all 0 / 1.  Only those words.
-    if (wordsEq(bundle, &.{ 0x84A29DB3, 0x62240303 })) late.put(.a7_1595, state.readA(1));
-    if (wordsEq(bundle, &.{ 0x14402492, 0xA0100001 })) late.put(.e2_1596, state.e[4]);
-    // 1605 (kit 465): 8c200012 a0018541 / 8c200012 a0018541 / a0018521 also step A3 <- A3 - 1 (x17's generic
-    // left A3), both seed frames, p all 0 / 1.  Only those words.
-    if (wordsEq(bundle, &.{ 0x8C200012, 0xA0018541 }) or wordsEq(bundle, &.{ 0x8C200012, 0xA0018521 })) late.put(.a3_1605, (state.readA(3) -% 1) & 0xFFFF);
+    // body until e9 reaches 0.  Its other slots run as x17 has them.
     // 1606 (kit 465): x18 00800018 32243005 00000000 4222b800 and x19 10002019 a4020800 08003000 44528000
     // load s4 <- Y:[e1] << 8 / s1 <- Y:[e2] << 8 at 24 bits (planted 0x0A01 gave 0x0A0100); x17's generic
     // took Y[7:0] << 8 (597 / 685's rule, whose readbacks may have seen only the low 16 bits: OPEN).  Only
