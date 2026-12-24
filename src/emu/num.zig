@@ -68,7 +68,7 @@ pub fn in24(r: i64) RunError!u32 {
 pub fn satShl(v: i64, n: i64) RunError!i64 {
     const r: i64 = v << @intCast(@min(n, 40));
     if (r > 0x7FFFFF) return 0x7FFFFF;
-    if (r < -0x800000) return RunError.UnknownForm;
+    if (r < -0x800000) return -0x800000; // 1963 (kits 678, 687)
     return r;
 }
 

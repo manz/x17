@@ -387,9 +387,10 @@ pub fn aluWord(h: u32, a_s: i32, b_s: i32) RunError!?u32 {
         return alu05Eval(op, a_s, b_s);
     }
     // 1641, 1895: code 1's shifted sum saturates (kit 678 on 0x05 and 0x15, both signs).
-    if (code == 1 and m == 0 and s_mod != 0) {
-        const sum = (@as(i64, a_s) + b_s) << @as(u6, @intCast(s_mod));
-        return @as(u32, @bitCast(@as(i32, @intCast(std.math.clamp(sum, -0x800000, 0x7FFFFF))))) & M24;
+    // At every m (1963, kit 687's 24-bit operands: m 2 on four units).
+    if (code == 1 and s_mod != 0) {
+        const t = adderM(m, a_s, b_s, 0);
+        return @truncate(@as(u64, @bitCast(try satShl(t.x + t.y + t.c, s_mod))) & M24);
     }
     // adder family: add / addi / sub-with-s=0.
     if (op == .add or op == .addi or (op == .sub and s_mod == 0)) {

@@ -25,7 +25,7 @@ const x16_zig = @import("x16.zig");
 /// 1894 (kits 657, 658, 90, 116, 214, 778, 840, 855, 879, 1385, 1738, 1743): everything is read before the bundle writes.
 ///   s<h[24:21]>    <- by S1[14:12] (loadValue)
 ///   s<S1[11:8]>    <- v, the ALU (aluValue)
-///   e<S1[23:20]>   <- S2[20] = 1: #h[20:5] with S2[17], else v; S2[20] = 0: 0 with S2[19:18] = 01, else AGU10[S1[27:24]](e<S2[24:21]>)
+///   e<S1[23:20]>   <- S2[20] = 1: #h[20:5] with S2[17], else v; S2[20] = 0: 0 with S2[19:17] = 011 (855), else AGU10[S1[27:24]](e<S2[24:21]>)
 ///   A<{S1[3:0], h[31]}> <- #h[20:5] with S2[17], else v
 ///   X:[A<S2[12:8]>] <- s<S1[31:28]> with S2[14:13] = 11
 ///   Y:[e<S2[24:21]>] <- s<S2[3:0]> with S2[18] and S2[16]
@@ -50,7 +50,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const v: u32 = if (uses_alu) (try aluValue(state, bundle)) orelse return else 0;
     const word: u32 = if (picks_imm) imm else v & 0xFFFF;
     const at_e: u32 = state.e[(s2 >> 21) & 0xF];
-    const e_val: u32 = if (e_dest == 0) 0 else if (!e_steps) word else if ((s2 >> 18) & 3 == 1) 0 else try agu10Eval((s1 >> 24) & 0xF, at_e, 0);
+    const e_val: u32 = if (e_dest == 0) 0 else if (!e_steps) word else if ((s2 >> 17) & 7 == 3) 0 else try agu10Eval((s1 >> 24) & 0xF, at_e, 0);
     const x_val: u32 = state.s[(s1 >> 28) & 0xF] & M24;
     const y_val: u32 = state.s[s2 & 0xF] & 0xFFFF;
     if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.readA((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;

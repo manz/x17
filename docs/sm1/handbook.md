@@ -736,10 +736,14 @@ its count (§1853).
   R<S1[21:18]>. In the same word p<S2[20:17]> takes 0x00's flag function h[24:19] of p<S2[12:9]> and p<S1[8:5]>: 3 and,
   4 or, 7 not both, 9 clear (§1923).
 - **0x16 class 100's e (§1896)** follows the same choice as its R: #h[20:5] with S1[24], else the ALU value.
+- **0x16 class 100's step (§1964):** s<h[24:21]> takes fn S1[10:7] of x = e<S1[18:15]>: x, 0, x + 1, 1, x - 1, -1, x, x
+  for 0 to 7, and x for 13.
 - **0x16 class 011 (§1895)** sends one address-unit value to s<S2[6:3]>, sign-extended, and to e<{S1[2:0], h[31]}>. Beside it
   s<S1[27:24]> takes a 0x05 ALU result: code h[10:5], a = s<S1[19:16]>, b = s<S2[28:25]>, modifier S1[13:11] and # S1[23:20].
   Code 0x20 without a modifier reads the next # + 1 stream bits instead. Code 0x33 with modifier 7 shifts b right by #
   only while p<S1[6:3]> is set.
+  S1[30:28] = 0 clears s<S2[6:3]> instead; 3 with S2[12] loads it with Y:[x] << 8 (§1964). p<S2[10:7]> takes the
+  flag of that ALU slot.
 - **0x16 class 111 (§1894)** computes one ALU value v and can send it to three places. s<S1[11:8]> takes v.
   e<S1[23:20]> takes #h[20:5] with S2[20] and S2[17], v with S2[20] alone, and a step of e<S2[24:21]> by S1[27:24]
   with S2[20] = 0 (0 when S2[19:18] = 01). A<{S1[3:0], h[31]}> takes #h[20:5] with S2[17], else v. The same word can
