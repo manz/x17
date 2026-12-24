@@ -44,7 +44,9 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w2 = bundle[2];
     const w3 = bundle[3];
     // 745, 1882 (kit 658): w1[26] = 0 arms the halt deadline, as class 000's w2[18].
-    if ((w1 >> 26) & 1 == 0) state.arm_now = true;
+    // Such a word also writes e<w1[30:27]> <- #h[20:5] (1901, kit 664; the e's field INFERRED from one word).
+    const arms = (w1 >> 26) & 1 == 0;
+    if (arms) state.arm_now = true;
     const xe_val: u32 = state.e[(w3 >> 25) & 0xF];
     const y: u32 = state.r[(w3 >> 11) & 0xF];
     const dest_r: u32 = (w3 >> 7) & 0xF;
@@ -58,6 +60,8 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     }
     if (dest_r != 0) state.r[dest_r] = r_val;
+    const e = (w1 >> 27) & 0xF;
+    if (arms and e != 0) state.e[e] = (h >> 5) & 0xFFFF;
 }
 
 fn execX18Q23c(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -1154,6 +1158,7 @@ test "class 001 with w1[26] = 0 multiplies and arms the halt deadline (1882, kit
     defer state.deinit(testing.allocator);
     try executeBundle(testing.allocator, &state, &.{ 0x04000418, 0x08000000, 0x40B88000, 0x20000001 });
     try testing.expect(state.arm_now);
+    try testing.expectEqual(@as(u32, 0x20), state.e[1]); // 1901
 }
 
 test "class 100 copies its R value to an e and its count to a p (1888, kit 658)" {

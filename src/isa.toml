@@ -193,6 +193,8 @@ ref = "fact 107 pass 133: with a class-010/011 second S, S[25] = 1: p<S[7:4]> <-
 # Depends on unfound state (488), refused: rimm's s<head[24:21]> write (0x0700 before any st.y, 0x5000 after) and x16 source mux 011 (varies from run to run; own-x16mux-b keeps only mux 100). x16mul's side write was never modelled.
 # pc14 class-011 second (486): S[28:27] = 10 writes the immediate h[20:5] to s<h[24:21]> unconditionally (461's 0 after a st.y was the MOV readback artifact); its p write is measured for group 0 code 0 only, which sets it (487: measured setting p6); emu refuses other p cells and other muxes.
 # own-pc14-e0
+# Loop branch and the halt deadline (1900, kit 659, 664): an x01 with control w3[4:0] = 0x16, taken or not, lifts an armed deadline when it ends within 27 syllables of the arming bundle's start (27 ran, 28 parked); x10's bcc does not.  Its delay slots run as always, and the arming words' other slots write as their fields say (e1 <- #h[26:11] on x02, A5 <- A2 - #2 on x03).
+# x18 class 001 with w1[26] = 0 (1901, kits 658, 664) also writes e<w1[30:27]> <- #h[20:5] (one word; the e's field INFERRED).  x16 class 111 with S1[18] = 0 (1902, same kits): the ALU op is S1[17:15] as with S1[18] = 1, and the word arms the halt deadline, which is 116's "ops 0 to 3 wedge".
 
 [[form]]
 name = "xst"

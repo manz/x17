@@ -524,7 +524,8 @@ unknown.
   lands at Y:0xFDFF (§1262). A halt leaves no state of its own: yd reads 0 from reset and holds the last
   Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
-  with w2[18] or class 001 with w1[26] = 0 (§1882), jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
+  with w2[18] or class 001 with w1[26] = 0 (§1882; it also writes e<w1[30:27]> <- #h[20:5], §1901), 0x16 class 111 with
+  S1[18] = 0 (its ALU op is S1[17:15] all the same, §1902), jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
   with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). A class-000 0x17 whose count writes a p
   (S2[20:17] nonzero) does not arm (§1874). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
@@ -532,6 +533,9 @@ unknown.
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
   parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
   arm bit, as in x02, is INFERRED.
+- **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
+  its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
+  0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
 - **Yield.** A halt inside an armed deadline is a yield, not an end (§1196): measured after a
   continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
   or x18 with the arm cleared or cancelled ends plainly. lde.arm (A0000026), rop with h[31] = 1
@@ -617,8 +621,8 @@ What the forms do beside their jump:
   x = e<w3[28:25]>, y = R<h[30:27]> and i = h[26:11] to e<{w1[2:0], h[31]}> and R<w2[19:16]> (§1868). So a 0x19 that
   looks like plain arithmetic may also branch.
 - **0x18 class 000** keeps its load, its A step and its count: e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and p<w1[7:4]> <-
-  (that > 0, signed) (§1854). With w2[18:17] = 10 the word arms the halt deadline instead, and the branches after it
-  run no slots until one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Such a
+  (that > 0, signed) (§1854). With w2[18:17] = 10 the word arms the halt deadline instead; a loop branch
+  soon after it lifts that (§1900). Such a
   branch reads its p as the bundle before it found it (§1862, inferred), so a count of n there runs n + 1 passes.
   Armed code stops 32 syllables after the start of the arming word (kits 641, 642).
 - **0x10 class 100** runs its ALU slot too (§948), as does jr2's head (§617).

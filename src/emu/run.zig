@@ -302,10 +302,13 @@ pub const Run = struct {
                 }
             } else if (state.arm_now) {
                 state.arm_now = false;
-                r.since_armer = .{ .limit = 7 };
+                r.since_armer = .{ .limit = 7, .armer = slice.len };
             } else if (deadlineLimit(slice)) |limit| {
-                r.since_armer = .{ .limit = limit };
-            } else if (r.since_armer) |*g| g.words += slice.len;
+                r.since_armer = .{ .limit = limit, .armer = slice.len };
+            } else if (r.since_armer) |*g| {
+                g.words += slice.len;
+                if (isLoopBranch(slice) and g.armer + g.words <= loop_branch_reach) r.since_armer = null;
+            }
         }
         return yields;
     }
@@ -573,12 +576,22 @@ fn sameY(a: *const Mem, b: *const Mem) bool {
 /// two-word st pair, while 6 and the pair park). The unit may be cycles (OPEN).
 const DeadlineGap = struct {
     limit: usize,
+    /// The arming bundle's own length.
+    armer: usize,
     words: usize = 0,
 
     fn completes(g: DeadlineGap) bool {
         return g.words <= g.limit;
     }
 };
+
+/// 1900 (kit 659): a 0x01 word with control 0x16, the loop branch, lifts the halt deadline, taken or not, when it ends
+/// within this many syllables of the arming word's start: 27 ran on, 28 parked.  0x10's bcc does not lift it.
+const loop_branch_reach = 27;
+
+fn isLoopBranch(bundle: []const u32) bool {
+    return bundle[0] & 0x1F == 0x01 and bundle.len == 7 and bundle[3] & 0x1F == 0x16;
+}
 
 /// Bundles that arm the halt deadline, with their limit: an x17 with S1[15] = 1 that does not
 /// halt, S2 class 000, 101 or 111 (fact 98), limit 8 (the bare continuing x17 of 484;
@@ -1055,5 +1068,22 @@ test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {
         defer st.deinit(gpa);
         _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
         try testing.expectEqual(c.yields, st.yield_at != null);
+    }
+}
+
+test "0x01's loop branch lifts the halt deadline when it ends within 27 syllables (1900, kit 659)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    const armer = [_]u32{ 0x00000018, 0x00000004, 0x0004AC00, 0x00040000 };
+    const branch = [_]u32{ 0x00000001, 9 << 18, 0, 0x00000016, 0, 0, 0 };
+    for ([_]struct { gap: usize, runs: bool }{ .{ .gap = 0, .runs = true }, .{ .gap = 16, .runs = true }, .{ .gap = 17, .runs = false } }) |c| {
+        var prog: [64]u32 = @splat(0x40000005);
+        @memcpy(prog[0..4], &armer);
+        @memcpy(prog[4 + c.gap ..][0..7], &branch);
+        @memcpy(prog[50..53], &halt);
+        var st = State{};
+        defer st.deinit(gpa);
+        const ran = runFrom(gpa, &st, &prog, 0, 100);
+        if (c.runs) _ = try ran else try testing.expectError(RunError.HaltDeadline, ran);
     }
 }
