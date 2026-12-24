@@ -223,43 +223,6 @@ pub fn scaleWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.setA(3, (state.readA(3) -% 1) & 0xFFFF);
         return true;
     }
-    // 1601 (kits 461, 462): x17 b4000017 b802a016 c0026081 writes s8 <- X:[A13] (read before the step), A13
-    // <- A13 + 1, e2 <- e2 - 1 and p1 <- (new e2 > 0); e2 1 -> 0 gave p1 = 0, 0x8000 -> 0x7FFF gave 1 (> 0
-    // against != 0 is OPEN).  No jump.  Only that word.
-    if (wordsEq(bundle, &.{ 0xB4000017, 0xB802A016, 0xC0026081 })) {
-        const a13 = state.readA(13);
-        state.s[8] = (state.getX(a13) orelse 0) & M24;
-        state.setA(13, (a13 +% 1) & 0xFFFF);
-        state.e[2] = (state.e[2] -% 1) & 0xFFFF;
-        state.p[1] = @intFromBool(sx16(state.e[2]) > 0);
-        return true;
-    }
-    // 1602 (kits 463, 464, ck61): x17 094118d7 4002a001 d0106000 writes s8 <- X:[A2] (read before the step),
-    // A2 <- A2 - 1 and s2 <- s8 << s3 (1749).  No jump, p unread.  Only that word.
-    if (wordsEq(bundle, &.{ 0x094118D7, 0x4002A001, 0xD0106000 })) {
-        const a2 = state.readA(2);
-        state.s[2] = shift1749(state.s[8], state.s[3]);
-        state.s[8] = (state.getX(a2) orelse 0) & M24;
-        state.setA(2, (a2 -% 1) & 0xFFFF);
-        return true;
-    }
-    // 1603 (kit 465): x17 b54418d7 a002a006 d0005001 writes s4 <- X:[A13] (before the step), A13 <- A13 + 1,
-    // s8 <- s8 << s3; 094218d7 4002a001 c8105400 writes s5 <- X:[A2] (before the step), A2 <- A2 - 1, s4 <-
-    // s4 << s3 (1749; p all 0 / 1; no jump).  Only those words, like 1601 / 1602.
-    if (wordsEq(bundle, &.{ 0xB54418D7, 0xA002A006, 0xD0005001 })) {
-        const a13 = state.readA(13);
-        state.s[4] = (state.getX(a13) orelse 0) & M24;
-        state.setA(13, (a13 +% 1) & 0xFFFF);
-        state.s[8] = shift1749(state.s[8], state.s[3]);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x094218D7, 0x4002A001, 0xC8105400 })) {
-        const a2 = state.readA(2);
-        state.s[4] = shift1749(state.s[4], state.s[3]);
-        state.s[5] = (state.getX(a2) orelse 0) & M24;
-        state.setA(2, (a2 -% 1) & 0xFFFF);
-        return true;
-    }
     // 1604 (kit 465): x19 c6600019 080a8d01 00011008 60528000 writes s3 <- X:[A7], A3 <- A5 and R1 <- R2 + 2,
     // nothing else seen, no jump.  Only that word.
     if (wordsEq(bundle, &.{ 0xC6600019, 0x080A8D01, 0x00011008, 0x60528000 })) {

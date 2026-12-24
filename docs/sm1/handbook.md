@@ -266,6 +266,11 @@ exceptions are listed below.
   instead and never rounds. X is s<w2[13:10]> with w1[14] = 1, else xd << 8 whatever that field holds. 72 rows match;
   modes 5 to 7 on s<w2[13:10]> past 16 bits are inferred.
 - **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
+- **0x17's class-110 word (§1877)** loads, steps a pointer and counts beside that ALU word, everything read first:
+  s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>]; A<{S1[2:0], h[31]}> <- the AGU function S2[24:20] of A<h[30:26]> and
+  R<S1[21:18]>; A<S1[26:22]> <- that sum + A<S1[12:8]>. With S1[28:27] = 11, e<S2[9:6]> goes down by 1 and p<S1[7:4]>
+  says whether it is still above 0.
+- **max and min (§1443, §1878).** The class-05 ALU's code 0x2A is the signed min with m = 1 and the signed max with m = 5.
 - **Low products.** Every low-product slot measured (x02's second destination, x03's, x18's)
   holds 2P mod 2^24 (w1[17] = 0 on x02/x03) or P mod 2^24: signed 24-bit, not masked to 16
   (§655, §657, §663). Mask with x18.and when 16 bits are
@@ -637,6 +642,7 @@ its count (§1853).
 | 0x00, 0x01, 0x03, 0x04, 0x19 | the second e slot (chapter 8) | the p slot's count row |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
+| 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28:27] = 11 (§1877) |
 | 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854) |
 
 - **Back-jump on 0x17.** The class-011 row of the jump table, beside the bundle's other slots, runs on under p1 with no

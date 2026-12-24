@@ -360,33 +360,27 @@ pub const words1730 = [_][]const u32{
     &.{ 0x00008002, 0x00000000, 0x00060A00, 0x00000000, 0x00062830, 0xC00C4200 }, // 11
     &.{ 0x00041110, 0x40173000 }, // 12
     &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 }, // 13
-    &.{ 0x94000017, 0x01042205, 0xC0200000 }, // 14
-    &.{ 0x00BF5802, 0x00000080, 0x00060600, 0x30200000, 0x00121808, 0xC50C1A00 }, // 15
-    &.{ 0x040238AF, 0xA00C0048 }, // 16
-    &.{ 0xCC82A9D5, 0xA1600180 }, // 17
-    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 18
-    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 19
-    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 20
-    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 21
-    &.{ 0x0C02FB4F, 0xA00C0210 }, // 22
-    &.{ 0x9C00100E, 0x30060301 }, // 23
-    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 24
-    &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 }, // 25
-    &.{ 0x14000017, 0x01842205, 0xC0200000 }, // 26
-    &.{ 0x14A29412, 0xA5906001 }, // 27
-    &.{ 0x1C200016, 0x00E55000, 0xE2182300 }, // 28
-    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 29
-    &.{ 0x20000017, 0x224AA500, 0xC0204801 }, // 30
-    &.{ 0xB8000016, 0x00058002, 0xE6000030 }, // 31
-    &.{ 0x22E18137, 0x224AA500, 0xCA204401 }, // 32
-    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 33
-    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 34
-    &.{ 0x4C0A8135, 0xA1600301 }, // 35
-    &.{ 0x4F0281D5, 0xA1600301 }, // 36
-    &.{ 0x98421813, 0x2BE0AF02 }, // 37
-    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 38
-    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 39
-    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 40
+    &.{ 0x00BF5802, 0x00000080, 0x00060600, 0x30200000, 0x00121808, 0xC50C1A00 }, // 14
+    &.{ 0x040238AF, 0xA00C0048 }, // 15
+    &.{ 0xCC82A9D5, 0xA1600180 }, // 16
+    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 17
+    &.{ 0x080001D7, 0x130D0400, 0x46000176 }, // 18
+    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 19
+    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 20
+    &.{ 0x0C02FB4F, 0xA00C0210 }, // 21
+    &.{ 0x9C00100E, 0x30060301 }, // 22
+    &.{ 0x80000018, 0xA1040001, 0x00000165, 0x40512280 }, // 23
+    &.{ 0x14A29412, 0xA5906001 }, // 24
+    &.{ 0x1C200016, 0x00E55000, 0xE2182300 }, // 25
+    &.{ 0xB8000016, 0x00058002, 0xE6000030 }, // 26
+    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 27
+    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 28
+    &.{ 0x4C0A8135, 0xA1600301 }, // 29
+    &.{ 0x4F0281D5, 0xA1600301 }, // 30
+    &.{ 0x98421813, 0x2BE0AF02 }, // 31
+    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 32
+    &.{ 0x59538017, 0xA8000505, 0x000A007A }, // 33
+    &.{ 0x80000018, 0xA1040001, 0x000000E5, 0x40512180 }, // 34
 };
 
 pub const Pre1730 = struct {
@@ -419,13 +413,13 @@ pub const Pre1730 = struct {
 
     pub fn apply(pre: Pre1730, state: *State) void {
         switch (pre.k) {
-            34 => {
+            28 => {
                 state.e[4] = (pre.r[8] +% 0x13BA) & 0xFFFF;
                 state.p[2] = 0;
             },
             12 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
             3 => state.setA(5, pre.a[6]),
-            38 => {
+            32 => {
                 state.s[1] = pre.x[2];
                 state.e[7] = pre.y7;
                 state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
@@ -435,63 +429,54 @@ pub const Pre1730 = struct {
                 state.r[2] = state.e[7];
                 state.e[12] = (pre.e[7] -% 1) & 0xFFFF;
             },
-            18 => {
+            17 => {
                 state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
                 // 1742: the sign 09390231 21ad7520 gives the product, here and in 00000162 0000a0b8 .. (kit
                 // 597: 0 counts as positive).
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
-            29, 30, 32 => state.setA(9, (pre.r[2] +% pre.a[5] +% pre.a[8]) & 0xFFFF),
             1 => state.e[7] = pre.r[1] & 0xFFFF,
             6 => {
                 state.e[7] = pre.r[1] & 0xFFFF;
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
-            28 => {
+            25 => {
                 state.s[1] = pre.x[3];
                 state.e[14] = pre.s1 & 0xFFFF;
             },
             // Kit 587.  The table at X:0x1725 is indexed by A5.
-            36 => {
+            30 => {
                 state.s[5] = (0 -% pre.s3) & M24;
                 state.s[6] = pre.x5;
             },
             // Kits 589, 592: p1 is Y:[e4] even (0, 2, 8 give 1; 1, 3, 9, 0x7FFF, 0xFFFF give 0).
             10 => state.p[1] = @intFromBool(pre.y4 & 1 == 0),
             // Kit 592.  No store or jump of its shows in it.
-            19 => {
+            18 => {
                 state.e[13] = pre.s3 & 0xFFFF;
                 state.r[11] = (pre.r[11] +% 1) & 0xFFFF;
             },
             9 => state.p[12] = 0, // in every row of kit 592; what it tests is not known
             // Kit 588.
-            40 => {
+            34 => {
                 state.r[3] = pre.r[4];
                 state.setA(7, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
-            14 => {
-                state.setA(4, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
-                state.setA(11, (pre.r[1] +% pre.a[5]) & 0xFFFF);
-            },
             // 1803: the scaled pass's 21 and 22, by the fields that name A7, A4 and A11 there (w2[9:5];
             // w1[25:22]; w1's 5 with h[31]).  INFERRED.
-            24 => {
+            23 => {
                 state.r[5] = pre.r[4];
                 state.setA(11, (pre.a[5] +% pre.a[2]) & 0xFFFF);
             },
-            26 => {
-                state.setA(6, (pre.r[1] +% pre.a[5] +% pre.a[2]) & 0xFFFF);
-                state.setA(10, (pre.r[1] +% pre.a[5]) & 0xFFFF);
-            },
             // Kit 593: the dequantiser and what leads to it.
-            16 => state.e[9] = pre.e[8],
-            22 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
+            15 => state.e[9] = pre.e[8],
+            21 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
             11 => state.setA(3, 0x10),
             5 => {
                 state.r[5] = pre.r[5];
                 state.setA(3, (pre.a[3] -% pre.r[5] +% pre.a[6]) & 0xFFFF);
             },
-            15 => {
+            14 => {
                 state.s[1] = pre.y6 << 8;
                 state.s[3] = pre.x9;
                 state.setA(3, 0x17EB);
@@ -502,35 +487,35 @@ pub const Pre1730 = struct {
                 state.s[3] = @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx24(pre.s1)) * sx24(pre.s3) * 2)))) & M24;
             },
             8 => state.s[5] = pre.x[3],
-            17 => {
+            16 => {
                 state.s[3] = pre.x[3];
                 state.s[5] = (pre.s3 -% pre.s5) & M24;
             },
             // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
-            23 => {
+            22 => {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
-            20 => {
+            19 => {
                 state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF;
                 if (state.p[4] != 0) state.pending_jmp_offset = -0x48; // kit 596
             },
-            31 => state.setA(5, pre.s3 & 3), // 1743: the quarter step, 00827937 40060000 ..'s index
+            26 => state.setA(5, pre.s3 & 3), // 1743: the quarter step, 00827937 40060000 ..'s index
             // Kit 593: as 0d118063 00000000 .. and 4f0281d5 a1600301, with 00827937 40060000 .. and s3 + 1.
-            35 => {
+            29 => {
                 state.s[5] = (pre.s3 +% 1) & M24;
                 state.s[6] = pre.x5;
             },
-            21 => state.e[6] = pre.y5,
+            20 => state.e[6] = pre.y5,
             // Kit 593.
-            37 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            31 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
-            27 => {
+            24 => {
                 state.setA(2, pre.a[5]);
                 state.e[12] = (pre.e[12] -% 1) & 0xFFFF;
                 state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
             },
-            39 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
+            33 => state.p[5] = @intFromBool(sx16((pre.e[10] -% 1) & 0xFFFF) > 0),
             2 => {
                 state.e[10] = (pre.e[10] -% 1) & 0xFFFF;
                 state.e[14] = (pre.e[14] +% 1) & 0xFFFF;
@@ -540,10 +525,9 @@ pub const Pre1730 = struct {
             4 => state.e[4] = (pre.e[4] +% pre.r[1]) & 0xFFFF,
             // Kits 588, 593, 594.  a1538019 37c4050d .. jumps on p1, past the ladder: refused.
             // Kits 593, 595.
-            25 => state.setA(3, (pre.r[1] +% pre.a[3] +% pre.a[7]) & 0xFFFF),
             // 1743 (kits 593 .. 596), 1866: s1 was s3 & s5 in both frames, so they did not tell the two apart.  INFERRED:
             // the masked value, as |q|^(4/3) needs it.
-            33 => {
+            27 => {
                 state.e[6] = ((pre.s3 & pre.s5) >> 4) & 0xFFFF;
                 state.r[4] = state.e[6];
             },

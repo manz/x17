@@ -7,8 +7,6 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10IEval = agu_zig.agu10IEval;
-const agu10bEval = agu_zig.agu10bEval;
-const agu10qEval = agu_zig.agu10qEval;
 const agu3Eval = agu_zig.agu3Eval;
 const aguXrEval = agu_zig.aguXrEval;
 

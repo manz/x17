@@ -20,9 +20,6 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-const transform_zig = @import("transform.zig");
-const y8_1610 = transform_zig.y8_1610;
-
 const x10_zig = @import("x10.zig");
 const execAgu10r = x10_zig.execAgu10r;
 const execBcc = x10_zig.execBcc;

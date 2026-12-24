@@ -299,6 +299,9 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # S1[13] required; S2[13:6] OPEN (fact 138, own-x17alu05).
 # x17 S1 class 100 + S2 class 110: s<S2[13:10]> <- X:[A<8*S2[1:0]+4>] (S1[17:15] = 101); A<S1[25:22]> <- x + A<S1[12:8]>,
 # x and the enable OPEN (fact 139, own-x17xpm).
+# 1877 (kits 489, 609, 615, 625, 658), any S1 class: x = A<h[30:26]>, the step is fn S2[24:20] of it and R<S1[21:18]>, and goes to
+# A<{S1[2:0], h[31]}> bare and to A<S1[26:22]> with A<S1[12:8]> added; the load needs S1[17] and S1[15] (one without the other OPEN);
+# S1[28:27] = 11 counts e<S2[9:6]> <- e<S2[19:16]> - 1 into p<S1[7:4]>.  Other S1[28:27] with a p named: not measured, p kept.
 # The load index is 8*S2[1:0] + S1[31:29] for every S1 class (fact 141, own-x17xld-a10).
 # x17xld (S1 class 001/010, S2 class 110, h[27] = 0) also runs x17a05's head ALU slot: s<h[18:15]> <- alu_word(h, s<h[14:11]>, s<S2[28:25]>), reads before writes (528, own-x17xla).  Op 0x01 m5 #12 OPEN, refused; S1 class 001 now dispatches too.
 # x17 S1 class 000 + S2 class 001: s<S1[22:19]> <- OP[S1[14:12]](s<S2[28:25]>, S1[11:8]) (101 = b - a);

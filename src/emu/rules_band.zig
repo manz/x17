@@ -13,7 +13,6 @@ const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const shiftRound = num_zig.shiftRound;
 const sx16 = num_zig.sx16;
-const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 const wordsEq = num_zig.wordsEq;
 
