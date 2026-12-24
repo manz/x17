@@ -331,7 +331,7 @@ exceptions are listed below.
 - **x16alu post-op (§563, §564).** On the 3-syllable x16alu form with S2 class 111,
   head[30:25] selects a post-operation and S2[7:4] a shift count n. The operation is a shift
   (left, arithmetic right, or rounded right) of the native ALU result, of a logic result, of a or
-  of b, or else one of a few fixed functions. Operands are 16-bit signed, and the shift sees the
+  of b, or else one of a few fixed functions. Operands are 24-bit signed, and the shift sees the
   exact sum: (0x5505 + 0x4404) asr 4 = 0x0990, not a wrapped value. The full table is in the
   reference. Cells outside the six measured (op, S1[15]) rows are undefined.
 
@@ -502,7 +502,7 @@ A<h[30:26]> and R<h[16:13]>.
 | A<S[7:3]> | three + A<S[12:8]> |
 | R<S[16:13]> | three |
 
-**Byte loads.** x16agu's s mux 3 loads Y[7:0] << 8 (§638); 0x19's shifts the whole word (§1863). x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
+**Shifted loads.** x16agu's s mux 3 loads the whole Y word << 8 (§638, kit 670), and so does 0x19's (§1863). x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
 10 zero-extends (§800), 11 shifts it left 8.
 
 **Immediates into A.** ldi2 and ytst heads also load their immediate into an A register (§634,
@@ -592,12 +592,13 @@ index 0 means always, except where noted.
 | 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set |
 | 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869) |
 | 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set |
-| 0x17 S1 class 000, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879) |
+| 0x17 S1 class 000 or 011, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879, §1921) |
 | 0x17 S2 class 010 | q + sx11(S2[24:14]) | p<{S2[0], S1[31:29]}> | by S2[13:9], jmp's modes (§1873) |
 | 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
 | 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868) | p<w1[6:3]>, 0 open | set |
 
-An offset field of 0 means no jump in S2 classes 010, 011 and 100. In bcc and 0x18 it is a jump to itself.
+An offset field of 0 means no jump in S2 classes 011 and 100. In bcc, 0x18 and 0x17's S2 class 010 it is a jump to itself:
+the bundle and its two slots run again while p is set as the pass begins (§1916). So does 0x00 with control 0x16 (§1919).
 
 **jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3 and 12 to 31 are measured to
 follow this table; 4 to 11 do something else there and are open.
@@ -727,8 +728,8 @@ its count (§1853).
   bits.
 - **0x17 with S2 class 101 (§1897)** loads A<{S1[2:0], h[31]}> with #h[20:5] beside its other slots.
 - **0x16 class 101 (§1896)** also steps an address: R<S2[16:13]> and e<S1[25:22]> take AGU10[S1[29:26]] of e<S2[24:21]> and
-  R<S1[21:18]>. In the same word p<S2[20:17]> takes a function of p<S1[8:5]> picked by h[24:19]: 4 is an or, 7 and 9 a
-  complement, 20 a copy.
+  R<S1[21:18]>. In the same word p<S2[20:17]> takes 0x00's flag function h[24:19] of p<S2[12:9]> and p<S1[8:5]>: 3 and,
+  4 or, 7 not both, 9 clear (§1923).
 - **0x16 class 100's e (§1896)** follows the same choice as its R: #h[20:5] with S1[24], else the ALU value.
 - **0x16 class 011 (§1895)** sends one address-unit value to s<S2[6:3]>, sign-extended, and to e<{S1[2:0], h[31]}>. Beside it
   s<S1[27:24]> takes a 0x05 ALU result: code h[10:5], a = s<S1[19:16]>, b = s<S2[28:25]>, modifier S1[13:11] and # S1[23:20].

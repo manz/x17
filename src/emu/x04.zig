@@ -43,6 +43,7 @@ const x03_zig = @import("x03.zig");
 ///   s<{w5[1:0], w4[31:30]}> <- the ALU slot; s<w2[12:9]>, s<w4[10:7]> <- 0x03's products, X's low s<w5[16:13]>
 ///     (INFERRED, w5 being up four bits)
 ///   X:[A<w4[21:17]>] <- s<{w2[0], w1[31:29]}> with w5[23:22] = 3
+///   Y:[e<w3[30:27]>] <- s<w5[12:9]> with w5[25] and w5[13], as on 0x03 (1914, kit 675)
 ///   control w2[31:27], 0x00's codes
 pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -85,7 +86,10 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const hi = try x03_zig.productHigh(state, bundle, (w5 >> 13) & 0xF);
     const lo = try x03_zig.productLowSlot(state, bundle, (w5 >> 13) & 0xF);
 
+    const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
+
     try control(state, bundle);
+    if (yStore(w5)) try state.putY(gpa, state.e[(w3 >> 27) & 0xF], y_word);
     if ((w5 >> 22) & 3 == 3)
         try state.putX(gpa, state.readA((w4 >> 17) & 0x1F), state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24);
     if (e_dest != 0) state.e[e_dest] = e_val;
@@ -99,6 +103,10 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (hi) |w| state.s[w.dest] = w.value;
     if (lo) |w| state.s[w.dest] = w.value;
     if (aluDest(bundle) != 0) state.s[aluDest(bundle)] = alu;
+}
+
+fn yStore(w5: u32) bool {
+    return (w5 >> 25) & 1 == 1 and (w5 >> 13) & 1 == 1;
 }
 
 /// The words the e, R, A and s slots select from; one that has no value here fails only the slot that takes it.
@@ -133,7 +141,7 @@ fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
     const product = w5 >> 30 == 1 and (bundle[1] >> 11) & 7 == 4;
     if (product) return (try x03_zig.lowHalf(state, bundle, (w5 >> 13) & 0xF)) & 0xFFFF;
     return switch (w5 >> 30) {
-        0, 1 => if ((w5 >> 25) & 1 == 1) (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
+        0, 1 => if ((w5 >> 25) & 1 == 1 and !yStore(w5)) (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
         2 => alu & 0xFFFF,
         else => RunError.UnknownForm,
     };
@@ -241,6 +249,15 @@ test "x04's slots by field (1856, kit 643)" {
         };
         try testing.expectEqual(c.v, got);
     }
+}
+
+test "x04 stores s<w5[12:9]> at Y:[e<w3[30:27]>] (1914, kit 675)" {
+    var state = State{};
+    defer state.deinit(std.testing.allocator);
+    state.e[15] = 0x10F0;
+    state.s[2] = 0x20223;
+    try execX04Agu(std.testing.allocator, &state, &.{ 0xB8869004, 0x00000507, 0x01400000, 0x78400005, 0x00000810, 0x1B002400 });
+    try std.testing.expectEqual(@as(?u32, 0x223), state.getY(0x10F0));
 }
 
 test "x04's ten with w5[24] = 0 is AGU10Q (1856, kit 646)" {

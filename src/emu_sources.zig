@@ -12,6 +12,7 @@ pub const files = [_]File{
     .{ .path = "src/emu/num.zig", .text = @embedFile("emu/num.zig") },
     .{ .path = "src/emu/noise.zig", .text = @embedFile("emu/noise.zig") },
     .{ .path = "src/emu/rules.zig", .text = @embedFile("emu/rules.zig") },
+    .{ .path = "src/emu/rules_short.zig", .text = @embedFile("emu/rules_short.zig") },
     .{ .path = "src/emu/rules_block.zig", .text = @embedFile("emu/rules_block.zig") },
     .{ .path = "src/emu/rules_words.zig", .text = @embedFile("emu/rules_words.zig") },
     .{ .path = "src/emu/rules_band.zig", .text = @embedFile("emu/rules_band.zig") },

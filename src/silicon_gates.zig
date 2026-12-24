@@ -4916,14 +4916,14 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x16ldb",
-        // xi <- 10; s12 <- X:[A10][7:0] << 8 = 0x3400.
+        // xi <- 10; s12 <- X:[A10] << 8, read back at 16 bits: 0x3400.
         .pre = &.{.{ .bank = .a, .index = 10, .value = 0x300 }},
         .pre_mem = &.{.{ .kind = .x, .addr = 0x300, .value = 0x1234 }},
         .src =
         \\x16.ldb s12
         \\x17.halt
         ,
-        .post = &.{.{ .s_reg = .{ .index = 12, .value = 0x3400 } }},
+        .post = &.{.{ .s_reg = .{ .index = 12, .value = 0x3400, .mask = 0xFFFF } }},
     },
     .{
         .name = "own-x16mul-trunc",

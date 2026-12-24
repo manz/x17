@@ -42,6 +42,9 @@ const ringAndEscape = rules_block_zig.ringAndEscape;
 const routineWords = rules_block_zig.routineWords;
 const streamReads = rules_block_zig.streamReads;
 
+const rules_short_zig = @import("rules_short.zig");
+const shortWindows = rules_short_zig.shortWindows;
+
 const rules_words_zig = @import("rules_words.zig");
 const callsAndWindows = rules_words_zig.callsAndWindows;
 const countsAndMoves = rules_words_zig.countsAndMoves;
@@ -59,7 +62,6 @@ const State = state_zig.State;
 pub fn ruleBundle(bundle: []const u32) bool {
     if (bundle.len == 0) return false;
     switch (bundle[0]) {
-        0x4C2E2107,
         0x618000EB,
         0x80000015,
         0xC0C006E8,
@@ -248,6 +250,24 @@ pub fn ruleBundle(bundle: []const u32) bool {
         0x10946890_4016010B,
         0x00000400_C0A003C8,
         0x1F6009D7_00050400,
+        0x00018411_802EFD20,
+        0x8C000017_7802A011,
+        0x290520F5_AA0F7000,
+        0xA4000012_ABD4F5A4,
+        0x01110236_00002020,
+        0x01110236_1E9C2020,
+        0x070201D7_00B02500,
+        0xB8000018_00998004,
+        0x04000017_20CEA500,
+        0x4400A1D5_A1600502,
+        0x0E007FF6_15000007,
+        0x8E007FF6_15000003,
+        0xA4000012_B7D4F5A4,
+        0x290520F5_B60F7000,
+        0x1C027930_E01C40BF,
+        0x00827937_40060000,
+        0x01110236_1E9C20A0,
+        0x8C000017_7802A021,
         0x00018410_00020000,
         0x00823A96_01050105,
         0x21510017_171000C0,
@@ -340,7 +360,8 @@ pub fn callWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 }
 
 pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    return try loadsBeside(state, bundle, late) or
+    return try shortWindows(state, bundle, late) or
+        try loadsBeside(state, bundle, late) or
         try countsAndMoves(state, bundle) or
         try scaleWords(state, bundle) or
         try transformWords(gpa, state, bundle) or
@@ -352,7 +373,7 @@ pub fn bandWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         try bandLimits(state, bundle) or
         try bandWidth(gpa, state, bundle) or
         try shiftWords(state, bundle) or
-        try repeatStores(gpa, state, bundle) or
+        repeatStores(state, bundle) or
         try bandStarts(state, bundle, late);
 }
 
@@ -375,9 +396,9 @@ test "ruleBundle names every word-exact rule's first words" {
     // first of each, with the second where there is one, must pass ruleBundle, or the lean instance
     // drops the rule.  Outside transform.zig no rule compares its first word any other way.
     var n: usize = 0;
-    for ([_][]const u8{ @embedFile("rules_block.zig"), @embedFile("rules_words.zig"), @embedFile("rules_band.zig"), @embedFile("rules_beside.zig"), @embedFile("transform.zig") }, 0..) |file, fi| {
+    for ([_][]const u8{ @embedFile("rules_block.zig"), @embedFile("rules_short.zig"), @embedFile("rules_words.zig"), @embedFile("rules_band.zig"), @embedFile("rules_beside.zig"), @embedFile("transform.zig") }, 0..) |file, fi| {
         const src = file[0 .. std.mem.indexOf(u8, file, "\ntest \"") orelse file.len];
-        if (fi < 4) for ([_][]const u8{ "head == 0x", "(bundle[0] == 0x", " bundle[0] == 0x" }) |other| {
+        if (fi < 5) for ([_][]const u8{ "head == 0x", "(bundle[0] == 0x", " bundle[0] == 0x" }) |other| {
             var at: usize = 0;
             while (std.mem.indexOfPos(u8, src, at, other)) |i| : (at = i + 1) {
                 const h = litAt(src, i + other.len - 2).?;

@@ -289,6 +289,11 @@ pub fn aluWordOv(h: u32, a_s: i32, b_s: i32, alu_sat: bool) RunError!?u32 {
     if ((op == .mova or op == .asr or op == .asrrs or op == .lsr) and s_mod == 0) {
         return alu05Eval(op, a_s, b_s);
     }
+    // 1641, 1895: code 1's shifted sum saturates (kit 678 on 0x05 and 0x15, both signs).
+    if (alu_sat and code == 1 and m == 0 and s_mod != 0) {
+        const sum = (@as(i64, a_s) + b_s) << @as(u6, @intCast(s_mod));
+        return @as(u32, @bitCast(@as(i32, @intCast(std.math.clamp(sum, -0x800000, 0x7FFFFF))))) & M24;
+    }
     // adder family: add / addi / sub-with-s=0.
     if (op == .add or op == .addi or (op == .sub and s_mod == 0)) {
         return aluAdd(code, op, m, s_mod, a_s, b_s, alu_sat);

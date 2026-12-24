@@ -23,6 +23,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
+const rules_short_zig = @import("rules_short.zig");
+const Band1837 = rules_short_zig.Band1837;
+
 const transform_zig = @import("transform.zig");
 const Patch1614 = transform_zig.Patch1614;
 const put1748 = transform_zig.put1748;
@@ -72,6 +75,7 @@ pub fn Late(comptime full: bool) type {
             if (l.has(.a0)) state.setA(0, 0);
             if (full) stepsAndLoads(l, state);
             if (l.has(.s0)) state.s[0] = 0;
+            if (full) shortWindows(l, state);
             if (full) {
                 routineWords(l, state, bundle);
                 blockWords(l, state);
@@ -95,7 +99,8 @@ pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
 /// and 12 to 31, and every p).  Modes 4 to 11 do something else and are refused.
 pub fn class2Jumps(state: *const State, bundle: []const u32) RunError!?Jump {
     if (bundle.len != 3 or bundle[0] & 0x1F != 0x17 or bundle[2] >> 29 != 2) return null;
-    if ((bundle[2] >> 14) & 0x7FF == 0) return null;
+    // 1916 (kits 247 to 249, 374): an offset of 0 loops over this bundle and its two slots.
+    if ((bundle[2] >> 9) & 0xFFFF == 0) return null;
     const k: u32 = (bundle[2] & 1) << 3 | bundle[1] >> 29;
     return jumpMode((bundle[2] >> 9) & 0x1F, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
 }
@@ -209,6 +214,11 @@ fn blockWords(l: *const Late(true), state: *State) void {
     if (l.get(.pre1708)) |v| v.apply(state);
 }
 
+fn shortWindows(l: *const Late(true), state: *State) void {
+    if (l.get(.band_1837)) |b| b.apply(state);
+    if (l.get(.flag_1831)) |v| state.s[3] = v;
+}
+
 /// 1650 to 1672 and 1784: the output ring's and the escape's.
 fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) error{OutOfMemory}!void {
     if (l.get(.a11_1671)) |v| state.setA(11, v);
@@ -219,7 +229,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { flag_1831, band_1837, y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, w00000017_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, e9_count, s1_r1p3, not_p, e6w, w50, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -239,6 +249,8 @@ const LateValues = struct {
     pre1722: Pre1722,
     pre1730: Pre1730,
     r444: struct { k: u8, r3: u32, r5: u32, e1: u32, p: [6]u8 },
+    flag_1831: u32,
+    band_1837: Band1837,
     rd1355: u32,
     rd1356: u32,
     s1_1606: u32,
@@ -278,7 +290,11 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
         try testing.expectEqual(if (want) c.off else null, state.pending_jmp_offset);
     };
     var state = State{};
-    try testing.expectEqual(@as(?Jump, null), try class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
+    for ([_]u8{ 0, 1 }) |p| {
+        state.p[1] = p;
+        const jump = (try class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })).?;
+        try testing.expectEqual(p == 1, jump.taken); // to itself
+    }
     for (4..12) |mode| {
         const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | @as(u32, @intCast(mode)) << 9 };
         try testing.expectError(RunError.UnknownForm, class2Jumps(&state, &w));

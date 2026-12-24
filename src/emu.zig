@@ -67,6 +67,7 @@ test {
     _ = @import("emu/scalar.zig");
     _ = @import("emu/rules.zig");
     _ = @import("emu/rules_block.zig");
+    _ = @import("emu/rules_short.zig");
     _ = @import("emu/rules_words.zig");
     _ = @import("emu/rules_band.zig");
     _ = @import("emu/rules_beside.zig");

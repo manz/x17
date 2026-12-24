@@ -15,6 +15,9 @@ const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
 const wordsEq = num_zig.wordsEq;
 
+const x00_zig = @import("x00.zig");
+const mpyValue = x00_zig.mpyValue;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -80,7 +83,7 @@ pub fn rev1758(a: u32, width: u32) u32 {
     return (a & ~mask) | (@bitReverse(a & mask) >> @intCast(32 - @as(u6, w)));
 }
 
-pub fn aacLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
+pub fn aacLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     return try aac1610(gpa, state, bundle) or try aac1611(gpa, state, bundle) or
         try aac1616(gpa, state, bundle);
 }
@@ -406,7 +409,7 @@ pub fn satShl6_1641(a: u32, b: u32) u32 {
     return @intCast(@as(u64, @bitCast(v)) & M24);
 }
 
-fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
+fn aac1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     return copyLoop1616(state, bundle) or
         try window1616(gpa, state, bundle) or
         try overlap1616(state, bundle);
@@ -451,7 +454,7 @@ fn copyLoop1616(state: *State, bundle: []const u32) bool {
 }
 
 /// The window loops: products with the old value stored, counts, the jumps on p7, and the END they leave by.
-fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.Allocator.Error!bool {
+fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     const s = &state.s;
     if (wordsEq(bundle, &.{ 0x0040000F, 0xA1008000 })) {
         // 0040000f a1008000: s2 <- y8(e1).
@@ -475,10 +478,10 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.me
         return true;
     }
     if (wordsEq(bundle, &.{ 0xB0A80001, 0x0000A500, 0xA8000000, 0x005000E8, 0x00040000, 0x00000900, 0x21010000 })) {
-        // 1617 (kit 475): b0a80001 0000a500 .. ends the program like 759's END: s1 <- 0, then two more
-        // bundles run on and it halts (18 bundles, kit 477, 1618), in every frame and p state.  On the route
-        // this is packet 0's hand-back.
-        s[1] = 0;
+        // 1617 (kit 475): b0a80001 0000a500 .. ends the program like 759's END, in every frame and p state,
+        // with 18 bundles run on (1618).  s1 <- its product, s1 * s2 >> 23 rounded (1924, INFERRED: kit
+        // 475's operands were too small to show it).
+        s[1] = try mpyValue(state, bundle);
         // 1627 (kit 486, the END cancelled by a not-taken 40000003 1fc80001 ..): e1 <- R6 + 0x1500 and A5 <-
         // A7 - 2 (A / B frames: 0x4506 / 0x2666, 0x26E / 0x136), operands read first.
         const a7 = state.readA(7);
@@ -585,7 +588,7 @@ test "x18 80829df8 steps A15 into A12 and reads a Y byte (fact 1052)" {
     try testing.expectEqual(@as(u32, 0x14EF), state.e[2]);
     try testing.expectEqual(@as(u32, 0x2F1), state.a[15]);
     try testing.expectEqual(@as(u32, 0x5C1), state.a[12]);
-    try testing.expectEqual(@as(u32, 0x3C00), state.s[4]);
+    try testing.expectEqual(@as(u32, 0x5A3C00), state.s[4]);
     try testing.expectEqual(@as(u32, 0x1060), state.e[6]);
 }
 

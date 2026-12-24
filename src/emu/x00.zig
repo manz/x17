@@ -523,7 +523,7 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
 }
 
 /// The multiply row's s<w6[19:16]>.
-fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
+pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -604,8 +604,9 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             // 946, 1870: 0x01 reads its condition from w1[6:3] (w4 inert), same sense as 0x00: p3 and p4 under
             // control 0x16 (kit 651).
             const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
-            // 882: ctl 1 jumps whatever c holds.
-            if (!x01 and c != 0 and ctl != 3 and ctl != 1) return RunError.UnknownForm;
+            // 882: ctl 1 jumps whatever c holds.  1919 (kit 657): 0x00's control 0x16 tests p<c> too, and offset 0 runs the
+            // bundle and its two slots again (00001060 00000018 .., 0x901 passes from e8 = 0x900).
+            if (!x01 and c != 0 and ctl != 3 and ctl != 1 and ctl != 0x16) return RunError.UnknownForm;
             const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
             if (ctl == 1 or state.p[c] != 0) state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         },
@@ -740,6 +741,17 @@ fn kitFrame(state: *State) void {
         state.r[k] = 0x3000 + n;
         state.setA(k, 0x200 + 0x10 * n);
         state.s[k] = 0x100 * n + 0x23;
+    }
+}
+
+test "0x00's control 0x16 jumps on p<w4[31:28]>, with offset 0 to itself (1919, kit 657)" {
+    for ([_]struct { p: u8, want: ?i32 }{ .{ .p = 1, .want = 0 }, .{ .p = 0, .want = null } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[8] = 0x900;
+        state.p[6] = c.p;
+        try executeBundle(testing.allocator, &state, &.{ 0x00001060, 0x00000018, 0x00018218, 0x00400096, 0x6010F030, 0x54000038, 0x0000600C });
+        try testing.expectEqual(c.want, state.pending_jmp_offset);
     }
 }
 
