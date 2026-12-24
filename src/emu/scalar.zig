@@ -108,22 +108,6 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // p<{[29], [28:26]}> (fact 218).
     const pred_idx: u32 = (head >> 26) & 0xF;
     const p_val: u32 = state.p[pred_idx];
-    // 972: mode 15 falls through on p clear; 974: mode 12 on p set.  Taken, they land at
-    // neither W + imm nor base + imm (974); 983: a taken 15 runs its two slots, then wedges.
-    // 1004: in a longer run, a taken mode 12 runs its two slots and lands at W + imm.  974's frame
-    // (0x658000CB, imm 6) landed elsewhere when taken; the longer run is taken as the rule.
-    // 1247: mode 15 is mode 12's jump on p set: taken, it runs its two slots and lands at
-    // q + imm (s14 counted the slots, then the store at q + 6 landed), and both arm the halt
-    // deadline when taken: a halt soon after yields (0x04C00000), a long sled parks.  Not
-    // taken, neither arms (mode 15 on p clear completed).
-    if (mode == 15 or mode == 12) {
-        const t = if (mode == 15) p_val != 0 else p_val == 0;
-        if (t) {
-            state.pending_jmp_offset = off_signed;
-            state.arm_now = true;
-        }
-        return;
-    }
     // 1248: modes 5, 6, 7 return like x00 control 5 (911), whatever p holds (p5 clear and set):
     // back past a mode-4 call's two delay slots, emptying the link.  A return with no link open
     // is unmeasured on this form: refused.
@@ -134,27 +118,31 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         state.call_pending_moves = true;
         return;
     }
-    // 1248: mode 14 jumps on p set; on p clear it falls through and arms the halt deadline (it
-    // parked 0x18 on, as 8 / 10 / 13 did).
-    // 1871: 13 is 14 on p clear.
-    if (mode == 14 or mode == 13) {
-        if ((p_val != 0) == (mode == 14)) state.pending_jmp_offset = off_signed else state.arm_now = true;
-        return;
-    }
-    const taken: bool = switch (mode) {
-        // 1248: 17 always jumps to q + imm; 19 and 23 jump on p set (p clear falls through).
-        17 => true,
-        19, 23 => p_val != 0,
-        1 => true,
-        2 => p_val == 0,
-        // 1871 (kit 651, p13): 18, 20 and 21 jump on p clear; 0, 16 and 24 to 31 never jump.
-        18, 20, 21 => p_val == 0,
-        0, 16, 24...31 => false,
-        // 982: mode 22 is mode 3's relative jump on p set, two slots.
-        3, 22 => p_val != 0,
-        else => return RunError.UnknownForm,
+    const go = jumpMode(mode, p_val != 0) orelse return RunError.UnknownForm;
+    if (go.taken) state.pending_jmp_offset = off_signed;
+    if (go.arms) state.arm_now = true;
+}
+
+pub const Jump = struct { taken: bool, arms: bool = false };
+
+/// What the plain jmp's modes do with their p, shared by 0x17's S2[13:9] (1873); null where that is not known, or
+/// is a call or a return.
+///   0, 16, 24 to 31 never; 1, 17 always; 2, 18, 20, 21 on p clear; 3, 19, 22, 23 on p set
+///   (94, 982, 1248, 1871: kit 651)
+///   12 on p clear and 15 on p set, both arming the halt deadline when taken (1004, 1247)
+///   13 on p clear and 14 on p set, both arming it when not taken (1248, 1871)
+pub fn jumpMode(mode: u32, p: bool) ?Jump {
+    return switch (mode) {
+        0, 16, 24...31 => .{ .taken = false },
+        1, 17 => .{ .taken = true },
+        2, 18, 20, 21 => .{ .taken = !p },
+        3, 19, 22, 23 => .{ .taken = p },
+        12 => .{ .taken = !p, .arms = !p },
+        15 => .{ .taken = p, .arms = p },
+        13 => .{ .taken = !p, .arms = p },
+        14 => .{ .taken = p, .arms = !p },
+        else => null,
     };
-    if (taken) state.pending_jmp_offset = off_signed;
 }
 
 pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {

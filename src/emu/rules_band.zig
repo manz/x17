@@ -57,7 +57,6 @@ pub fn quantLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (wordsEq(bundle, &.{ 0x70848017, 0x43000140, 0x41FB4644 })) {
         state.setA(9, (state.r[2] +% state.readA(7)) & 0xFFFF);
         state.r[2] = (0 -% state.e[10]) & 0xFFFF;
-        if (state.p[2] != 0) state.pending_jmp_offset = -0x13;
         return true;
     }
     // 1408 (mk187): 0c054e17 18069200 80540300 writes A6 <- A12, e3 <- #head[20:5] (0x2A70), e4 <- e4 - 1 and

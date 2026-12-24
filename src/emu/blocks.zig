@@ -208,10 +208,7 @@ pub const Pre1715 = struct {
                 state.e[12] = pre.s[4] & 0xFFFF;
                 state.r[10] = (pre.r[10] +% 1) & 0xFFFF;
             },
-            15 => { // back 5 while p5 is set
-                state.s[3] = (pre.e[2] -% pre.r[5]) & M24;
-                if (state.p[5] != 0) state.pending_jmp_offset = -5;
-            },
+            15 => state.s[3] = (pre.e[2] -% pre.r[5]) & M24,
             19 => {
                 state.s[1] = pre.yd;
                 state.e[13] = pre.e[15];
@@ -603,20 +600,11 @@ pub const Pre1722 = struct {
         return .{ .k = k, .to = jump(k, &state.p), .s = state.s, .e = state.e, .r = state.r, .a = a };
     }
 
-    /// Where the word jumps, from the p before it.
+    /// Where the word jumps, from the p before it, past what its fields say (1873).
     fn jump(k: usize, p: *const [16]u8) ?i32 {
         return switch (k) {
             4 => if (p[2] != 0) 8 else null,
-            7 => if (p[5] != 0) 0x14 else null,
-            3 => if (p[11] != 0) -8 else null,
-            2 => if (p[11] != 0) 0x1A else null,
-            16 => if (p[5] != 0) 0x0E else null,
             20, 21 => if (p[1 + 4 * (k - 20)] != 0) 0 else null,
-            // 1735: the p is {w2[0], w1[31:29]}, the offset w2[24:14].
-            26 => if (p[11] == 0) 6 else null,
-            24 => if (p[2] != 0) -3 else null,
-            22 => if (p[1] != 0) -0x2C else null,
-            23 => if (p[9] != 0) -0x3A else null, // kit 596
             else => null,
         };
     }
@@ -661,10 +649,6 @@ pub const Pre1722 = struct {
             19 => state.e[15] = (pre.e[6] -% pre.r[9]) & 0xFFFF,
             20 => { // repeats, its two slots with it, while p1 is set
                 state.e[5] = (pre.e[5] +% 1) & 0xFFFF;
-            },
-            // Kits 580, 583, 584: with p2 clear nothing after 00000017 56000180 .. runs, a sled past it included.
-            25 => if (state.p[2] == 0) {
-                state.stop_now = true;
             },
             else => {},
         }

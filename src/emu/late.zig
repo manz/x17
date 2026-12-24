@@ -14,7 +14,13 @@ const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 
+const bundle_zig = @import("bundle.zig");
+const scalar_zig = @import("scalar.zig");
+const Jump = scalar_zig.Jump;
+const jumpMode = scalar_zig.jumpMode;
+
 const state_zig = @import("state.zig");
+const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
@@ -86,6 +92,16 @@ pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
     if (bundle.len != 3 or bundle[0] & 0x1E != 0x16 or bundle[2] >> 29 != 3) return false;
     const k: u32 = (bundle[1] >> 3) & 0xF;
     return (bundle[2] >> 14) & 0x7FF != 0 and (k == 0 or state.p[k] != 0);
+}
+
+/// 1873: a 0x17 bundle whose S2 is of class 2 jumps to the same q + sx11(S2[24:14]) by S2[13:9], the plain jmp's
+/// mode, on p<{S2[0], S1[31:29]}> as it was before the bundle, a selector of 0 reading as set (kit 652: 0 to 3
+/// and 12 to 31, and every p).  Modes 4 to 11 do something else and are refused.
+pub fn class2Jumps(state: *const State, bundle: []const u32) RunError!?Jump {
+    if (bundle.len != 3 or bundle[0] & 0x1F != 0x17 or bundle[2] >> 29 != 2) return null;
+    if ((bundle[2] >> 14) & 0x7FF == 0) return null;
+    const k: u32 = (bundle[2] & 1) << 3 | bundle[1] >> 29;
+    return jumpMode((bundle[2] >> 9) & 0x1F, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
 }
 
 fn class3Jump(state: *State, bundle: []const u32) void {
@@ -347,4 +363,29 @@ test "a late store that runs out of memory fails the bundle" {
     var full = Late(true){};
     full.put(.y1650, 0x2ED8);
     try testing.expectError(error.OutOfMemory, full.finish(testing.failing_allocator, &state, &.{ 0x20E5D8AF, 0x20E98024 }));
+}
+
+test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
+    const Case = struct { w: [3]u32, p: usize, off: i32, clear: bool, set: bool };
+    for ([_]Case{
+        .{ .w = .{ 0x00000817, 0x30004008, 0x4001C400 }, .p = 1, .off = 7, .clear = true, .set = false }, // mode 2
+        .{ .w = .{ 0x00000017, 0xA600C1E0, 0x4003860A }, .p = 5, .off = 0x0E, .clear = false, .set = true }, // 3
+        .{ .w = .{ 0x50810017, 0x20000000, 0x41FE860E }, .p = 1, .off = -6, .clear = false, .set = true }, // 3
+        .{ .w = .{ 0x00000017, 0x56000180, 0x400598EA }, .p = 2, .off = 0x16, .clear = true, .set = false }, // 12
+        .{ .w = .{ 0x00000017, 0x320601A0, 0x4004DF40 }, .p = 1, .off = 0x13, .clear = false, .set = true }, // 15
+        .{ .w = .{ 0x00000017, 0x760701A0, 0x41FE2C1D }, .p = 11, .off = -8, .clear = false, .set = true }, // 22
+    }) |c| for ([_]bool{ c.clear, c.set }, 0..) |want, p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[c.p] = @intCast(p);
+        try bundle_zig.executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(if (want) c.off else null, state.pending_jmp_offset);
+    };
+    var state = State{};
+    try testing.expectEqual(@as(?Jump, null), try class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
+    for (4..12) |mode| {
+        const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | @as(u32, @intCast(mode)) << 9 };
+        try testing.expectError(RunError.UnknownForm, class2Jumps(&state, &w));
+    }
+    try testing.expect((try class2Jumps(&state, &.{ 0x00000017, 0x16000180, 0x400406EA })).?.taken); // no p named
 }
