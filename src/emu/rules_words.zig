@@ -32,24 +32,8 @@ const aacLoops = transform_zig.aacLoops;
 const copyLoop1676 = transform_zig.copyLoop1676;
 const shift1749 = transform_zig.shift1749;
 
-const x16_zig = @import("x16.zig");
-const x16Call = x16_zig.x16Call;
-
-/// 1659, 1796 to 1826: calls, the short windows' header and the group lengths.
+/// 1812 to 1826: the short windows' header and the group lengths.
 pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1659 (k526, pkt_k1): 80029e76 01200000 .. call 80029e76 01200000 80332600 also
-    // does e1 <- #h[20:5] = 0x14F3, as 00029dd7 37208000 ..'s (without its Y:[e1] <- s7: Y:0 stays 0):
-    // 20029e4f 20c38000's st.wr then puts s6 at Y:0x14F3 (silicon 1), not Y:[0].  Only that word. 1796:
-    // 00025536 01080002 81fa6400 and 80025516 01080000 .. 80025516 01080000 81fa3800 load e<w1[1:0], h[31]>
-    // with #h[20:5] and jump by the signed S2[22:9], their next two words the delay slots: the window's
-    // length class goes to Y:0x12A9 and Y:0x12A8 and the call's tail goes on at 50144830 4416022c and
-    // 08167808.  INFERRED from the arms beside them and Y:0x12A9 = 2 at packet 4's end.
-    if (wordsEq(bundle, &.{ 0x00025536, 0x01080002, 0x81FA6400 }) or wordsEq(bundle, &.{ 0x80025516, 0x01080000, 0x81FA3800 })) {
-        state.e[((bundle[1] & 3) << 1) | (bundle[0] >> 31)] = (bundle[0] >> 5) & 0xFFFF;
-        const off: u14 = @truncate(bundle[2] >> 9);
-        state.pending_jmp_offset = @as(i14, @bitCast(off));
-        return true;
-    }
     // 1812 (kit 616, p1 to p15 one at a time): 00000016 01000040 20008a1c jumps q + S2[21:9] on p2: the short
     // windows' max_sfb and grouping.
     if (state.p[2] != 0 and wordsEq(bundle, &.{ 0x00000016, 0x01000040, 0x20008A1C })) {
@@ -86,11 +70,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
     if (state.p[1] == 0 and wordsEq(bundle, &.{ 0x00000817, 0x30004008, 0x4001C400 })) {
         state.pending_jmp_offset = 7;
     }
-    if (wordsEq(bundle, &.{ 0x80029E76, 0x01200000, 0x80332600 })) {
-        state.e[1] = (bundle[0] >> 5) & 0xFFFF;
-        try x16Call(state, bundle);
-        return true;
-    }
     return false;
 }
 
@@ -120,14 +99,6 @@ pub fn jumpsOnFlags(state: *State, bundle: []const u32) RunError!bool {
         state.e[2] = (state.r[2] -% 0xA) & 0xFFFF;
         state.setA(8, y);
         if (state.p[8] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
-        return true;
-    }
-    // 1563 (kits 411, 412): x19 10000019 1b880318 00020000 ec000001 writes R2 <- R2 + e6 (16 bits, two seed
-    // sets) and jumps on p3 (p_k = bit 0 / 1 of k jumped, bits 2 / 3 did not) to q + w1[29:18] = q + 0x6E2
-    // (000000ef a0201058), 1562's field.  Only that word.
-    if (wordsEq(bundle, &.{ 0x10000019, 0x1B880318, 0x00020000, 0xEC000001 })) {
-        state.r[2] = (state.r[2] +% state.e[6]) & 0xFFFF;
-        if (state.p[3] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
         return true;
     }
     return false;
@@ -544,15 +515,15 @@ test "10946890 4016010b loads A4 <- Y:[e4], e4 <- R3 + 0x10B1; 8016310b loads e8
 
 test "00025536 01080002 .. and 80025516 01080000 .. load e4 and e1 and jump back (fact 1796)" {
     const gpa = testing.allocator;
-    const Case = struct { w: [3]u32, e: usize, v: u32, at: i32, to: i32 };
+    const Case = struct { w: [3]u32, e: usize, v: u32, off: i32 };
     for ([_]Case{
-        .{ .w = .{ 0x00025536, 0x01080002, 0x81FA6400 }, .e = 4, .v = 0x12A9, .at = 0x1F29, .to = 0x1C5B },
-        .{ .w = .{ 0x80025516, 0x01080000, 0x81FA3800 }, .e = 1, .v = 0x12A8, .at = 0x1F3B, .to = 0x1C57 },
+        .{ .w = .{ 0x00025536, 0x01080002, 0x81FA6400 }, .e = 4, .v = 0x12A9, .off = -0x2CE },
+        .{ .w = .{ 0x80025516, 0x01080000, 0x81FA3800 }, .e = 1, .v = 0x12A8, .off = -0x2E4 },
     }) |c| {
         var state = State{};
         defer state.deinit(gpa);
         try executeBundle(gpa, &state, &c.w);
         try testing.expectEqual(c.v, state.e[c.e]);
-        try testing.expectEqual(c.to - c.at, @as(i32, @intCast(state.pending_jmp_offset.?)));
+        try testing.expectEqual(@as(?i32, c.off), state.pending_jmp_offset);
     }
 }

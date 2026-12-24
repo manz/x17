@@ -603,6 +603,20 @@ pub fn execX16Mac(state: *State, bundle: []const u32) RunError!void {
 
 const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, null, null, 0, null, null };
 
+/// 1869 (kit 650): x16 class 100's jump goes by S1[21:19], in the plain jmp's order: 0 never, 1 always (whatever
+/// S1[6:3] names), 3, 6 and 7 on p<S1[6:3]> set (1551, 1583, 1680, 1819), 2 on it clear (INFERRED from jmp's).
+/// 4 is the call; 5 is unmeasured.
+fn x16Taken(state: *const State, s1: u32) RunError!bool {
+    const p = state.p[(s1 >> 3) & 0xF] != 0;
+    return switch ((s1 >> 19) & 7) {
+        0 => false,
+        1 => true,
+        2 => !p,
+        3, 6, 7 => p,
+        else => RunError.UnknownForm,
+    };
+}
+
 /// x16 S2 class 100 (fact 92): s<head[24:21]> <- FN[S1[10:7]](x = e<S1[18:15]>),
 /// FN = x, 0, x+1, 1, x-1, -1, x, x, 0 x5, x, 0, 0; R<S1[14:11]> <- #head[20:5].
 pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
@@ -623,13 +637,9 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         // write is unmeasured.
         const sd_j: u32 = (h >> 21) & 0xF;
         if ((s1 >> 25) & 0xF != 0 or (sd_j != 0 and (s1 >> 7) & 0xD != 0)) return RunError.UnknownForm;
-        // 1551 (kits 399, 400): the predicate is p<S1[6:3]>, not S1[21:18]: 0118000d (S1[21:18] = 6, S1[6:3]
-        // = 1) jumps iff p1, whatever p6; 1007-1009's 01180032 has both fields 6 (its bisect gave p6).  With
-        // 1550 it ends 00000000 24840060 .. loop at e13 = 0.
-        const ps: u32 = (s1 >> 3) & 0xF;
-        if (ps == 0) return RunError.UnknownForm;
+        const taken = try x16Taken(state, s1);
         const rd_j: u32 = (s1 >> 11) & 0xF;
-        if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+        if (taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
         if (sd_j != 0) state.s[sd_j] = (state.e[(s1 >> 15) & 0xF] +% ((s1 >> 8) & 1)) & 0xFFFF;
         if (dest_e != 0) state.e[dest_e] = (h >> 5) & 0xFFFF;
         // 1583 (kit 439): fact 92's R<S1[14:11]> <- #head[20:5] runs beside the jump too (00000036 01780838
@@ -1249,4 +1259,22 @@ test "an ALU slot in the head runs beside the class-001 multiply (1866)" {
     state.s[6] = 0xCB;
     try executeBundle(testing.allocator, &state, &.{ 0x51430056, 0x4C00200A, 0x2C000001 });
     try testing.expectEqual([2]u32{ 0x180000, 0xCB00 }, [2]u32{ state.s[5], state.s[6] });
+}
+
+test "x16 class 100 jumps by S1[21:19] (fact 1869)" {
+    // Predicate p1, clear then set.
+    for ([_]struct { c: u32, clear: bool, set: bool }{
+        .{ .c = 0, .clear = false, .set = false },
+        .{ .c = 1, .clear = true, .set = true },
+        .{ .c = 2, .clear = true, .set = false },
+        .{ .c = 3, .clear = false, .set = true },
+        .{ .c = 7, .clear = false, .set = true },
+    }) |c| for ([_]bool{ c.clear, c.set }, 0..) |want, p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[1] = @intCast(p);
+        try executeBundle(testing.allocator, &state, &.{ 0x0005DB36, 0x01000009 | c.c << 19, 0x80001000 });
+        try testing.expectEqual(@as(?i32, if (want) 8 else null), state.pending_jmp_offset);
+        try testing.expectEqual(@as(u32, 0x2ED9), state.e[2]);
+    };
 }

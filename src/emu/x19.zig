@@ -55,6 +55,7 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const w2_class: u32 = (bundle[2] >> 29) & 0x7;
     const w3_class: u32 = (bundle[3] >> 29) & 0x7;
     if (try x19Words(gpa, state, bundle)) return;
+    if (isX19Jump(bundle)) return execX19Jump(state, bundle);
     if (w3_class == 0) return execX19Units(gpa, state, bundle);
     if (isX19SumStore(bundle)) return execX19SumStore(gpa, state, bundle);
     if (w1_class == 0 and w2_class == 0 and w3_class == 7) {
@@ -100,19 +101,41 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (w1_class == 0 and w2_class == 0 and w3_class == 3) {
         return execX19A3(gpa, state, bundle);
     }
-    // 1025: x19 20000019 49e803a9 00000000 e4000001 does e2 <- e2 - R4, 16-bit wrap; R2 and the other e are
-    // untouched.  Which fields name e2 and R4 is unsplit: only that word is admitted. 1823 (ck177, ck178, kit
-    // 620): with p5 set, a short-window packet, it also jumps to 0000000f a0204010 past 0005da93 284cc500 and
-    // 4140024a, the routine that scales the band edges by each group's length.
-    if (bundle.len == 4 and bundle[0] == 0x20000019 and bundle[1] == 0x49E803A9 and bundle[2] == 0 and bundle[3] == 0xE4000001) {
-        state.e[2] = (state.e[2] -% state.r[4]) & 0xFFFF;
-        if (state.p[5] != 0) state.pending_jmp_offset = 0x1908 - 0x68E;
-        return;
-    }
     if (bundle[0] == 0x00000419 and bundle[1] & 0xF00FFFFF == 0x50004000 and bundle[2] & 0xFFFFF0FF == 0x81008001 and bundle[3] == 0x81E78000) {
         return execX19Getb(state, bundle);
     }
     return RunError.UnknownForm;
+}
+
+/// w3 = 111 with only its x register and bit 0 set, w2 with only its R destination and the offset's sign.
+fn isX19Jump(bundle: []const u32) bool {
+    return bundle[3] & 0xE1FFFFFF == 0xE0000001 and bundle[2] & 0xFFF0FFFE == 0;
+}
+
+/// 1868: a jump beside an AGU10 op, x16 class 100's layout.  q + {w2[0], w1[31:18]} on p<w1[6:3]> (0 is
+/// unmeasured, refused), and v = fn w1[10:7] (x = e<w3[28:25]>, y = R<h[30:27]>, i = h[26:11]) to
+/// e<{w1[2:0], h[31]}> and R<w2[19:16]>, taken or not.  Kits 319, 326, 411, 578, 582, 588: p1, p2, p3 and p5,
+/// fns 1, 4, 6, 7 and 10.  w1[17:11] is 0 in every word measured.
+fn execX19Jump(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const w1 = bundle[1];
+    if ((w1 >> 11) & 0x7F != 0) return RunError.UnknownForm;
+    const y = state.r[(h >> 27) & 0xF];
+    const i = (h >> 11) & 0xFFFF;
+    const v: u32 = switch ((w1 >> 7) & 0xF) {
+        8 => i,
+        10 => (y +% i) & 0xFFFF,
+        11 => (y -% i) & 0xFFFF,
+        else => |f| try agu10Eval(f, state.e[(bundle[3] >> 25) & 0xF], y),
+    };
+    const e_dest = (w1 & 7) << 1 | h >> 31;
+    const r_dest = (bundle[2] >> 16) & 0xF;
+    if (e_dest != 0) state.e[e_dest] = v;
+    if (r_dest != 0) state.r[r_dest] = v;
+    const ps = (w1 >> 3) & 0xF;
+    if (ps == 0) return RunError.UnknownForm;
+    const off = (bundle[2] & 1) << 14 | w1 >> 18;
+    if (state.p[ps] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
 
 /// The words whose fields are not split: only the exact words run.
@@ -135,17 +158,6 @@ fn x19Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         state.s[9] = sub1613(state.s[6], state.s[7]);
         state.setA(10, (state.a[10] +% 1) & 0xFFFF);
         if (state.p[3] != 0) state.pending_jmp_offset = -0x19;
-        return true;
-    }
-    // 1037: x19 80000019 28cc020e 000d0000 fa000001 with p1 = 0 runs e13 <- e13 - 1 and R13 <- the new e13.
-    // 1484 (mk326, mk327): with p1 = 1 (p1 alone of p1..p15) it jumps to q + w1[31:18] (+0xA33, 1245's
-    // field), 1037's "stop" being that jump out of the kit.  1545 (ck23, ck24): the writes run when taken too
-    // (80000019 28cc020e .. on the route: e13 0x30 -> 0x2F and R13 0xE0 -> 0x2F at 00028a38 66a40000 ..,
-    // nothing else between writes them).  Only that word is admitted.
-    if (bundle[0] == 0x80000019 and bundle[1] == 0x28CC020E and bundle[2] == 0x000D0000 and bundle[3] == 0xFA000001) {
-        if (state.p[1] != 0) state.pending_jmp_offset = @intCast(bundle[1] >> 18);
-        state.e[13] = (state.e[13] -% 1) & 0xFFFF;
-        state.r[13] = state.e[13];
         return true;
     }
     // 1027: x19 00000019 00100129 00000400 e4000403 loads s1 <- Y:[e2] (16 bits)
@@ -1010,7 +1022,7 @@ test "x19 9884b9f9 runs s9 <- s6 - s7 and branches back on p3 (facts 1047, 1086)
     try testing.expectEqual(@as(?i32, -0x19), state.pending_jmp_offset);
 }
 
-test "20000019 49e803a9 .. leaves for the short windows' band edges on p5 (fact 1823)" {
+test "20000019 49e803a9 .. jumps + 0x127A on p5 (facts 1823, 1868)" {
     const gpa = testing.allocator;
     for ([_]u8{ 0, 1 }) |p| {
         var state = State{};
@@ -1022,6 +1034,25 @@ test "20000019 49e803a9 .. leaves for the short windows' band edges on p5 (fact 
         try executeBundle(gpa, &state, &.{ 0x20000019, 0x49E803A9, 0x00000000, 0xE4000001 });
         try testing.expectEqual(@as(u32, 0), state.e[2]);
         try testing.expectEqual(@as(u32, 0xE), state.r[8]);
-        try testing.expectEqual(@as(?i32, if (p == 1) 0x1908 - 0x68E else null), state.pending_jmp_offset);
+        try testing.expectEqual(@as(?i32, if (p == 1) 0x127A else null), state.pending_jmp_offset);
     }
+}
+
+test "x19's jump carries an AGU op to an e and an R register, forward or back (fact 1868)" {
+    const gpa = testing.allocator;
+    const C = struct { w: [4]u32, e: u32, r: u32, v: u32, p: u32, off: i32 };
+    for ([_]C{
+        .{ .w = .{ 0xA1538019, 0x37C4050D, 0, 0xE0000001 }, .e = 11, .r = 0, .v = 0x2A74, .p = 1, .off = 0xDF1 },
+        .{ .w = .{ 0x20000019, 0x3FA40088, 0x00050000, 0xE0000001 }, .e = 0, .r = 5, .v = 4, .p = 1, .off = 0xFE9 },
+        .{ .w = .{ 0x00000019, 0xFFF00010, 0x00000001, 0xE0000001 }, .e = 0, .r = 0, .v = 0, .p = 2, .off = -4 },
+    }) |c| for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.r[4] = 4;
+        state.p[c.p] = p;
+        try executeBundle(gpa, &state, &c.w);
+        if (c.e != 0) try testing.expectEqual(c.v, state.e[c.e]);
+        if (c.r != 0) try testing.expectEqual(c.v, state.r[c.r]);
+        try testing.expectEqual(@as(?i32, if (p != 0) c.off else null), state.pending_jmp_offset);
+    };
 }

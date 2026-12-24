@@ -471,7 +471,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x12 A set (1560, kit 411): dest A<2 * S[2:0] + h[31]> (82c0a012 a0000000: A1 <- R5).
 # x19mac (1561, kit 411): w2[24] = 0 writes no e (not 0); w2[28] = 1 gives R<w3[10:7]> <- e<w3[28:25]> + R<w3[14:11]> (not 0).
 # 00000018 46a40004 .. (1562, kits 411, 412): x18 00000018 46a40004 17000a0c a4001004: A8 <- Y:[e2], e2 <- R2 - 0xA, jump on p8 to q + w1[29:18]; word-scoped.
-# 10000019 1b880318 .. (1563, kits 411, 412): x19 10000019 1b880318 00020000 ec000001: R2 <- R2 + e6, jump on p3 to q + w1[29:18]; word-scoped.
 # 00000002 0002a010 .. (1565, kit 365, ck38): x02 00000002 0002a010 0000e0a6 1c000000 0000480c 70021800 also steps e8 down by one; word-scoped, its s1 / e2 loads OPEN.  Its p7 is (new e8 > 0), signed 16-bit, not 1569's product test (1647, ck107).
 # x02 multiply (1566, kits 365, 411-413): w1 / w2 as x19mac; op w1[13:11] = 4, w1[17] = 1: e<w1[6:3]> <- low16(s<w2[8:5]> * s<w2[4:1]>) (00000002 0002a010 .. e2 <- s5 * s3). The 0x1CC9 / 0x521 that 005001d9 0002a038 .. / 00000019 0002a360 .. / 38001801 0002a585 .. / F07 load from seeds A / B is s5 * s3 / s1 * s7.
 # 10000019 082c0010 .. (1567, kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2]; word-scoped.
@@ -554,11 +553,12 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 9c600018 00001007 .. (1593, ck56, kit 452): also p2 <- p4 (p4 unchanged).
 # 9c600018 00001007 .. / 50144830 4416022c / 50344890 4016022c (1590, kit 445): 9c600018 00001007 .. also clears s3; the two bcc leave p1 .. p3 unwritten.
 # 1509 refined (1550, kit 399, ck31): 00000010 ba040200 writes p1 <- (e13 != 0), not 1; word-scoped (S1[12:9] != 0 in other bccs without one), e13 vs R13 OPEN.
+# x16 class-100 jump control (1869, kit 650): S1[21:19], jmp's order: 0 never, 1 always, 2 on p<S1[6:3]> clear (INFERRED), 3 / 6 / 7 on it set, 4 call, 5 OPEN; offset sx15(S2[23:9]).  Replaces 1007's S1[6:3] = 0 refusal and 1659 and 1796's words.
 # x16 class-100 jump e (1549, ck25-ck28, kit 361): e<2*S1[2:0] + head[31]> <- #head[20:5] beside the jump (0004e956 0118000d .. e10 <- 0x274A), 860's form.
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (002001d6 13402040 ..) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (001801d6 00002160 ..) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.
 # x00's address units (1855, kits 644, 645, replacing 873, 1527, 1535, 1546, 1547, 1847): ten = w1[10:7] of e<w4[8:5]>, y = R<w4[27:24]> (AGU10 with w5[3], else AGU10Q with q = e<w4[4:1]>); three = agu_xr[w2[31:27]](A<w3[9:5]>, y); D by w5[26:25]: yd or Y, the product, the ALU slot, #head[26:11].  e<w1[6:3]> <- w4[20] ? D : ten; e<w4[12:9]> <- w5[3] ? e<w4[4:1]> - 1 : ten; R by w5[22:21]: D, ten, three; A<w3[24:20]> <- w4[21] ? D : three; A<w3[19:15]> <- three + A<w3[14:10]>.
 # x00's p write (1855): p<w2[17:14]> by w5[31:30]: 0 set with ALU code 0, any w2[9:6] (kit 646), or w2[9:6] = 0 (9 clears beside code 0x0E, 1427; others OPEN), 1 the count > 0 signed, 2 D = 0 (938), 3 the compare of three (1860).  Codes 0x14 / 0x23 read 646's condition on the same p (751's p4).
-# x19 80000019 28cc020e 000d0000 fa000001 taken (1545, ck23/ck24): e13 <- e13 - 1, R13 <- the new e13 run when its p1 jump is taken too (80000019 28cc020e ..).
+# x19 jump beside an AGU10 op (1868, kits 319, 326, 411, 578, 582, 588; replaces 1025, 1037, 1127, 1484, 1545, 1563, 1823's words): w3 = 111x xxx0 0000 0001, w2 = R dest [19:16] and sign [0]: q + {w2[0], w1[31:18]} on p<w1[6:3]> (0 unmeasured); e<{w1[2:0], h[31]}> and R<w2[19:16]> <- fn w1[10:7](x = e<w3[28:25]>, y = R<h[30:27]>, i = h[26:11]), taken or not.
 # x02 mode 1 fn 0 p (1544, kits 390-394): with w5[18] = 1, p<w2[16:13]> <- (the last X read returned 0, 24 bits; false from reset; survives nops and lde), else 1 (1243; 00000002 0002a010 .., fffff802 60000007 ..).  Replaced 1510's 00000162 00000000 .. p2 clear.
 # x12 class 101 e slot (1542, kit 391): e<h[12:9]> <- R<h[16:13]> + e<h[8:5]> beside A<2*S[2:0]> <- R<h[16:13]> (02cd35f2 a0100001 e10 <- R9 + e15; census 08a01d52 a0100007 / 84a00832 a0100000 better, none worse).
 # rop AGU10 sign (1543, kit 391): with h[21] = 1 the s dest takes the 16-bit result sign-extended (4a6fa167 s2 0xFFE0A3).
