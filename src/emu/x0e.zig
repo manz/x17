@@ -20,6 +20,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
+const agu_zig = @import("agu.zig");
+const aDest = agu_zig.aDest;
+
 const x00_zig = @import("x00.zig");
 const x01Xori = x00_zig.x01Xori;
 
@@ -76,7 +79,7 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     if (hd != 0) state.s[hd] = hv;
     // 1309: ld0e's A load runs here too, A<2 * S[3:0] + head[31]> = A<2 * S[3:0]> <- #head[20:5]
     // (ld0e's 4n + 1 + 2 * S[0] with head[31] = 1): 1d0083ae 04040006 loads A12 <- 0x41D.  A0 is unmeasured.
-    const a_idx: u32 = 2 * (sw & 0xF);
+    const a_idx = try aDest(h, sw);
     if (a_idx != 0) state.setA(a_idx, imm);
 }
 
@@ -100,6 +103,9 @@ pub fn execPsel(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const r = try x16AluOp(s1, state.s[(s1 >> 28) & 0xF] & M24, b_val);
     state.s[(s1 >> 8) & 0xF] = if (pv != 0) r & M24 else b_val;
     state.s[(h >> 21) & 0xF] = hv;
+    // 1903 (kit 662): ld0e's A load runs here too.
+    const a_idx = try aDest(h, s1);
+    if (a_idx != 0) state.setA(a_idx, (h >> 5) & 0xFFFF);
 }
 
 pub fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {

@@ -130,10 +130,11 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     if (e_val) |v| if (e_dest != 0) {
         state.e[e_dest] = v;
     };
-    // 1522: with head[29] = 0, A<head[28:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
+    // 1522, 1903: A<head[29:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
     // a0002000 A10, 080268af a0088128 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
-    const a_dest: u32 = (h >> 25) & 0xF;
-    if ((h >> 29) & 1 == 0 and a_dest != 0) state.setA(a_dest, imm);
+    const a_dest: u32 = (h >> 25) & 0x1F;
+    if (a_dest == 31) return RunError.UnknownForm;
+    if (a_dest != 0) state.setA(a_dest, imm);
 }
 
 /// 488: rimm's s<head[24:21]> write reads 0x0700 before any st.y and 0x5000 after (source
@@ -150,8 +151,8 @@ fn rimmWrite(state: *State, bundle: []const u32) void {
 
 /// low5 0x0F, S class 101 with S[22] and S[20] (fact 127):
 /// X:[A<4*S[2:0] + head[31:30]>] <- sx24 s<S[28:25]>; and e<S[6:3]> <- #head[20:5] under any
-/// head[31:30] (437, measured with S[22:20] = 111 only); and rimm's writes (525); and with
-/// head[29] = 0, A<head[28:25]> <- #head[20:5] (869).
+/// head[31:30] (437, measured with S[22:20] = 111 only); and rimm's writes (525); and
+/// A<head[29:25]> <- #head[20:5] (869).
 pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     try checkRimm(bundle);
     const sw = bundle[1];
@@ -164,9 +165,10 @@ pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const e_dest: u32 = (sw >> 3) & 0xF;
     if (e_dest != 0) state.e[e_dest] = (bundle[0] >> 5) & 0xFFFF;
     rimmWrite(state, bundle);
-    // 869: with head[29] = 0, A<head[28:25]> <- #head[20:5], after the store read its A.
-    const dest_a: u32 = (bundle[0] >> 25) & 0xF;
-    if ((bundle[0] >> 29) & 1 == 0 and dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
+    // 869, 1903: A<head[29:25]> <- #head[20:5], after the store read its A.
+    const dest_a: u32 = (bundle[0] >> 25) & 0x1F;
+    if (dest_a == 31) return RunError.UnknownForm;
+    if (dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// 0x0F with a class-001 second (fact 279, 552): e<{w1[0], head[31:29]}> <- #head[20:5];
