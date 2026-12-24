@@ -41,6 +41,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const a_dest: u32 = ((s1 & 0xF) << 1) | (h >> 31);
     // A31 is not a plain register (649).
     if (a_dest == 31) return RunError.UnknownForm;
+    if ((s1 >> 18) & 1 == 0) state.arm_now = true;
     const load_dest: u32 = (h >> 21) & 0xF;
     const load = if (load_dest != 0) try loadValue(state, bundle) else 0;
     // 1483: a stream read takes its bits even when nothing keeps them.
@@ -96,8 +97,9 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
 
 /// X16_POST's cell for the code h[30:25], n = S2[7:4]; codes 0x20 to 0x22 read the stream (783): 0x20 its next n + 1 bits, 0x21 and
 /// 0x22 nothing, 0.  Null while the stream has too few bits.
+/// S1[18] = 0 arms the halt deadline (116's "ops 0 to 3 wedge"; 1902, kits 658, 664): the op is S1[17:15] either way.
 fn aluValue(state: *State, bundle: []const u32) RunError!?u32 {
-    const s1 = bundle[1];
+    const s1 = bundle[1] | 1 << 18;
     const s2 = bundle[2];
     const code: u32 = (bundle[0] >> 25) & 0x3F;
     const n: u32 = (s2 >> 4) & 0xF;
@@ -142,4 +144,14 @@ test "0x16 class 111 (1894): the ALU's shift reaches s and e" {
     state.s[4] = 0x423;
     try executeBundle(gpa, &state, &.{ 0x06021156, 0x30250300, 0xE8126130 });
     try testing.expectEqual(@as(u32, 0x84), state.s[3]);
+}
+
+test "0x16 class 111 with S1[18] = 0 runs its ALU and arms the halt deadline (1902, kits 658, 664)" {
+    const gpa = testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.s[7] = 0x723;
+    try executeBundle(gpa, &state, &.{ 0x06E00056, 0x00396000, 0xEE100080 });
+    try testing.expect(state.arm_now);
+    try testing.expectEqual([2]u32{ 7, 2 }, [2]u32{ state.e[3], state.s[7] });
 }
