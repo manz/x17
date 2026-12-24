@@ -100,7 +100,7 @@ pub fn agu3Eval(fn_op: u32, x: u32, y: u32, i: u32) u32 {
 }
 
 /// 0x19 A-register AGU (fact 144; fn 4 from 164).  null = OPEN.
-fn aguaEval(fn_op: u32, x: u32, i: u32) ?u32 {
+pub fn aguaEval(fn_op: u32, x: u32, i: u32) ?u32 {
     const r: u32 = switch (fn_op & 0x1F) {
         0, 6, 12 => x +% i +% 1,
         1, 7, 13 => x +% i -% 1,

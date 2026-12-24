@@ -7337,7 +7337,7 @@ test "the x01 norm / selneg words step A5 by 2, past 0x7FFF (1223)" {
     }
 }
 
-test "x01 norm: the clean word leaves R5 and e alone; e<w4[12:9]> is refused (669)" {
+test "x01 norm: the clean word leaves R5 and e alone; e<w4[12:9]> takes the count (669, 1870)" {
     const clean = [_]u32{ 0x28001381, 0x00000580, 0x280000e0, 0x000280a0, 0x00040002, 0x28200900, 0x00300090 };
     const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
     for ([_]struct { b: u32, n: u32 }{ .{ .b = 0x100, .n = 14 }, .{ .b = 0xFFFF00, .n = 15 }, .{ .b = 0x7FFF, .n = 8 }, .{ .b = 0, .n = 24 }, .{ .b = 0xFFFFFF, .n = 23 }, .{ .b = 0xFFFFFE, .n = 22 } }) |c| {
@@ -7353,7 +7353,9 @@ test "x01 norm: the clean word leaves R5 and e alone; e<w4[12:9]> is refused (66
     defer st.deinit(testing.allocator);
     var w = clean;
     w[4] |= 6 << 9;
-    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st, &(w ++ halt), 0, 8));
+    st.e[1] = 0x1010;
+    _ = try emu.runFrom(testing.allocator, &st, &(w ++ halt), 0, 8);
+    try testing.expectEqual(@as(u32, 0x100F), st.e[6]);
 }
 
 test "x03 mode 5 chains {hi:lo} exactly, and loads the next operand behind the multiply (670, 671)" {
@@ -11040,24 +11042,22 @@ test "x10's class-100 second with S1[15:14] = 00 jumps q + 4 * S1[12:0] + head[3
     }
 }
 
-test "x01 tests p<w1[5:3]> with x00's sense (943, 946)" {
+test "x01 tests p<w1[6:3]> with x00's sense (943, 946, 1870)" {
     const gpa = testing.allocator;
     for ([_]struct { w1: u32 = 0x4E54058A, ctl: u32, p: u8, want: ?i32 }{
         .{ .ctl = 3, .p = 0, .want = null }, // c = 1, p1 = 0
         .{ .ctl = 2, .p = 0, .want = 0x1395 },
         .{ .ctl = 3, .p = 1, .want = 0x1395 },
         .{ .w1 = 0x4E54059A, .ctl = 3, .p = 1, .want = 0x1395 }, // c = 3
+        .{ .w1 = 0x4E5405A2, .ctl = 0x16, .p = 1, .want = 0x1395 }, // c = 4
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
-        state.p[(c.w1 >> 3) & 7] = c.p;
+        state.p[(c.w1 >> 3) & 0xF] = c.p;
         state.pc = 0x5D9;
         try emu.executeBundle(gpa, &state, &.{ 0x100031C1, c.w1, 0x00024280, 0x80000000 | c.ctl, 0x00000081, 0x00001800, 0 });
         try testing.expectEqual(c.want, state.pending_jmp_offset);
     }
-    var st = emu.State{};
-    defer st.deinit(gpa);
-    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(gpa, &st, &.{ 0x100031C1, 0x4E5405A2, 0x00024280, 0x80000003, 0x00000081, 0x00001800, 0 })); // c = 4
 }
 
 test "x02.asrc also runs the w2 multiply into s<w2[12:9]> (953)" {

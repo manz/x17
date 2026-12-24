@@ -85,11 +85,7 @@ pub fn runX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
     // 0x01's head[31] is inert and head[30:27] is its R slot's y index (fact 320).
     if (bundle.len == 7) {
-        try execX00(gpa, state, bundle);
-        // 1223: the x01 words with w3 = 0x000280A0, w4 = 0x00040002 (norm, selneg) also step
-        // A5 by 2 (0x7FFE -> 0x8000, no wrap).  Which syllable does it is not isolated.
-        if (bundle[0] & 0x1F == 0x01 and bundle[3] == 0x000280A0 and bundle[4] == 0x00040002) state.setA(5, state.readA(5) +% 2);
-        return;
+        return execX00(gpa, state, bundle);
     }
     return byForm(gpa, state, bundle);
 }

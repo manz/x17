@@ -136,8 +136,9 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     }
     // 1248: mode 14 jumps on p set; on p clear it falls through and arms the halt deadline (it
     // parked 0x18 on, as 8 / 10 / 13 did).
-    if (mode == 14) {
-        if (p_val != 0) state.pending_jmp_offset = off_signed else state.arm_now = true;
+    // 1871: 13 is 14 on p clear.
+    if (mode == 14 or mode == 13) {
+        if ((p_val != 0) == (mode == 14)) state.pending_jmp_offset = off_signed else state.arm_now = true;
         return;
     }
     const taken: bool = switch (mode) {
@@ -146,6 +147,9 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         19, 23 => p_val != 0,
         1 => true,
         2 => p_val == 0,
+        // 1871 (kit 651, p13): 18, 20 and 21 jump on p clear; 0, 16 and 24 to 31 never jump.
+        18, 20, 21 => p_val == 0,
+        0, 16, 24...31 => false,
         // 982: mode 22 is mode 3's relative jump on p set, two slots.
         3, 22 => p_val != 0,
         else => return RunError.UnknownForm,
