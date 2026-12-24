@@ -591,9 +591,6 @@ fn deadlineLimit(bundle: []const u32) ?usize {
 }
 
 const not_armers = [_][]const u32{
-    &.{ 0x80000457, 0xE98B8006, 0x01E2406E },
-    &.{ 0xD0000457, 0xF9938303, 0x01E2406E },
-    &.{ 0xD00000D7, 0x68128303, 0x05E48077 },
     &.{ 0x00000017, 0x77018000, 0xA0000042 },
 };
 
@@ -602,8 +599,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     // S2 classes 000, 101 and 111 are the measured ones; a class-011 store's S1[15] is its e
     // field's low bit and does not arm (479).
     if (low5 == 0x17 and bundle.len >= 3) {
-        // 1718 (kits 575, 577): 80000457 e98b8006 .., d0000457 f9938303 .. and d00000d7 68128303 .. fit the
-        // class but do not arm: their kits ran a whole dump on to the halt.  Which bit spares them is OPEN.
+        // 1718, 1874 (kits 575, 577, 654): a class-000 word whose count writes a p, S2[20:17], does not arm.
+        if (bundle[2] >> 29 == 0 and (bundle[2] >> 17) & 0xF != 0) return false;
         for (not_armers) |w| if (std.mem.eql(u32, bundle, w)) return false;
         const cls = bundle[2] >> 29;
         return (cls == 0 or cls == 5 or cls == 7) and (bundle[1] >> 15) & 1 == 1;

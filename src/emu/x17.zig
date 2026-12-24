@@ -627,6 +627,11 @@ fn execX17Agu2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const dec_k: u32 = (s2 >> 2) & 0xF;
     const dec_v: u32 = (state.e[((s2 & 3) << 2) | (s1 >> 30)] -% 1) & 0xFFFF;
     if (dec_k != 0 and dec_k == dest_e) return RunError.UnknownForm;
+    // 1874 (kits 653, 654): p<S2[20:17]> <- that count > 0, signed 16-bit, with S2[6] = 1 and any k.  With S2[6] = 0
+    // it stayed set at 0xFFFF: OPEN; with S1[27] = 0 the word never came back.  Fn 14 counts from something else.
+    const p_dest: u32 = (s2 >> 17) & 0xF;
+    if (p_dest != 0 and ((s2 >> 6) & 1 == 0 or (s1 >> 27) & 1 == 0)) return RunError.UnknownForm;
+    if (dec_k != 0 and fn_op == 14) return RunError.UnknownForm;
     // s<S1[22:19]> <- the bare alu05 op h[10:5] (629): no h[25:19] modifiers (they are the
     // immediate).  Each class was measured on one code; the class's other codes are INFERRED.
     const alu_d: u32 = (s1 >> 19) & 0xF;
@@ -636,6 +641,7 @@ fn execX17Agu2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (dest_s != 0) state.s[dest_s] = s_val;
     if (dest_e != 0) state.e[dest_e] = result;
     if (dec_k != 0) state.e[dec_k] = dec_v;
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(dec_v != 0 and dec_v & 0x8000 == 0);
     // R<S1[14:11]> takes it too, x17ld's R field (fact 540, own-x17a2r).
     const dest_r: u32 = (s1 >> 11) & 0xF;
     if (dest_r != 0) state.r[dest_r] = result;
@@ -1121,4 +1127,22 @@ test "the x17 head ALU slot takes its m and # (1867)" {
     state.s[5] = 0x10;
     try executeBundle(testing.allocator, &state, &.{ 0x0D4298D7, 0x00C42700, 0xCA200000 });
     try testing.expectEqual(@as(u32, 0x100), state.s[5]);
+}
+
+test "0x17's count sets p<S2[20:17]> while it is above 0 (fact 1874)" {
+    for ([_][3]u32{ .{ 0, 0xFFFF, 0 }, .{ 1, 0, 0 }, .{ 2, 1, 1 }, .{ 0x8000, 0x7FFF, 1 }, .{ 0x8001, 0x8000, 0 } }) |c| {
+        for ([_]struct { u32, usize }{ .{ 0x17060048, 3 }, .{ 0x17040048, 2 }, .{ 0x17160048, 11 } }) |w| {
+            var state = State{};
+            defer state.deinit(testing.allocator);
+            state.e[2] = c[0];
+            state.p[w[1]] = @intCast(c[2] ^ 1);
+            try executeBundle(testing.allocator, &state, &.{ 0x400001D7, 0xA8440303, w[0] });
+            try testing.expectEqual(c[1], state.e[2]);
+            try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[w[1]]);
+        }
+    }
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x400001D7, 0xA8440303, 0x17060008 }));
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x400001D7, 0xA0440303, 0x17060048 }));
 }
