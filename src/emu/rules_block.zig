@@ -54,7 +54,6 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
     // the generic's unshifted sum; its e1 step is the generic's.  06e00016 00040002 .. 06e00016 00040002
     // 8c000105 also writes e4 <- s6[23:8] beside the generic's s7 <- e8.  Only those words.
     if (wordsEq(bundle, &.{ 0xDC333031, 0x20240305 })) late.put(.s6_1666, satShl6_1641(state.s[6], state.s[7]));
-    if (wordsEq(bundle, &.{ 0x06E00016, 0x00040002, 0x8C000105 })) late.put(.e4_1666, (state.s[6] >> 8) & 0xFFFF);
     // 1667 (kit 540, mk108, mk109): 00040230 40177000 .. steps e1 by 1.  Only that word.
     if (wordsEq(bundle, &.{ 0x00040230, 0x40177000 })) late.put(.e1_1667, (state.e[1] +% 1) & 0xFFFF);
     // 1668, 1782 (kits 541, 609): 4000000e 03748700 and 4000000e 08748700 4000000e 08748700 read an 8-bit
@@ -115,9 +114,6 @@ pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.p[2] = @intFromBool((state.r[5] ^ state.s[4]) & 0xFFFF != 0);
         return true;
     }
-    // 1702 (kit 565): 002001d6 0000a440 a0c20300 also writes p1 <- p1 or p2 (0 with p all clear, 1 with all
-    // set, 1 on the route with p2 alone).
-    if (wordsEq(bundle, &.{ 0x002001D6, 0x0000A440, 0xA0C20300 })) state.p[1] |= state.p[2];
     // 1703 (kits 565, 566, 572): 00000017 320601a0 4004df40 writes e6 and R10 <- e13 + 1 and jumps q +
     // sx11(S2[24:14]) = q + 0x13 on p1 alone.
     if (wordsEq(bundle, &.{ 0x00000017, 0x320601A0, 0x4004DF40 })) {

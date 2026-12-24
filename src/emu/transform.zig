@@ -296,11 +296,6 @@ fn groupWords(state: *State, bundle: []const u32) ?Patch1614 {
 /// The passes: products, their differences, and the quarter sums of a scaled pass.
 fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x9C000016, 0x00000800, 0x86000004 })) {
-        // 1760: 9c000016 00000800 ..'s e1 <- s3 beside its R1 <- s3.  INFERRED: silicon's Y:[0x14ED] holds the block's
-        // headroom, which 44200027's s1 <- e1 carries there; kit 437's readout has no e1.
-        return .{ .e = 1, .ev = s[3] & 0xFFFF };
-    }
     if (wordsEq(bundle, &.{ 0x10000016, 0x9C040022, 0x21FFD601 })) {
         // 1758 (kit 598): 10000016 9c040022 ..'s s6:s1 <- 2 * s1 * s7, its jump the generic's.
         const w: u64 = @bitCast(sat48(mul1748(s[1], s[7])));
@@ -477,12 +472,6 @@ fn copyLoop1616(state: *State, bundle: []const u32) bool {
         const s5 = state.s[5];
         state.s[5] = state.e[8];
         state.e[8] = @intCast((s5 >> 8) & 0xFFFF);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00C00056, 0x08046002, 0x40000000 })) {
-        // 1640 (kit 497): 134D s6 <- 2, A4 += 1; p untouched, no jump.
-        state.s[6] = 2;
-        incA1613(state, 4);
         return true;
     }
     return false;

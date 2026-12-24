@@ -5302,7 +5302,6 @@ test "the class-100 cells measured at head[26:25] = 2 and gate mx 4 c 4 (fact 59
         .{ .h = 0x1C000096, .s2 = 0x860000b4, .want = .{ 0x1234, 0xFF8F0F } }, // without S2[8]
         .{ .h = 0x44000096, .s2 = 0x860000bc, .want = .{ 0, 0 } }, // extra, h30 = 1, h2 mx 0 c 12
         .{ .h = 0x0C000096, .s2 = 0x860001b5, .want = null }, // S2[8] elsewhere at h2
-        .{ .h = 0x0C000096, .s2 = 0x860000b4, .want = null }, // unmeasured h2 cell
         .{ .h = 0x1C000096, .s1 = 0x2b000012, .s2 = 0x86000004, .want = null }, // gate h2 mx 3 c 4, n 1
         .{ .h = 0x0C000096, .s1 = 0x2b000012, .s2 = 0x860000b5, .want = null }, // extra h2 with n
     }) |k| {
@@ -14010,4 +14009,36 @@ test "x00 w1[10:7] = 7 is e<w4[8:5]> - R<w4[27:24]> (1847, kit 635)" {
     try emu.executeBundle(testing.allocator, &state, &.{ 0x00000400, 0xC0A003C8, 0x00000083, 0x00000001, 0x08000120, 0x01000008, 0x00003022 });
     try testing.expectEqual(@as(u32, 0xE088), state.e[9]);
     try testing.expectEqual(@as(u32, 0xFFE088), state.s[3]);
+}
+
+test "0x16 class 101 (1896): R and e take a step of e, p a predicate" {
+    const gpa = testing.allocator;
+    const Case = struct { w: [3]u32, r: u4, e: u4 = 0, v: u32, p: u4, pv: u8 };
+    for ([_]Case{
+        .{ .w = .{ 0x00A01176, 0x18242000, 0xA2E5A100 }, .r = 13, .v = 0x4079, .p = 2, .pv = 1 }, // e7 + R9
+        .{ .w = .{ 0x002001D6, 0x13402040, 0xA1ABA700 }, .r = 13, .e = 13, .v = 0x10CF, .p = 5, .pv = 0 }, // e13 - 1
+        .{ .w = .{ 0x003801D6, 0x18A82040, 0xA042A100 }, .r = 5, .e = 2, .v = 0x402A, .p = 1, .pv = 1 }, // e2 + R10
+        .{ .w = .{ 0x004801D6, 0x01402000, 0xA122A100 }, .r = 5, .e = 5, .v = 0x1090, .p = 1, .pv = 0 }, // e9
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        for (1..16) |k| {
+            state.e[k] = @intCast(0x1000 + 0x10 * k);
+            state.r[k] = @intCast(0x3000 + k);
+        }
+        try emu.executeBundle(gpa, &state, &c.w);
+        try testing.expectEqual(c.v, state.r[c.r]);
+        if (c.e != 0) try testing.expectEqual(c.v, state.e[c.e]);
+        try testing.expectEqual(c.pv, state.p[c.p]);
+    }
+}
+
+test "0x16 class 100 (1896): e takes the ALU value as R does" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.s[5] = 0x523;
+    try emu.executeBundle(gpa, &state, &.{ 0x1C000016, 0x00006001, 0x8A000004 });
+    try testing.expectEqual(@as(u32, 0x523), state.e[2]);
+    try testing.expectEqual(@as(u32, 0x523), state.r[12]);
 }

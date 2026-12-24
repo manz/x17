@@ -712,6 +712,10 @@ its count (§1853).
 - **0x02 jumps too (§1893):** w2[27] = 1 is a jump to q + the signed w1[28:18]. Do not set it by accident: with offset 0
   the bundle runs forever. Its p is open.
 - **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
+- **0x16 class 101 (§1896)** also steps an address: R<S2[16:13]> and e<S1[25:22]> take AGU10[S1[29:26]] of e<S2[24:21]> and
+  R<S1[21:18]>. In the same word p<S2[20:17]> takes a function of p<S1[8:5]> picked by h[24:19]: 4 is an or, 7 and 9 a
+  complement, 20 a copy.
+- **0x16 class 100's e (§1896)** follows the same choice as its R: #h[20:5] with S1[24], else the ALU value.
 - **0x16 class 011 (§1895)** sends one address-unit value to s<S2[6:3]>, sign-extended, and to e<{S1[2:0], h[31]}>. Beside it
   s<S1[27:24]> takes a 0x05 ALU result: code h[10:5], a = s<S1[19:16]>, b = s<S2[28:25]>, modifier S1[13:11] and # S1[23:20].
   Code 0x20 without a modifier reads the next # + 1 stream bits instead. Code 0x33 with modifier 7 shifts b right by #

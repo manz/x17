@@ -130,17 +130,6 @@ fn x16LoopWords(state: *State, bundle: []const u32) RunError!bool {
 /// Loads and sums measured whole; true when the bundle was one.
 fn x16LoadWords(state: *State, bundle: []const u32) RunError!bool {
     const head = bundle[0];
-    // 1315 (mk80, mk81): 003801d6 18a82040 a042a100 writes p1 <- !p2 and nothing else visible (two seed sets; p all 1 / all 0; each p cleared alone).  Which
-    // fields name p1 and p2 is OPEN.  Only that word.
-    // 1390 (mk163): it also writes e2 <- e2 + R10 and R5 <- the same sum (16 bits; 0x1020 +
-    // 0x5A31), in any p; no other e or R moves.
-    if (wordsEq(bundle[0..3], &.{ 0x003801D6, 0x18A82040, 0xA042A100 })) {
-        const sum: u32 = (state.e[2] +% state.r[10]) & 0xFFFF;
-        state.e[2] = sum;
-        state.r[5] = sum;
-        state.p[1] = @intFromBool(state.p[2] == 0);
-        return true;
-    }
     // 1041: 44029536 00040052 e1a70019 writes A<2 * S1[2:0] + h[31]> = A4 <-
     // #h[20:5] = 0x14A9 and nothing else, in any p.  Only that word is admitted.
     if (wordsEq(bundle[0..3], &.{ 0x44029536, 0x00040052, 0xE1A70019 })) {
