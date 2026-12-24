@@ -256,12 +256,21 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     return false;
 }
 
+/// 275's Y store, Y:[e<S1[18:15]>] <- s<{S2[0], S1[31:29]}>, where a word is read whole (18002017 a0020592 ..,
+/// kit 634).
+fn x17YStore(bundle: []const u32) ?struct { e: u32, s: u32 } {
+    if (bundle[0] & 0x1F != 0x17 or bundle[2] >> 29 != 3 or (bundle[2] >> 11) & 3 != 3) return null;
+    return .{ .e = (bundle[1] >> 15) & 0xF, .s = (bundle[2] & 1) << 3 | bundle[1] >> 29 };
+}
+
 /// 1715 to 1730: the runs of words in blocks.zig, read whole.
 pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     // 1715: the rest of those handlers.
     if (Pre1715.read(state, bundle)) |read| {
         var pre = read;
         if (state.stream_on and (pre.k == 21 or pre.k == 23)) pre.yd = streamVlc(state, pre.s[7]) orelse return true;
+        // 1846 (kit 634): Y:[e8] <- s3, both as they were.  Its fields are not understood.
+        if (pre.k == 11) try state.putY(gpa, pre.e[8], pre.s[3] & 0xFFFF);
         if (pre.alone()) {
             pre.apply(state);
             return true;
@@ -270,6 +279,7 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     }
     // 1719: a run of words.
     if (Pre1719.read(state, bundle)) |pre| {
+        if (x17YStore(bundle)) |st| try state.putY(gpa, pre.e[st.e], pre.s[st.s] & 0xFFFF);
         if (pre.alone()) {
             pre.apply(state);
             return true;

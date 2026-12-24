@@ -44,6 +44,12 @@ fn x00Op(x01: bool, op: u32, a: u32, b: u32) RunError!u32 {
     return r & 0xFFFF;
 }
 
+/// 1847 (kit 635 and the census): w1[10:7] = 7 is e<w4[8:5]> - R<w4[27:24]>, for the s slot (sign-extended on
+/// mux 1) and the e slot (00000400 c0a003c8 ..: e9 - R8, 000001c0 000003b8 ..: e2 - R7).
+fn x00Diff(state: *const State, w4: u32) u32 {
+    return (state.e[(w4 >> 5) & 0xF] -% state.r[(w4 >> 24) & 0xF]) & 0xFFFF;
+}
+
 /// 0x00's D (595, 550's rule): w5[4] = 1 a fresh Y:[e<w4[8:5]>] (setting yd), 0 yd.
 fn x00D(state: *const State, w4: u32, w5: u32, yd_new: *?u32) u32 {
     if ((w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
@@ -265,6 +271,8 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const e_fresh = !x01 and (w1 >> 3) & 0xF != 0 and (w5 >> 4) & 1 == 1 and (w1 >> 7) & 0xF == 0;
     const e_y: u32 = if (!e_fresh) 0 else (state.getY(if ((w4 >> 5) & 0xF == 0) 0 else state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
 
+    const e_diff: ?u32 = if (!x01 and (w1 >> 7) & 0xF == 7) x00Diff(state, w4) else null;
+
     const s_dest: u32 = (w6 >> 12) & 0xF;
     var yd_new: ?u32 = null;
     const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, &yd_new);
@@ -304,9 +312,9 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 0x00's e slot (830, 831): e<w1[6:3]> <- the immediate; unmeasured on 0x01.
     const e_dest: u32 = (w1 >> 3) & 0xF;
     // 1547 (kits 395, 396): with w5[4] = 1 and w1[10:7] = 0 it takes the fresh Y:[e<w4[8:5]>] instead
-    // (00000000 24840060 ..: e12 <- Y:[e10], 0x5A / 0x5A0 from two Y layouts, R7 4 / 0x10 inert). 000001c0
-    // 000003b8 ..'s w1[10:7] = 7 (census: e7 <- e2 - R7) is OPEN.
-    if (!x01 and e_dest != 0) state.e[e_dest] = if (e_fresh) e_y else imm;
+    // (00000000 24840060 ..: e12 <- Y:[e10], 0x5A / 0x5A0 from two Y layouts, R7 4 / 0x10 inert). 1847
+    // with w1[10:7] = 7.
+    if (!x01 and e_dest != 0) state.e[e_dest] = e_diff orelse if (e_fresh) e_y else imm;
     if (e_step) state.e[e_step_dest] = e_step_val;
     if (yd_new) |v| state.yd = v;
     if (s_dest != 0) state.s[s_dest] = s_val;
@@ -330,6 +338,11 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     const sub: u32 = (w5 >> 23) & 3;
     const op: u32 = (w1 >> 7) & 0xF;
     if (x01 and op != 2 and !(sub == 2 and (src == 1 or src == 2))) return RunError.UnknownForm;
+    if (!x01 and op == 7 and sub == 2) {
+        const v = x00Diff(state, w4);
+        if (src == 1) return sx16To24(v);
+        if (src == 2) return v;
+    }
     const sub_val: u32 = switch (sub) {
         0 => imm,
         1 => 1,
