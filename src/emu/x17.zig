@@ -706,6 +706,19 @@ fn execX17Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     state.e[2 * dest_e_half] = loaded;
 }
 
+/// 1849 (kit 636): A<h[29:25]> <- fn S2[24:20] of A<S1[29:25]>.  Fn 5 is from 0c054e17 18069200 .. (1408); the
+/// fns not measured are refused.
+fn x17AStep(state: *const State, bundle: []const u32) RunError!u32 {
+    const x = state.readA((bundle[1] >> 25) & 0x1F);
+    return switch ((bundle[2] >> 20) & 0x1F) {
+        0 => (x +% 1) & 0xFFFF,
+        1 => (x -% 1) & 0xFFFF,
+        2, 5, 8, 16 => x & 0xFFFF,
+        4 => (0 -% x) & 0xFFFF,
+        else => RunError.UnknownForm,
+    };
+}
+
 fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     const head = bundle[0];
@@ -718,7 +731,10 @@ fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     // wait reading (as 986) runs it as 0.  What releases it, and its shadow, are unmeasured.
     const sel_word = head & 0xFFFFFFE0 == 0x00023A80 and s1 & 0xFF0FFFFF == 0x0006CA00 and s2 == 0x80030300;
     const sel: u32 = (s1 >> 20) & 0xF;
-    if (sel != 0 and !(sel_word and (sel == 2 or (sel == 8 and state.resume_after_wait)))) return RunError.UnknownForm;
+    // 1849 (kit 636): on d4000fd7 14340000 80007100 2 and 3 run, S1[22] or S1[23] set does not.  Its e slot's
+    // step beside them is not decoded.
+    const sel_runs = (sel == 2 or sel == 3) and (s1 >> 13) & 0xF == 0;
+    if (sel != 0 and !sel_runs and !(sel_word and (sel == 2 or (sel == 8 and state.resume_after_wait)))) return RunError.UnknownForm;
     const dest_s: u32 = (head >> 21) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     // S2[3:0] = 4 stops the program one bundle later and loads s<h[24:21]> from a counter that
@@ -734,6 +750,9 @@ fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const en1: bool = ((s1 >> 18) & 1) == 1;
     const en2: bool = ((s1 >> 17) & 1) == 1;
 
+    const dest_a: u32 = (head >> 25) & 0x1F;
+    const a_val: u32 = if (dest_a == 0) 0 else try x17AStep(state, bundle);
+
     // Reads must happen BEFORE writes: "old e<S2[19:16]>" is the pre-state.
     const src_val: u32 = if (src_e == 0) 0 else state.e[src_e];
 
@@ -748,6 +767,24 @@ fn execX17E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
         // <- e<S2[19:16]> + 1 (both seed sets; route e4 0x13C9). INFERRED from that word: the S1[17] = S1[15]
         // = 1 words count down.
         state.e[dest_e_b] = (src_val +% 1) & 0xFFFF;
+    }
+    if (dest_a != 0) state.setA(dest_a, a_val);
+}
+
+test "x17.e steps A<h[29:25]> from A<S1[29:25]> by S2[24:20] (1849, kit 636)" {
+    for ([_]struct { w: [3]u32, d: u32, want: u32 }{
+        .{ .w = .{ 0xD4000FD7, 0x14340000, 0x80007100 }, .d = 10, .want = 0x2A1 },
+        .{ .w = .{ 0xD4000FD7, 0x1C340000, 0x80007100 }, .d = 10, .want = 0x2E1 },
+        .{ .w = .{ 0xDC000FD7, 0x14340000, 0x80007100 }, .d = 14, .want = 0x2A1 },
+        .{ .w = .{ 0xD4000FD7, 0x14340000, 0x80107100 }, .d = 10, .want = 0x29F },
+        .{ .w = .{ 0xD4000FD7, 0x14340000, 0x80207100 }, .d = 10, .want = 0x2A0 },
+        .{ .w = .{ 0xD4000FD7, 0x14340000, 0x80407100 }, .d = 10, .want = 0xFD60 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        for (1..16) |k| state.setA(@as(u32, @intCast(k)), 0x200 + 0x10 * @as(u32, @intCast(k)));
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(c.want, state.readA(c.d));
     }
 }
 
