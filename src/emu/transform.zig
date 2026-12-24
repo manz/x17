@@ -323,13 +323,6 @@ fn nextA(state: *State, k: u5) u32 {
 /// A radix stage's table, its group test, its block shift and the bit-reversed pointer.
 fn stageWords(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
-    if (bundle.len == 4 and (bundle[0] == 0x01200019 or bundle[0] == 0x81400019) and
-        std.mem.eql(u32, bundle[1..4], &.{ 0x0A028001, 0x00003000, 0x60518B02 }))
-    {
-        // 1763 (kit 588): 01200019 0a028001 ..'s A8 <- A3 + 2 * w3[14:0] (0x1604: the bit-reversed cosine table; the
-        // sine is 0x100 below, where 1EE5 steps).  81400019 0a028001 ..'s is INFERRED from the same words.
-        return .{ .a = 8, .av = (state.readA(3) +% 2 * (bundle[3] & 0x7FFF)) & 0xFFFF };
-    }
     if (wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x104E0000, 0x01D62803 }) or
         wordsEq(bundle, &.{ 0x00200019, 0x00045000, 0x10560000, 0x01D61803 }))
     {
@@ -600,26 +593,14 @@ fn windowWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 00202019 00345003 .. (1616): A6 += 1.
         return .{ .a = 6, .av = nextA(state, 6) };
     }
-    if (wordsEq(bundle, &.{ 0x42400019, 0x08028000, 0x00003000, 0x61508001 })) {
-        // 42400019 08028000 .. (1616): s2 <- X:[A1] (before its A1 -= 2).
-        return .{ .s = 2, .sv = loadX(state, 1) };
-    }
     if (wordsEq(bundle, &.{ 0x50000016, 0x8941A202, 0xA0A00148 })) {
         // 1481 (1616): s1 <- y8(e5), e5 += 1; 1754 (kit 598): s2 <- 2 * s1 * s2's high half (cut or
         // rounded OPEN: both products measured end below a half).
         return .{ .s = 1, .sv = y8_1610(state, state.e[5]), .s2 = 2, .s2v = hi1748(mul1748(s[1], s[2])), .e = 5, .ev = (state.e[5] +% 1) & 0xFFFF };
     }
-    if (wordsEq(bundle, &.{ 0xC0800019, 0x09C28001, 0x00003000, 0x60538001 })) {
-        // c0800019 09c28001 .. (1616): s4 <- X:[A7], A7 += 2.
-        return .{ .s = 4, .sv = loadX(state, 7), .a = 7, .av = (state.readA(7) +% 2) & 0xFFFF };
-    }
     if (bundle.len == 2 and (bundle[0] == 0x40800010 or bundle[0] == 0x80800010) and bundle[1] & ~@as(u32, 7) == 0x61640000) {
         // 40800010 61640000 (1616): s4 <- X:[A1]; 1770: A<{S[2:0], h[31:30]}>, 1673's A5 and 80800010 61640000's / 80800010 61640000's A2.
         return .{ .s = 4, .sv = loadX(state, @intCast(((bundle[1] & 7) << 2) | (bundle[0] >> 30))) };
-    }
-    if (wordsEq(bundle, &.{ 0x18E00019, 0x08028003, 0x00003000, 0x61560001 })) {
-        // 18e00019 08028003 .. (1616): s7 <- X:[A12] (before its A12 -= 2).
-        return .{ .s = 7, .sv = loadX(state, 12) };
     }
     return null;
 }

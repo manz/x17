@@ -333,7 +333,8 @@ fn execX19A3St(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 /// AGU3 value, 0 and 7 zero, 5 D = X:[A<{w1[2:0], head[31:30]}>] read before the A write (1765:
 /// all 24 bits, kit 588),
 /// 4 (D << 7)[15:0] (611; 4 and 7 from the x99 sweep), 3 and 6 OPEN.  R<w1[14:11]> <-
-/// AGU10[w1[10:7]](e<w3[28:25]>, y).  All read before any writes.
+/// AGU10[w1[10:7]](e<w3[28:25]>, y).  1841 (kits 588, 629, five words): beside fn 5, A<w1[26:22]> <- x + {i, w2[31]};
+/// other fns' second step is unmeasured and not written.  All read before any writes.
 fn execX19A3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
     const w1 = bundle[1];
@@ -341,7 +342,9 @@ fn execX19A3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // Every measured row sets w1[27]; clearing it wedges (559).
     if ((w1 >> 27) & 1 == 0) return RunError.UnknownForm;
     const y: u32 = state.r[(w1 >> 18) & 0xF];
-    const agu = agu3Eval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), y, 2 * (w3 & 0x7FFF));
+    const x = state.readA((w3 >> 15) & 0x1F);
+    const fn3 = (w3 >> 20) & 0x1F;
+    const agu = agu3Eval(fn3, x, y, 2 * (w3 & 0x7FFF));
     const d: u32 = (state.readX(state.readA(((w1 & 7) << 2) | (head >> 30))) orelse 0) & M24;
     const s_val: u32 = switch ((w1 >> 15) & 7) {
         1, 2 => agu,
@@ -358,6 +361,8 @@ fn execX19A3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const x_st: ?u32 = if ((w2 >> 9) & 0x1F == 0b01101) state.s[(w2 >> 5) & 0xF] & M24 else null;
     const dest_a: u32 = (head >> 25) & 0x1F;
     if (dest_a != 0) state.setA(dest_a, agu);
+    const step_a: u32 = (w1 >> 22) & 0x1F;
+    if (step_a != 0 and fn3 == 5) state.setA(step_a, (x +% ((w3 & 0x7FFF) << 1 | w2 >> 31)) & 0xFFFF);
     state.s[(head >> 21) & 0xF] = s_val;
     if (x_st) |v| state.putX(gpa, x_addr, v) catch return RunError.OutOfMemory;
     const dest_r: u32 = (w1 >> 11) & 0xF;
@@ -1110,6 +1115,18 @@ test "x19imm refuses a flag compare no kit has read (fact 1838)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x2C000019, 0x00060216, 0x80022000, 0x2132800A }));
+}
+
+test "x19a3 steps a second A register by the constant beside its load (fact 1841)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(9, 0x290);
+    state.setA(14, 0x2E0);
+    try state.putX(testing.allocator, 0x290, 0x0E0009);
+    try executeBundle(testing.allocator, &state, &.{ 0x41000019, 0x0B828002, 0x00003000, 0x60548001 });
+    try testing.expectEqual(@as(u32, 0x0E0009), state.s[8]);
+    try testing.expectEqual(@as(u32, 0x292), state.readA(14));
+    try testing.expectEqual(@as(u32, 0x290), state.readA(9));
 }
 
 test "x19 sum beside a store: the store, the sum and the step name their own registers (fact 1839)" {
