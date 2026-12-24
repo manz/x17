@@ -142,6 +142,7 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         // 50810017 20000000 ..: A2 <- A5 + R7, back to 00000002 00000150 .. on p1 (1762's fields).
         t.own = true;
         t.put(.a, 2, state.readA(5) +% r[7]);
+        if (state.p[1] != 0) t.jump = -6; // 1873's jump: the slots do not run for this word
         return true;
     }
     if (wordsEq(bundle, &.{ 0x80600010, 0x61640000 })) {

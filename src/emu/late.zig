@@ -14,6 +14,7 @@ const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 
+const bundle_zig = @import("bundle.zig");
 const scalar_zig = @import("scalar.zig");
 const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
@@ -363,18 +364,21 @@ test "a late store that runs out of memory fails the bundle" {
 }
 
 test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
-    const Case = struct { w: [3]u32, p: usize, clear: bool, set: bool };
+    const Case = struct { w: [3]u32, p: usize, off: i32, clear: bool, set: bool };
     for ([_]Case{
-        .{ .w = .{ 0x00000817, 0x30004008, 0x4001C400 }, .p = 1, .clear = true, .set = false }, // mode 2
-        .{ .w = .{ 0x00000017, 0xA600C1E0, 0x4003860A }, .p = 5, .clear = false, .set = true }, // 3
-        .{ .w = .{ 0x00000017, 0x56000180, 0x400598EA }, .p = 2, .clear = true, .set = false }, // 12
-        .{ .w = .{ 0x00000017, 0x320601A0, 0x4004DF40 }, .p = 1, .clear = false, .set = true }, // 15
-        .{ .w = .{ 0x00000017, 0x760701A0, 0x41FE2C1D }, .p = 11, .clear = false, .set = true }, // 22
+        .{ .w = .{ 0x00000817, 0x30004008, 0x4001C400 }, .p = 1, .off = 7, .clear = true, .set = false }, // mode 2
+        .{ .w = .{ 0x00000017, 0xA600C1E0, 0x4003860A }, .p = 5, .off = 0x0E, .clear = false, .set = true }, // 3
+        .{ .w = .{ 0x50810017, 0x20000000, 0x41FE860E }, .p = 1, .off = -6, .clear = false, .set = true }, // 3
+        .{ .w = .{ 0x00000017, 0x56000180, 0x400598EA }, .p = 2, .off = 0x16, .clear = true, .set = false }, // 12
+        .{ .w = .{ 0x00000017, 0x320601A0, 0x4004DF40 }, .p = 1, .off = 0x13, .clear = false, .set = true }, // 15
+        .{ .w = .{ 0x00000017, 0x760701A0, 0x41FE2C1D }, .p = 11, .off = -8, .clear = false, .set = true }, // 22
     }) |c| for ([_]bool{ c.clear, c.set }, 0..) |want, p| {
         var state = State{};
+        defer state.deinit(testing.allocator);
         state.p[c.p] = @intCast(p);
-        try std.testing.expectEqual(want, class2Jumps(&state, &c.w).?.taken);
+        try bundle_zig.executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(if (want) c.off else null, state.pending_jmp_offset);
     };
     var state = State{};
-    try std.testing.expectEqual(@as(?Jump, null), class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
+    try testing.expectEqual(@as(?Jump, null), class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
 }
