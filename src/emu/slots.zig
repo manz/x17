@@ -80,7 +80,7 @@ pub fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *Sta
 
 fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(full)) RunError!void {
     if (class3Jumps(state, bundle)) late.add(.x17_jump);
-    if (class2Jumps(state, bundle)) |jump| {
+    if (try class2Jumps(state, bundle)) |jump| {
         if (jump.taken) late.add(.x17_jump);
         state.arm_now = jump.arms;
     }

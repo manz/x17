@@ -20,6 +20,7 @@ const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
 
 const state_zig = @import("state.zig");
+const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
@@ -94,12 +95,13 @@ pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
 }
 
 /// 1873: a 0x17 bundle whose S2 is of class 2 jumps to the same q + sx11(S2[24:14]) by S2[13:9], the plain jmp's
-/// mode, on p<{S2[0], S1[31:29]}> as it was before the bundle.  All 28 offsets of the two classes land on an
-/// instruction; the conditions of 20 words were measured one by one before (kits 336 to 603).
-pub fn class2Jumps(state: *const State, bundle: []const u32) ?Jump {
+/// mode, on p<{S2[0], S1[31:29]}> as it was before the bundle, a selector of 0 reading as set (kit 652: 0 to 3
+/// and 12 to 31, and every p).  Modes 4 to 11 do something else and are refused.
+pub fn class2Jumps(state: *const State, bundle: []const u32) RunError!?Jump {
     if (bundle.len != 3 or bundle[0] & 0x1F != 0x17 or bundle[2] >> 29 != 2) return null;
     if ((bundle[2] >> 14) & 0x7FF == 0) return null;
-    return jumpMode((bundle[2] >> 9) & 0x1F, state.p[(bundle[2] & 1) << 3 | bundle[1] >> 29] != 0);
+    const k: u32 = (bundle[2] & 1) << 3 | bundle[1] >> 29;
+    return jumpMode((bundle[2] >> 9) & 0x1F, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
 }
 
 fn class3Jump(state: *State, bundle: []const u32) void {
@@ -380,5 +382,10 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
         try testing.expectEqual(if (want) c.off else null, state.pending_jmp_offset);
     };
     var state = State{};
-    try testing.expectEqual(@as(?Jump, null), class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
+    try testing.expectEqual(@as(?Jump, null), try class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
+    for (4..12) |mode| {
+        const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | @as(u32, @intCast(mode)) << 9 };
+        try testing.expectError(RunError.UnknownForm, class2Jumps(&state, &w));
+    }
+    try testing.expect((try class2Jumps(&state, &.{ 0x00000017, 0x16000180, 0x400406EA })).?.taken); // no p named
 }
