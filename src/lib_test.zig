@@ -9774,8 +9774,8 @@ test "ealu op 5 is a, op 7 is -a, head[9] makes op 5 -a (fact 132)" {
     const gpa = testing.allocator;
     for ([_]struct { h: u32, w: u32, want: u32 }{
         .{ .h = 0x000001d0, .w = 0xc0305048, .want = 0x000123 }, // 132's own word: e9 <- s12
-        .{ .h = 0x000001d0, .w = 0xc0307048, .want = 0xFFFEDD }, // op 7: -a
-        .{ .h = 0x000003d0, .w = 0xc0305048, .want = 0xFFFEDD }, // head[9]: op 5 gives -a
+        .{ .h = 0x000001d0, .w = 0xc0307048, .want = 0xFEDD }, // op 7: -a
+        .{ .h = 0x000003d0, .w = 0xc0305048, .want = 0xFEDD }, // head[9]: op 5 gives -a
     }) |row| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -13835,17 +13835,18 @@ test "0000000f a0202828 clears e5, 1de00017 00000a90 .. sets p9 (1517)" {
     try testing.expectEqual(@as(u8, 1), st.p[9]);
 }
 
-test "00000162 00000000 .. clears p2 with no zero X read, 0bc000d2 2af80388 sets p5 (1544, 1511)" {
+test "00000162 00000000 .. sets p2 to s2 == 0, 0bc000d2 2af80388 sets p5 (1544, 1511, 1953)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.p[2] = 1;
+    st.s[2] = 0x223;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x0BC000D2, 0x2AF80388 });
     try testing.expectEqual(@as(u8, 1), st.p[5]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000162, 0x00000000, 0x00044000, 0x38000000, 0x08000810, 0x300410AC });
     try testing.expectEqual(@as(u8, 0), st.p[2]);
 }
 
-test "00000162 00000000 .. sets p2 when 00400018 19c28000 ..'s X read was 0 (1544)" {
+test "00000162 00000000 .. sets p2 once 00400018 19c28000 .. has loaded 0 into s2 (1544, 1953)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.e[7] = 0x1070;

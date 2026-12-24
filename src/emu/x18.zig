@@ -17,6 +17,9 @@ const aluWord = alu_zig.aluWord;
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
+const flags_zig = @import("flags.zig");
+const plog = flags_zig.plog;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const roundShr = num_zig.roundShr;
@@ -31,7 +34,6 @@ const State = state_zig.State;
 
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
-const flagLogic = x00_zig.flagLogic;
 
 const x02_zig = @import("x02.zig");
 
@@ -615,9 +617,9 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
 }
 
-/// Code 0x0E's p<w2[17:14]> (1915, kits 565, 657, 674): 0x00's flag functions (1899), n = w2[9:6].  n 0 is the AGU's
+/// Code 0x0E's p<w2[17:14]> (1915, kits 565, 657, 674): plog's functions, n = w2[9:6].  n 0 is the AGU's
 /// compare, aguFlag[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>); the others take a = p<w2[26:23]> and b = p<w2[31:28]>, where
-/// p0 reads 1.  1, 2, 5, 6 and 8 were read with both set only (776).
+/// p0 reads 1 (1953).
 fn flagFn(state: *const State, w2: u32, w3: u32) bool {
     const n: u32 = (w2 >> 6) & 0xF;
     const a = pSet(state, (w2 >> 23) & 0xF);
@@ -626,12 +628,7 @@ fn flagFn(state: *const State, w2: u32, w3: u32) bool {
     const r = state.r[(w3 >> 11) & 0xF];
     const fn_op: u32 = (w3 >> 20) & 0x1F;
     if (n == 0) return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
-    if (flagLogic(n, a, b)) |f| return f;
-    return switch (n) {
-        1, 8 => a and b,
-        2, 5, 6 => false,
-        else => true,
-    };
+    return plog(n, a, b);
 }
 
 fn pSet(state: *const State, k: u32) bool {

@@ -116,8 +116,6 @@ pub const State = struct {
     call_pending_moves: bool = false,
     /// The value the last X read left (fact 241).
     xd: u32 = 0,
-    /// Whether the last X read returned 0 (24 bits); false from reset, before any X read (1544).
-    x_zero: bool = false,
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
     xd_pre: u32 = 0,
     /// Whether the running bundle, and the one before it, read X: a store from s0 right after a
@@ -611,7 +609,6 @@ pub const State = struct {
     pub fn readX(self: *State, addr: u32) ?u32 {
         const v = self.getX(addr);
         self.xd = v orelse 0;
-        self.x_zero = (v orelse 0) & 0xFFFFFF == 0;
         self.x_read_now = true;
         return v;
     }

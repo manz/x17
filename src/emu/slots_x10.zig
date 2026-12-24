@@ -38,6 +38,10 @@ const execX12Aset = x12_zig.execX12Aset;
 const tstCond = x12_zig.tstCond;
 const tstCondOf = x12_zig.tstCondOf;
 
+const agu_zig = @import("agu.zig");
+const aguFlag = agu_zig.aguFlag;
+const aguXrEval = agu_zig.aguXrEval;
+
 const x14_zig = @import("x14.zig");
 const execPc14 = x14_zig.execPc14;
 const execX14A = x14_zig.execX14A;
@@ -112,6 +116,14 @@ fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     return false;
 }
 
+/// The AGU's compare: fn h[25:21] of A<h[29:26]> and R<h[16:13]>.
+fn aguCompare(state: *const State, h: u32) bool {
+    const fn_op: u32 = (h >> 21) & 0x1F;
+    const x = state.readA((h >> 26) & 0xF);
+    const r = state.r[(h >> 13) & 0xF];
+    return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
+}
+
 /// The x12 bundles.
 pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
@@ -148,7 +160,7 @@ pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // first of two sections); 1fa4f332 28100000 p4 = A7 <= R7 (kit 389: 1 for A7 = 0, 1, 5 and 0x8000
         // beside R7 = 0x3007).
         const set_p: u32 = if ((bundle[1] >> 19) & 3 == 2) (bundle[1] >> 25) & 0xF else 0;
-        const cond_r = set_p != 0 and tstCond(@intCast((head >> 21) & 0x1F), @truncate(state.readA((head >> 26) & 0xF) -% state.r[(head >> 13) & 0xF]));
+        const cond_r = set_p != 0 and aguCompare(state, head);
         try execX12Agu(gpa, state, bundle);
         if (tst_p != 0) state.p[tst_p] = @intFromBool(cond);
         if (set_p != 0) state.p[set_p] = @intFromBool(cond_r);
@@ -201,7 +213,6 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 
 /// The x15 bundles.
 pub fn runX15(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const head = bundle[0];
     // 1801 (1072, ck167): 078081d5 c40aa800 is s1 <- |s1|, e5 <- e5 - 1, p2 <- (new e5 > 0), the scan
     // loop's count one ahead of its loads (silicon leaves with e5 = -1 after 0x400 of them).  1072
     // read it as an endless hardware loop: alone it never comes back (kit 614 too), which this does not
@@ -210,14 +221,6 @@ pub fn runX15(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         state.s[1] = @abs(sx24(state.s[1])) & M24;
         state.e[5] = (state.e[5] -% 1) & 0xFFFF;
         state.p[2] = @intFromBool(sx16(state.e[5]) > 0);
-        return;
-    }
-    // 1116: 9c05d7f5 300003e0, the x15Pt form under lut 3 with S[7] = 1: p8 <- NOT p12
-    // (p<S[6:3]>; the other source is p0), whatever p8 held; no other p moves.  The e1 <-
-    // #h[20:5] write is 860's.  Only that word.
-    if (wordsEq(bundle, &.{ 0x9C05D7F5, 0x300003E0 })) {
-        state.e[1] = (head >> 5) & 0xFFFF;
-        state.p[8] = 1 - state.p[12];
         return;
     }
     if (bundle.len >= 2) {

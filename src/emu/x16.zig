@@ -17,10 +17,13 @@ const alu_zig = @import("alu.zig");
 const ALU05 = alu_zig.ALU05;
 const alu05Eval = alu_zig.alu05Eval;
 const aluWord = alu_zig.aluWord;
-const aluWordOv = alu_zig.aluWordOv;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
+
+const flags_zig = @import("flags.zig");
+const plog = flags_zig.plog;
+const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
 const mac_zig = @import("mac.zig");
@@ -49,7 +52,6 @@ const streamBits = stream_zig.streamBits;
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
 const condAluOn = x00_zig.condAluOn;
-const flagLogic = x00_zig.flagLogic;
 
 pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
@@ -192,20 +194,16 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     x16Agu2Flag(state, bundle);
 }
 
-/// 1923 (kit 680): p<S2[20:17]> <- 0x00's flag function h[24:19] (1899) of p<S2[12:9]> and p<S1[8:5]>, p0 reading 1.  20 (its
-/// code h[10:5] is 0x0B, not 0x0E) is s1 != s2 (1920); which fields name the two is OPEN.  Other functions write nothing.
+/// 1923 (kit 680): p<S2[20:17]> <- plog's function h[24:19] of p<S2[12:9]> and p<S1[8:5]>, p0 reading 1.  20 (its
+/// code h[10:5] is 0x0B, not 0x0E) is s1 != s2 (1920); which fields name the two is OPEN.  Above 15 the others write nothing.
 fn x16Agu2Flag(state: *State, bundle: []const u32) void {
     const dest: u32 = (bundle[2] >> 17) & 0xF;
     if (dest == 0) return;
     const n: u32 = (bundle[0] >> 19) & 0x3F;
-    const a = flagSet(state, bundle[2] >> 9);
-    const b = flagSet(state, bundle[1] >> 5);
-    const f = if (n == 20) (state.s[1] ^ state.s[2]) & M24 != 0 else flagLogic(n, a, b) orelse return;
+    const a = pReads(state, bundle[2] >> 9);
+    const b = pReads(state, bundle[1] >> 5);
+    const f = if (n == 20) (state.s[1] ^ state.s[2]) & M24 != 0 else if (n < 16) plog(n, a, b) else return;
     state.p[dest] = @intFromBool(f);
-}
-
-fn flagSet(state: *const State, k: u32) bool {
-    return k & 0xF == 0 or state.p[k & 0xF] != 0;
 }
 
 /// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
@@ -508,7 +506,7 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
     if (code == 0x22 and n == 0 and (m == 0 or m == 2)) return state.s[(s2 >> 4) & 0xF] & M24;
     if (condAluOn(code, m, cond646(n, k == 0 or state.p[k] != 0), a, b)) |v| return v;
     const spent = code == 0x10 or code == 0x11;
-    return (try aluWordOv(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b, true)) orelse RunError.UnknownForm;
+    return (try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b)) orelse RunError.UnknownForm;
 }
 
 /// x16 shifter, S1 / S2 class 000 with S2[12] (fact 91): s<head[24:21]> <-
@@ -546,7 +544,7 @@ pub fn postAlu(code: u32, m: u32, n: u32, a_raw: u32, b_raw: u32) RunError!u32 {
     const b = sx24(b_raw);
     if (condAluOn(code, m, false, a, b)) |v| return v;
     const spent = code == 0x10 or code == 0x11;
-    return (try aluWordOv(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b, true)) orelse RunError.UnknownForm;
+    return (try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b)) orelse RunError.UnknownForm;
 }
 
 test "x16 mux 7 code 6 at n 7: s5 <- s3 & 7 (517, 1896)" {

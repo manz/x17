@@ -6,9 +6,11 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu3Eval = agu_zig.agu3Eval;
+const aguWraps = agu_zig.aguWraps;
+const wrapOnce = agu_zig.wrapOnce;
 
 const alu_zig = @import("alu.zig");
-const aluWordOv = alu_zig.aluWordOv;
+const aluWord = alu_zig.aluWord;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -44,7 +46,7 @@ pub fn execX13Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (low_dest != 0 and low_dest == alu_dest) return RunError.UnknownForm;
     // 24x24 operands (697: 0x400000 * 0x400000 gives 0x200000).
     const prod: i64 = @as(i64, sx24(state.s[(sw >> 3) & 0xF])) * sx24(state.s[2 * (sw & 7) + (h >> 31)]);
-    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWordOv(h & ~@as(u32, 0xF << 19), sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF]), true) orelse
+    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h & ~@as(u32, 0xF << 19), sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF])) orelse
         return RunError.UnknownForm;
     if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
     if (dest != 0) state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
@@ -71,7 +73,10 @@ pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // 1850 (kit 637): A<{S[3:0], h[31]}> <- AGU3 fn h[25:21] of A<h[30:26]> and R<S[16:13]> (10a07ff3 2c038305: A10 <-
     // A4; 14429ed3 2000ee07: A14 <- A5 + R7).
     const dest_a: u32 = 2 * (s1 & 0xF) + (head >> 31);
-    if (dest_a != 0) state.setA(dest_a, agu3Eval((head >> 21) & 0x1F, state.readA((head >> 26) & 0x1F), y_val, 0));
+    // 1960 (kit 687): R<S[7:4]> wraps it.
+    const fn_a: u32 = (head >> 21) & 0x1F;
+    const sum = agu3Eval(fn_a, state.readA((head >> 26) & 0x1F), y_val, 0);
+    if (dest_a != 0) state.setA(dest_a, if (aguWraps(fn_a)) wrapOnce(state, sum, (s1 >> 4) & 0xF) else sum);
     if (dest_e != 0) state.e[dest_e] = imm;
     if (dest_r != 0) state.r[dest_r] = v;
 }

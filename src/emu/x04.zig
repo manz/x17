@@ -13,6 +13,10 @@ const wrapOnce = agu_zig.wrapOnce;
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
 
+const flags_zig = @import("flags.zig");
+const aluFlag = flags_zig.aluFlag;
+const pReads = flags_zig.pReads;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
@@ -26,7 +30,11 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
+const x00_zig = @import("x00.zig");
+const condAlu = x00_zig.condAlu;
+
 const x03_zig = @import("x03.zig");
+const SWrite = @import("x18.zig").SWrite;
 
 /// 1856 (kit 643, one bit at a time), every slot reading before any writes:
 ///   ten = fn w1[10:7] of e<w3[30:27]>, R<h[30:27]> and #h[26:11]: AGU10 with w5[24], else AGU10Q (kit 646), q =
@@ -34,8 +42,8 @@ const x03_zig = @import("x03.zig");
 ///   three = aguXrEval[w2[26:22]](A<w3[4:0]>, R<h[30:27]>), fns 6 to 11 modulo R<w3[18:15]>
 ///   D by w5[31:30]: 0 Y:[e<w3[30:27]>] with w5[25], else yd; 1 the product's low half; 2 the ALU slot
 ///   e<{w1[2:0], h[31]}> <- D with w5[17], else ten
-///   e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1 with w5[24], else ten
-///   p<w2[16:13]> <- by w4[15:14]: 0 set, 1 the count > 0 (signed); 2 D = 0 and 3 three's compare are 0x03's
+///   e<{w4[2:0], w3[31]}> <- the count, e<w3[26:23]> - 1 with w5[24], else ten
+///   p<w2[16:13]> <- by w4[15:14]: 0 the ALU slot's flag, 1 the count > 0 (signed); 2 D even and 3 three's compare are 0x03's
 ///     (1860), INFERRED
 ///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[18], else three; A<w3[14:10]> <- three + A<w3[9:5]>
@@ -59,12 +67,13 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         .three = three(state, w2, w3, y),
         .d = dValue(state, bundle, alu),
     };
-    const count: u32 = if ((w5 >> 24) & 1 == 1) (state.e[(w3 >> 23) & 0xF] -% 1) & 0xFFFF else try v.or0(((w4 & 7) << 1) | (w3 >> 31), v.ten);
+    const c_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
+    const count = try countOf(state, bundle, c_dest, v);
     const pd: u32 = (w2 >> 13) & 0xF;
     const flag: bool = pd != 0 and switch ((w4 >> 14) & 3) {
-        0 => true,
+        0 => try slotFlag(state, bundle),
         1 => sx16(count) > 0,
-        2 => (try v.d) == 0,
+        2 => (try v.d) & 1 == 0,
         else => aguFlag((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), y, v.three),
     };
 
@@ -84,7 +93,12 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const s_dest: u32 = (w4 >> 3) & 0xF;
     const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v);
     const hi = try x03_zig.productHigh(state, bundle, (w5 >> 9) & 0xF);
-    const lo = try x03_zig.productLowSlot(state, bundle, (w5 >> 9) & 0xF);
+    // 1957: with an X read, w5[20] gives the low half's slot the X word, as on 0x02.
+    const lo_x = (w5 >> 20) & 1 == 1 and (w5 >> 22) & 3 == 1 and (w4 >> 7) & 0xF != 0;
+    const lo: ?SWrite = if (lo_x)
+        .{ .dest = (w4 >> 7) & 0xF, .value = (state.readX(state.readA((w4 >> 17) & 0x1F)) orelse 0) & M24 }
+    else
+        try x03_zig.productLowSlot(state, bundle, (w5 >> 9) & 0xF);
 
     const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
 
@@ -93,7 +107,6 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if ((w5 >> 22) & 3 == 3)
         try state.putX(gpa, state.readA((w4 >> 17) & 0x1F), state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24);
     if (e_dest != 0) state.e[e_dest] = e_val;
-    const c_dest: u32 = ((w4 & 7) << 1) | (w3 >> 31);
     if (c_dest != 0) state.e[c_dest] = count;
     if (pd != 0) state.p[pd] = @intFromBool(flag);
     if (r_dest != 0) state.r[r_dest] = r_val;
@@ -129,6 +142,13 @@ fn tenOf(state: *const State, bundle: []const u32, y: u32) RunError!u32 {
     return agu10qIEval(fn_op, x, y, state.e[(w3 >> 23) & 0xF], i);
 }
 
+/// e<w3[26:23]> - 1 with w5[24], else ten, whose fn 12 gives y - (q - 1) here (1957, kit 687).
+fn countOf(state: *const State, bundle: []const u32, dest: u32, v: Values) RunError!u32 {
+    if ((bundle[5] >> 24) & 1 == 1) return (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
+    const ten = try v.or0(dest, v.ten);
+    return if (dest != 0 and (bundle[1] >> 7) & 0xF == 12) (ten +% 1) & 0xFFFF else ten;
+}
+
 fn three(state: *const State, w2: u32, w3: u32, y: u32) u32 {
     const fn_op: u32 = (w2 >> 22) & 0x1F;
     const sum = aguXrEval(fn_op, state.readA(w3 & 0x1F), y);
@@ -141,10 +161,17 @@ fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
     const product = w5 >> 30 == 1 and (bundle[1] >> 11) & 7 == 4;
     if (product) return (try x03_zig.lowHalf(state, bundle, (w5 >> 9) & 0xF)) & 0xFFFF;
     return switch (w5 >> 30) {
-        0, 1 => if ((w5 >> 25) & 1 == 1 and !yStore(w5)) (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
+        0, 1 => yWord(state, bundle),
         2 => alu & 0xFFFF,
         else => RunError.UnknownForm,
     };
+}
+
+/// Y:[e<w3[30:27]>] with w5[25], else yd.
+fn yWord(state: *const State, bundle: []const u32) u32 {
+    const w5 = bundle[5];
+    if ((w5 >> 25) & 1 == 0 or yStore(w5)) return state.yd & 0xFFFF;
+    return (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF;
 }
 
 fn sValue(state: *State, bundle: []const u32, v: Values) RunError!u32 {
@@ -157,7 +184,8 @@ fn sValue(state: *State, bundle: []const u32, v: Values) RunError!u32 {
             const word = switch ((w5 >> 28) & 3) {
                 1 => v.three,
                 2 => try v.ten,
-                3 => try v.d,
+                // 1957: the Y word, whatever D is.
+                3 => yWord(state, bundle),
                 else => return RunError.UnknownForm,
             };
             return if (mode == 1) sx16To24(word) else word;
@@ -169,23 +197,36 @@ fn sValue(state: *State, bundle: []const u32, v: Values) RunError!u32 {
     }
 }
 
+/// The ALU slot's flag on code 0x0E and the comparing codes (1953; the p operands as 0x03's, INFERRED).
+fn slotFlag(state: *const State, bundle: []const u32) RunError!bool {
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    const code = (bundle[0] >> 5) & 0x3F;
+    const n = (w5 >> 2) & 0xF;
+    if (code == 0x0E and n < 9 and n != 7) return RunError.UnknownForm;
+    const s = [2]u32{ state.s[(w4 >> 22) & 0xF], state.s[(w4 >> 26) & 0xF] };
+    return aluFlag(code, (w5 >> 6) & 7, n, s, .{ true, pReads(state, bundle[1] >> 3) }) orelse true;
+}
+
 fn aluDest(bundle: []const u32) u32 {
     return ((bundle[5] & 3) << 2) | (bundle[4] >> 30);
 }
 
-/// The ALU slot: head[10:5] of s<w4[29:26]>, m = w5[8:6], # = w5[5:2]; 0x20 reads # + 1 stream bits (1354).
+/// The ALU slot: head[10:5] of a = s<w4[25:22]>, b = s<w4[29:26]>, m = w5[8:6], # = w5[5:2], condAlu's codes on the
+/// jump's p<w1[6:3]> (1957); 0x20 reads # + 1 stream bits (1354).
 /// Null waits for the stream.  Only what a slot takes is worked out.
 fn aluSlot(state: *State, bundle: []const u32) RunError!?u32 {
     const w5 = bundle[5];
     const code: u32 = (bundle[0] >> 5) & 0x3F;
     if (code == 0 or (aluDest(bundle) == 0 and w5 >> 30 != 2)) return 0;
+    const a: i32 = sx24(state.s[(bundle[4] >> 22) & 0xF]);
     const b: i32 = sx24(state.s[(bundle[4] >> 26) & 0xF]);
     const n: u32 = (w5 >> 2) & 0xF;
     const m: u32 = (w5 >> 6) & 7;
-    return switch (code) {
-        0x20 => streamBits(state, n + 1),
-        else => try aluWord(code << 5 | n << 19 | m << 23, 0, b) orelse RunError.UnknownForm,
-    };
+    if (code == 0x20) return streamBits(state, n + 1);
+    if (condAlu(state, code, m, n, (bundle[1] >> 3) & 0xF, a, b)) |v| return v;
+    const spent = code == 0x10 or code == 0x11;
+    return try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b) orelse RunError.UnknownForm;
 }
 
 /// w2[31:27] with 0x00's codes: 1 jumps, 2 and 12 jump with p<w1[6:3]> clear, 3 and 15 with it set (1534); q +

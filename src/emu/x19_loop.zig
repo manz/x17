@@ -7,7 +7,7 @@ const agu_zig = @import("agu.zig");
 const aguXrEval = agu_zig.aguXrEval;
 
 const alu_zig = @import("alu.zig");
-const aluWordOv = alu_zig.aluWordOv;
+const aluWord = alu_zig.aluWord;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -44,7 +44,7 @@ pub fn execX19Loop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const w3 = bundle[3];
     const next = aguXrEval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), state.r[(w3 >> 11) & 0xF]);
     const dest = (h >> 15) & 0xF;
-    const alu: ?u32 = if (dest == 0) null else try aluWordOv(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 26) & 0xF]), true);
+    const alu: ?u32 = if (dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 26) & 0xF]));
     if (dest != 0 and alu == null) return RunError.UnknownForm;
     state.putX(gpa, state.readA((w1 & 7) << 2 | h >> 30), state.s[(w2 & 1) << 3 | w1 >> 29] & M24) catch return RunError.OutOfMemory;
     if (alu) |v| state.s[dest] = v;
