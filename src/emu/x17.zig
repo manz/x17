@@ -43,6 +43,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
+const stream_zig = @import("stream.zig");
+const streamBits = stream_zig.streamBits;
+
 const x19_zig = @import("x19.zig");
 const rCond = x19_zig.rCond;
 
@@ -213,7 +216,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         if (dest_a != 0) state.setA(dest_a, imm);
         const pd: u32 = (s1 >> 4) & 0xF;
         if (pd != 0) state.p[pd] = 1;
-    }
+    } else msFlagAndA(state, bundle);
     const st_src: u32 = (s1 >> 24) & 0xF;
     const st_val: u32 = state.s[st_src] & 0xFFFF;
     if (st_src != 0) state.putY(gpa, y_addr, st_val) catch return RunError.OutOfMemory;
@@ -223,6 +226,23 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (e_dest != 0) state.e[e_dest] = imm;
     if (ld_dest != 0) state.s[ld_dest] = ld_val;
     if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
+}
+
+/// 1897 (kits 371, 593, 657): the other muxes load the same A, and p<S1[7:4]> by S1[11:8]: 10 sets it, 9 clears it while h[10:5]
+/// is 0 (it kept a set p at 0x20).  What the two compare is OPEN.
+fn msFlagAndA(state: *State, bundle: []const u32) void {
+    const s1 = bundle[1];
+    const dest_a: u32 = ((s1 & 7) << 1) | (bundle[0] >> 31);
+    if (dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
+    const pd: u32 = (s1 >> 4) & 0xF;
+    if (pd == 0) return;
+    switch ((s1 >> 8) & 0xF) {
+        9 => if ((bundle[0] >> 5) & 0x3F == 0) {
+            state.p[pd] = 0;
+        },
+        10 => state.p[pd] = 1,
+        else => {},
+    }
 }
 
 /// (S1 class != 0, S2 class 011) (fact 275): the x17ld bundle becomes
@@ -600,7 +620,9 @@ fn execX17Agu2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // s<S1[22:19]> <- the bare alu05 op h[10:5] (629): no h[25:19] modifiers (they are the
     // immediate).  Each class was measured on one code; the class's other codes are INFERRED.
     const alu_d: u32 = (s1 >> 19) & 0xF;
-    const alu_v: u32 = if (alu_d == 0) 0 else try x17Agu2Alu(head, state.s[(s1 >> 15) & 0xF], state.s[(s2 >> 25) & 0xF]);
+    // 1897 (kit 657): code 0x20 reads the stream's next S1[26:23] + 1 bits.
+    const reads = alu_d != 0 and (head >> 5) & 0x3F == 0x20 and state.stream_on;
+    const alu_v: u32 = if (reads) streamBits(state, ((s1 >> 23) & 0xF) + 1) orelse return else if (alu_d == 0) 0 else try x17Agu2Alu(head, state.s[(s1 >> 15) & 0xF], state.s[(s2 >> 25) & 0xF]);
     if (alu_d != 0 and alu_d == dest_s) return RunError.UnknownForm;
     if (alu_d != 0) state.s[alu_d] = alu_v;
     if (dest_s != 0) state.s[dest_s] = s_val;
@@ -662,14 +684,17 @@ fn execX17Ld(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const dest_e_half: u32 = s1 & 0x7;
 
     // Scalar asr first (reads pre-state s<src_s>, writes s<dest_s>).
-    const a_val: u32 = if (src_s == 0) 0 else state.s[src_s];
+    // 1897 (kit 657): S2[8:6] = 5 subtracts s<S2[13:10]> first; the other values leave it out (0 measured), and that the shift
+    // comes after is INFERRED.
+    const less: u32 = if ((s2 >> 6) & 7 == 5) state.s[(s2 >> 10) & 0xF] else 0;
+    const a_val: u32 = (state.s[src_s] -% less) & M24;
     const shifted: u32 = @as(u32, @bitCast(sx24(a_val) >> @as(u5, @intCast(shift & 0x1F)))) & M24;
     state.s[dest_s] = shifted;
 
-    // Y-memory load: fetch Y:[e<src_e_mem>] and land it in e<2*dest_e_half>.
+    // Y-memory load: Y:[e<src_e_mem>] into e<{S1[2:0], h[31]}> (h[31]: 1897).
     const y_addr: u32 = if (src_e_mem == 0) 0 else state.e[src_e_mem];
     const loaded: u32 = state.getY(y_addr) orelse 0;
-    state.e[2 * dest_e_half] = loaded;
+    state.e[2 * dest_e_half + (bundle[0] >> 31)] = loaded;
 }
 
 /// 1849 (kit 636): A<h[29:25]> <- fn S2[24:20] of A<S1[29:25]>.  Fn 5 is from 0c054e17 18069200 .. (1408); the
@@ -792,6 +817,10 @@ fn execX17Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // 537's OPEN triples (xori m3 #15, sel m1 #4) are outside alu_word's domain already.
         break :blk try aluWord(word, sx24(state.s[(s1 >> 16) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse return RunError.UnknownForm;
     };
+    // 1897 (kits 606, 607, 657): code 0x3B with m 6 sets p<S2[20:17]> while s<S1[19:16]> >= 0 (0 itself is INFERRED).
+    const flag_dest: u32 = (s2 >> 17) & 0xF;
+    if (flag_dest != 0 and (h >> 5) & 0x3F == 0x3B and (s1 >> 11) & 7 == 6)
+        state.p[flag_dest] = @intFromBool(sx24(state.s[(s1 >> 16) & 0xF]) >= 0);
     state.s[imm_dest] = (h >> 11) & 0xFFFF;
     if (t) |v| {
         state.s[t_dest] = v;

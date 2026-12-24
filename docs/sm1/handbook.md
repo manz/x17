@@ -712,6 +712,9 @@ its count (§1853).
 - **0x02 jumps too (§1893):** w2[27] = 1 is a jump to q + the signed w1[28:18]. Do not set it by accident: with offset 0
   the bundle runs forever. Its p is open.
 - **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
+- **0x17 reads the stream (§1897)** with S1 odd, S2 class 000 and code h[10:5] = 0x20: s<S1[22:19]> takes the next S1[26:23] + 1
+  bits.
+- **0x17 with S2 class 101 (§1897)** loads A<{S1[2:0], h[31]}> with #h[20:5] beside its other slots.
 - **0x16 class 101 (§1896)** also steps an address: R<S2[16:13]> and e<S1[25:22]> take AGU10[S1[29:26]] of e<S2[24:21]> and
   R<S1[21:18]>. In the same word p<S2[20:17]> takes a function of p<S1[8:5]> picked by h[24:19]: 4 is an or, 7 and 9 a
   complement, 20 a copy.

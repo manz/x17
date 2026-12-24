@@ -14042,3 +14042,45 @@ test "0x16 class 100 (1896): e takes the ALU value as R does" {
     try testing.expectEqual(@as(u32, 0x523), state.e[2]);
     try testing.expectEqual(@as(u32, 0x523), state.r[12]);
 }
+
+test "0x17 and 0x18 fields of fact 1897" {
+    const gpa = testing.allocator;
+    const Bank = enum { s, r, a, p };
+    const Case = struct { w: []const u32, bank: Bank, k: u4, want: u32 };
+    for ([_]Case{
+        .{ .w = &.{ 0x1C000017, 0xC0000995, 0xA0000000 }, .bank = .a, .k = 10, .want = 0 }, // #h[20:5]
+        .{ .w = &.{ 0x1C229617, 0x11048A93, 0xA0000002 }, .bank = .p, .k = 9, .want = 1 },
+        .{ .w = &.{ 0x00000F77, 0x60027100, 0xE0040040 }, .bank = .p, .k = 2, .want = 1 }, // s2 >= 0
+        .{ .w = &.{ 0x000001D7, 0x08088007, 0x62001148 }, .bank = .s, .k = 1, .want = 0xFFFD00 }, // s1 - s4
+        .{ .w = &.{ 0x0C400238, 0x00016440, 0x20000080, 0xA0244C90 }, .bank = .r, .k = 9, .want = 0x3289 }, // A8 + R9
+        .{ .w = &.{ 0x0C400238, 0x00016440, 0x20000080, 0xA0244C90 }, .bank = .s, .k = 2, .want = 0x11 }, // #h[20:5]
+        .{ .w = &.{ 0xC6000018, 0x00010011, 0x51000048, 0x60000001 }, .bank = .a, .k = 3, .want = 0x123 }, // s1
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        for (1..16) |k| {
+            state.s[k] = @intCast(0x100 * k + 0x23);
+            state.r[k] = @intCast(0x3000 + k);
+            state.e[k] = @intCast(0x1000 + 0x10 * k);
+            state.setA(@as(u32, @intCast(k)), @as(u32, @intCast(0x200 + 0x10 * k)));
+        }
+        try emu.executeBundle(gpa, &state, c.w);
+        const got: u32 = switch (c.bank) {
+            .s => state.s[c.k],
+            .r => state.r[c.k],
+            .a => state.readA(c.k),
+            .p => state.p[c.k],
+        };
+        try testing.expectEqual(c.want, got);
+    }
+}
+
+test "0x17 code 0x20 reads S1[26:23] + 1 stream bits (1897)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.append(gpa, 0x12);
+    try emu.executeBundle(gpa, &state, &.{ 0xE0002417, 0xAA080585, 0x00020059 });
+    try testing.expectEqual(@as(u32, 2), state.s[1]);
+}

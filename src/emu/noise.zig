@@ -92,7 +92,6 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x46819D45,
         => scaleWords(&t, state, bundle),
         0x0E0288F4,
-        0x00000F77,
         0x10004019,
         0x00000016,
         => tailWords(&t, state, bundle),
@@ -267,12 +266,6 @@ fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.own = true;
         t.put(.a, 7, (bundle[0] >> 5) & 0xFFFF);
         t.put(.e, 7, r[5] +% 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000F77, 0x60027100, 0xE0080060 })) {
-        // 00000f77 60027100 .. (kits 606, 607): p4 <- (s2 >= 0), the accumulator's low half under a half: 4600000e 24050110
-        // then keeps s1, else takes s1 + 1.  0 itself is INFERRED.
-        t.put(.p, 4, @intFromBool(sx24(s[2]) >= 0));
         return true;
     }
     if (wordsEq(bundle, &.{ 0x10004019, 0xA4641D00, 0x03802000, 0x40020000 })) {

@@ -220,7 +220,6 @@ fn blockWords(l: *const Late(true), state: *State) void {
     if (l.get(.bit_1720)) |v| {
         switch (v.to) {
             1 => state.r[3] = v.bit,
-            2 => state.s[4] = v.bit,
             else => state.r[5] = v.bit,
         }
     }

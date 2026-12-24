@@ -43,7 +43,9 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (a_dest == 31) return RunError.UnknownForm;
     const load_dest: u32 = (h >> 21) & 0xF;
     const load = if (load_dest != 0) try loadValue(state, bundle) else 0;
-    const uses_alu = s_dest != 0 or (!picks_imm and (a_dest != 0 or (e_dest != 0 and !e_steps)));
+    // 1483: a stream read takes its bits even when nothing keeps them.
+    const reads = (h >> 25) & 0x3F == 0x20 and (s1 >> 15) & 0xF == 8;
+    const uses_alu = reads or s_dest != 0 or (!picks_imm and (a_dest != 0 or (e_dest != 0 and !e_steps)));
     const v: u32 = if (uses_alu) (try aluValue(state, bundle)) orelse return else 0;
     const word: u32 = if (picks_imm) imm else v & 0xFFFF;
     const at_e: u32 = state.e[(s2 >> 21) & 0xF];
