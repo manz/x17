@@ -4,6 +4,9 @@ const std = @import("std");
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const agu10IEval = agu_zig.agu10IEval;
+const agu10qEval = agu_zig.agu10qEval;
+const aguXrEval = agu_zig.aguXrEval;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -130,28 +133,109 @@ pub fn execYagu(state: *State, bundle: []const u32) RunError!void {
     if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
 }
 
-/// ypair, low5 0x14 with a class-11x second and S[25] (fact 105):
-/// s<2*S[2:0]> <- S[28:27] from class 110: 0 / e<head[8:5]> / e / 0xB600,
-/// class 111: 0x5B00 / yd / #head[20:5] / 0.
+/// ypair, low5 0x14 with a class-111 second and S[25] (fact 105):
+/// s<2*S[2:0]> <- S[28:27]: 0x5B00 / yd / #head[20:5] / 0.
 pub fn execYpair(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
     const dest: u32 = 2 * (sw & 7);
     if (dest == 0) return;
-    const m: u32 = (sw >> 27) & 3;
-    state.s[dest] = if (sw >> 29 == 0b110)
-        (switch (m) {
-            0 => 0,
-            3 => 0xB600,
-            else => state.e[(h >> 5) & 0xF],
-        })
-    else
-        (switch (m) {
-            0 => 0x5B00,
-            1 => state.yd,
-            2 => (h >> 5) & 0xFFFF,
-            else => 0,
+    state.s[dest] = switch ((sw >> 27) & 3) {
+        0 => 0x5B00,
+        1 => state.yd,
+        2 => (h >> 5) & 0xFFFF,
+        else => 0,
+    };
+}
+
+/// 0x14 with a class-110 second and S[25] (1859, kit 647, one bit at a time), every slot reading before any writes:
+///   ten = fn h[20:17] of e<h[8:5]> and R<h[16:13]>: AGU10 with S[18:17] = 1, AGU10Q with 0
+///   three = fn h[25:21] of A<h[30:26]> and R<h[16:13]>
+///   e<h[12:9]> <- ten, or Y:[e<h[8:5]>] with S[18]
+///   s<{S[2:0], h[31]}> <- by S[28:27]: 0 zero, 1 and 2 ten, 3 the Y word << 8 with S[24:23] = 2, zero with 0 and 3
+///   A<S[7:3]> <- three + A<S[12:8]>; R<S[16:13]> <- three
+pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const sw = bundle[1];
+    const x: u32 = state.e[(h >> 5) & 0xF];
+    const y: u32 = state.r[(h >> 13) & 0xF];
+    const e_dest: u32 = (h >> 9) & 0xF;
+    const e_val: u32 = if (e_dest == 0) 0 else if ((sw >> 18) & 1 == 1) yWord(state, x) else try tenOf(h, sw, x, y);
+    const s_dest: u32 = ((sw & 7) << 1) | (h >> 31);
+    const s_val: u32 = if (s_dest == 0) 0 else switch ((sw >> 27) & 3) {
+        0 => 0,
+        1, 2 => try tenOf(h, sw, x, y),
+        else => switch ((sw >> 23) & 3) {
+            2 => (yWord(state, x) << 8) & M24,
+            0, 3 => 0,
+            else => return RunError.UnknownForm,
+        },
+    };
+    const three = aguXrEval((h >> 21) & 0x1F, state.readA((h >> 26) & 0x1F), y);
+    const a_dest: u32 = (sw >> 3) & 0x1F;
+    const a_val = (three +% state.readA((sw >> 8) & 0x1F)) & 0xFFFF;
+    const r_dest: u32 = (sw >> 13) & 0xF;
+    if (e_dest != 0) state.e[e_dest] = e_val;
+    if (s_dest != 0) state.s[s_dest] = s_val;
+    if (a_dest != 0) state.setA(a_dest, a_val);
+    if (r_dest != 0) state.r[r_dest] = three & 0xFFFF;
+}
+
+fn yWord(state: *const State, addr: u32) u32 {
+    return (state.getY(addr) orelse 0) & 0xFFFF;
+}
+
+/// execX14Agu's ten.  AGU10Q's third operand has no known field: refused where the fn takes it.
+fn tenOf(h: u32, sw: u32, x: u32, y: u32) RunError!u32 {
+    const fn_op: u32 = (h >> 17) & 0xF;
+    if ((sw >> 17) & 1 == 1) return agu10IEval(fn_op, x, y, 0);
+    return switch (fn_op) {
+        0, 1, 3, 4, 6, 7, 8, 9 => agu10qEval(fn_op, x, y, 0),
+        else => RunError.UnknownForm,
+    };
+}
+
+test "0x14 with a class-110 second, by field (1859, kit 647)" {
+    const base = [2]u32{ 0x80070454, 0xDB020005 };
+    const Row = struct { i: usize = 0, flip: u32 = 0, f: enum { s, e, a, r }, k: u32, v: u32 };
+    for ([_]Row{
+        .{ .f = .s, .k = 11, .v = 0x0A0200 },
+        .{ .f = .e, .k = 2, .v = 0x3009 },
+        .{ .flip = 1 << 5, .f = .s, .k = 11, .v = 0x0A0300 },
+        .{ .flip = 1 << 11, .f = .e, .k = 6, .v = 0x3009 },
+        .{ .flip = 1 << 13, .f = .e, .k = 2, .v = 0x300A },
+        .{ .flip = 1 << 17, .f = .e, .k = 2, .v = 0x1021 },
+        .{ .flip = 1 << 18, .f = .e, .k = 2, .v = 0x3008 },
+        .{ .flip = 1 << 19, .f = .e, .k = 2, .v = 0xE018 },
+        .{ .flip = 1 << 20, .f = .e, .k = 2, .v = 0x3008 },
+        .{ .flip = 1 << 31, .f = .s, .k = 10, .v = 0x0A0200 },
+        .{ .i = 1, .flip = 1 << 2, .f = .s, .k = 3, .v = 0x0A0200 },
+        .{ .i = 1, .flip = 1 << 5, .f = .a, .k = 4, .v = 1 },
+        .{ .i = 1, .flip = 1 << 15, .f = .r, .k = 4, .v = 1 },
+        .{ .i = 1, .flip = 1 << 17, .f = .e, .k = 2, .v = 0xEFE0 },
+        .{ .i = 1, .flip = 1 << 18, .f = .e, .k = 2, .v = 0x0A02 },
+        .{ .i = 1, .flip = 1 << 23, .f = .s, .k = 11, .v = 0 },
+        .{ .i = 1, .flip = 1 << 27, .f = .s, .k = 11, .v = 0x3009 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(std.testing.allocator);
+        for (1..16) |k| {
+            const n: u32 = @intCast(k);
+            state.r[k] = 0x3000 + n;
+            state.e[k] = 0x1000 + 0x10 * n;
+            state.setA(k, 0x200 + 0x10 * n);
+            try state.putY(std.testing.allocator, 0x1000 + 0x10 * n, 0x0A00 + n);
+        }
+        var w = base;
+        w[c.i] ^= c.flip;
+        try execX14Agu(&state, &w);
+        try std.testing.expectEqual(c.v, switch (c.f) {
+            .s => state.s[c.k],
+            .e => state.e[c.k],
+            .a => state.readA(c.k),
+            .r => state.r[c.k],
         });
+    }
 }
 
 /// low5 0x14 with a class-000 second and S[25] (fact 891, 42229314 0a200738):

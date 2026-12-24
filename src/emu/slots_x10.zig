@@ -46,6 +46,7 @@ const execPc14 = x14_zig.execPc14;
 const execX14A = x14_zig.execX14A;
 const execXst = x14_zig.execXst;
 const execYagu = x14_zig.execYagu;
+const execX14Agu = x14_zig.execX14Agu;
 const execYpair = x14_zig.execYpair;
 const execYrm = x14_zig.execYrm;
 const execYtst = x14_zig.execYtst;
@@ -209,21 +210,9 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         state.setA(7, 0x14A6);
         return;
     }
-    // 1107, 1809: 3e240c74 db320d2c loads s8 <- Y:[e3] << 8 and sets e6 <- e3 + 1; fact 105's
-    // 0xB600 was this load on other seeds.  1107 read the low 16 bits only; the top byte is the
-    // twiddle's, without which packet 4's two middle samples are 0.  Only that word.
-    if (wordsEq(bundle, &.{ 0x3E240C74, 0xDB320D2C })) {
-        state.s[8] = y8_1610(state, state.e[3]);
-        state.e[6] = (state.e[3] +% 1) & 0xFFFF;
-        return;
-    }
     if (bundle.len >= 2 and (bundle[1] >> 25) & 1 == 1) {
-        // ypair class 110 admits head[31:29] 0-3 (616); head[31] = 1 leaves the s write undone
-        // and the rest is unmeasured: refused.  Class 111 and yagu keep head[31:29] 0 / 2.
-        if (bundle[1] >> 29 == 0b110) {
-            if (head >> 31 == 1) return RunError.UnknownForm;
-            return execYpair(state, bundle);
-        }
+        if (bundle[1] >> 29 == 0b110) return execX14Agu(state, bundle);
+        // Class 111 and yagu keep head[31:29] 0 / 2.
         // 891: head class 010 with a class-000 second and S[28:25] = 5 is its own A / s form;
         // ytst keeps the rest.
         if (head >> 29 == 0b010 and bundle[1] >> 29 == 0 and (bundle[1] >> 25) & 0xF == 5) return execX14A(gpa, state, bundle);

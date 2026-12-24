@@ -418,6 +418,17 @@ the multiply's low half (1) or the ALU slot (2).
 | s<{w5[1:0], w4[31:30]}> | the ALU slot, h[10:5] of s<w4[29:26]> |
 | p<w2[16:13]> | w4[16:14]: 0 sets it, 1 count > 0 |
 
+**0x14 with a class-110 second (§1859).** Two syllables, S[25] = 1, both address units and up to four writes, all
+reads first. *ten* is fn h[20:17] of e<h[8:5]> and R<h[16:13]> (AGU10 with S[18:17] = 1); *three* is fn h[25:21] of
+A<h[30:26]> and R<h[16:13]>.
+
+| dest | value |
+|---|---|
+| e<h[12:9]> | ten, or Y:[e<h[8:5]>] with S[18] |
+| s<{S[2:0], h[31]}> | S[28:27]: 0 zero, 1 and 2 ten, 3 Y:[e<h[8:5]>] << 8 (S[24:23] = 2) |
+| A<S[7:3]> | three + A<S[12:8]> |
+| R<S[16:13]> | three |
+
 **Byte loads.** x19agu's and x16agu's s mux 3 load Y[7:0] << 8 (§637, §638); x19agu only with
 its w2[26] gate. x16 b16's Y load places the word by S1[13:12]: 00 gives 0, 01 sign-extends,
 10 zero-extends (§800), 11 shifts it left 8.
