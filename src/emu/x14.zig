@@ -39,10 +39,9 @@ pub fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.s[s_dest] = if (src == 0) @intFromBool(bit == 0) else (h >> 5) & 0xFFFF;
     }
     if (p_dest != 0) state.p[p_dest] = bit;
-    // 1391 (mk164): c0a294b4 with 42000043 / 42000042 also writes A<2 * S[2:0] + h[31]> (A7 / A5)
-    // <- #h[20:5] = 0x14A5, in any p; no other A moves.  Whether other pc14 words carry it is
-    // OPEN.  Only those words.
-    if (h == 0xC0A294B4 and (sw == 0x42000043 or sw == 0x42000042)) state.setA(2 * (sw & 7) + (h >> 31), (h >> 5) & 0xFFFF);
+    // 1391, 1689, 1898: A<{S[2:0], h[31]}> <- #h[20:5], in any p.
+    const a_dest = 2 * (sw & 7) + (h >> 31);
+    if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
 }
 
 /// A class-011 pc14's p write is measured only for group 0 code 0, which sets it (487: the
@@ -97,9 +96,12 @@ pub fn execYrm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const dest_s: u32 = (head >> 21) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     const dest_r: u32 = s1 & 0xF;
-    const src_e: u32 = (s1 >> 21) & 0xF;
+    // 1898 (kit 657): R<S[3:0]> and e<S[12:9]> <- AGU10[S[20:17]](e<S[24:21]>, R<S[16:13]>).
+    const v = try agu10Eval((s1 >> 17) & 0xF, state.e[(s1 >> 21) & 0xF], state.r[(s1 >> 13) & 0xF]);
+    const dest_e: u32 = (s1 >> 9) & 0xF;
     if (dest_s != 0) state.s[dest_s] = imm;
-    if (dest_r != 0) state.r[dest_r] = state.e[src_e];
+    if (dest_r != 0) state.r[dest_r] = v;
+    if (dest_e != 0) state.e[dest_e] = v;
 }
 
 const AGU14_F = [16]?u8{ 0, 1, 2, null, 4, 5, 6, 7, 9, 9, 1, 1, 1, 6, 1, 1 };

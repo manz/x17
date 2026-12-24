@@ -504,7 +504,7 @@ Four-syllable bundle that applies an ALU op (zero, a, b, a+1, a+2, saturating sh
 Variant of x19.alu with a mode field: some modes operate on a+b, some on a alone, and one writes nothing.
 
 - Syllables: 4
-- Base: `00000019` `00600000` `8003c101` `81e18008`
+- Base: `00000019` `00000000` `8003c101` `81e18008`
 
 | operand | kind | syllable | bits |
 |---|---|---|---|

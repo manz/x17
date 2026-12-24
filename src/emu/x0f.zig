@@ -76,7 +76,7 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // R11, R1 into s6), not the s dest's index.
         const s_copy: ?u32 = if (w >> 29 == 1 and w & 0xF == 4 and (w >> 9) & 1 == 0)
             state.e[(w >> 5) & 0xF]
-        else if (w >> 29 == 1 and w & 0x3EF == 0x202)
+        else if (w >> 29 == 1 and w & 0x3EE == 0x202)
             state.r[(head >> 25) & 0xF]
         else
             null;
@@ -98,6 +98,11 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             const w = bundle[1];
             if (!(w >> 29 == 1 and (w >> 15) & 3 == 0)) return RunError.UnknownForm;
         }
+    }
+    // 1384, 1898 (kit 657): S[0] = 1 makes it e9.
+    if (pair and bundle[1] & 1 == 1) {
+        state.e[9] = addr;
+        return;
     }
     state.e[1] = addr;
     state.e[0] = addr;

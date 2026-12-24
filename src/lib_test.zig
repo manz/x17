@@ -2602,7 +2602,7 @@ test "x19alu mode 0xE op 2 writes 0 beside the X load (883)" {
     defer state.deinit(gpa);
     state.s[9] = 0x1234;
     state.a[15] = 0x20F;
-    state.p[7] = 1;
+    state.a[11] = 1; // p7 <- A11 != 0 (1898)
     try state.x_mem.put(gpa, 0x20F, 0x8978AE);
     try emu.executeBundle(gpa, &state, &.{ 0x00000459, 0x09007000, 0x2BC1C30B, 0x81E58000 });
     try testing.expectEqual(@as(u32, 0x8978AE), state.s[5]);
@@ -3058,23 +3058,13 @@ test "x17 S2 class 101 with S1[22:19] = 0001 jumps on p8 (922)" {
     }
 }
 
-test "ystm's fn 10 fresh-read form clears p1..p3 (925)" {
-    const gpa = testing.allocator;
-    var state = emu.State{};
-    defer state.deinit(gpa);
-    @memset(state.p[1..5], 1);
-    state.r[1] = 0x1000;
-    try state.y_mem.put(gpa, 0, 0x920D);
-    try emu.executeBundle(gpa, &state, &.{ 0xD0142650, 0x4216010A });
-    try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 1 }, state.p[1..5]);
-}
-
-test "ystm's fn 10 fresh-read form with h[28] = 0 leaves p (949)" {
+test "ystm's fn 10 fresh-read form leaves p (949, 1898)" {
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
     @memset(state.p[1..4], 1);
     try emu.executeBundle(gpa, &state, &.{ 0xC014C890, 0x4C1602A6 });
+    try emu.executeBundle(gpa, &state, &.{ 0xD0142650, 0x4216010A });
     try testing.expectEqualSlices(u8, &.{ 1, 1, 1 }, state.p[1..4]);
 }
 
@@ -13009,13 +12999,15 @@ test "x0e code 9 takes its # from S[23:20]: s7 <- 8 - s7 beside s5 <- #0x480 (13
     }
 }
 
-test "x19alu's 647 p write lands when cond holds back the ALU write (0x396)" {
+test "00000399 05705800 .. masks s5 and sets p10 (647, 1898)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
-    // mode 0xB op 28 (a + 1) into s5, cond 7 (writes only while p1 = 1); w3[23:20] = 0xE sets p10.
+    // 1898 (kit 657): s5 & 7, whatever p1, and p10 <- A16 != 0.
+    st.s[5] = 0x523;
+    st.setA(16, 0x380);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000399, 0x05705800, 0x80168101, 0x81E80000 });
     try testing.expectEqual(@as(u8, 1), st.p[10]);
-    try testing.expectEqual(@as(u32, 0), st.s[5]);
+    try testing.expectEqual(@as(u32, 3), st.s[5]);
 }
 
 test "20200a10 60449000 loads A16 and s1 with # (1342, mk111)" {
@@ -14083,4 +14075,45 @@ test "0x17 code 0x20 reads S1[26:23] + 1 stream bits (1897)" {
     try state.stream.append(gpa, 0x12);
     try emu.executeBundle(gpa, &state, &.{ 0xE0002417, 0xAA080585, 0x00020059 });
     try testing.expectEqual(@as(u32, 2), state.s[1]);
+}
+
+test "fields of fact 1898, one word each" {
+    const gpa = testing.allocator;
+    const Bank = enum { s, r, a, e, p };
+    const Case = struct { w: []const u32, bank: Bank, k: u4, want: u32, p2: u8 = 0 };
+    for ([_]Case{
+        .{ .w = &.{ 0x4CD04970, 0x8E0C0603 }, .bank = .p, .k = 7, .want = 1 }, // s9 != s3
+        .{ .w = &.{ 0x40000410, 0x84040003 }, .bank = .p, .k = 2, .want = 1 }, // no bit set
+        .{ .w = &.{ 0x0660480E, 0x50351700 }, .bank = .s, .k = 7, .want = 0xA4 }, // s5 >> 3
+        .{ .w = &.{ 0x09108071, 0x21AEFB00 }, .bank = .s, .k = 1, .want = 0x88 }, // s2 >> 2
+        .{ .w = &.{ 0x1C000034, 0x42000962 }, .bank = .a, .k = 4, .want = 1 }, // #h[20:5]
+        .{ .w = &.{ 0x00600294, 0xB2240D00 }, .bank = .e, .k = 6, .want = 0x1011 }, // e1 + 1
+        .{ .w = &.{ 0x00E00014, 0xB26D4703 }, .bank = .r, .k = 3, .want = 0x403A }, // e3 + R10
+        .{ .w = &.{0x45600006}, .bank = .a, .k = 11, .want = 0 },
+        .{ .w = &.{ 0x3865D7EF, 0x20000203 }, .bank = .s, .k = 3, .want = 0x300C }, // R12
+        .{ .w = &.{ 0x3865D7EF, 0x20000203 }, .bank = .e, .k = 9, .want = 0x2EBF },
+        .{ .w = &.{ 0x000001D9, 0x02014000, 0x800C8101, 0x81F10006 }, .bank = .s, .k = 2, .want = 0x446 }, // s1 + s3
+        .{ .w = &.{ 0x000001D9, 0x02014000, 0x800C8101, 0x81F10006 }, .bank = .p, .k = 2, .want = 0, .p2 = 1 }, // A2 == 13
+        .{ .w = &.{ 0x00000459, 0x00234800, 0x00008101, 0x81D08000 }, .bank = .p, .k = 2, .want = 0, .p2 = 1 }, // A1 <= 0
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        for (1..16) |i| {
+            const k: u32 = @intCast(i);
+            state.s[k] = 0x100 * k + 0x23;
+            state.r[k] = 0x3000 + k;
+            state.e[k] = 0x1000 + 0x10 * k;
+            state.setA(k, 0x200 + 0x10 * k);
+        }
+        state.p[2] = c.p2;
+        try emu.executeBundle(gpa, &state, c.w);
+        const got: u32 = switch (c.bank) {
+            .s => state.s[c.k],
+            .r => state.r[c.k],
+            .a => state.readA(c.k),
+            .e => state.e[c.k],
+            .p => state.p[c.k],
+        };
+        try testing.expectEqual(c.want, got);
+    }
 }

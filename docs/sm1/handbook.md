@@ -683,10 +683,9 @@ its count (§1853).
 - **0x02's p (§1889):** w4[15:14] picks what p<w2[16:13]> takes: 00, the last X read was 0 (§1544); 01, the count is above
   0 (the table above); 10, the fresh Y word is even, and 0 without w5[12]; 11, the A slot's compare (§930, §1564): its fn 26
   is R<w5[25:22]> != 0, fn 27 the inverse.
-- **Predicate side writes.** x19alu with w3[23:20] = 0xE sets p<w2[17:14]> to 1 for every
-  index, p15 included (§647, §1222): the assembler's x19.alu names p15 there, so it sets p15.
-  The 1 is not a constant: in one x19 word with a bit read, the same field writes
-  p2 <- (A15 != 1) (§1677). What selects the operand is open, so do not rely on the 1 elsewhere.
+- **Compare beside the ALU.** x19alu with w3[24] = 1 sets p<w2[17:14]> to tst's condition w3[24:20] of
+  A<w3[19:15]> - {w3[14:0], w2[31]} (§1898; 29 <= 0, 30 != 0 and 31 == 0 measured), whatever the ALU slot does. The
+  assembler's x19.alu carries p15 <- (A3 != 0x10) there, so do not keep a value in p15 across it.
   x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
   (§1221, and / or); with b = 0 it is unmeasured.
 
@@ -712,6 +711,8 @@ its count (§1853).
 - **0x02 jumps too (§1893):** w2[27] = 1 is a jump to q + the signed w1[28:18]. Do not set it by accident: with offset 0
   the bundle runs forever. Its p is open.
 - **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
+- **Step beside an immediate (§1898).** 0x14 with S class 101 writes R<S[3:0]> and e<S[12:9]> <- fn S[20:17] of e<S[24:21]>
+  and R<S[16:13]> while s<h[24:21]> takes #h[20:5].
 - **0x17 reads the stream (§1897)** with S1 odd, S2 class 000 and code h[10:5] = 0x20: s<S1[22:19]> takes the next S1[26:23] + 1
   bits.
 - **0x17 with S2 class 101 (§1897)** loads A<{S1[2:0], h[31]}> with #h[20:5] beside its other slots.
@@ -989,7 +990,8 @@ Measured, cheapest first:
 - **Free e load.** x19alu mode 8 with w1[2:0] != 0 writes #head[26:11] (or its negation, 0,
   1 or 0xFFFF by w1[10:7]) to e<2*w1[2:0] + head[31]> and sets p<w2[17:14]> <- !(Y:[e<w3[28:25]>] & 1)
   unless w2[0] = 1 (§851, §852, §858).
-- **Selects without branches.** x19alu's write can be conditional on p1 (§646); the x01 slot's
+- **Selects without branches.** x19alu's write can be conditional on p1 with h[10] = 1 (§646; with h[10] = 0 the slot is
+  the 0x05 ALU and always writes, §1898); the x01 slot's
   m = 7 gives b < 0 ? b : i (§502). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
   the x16 ALU table (add measured) and p's sense set by S[21]; its head write,
   s<head[24:21]> <- #head[20:5] or 0, runs in the same bundle (§497, §531, §607, §608).

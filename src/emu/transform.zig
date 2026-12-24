@@ -310,11 +310,6 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 98154899 40000002 ..'s s10 <- (s6 + s9) / 4, A10 += 1.
         return .{ .s = 10, .sv = quarter1802(sx24(s[6]) + sx24(s[9])), .a = 10, .av = nextA(state, 10) };
     }
-    if (wordsEq(bundle, &.{ 0x14B20970, 0x84004000 })) {
-        // 1801: 14b20970 84004000, s4 <- s5 - s1, sets p2 when no scaling is due (s4 <= 0), so 49e000ab skips
-        // the count in R7 (silicon's R7 at packet 4's 850198f7 00002006 .. is -2, one scaled pass; INFERRED).
-        return .{ .p = 2, .pv = @intFromBool(sx24(s[5]) - sx24(s[1]) <= 0) };
-    }
     if (wordsEq(bundle, &.{ 0x000001E2, 0x20002000, 0x00081969, 0x00000004, 0x5E880580, 0x00000642 })) {
         // 1752: 000001e2 20002000 ..'s s9 <- s7 - s10 (1750), s12:s11 <- 2 * s4 * s11.
         const w: u64 = @bitCast(sat48(mul1748(s[4], s[11])));

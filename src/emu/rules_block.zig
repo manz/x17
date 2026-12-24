@@ -86,11 +86,6 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     }
     // 1671 (kit 542): 80000016 17040005 40016000 also steps A11 by 1.  Only that word.
     if (wordsEq(bundle, &.{ 0x80000016, 0x17040005, 0x40016000 })) late.put(.a11_1671, (state.readA(11) +% 1) & 0xFFFF);
-    // 1677 (kits 550 - 552): 00000419 53304000 81008701 81e78000 also writes p2 <- (A15 != 1), read before
-    // the word: A15 is c0000016 00040007 ..'s three stream bits.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000419, 0x53304000, 0x81008701, 0x81E78000 })) late.put(.p2_1677, state.readA(15) & 0xFFFF != 1);
-    // 1689 (kit 560): 1c0278f4 42000934 also writes A8 <- #head[20:5] = 0x13C7.
-    if (wordsEq(bundle, &.{ 0x1C0278F4, 0x42000934 })) late.add(.w1c0278f4);
     return false;
 }
 

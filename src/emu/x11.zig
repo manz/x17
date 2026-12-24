@@ -6,6 +6,7 @@ const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 
 const alu_zig = @import("alu.zig");
+const aluWord = alu_zig.aluWord;
 const ALU05 = alu_zig.ALU05;
 const alu05Eval = alu_zig.alu05Eval;
 
@@ -37,7 +38,10 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         // 1733 (kit 592): op 0x11 at m 2 # 7 negates on p2 clear alone, else copies (09390231 s2, 09398231
         // s3).
         const keep = head & 0x03F807E0 == 0x01380220 and state.p[2] != 0;
-        state.s[alu_dest] = if (keep) b_val else alu05Eval(op, sx24(a_val), sx24(b_val));
+        state.s[alu_dest] = if (keep) b_val else if (head & 0x03F80000 == 0)
+            alu05Eval(op, sx24(a_val), sx24(b_val))
+        else // 1898 (kit 657): m and # are the 0x05 ALU's; where it has no rule for them, the plain op as before (OPEN).
+            (aluWord(head, sx24(a_val), sx24(b_val)) catch null) orelse alu05Eval(op, sx24(a_val), sx24(b_val));
     }
 
     // AGU half.  dest_R == 0 AND dest_e == 0 means noop.
