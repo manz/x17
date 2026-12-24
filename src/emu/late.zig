@@ -112,7 +112,6 @@ fn besideForms(l: *const Late(true), state: *State) void {
         state.p[7] = @intFromBool(sx16(v.e5) > 0);
         state.e[2] = v.e2;
     }
-    if (l.has(.x00_ctl15)) state.pending_jmp_offset = 0xD;
     if (l.has(.sets_p1)) state.p[1] = 1;
     if (l.get(.is_x02_e2)) |v| {
         state.e[3] = v.e3;
@@ -328,11 +327,10 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, a10_1693, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, s4_1606, s1_1606, w00000003_1609, w0000000200000110_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, x00_ctl15, is_x03_s2, cnt1379, arm1379 };
+const LateRule = enum { y1650, r1660, a1662, s6_1666, e4_1666, e1_1667, e5_1669, a11_1671, p2_1677, w000001d6, w1c0278f4, e9_1691, a10_1693, a2_1704, w0000000200000110, pre1708, bit_1720, s2_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, x02_mul, w10000019_y, w00000017_y, w00000003_p7, x15_step, w00000019_a8, w12227916, a8_1397, a0, cnt1374, rd1356, rd1813, rd1355, e1_imm, w1d201016, x02_31c, wc40289d6, e9_count, s1_r1p3, not_p, eaf, e6w, w50, w4a, w46, e9w, dc, cb, w08856819, w0a000019, p1clr, s4_1606, s1_1606, w00000003_1609, w0000000200000110_1612, w00000003_1612, w0000000200002000_1612, w80600018_1612, p1614, w40000003, w0000000300000002, x17_jump, is_x02_e2, sets_p1, is_x03_s2, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
-    x00_ctl15: void,
     a10_1693: u32,
     a11_1671: u32,
     a1662: u32,

@@ -381,9 +381,6 @@ pub fn besideForms(state: *State, bundle: []const u32, late: *Late(true)) void {
         .e5 = (state.e[5] -% 1) & 0xFFFF,
         .e2 = (state.r[3] +% 1) & 0xFFFF,
     });
-    // 1534 (ck17, mk383): the 7-syllable word below jumps to q + w1[28:18] on the old p3. The other ctl 0x0F
-    // words keep 987's park.  Only that word.
-    if (state.p[3] != 0 and wordsEq(bundle, &.{ 0x00004000, 0x00340000, 0x001CC400, 0x007000EF, 0x30000A0A, 0x4000000E, 0x00003002 })) late.put(.x00_ctl15, {});
 }
 
 test "a 7-syllable word counts e5 down into p3, steps A7 and sets s3 (fact 1116)" {
