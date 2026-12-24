@@ -13579,9 +13579,7 @@ test "1142a817 b20ce19c ..'s repeat lags p5 by one pass (1523, mk374)" {
         st.p[5] = @intCast(c[0]);
         st.e[14] = c[1];
         st.setA(1, 0x480);
-        try emu.executeBundle(testing.allocator, &st, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
-        // the last pass's A1 step is 840c3592 a0128510's
-        try emu.executeBundle(testing.allocator, &st, &.{ 0x840C3592, 0xA0128510 });
+        try repeatedStore(&st);
         try testing.expectEqual(c[2], st.e[14]);
         try testing.expectEqual(@as(u8, @intCast(c[3])), st.p[5]);
         try testing.expectEqual(0x480 + c[4], st.readA(1));
@@ -13830,6 +13828,18 @@ test "84a00013 23ac6102 copies A1 to A5 (1520)" {
     try testing.expectEqual(@as(u32, 0x108), st.readA(5));
 }
 
+/// 1142a817 b20ce19c 40002c00 and slots that step A1, over again while the bundle jumps to itself (1916).
+fn repeatedStore(st: *emu.State) !void {
+    var again = true;
+    while (again) {
+        try emu.executeBundle(testing.allocator, st, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
+        again = st.pending_jmp_offset != null;
+        if (again) try testing.expectEqual(@as(?i32, 0), st.pending_jmp_offset);
+        st.pending_jmp_offset = null;
+        st.setA(1, st.readA(1) + 1);
+    }
+}
+
 test "1142a817 b20ce19c ..'s repeat leaves A5 at the stepped A1 (1519)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
@@ -13837,8 +13847,8 @@ test "1142a817 b20ce19c ..'s repeat leaves A5 at the stepped A1 (1519)" {
     st.setA(5, 0xE);
     st.e[14] = 2;
     st.p[5] = 1;
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
-    try testing.expectEqual(@as(u32, 0x102), st.readA(1));
+    try repeatedStore(&st);
+    try testing.expectEqual(@as(u32, 0x103), st.readA(1));
     try testing.expectEqual(@as(u32, 0x102), st.readA(5));
 }
 

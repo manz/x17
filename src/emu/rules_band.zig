@@ -175,47 +175,16 @@ pub fn shiftWords(state: *State, bundle: []const u32) RunError!bool {
     return false;
 }
 
-/// 1422 to 1451: a band's repeated stores.
-pub fn repeatStores(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1425 (mk215, mk216), 1436 (mk224): 1142a817 b20ce19c 40002c00 writes A5 <- A1 (seeds 0x210 and 0x300),
-    // e12 <- e12 + 1 (0x123 -> 0x124, R 0) and p5 <- 1, no jump.  Only that word. 1448 (mk233, mk235): on p5
-    // (00000019 00040000 .. sets it) e12 <- e12 + e14 + 1 (sequence: 0 + 2 + 1 = 3; e14 0x10E0: 0x10E1) and
-    // e14 <- 0xFFFF; on p5 clear e12 + 1 and e14 <- e14 - 1 (0x55 -> 0x54).  p5 as the selector and the p5
-    // e14 write are OPEN (one reading each). 1451 (mk247 - mk249): on p5 the e12 step is a repeat: the two
-    // bundles after it run e14 + 1 times (e14 2: 3, 5: 6; e12 no part of it; p5 alone arms it), e12 + 1
-    // before each round.  In the program those are 840c3592 a0128510 (e10 <- e12 + R1, A1 + 1) and 40c00748
-    // (Y[e10] <- s3), so the rounds store s3 at R1 + e12 + 1 .. R1 + e12 + e14 + 1, the band's lines 1 ..
-    // width - 1 (0x2A71 .. 0x2A73 for e14 2; width 6 reached 0x2A75).  Modelled as that body only: all rounds
-    // but the last run here, the last through the next two bundles. 1519 (packet 0's route, whole-state
-    // readouts): A5 is A1 as the repeat leaves it, so the band ends with A5 = A1 - 1 after 840c3592 a0128510
-    // (silicon 0x880 / 0x87F, 0xC80 / 0xC7F), not A1 as it entered.
+/// 1425: a band's repeated store.
+pub fn repeatStores(state: *State, bundle: []const u32) bool {
+    // 1425, 1436, 1448, 1519, 1523 (mk215 to mk374): 1142a817 b20ce19c 40002c00 writes A5 <- A1, e12 <- e12 + 1,
+    // e14 <- e14 - 1 and p5 <- (new e14 > 0, signed).  It is also 1916's loop over itself and its two slots, while p5 is
+    // set as the pass begins: e14 + 1 passes (1451).
     if (wordsEq(bundle, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 })) {
         state.setA(5, state.readA(1));
-        // 1523 (mk374): each pass steps e14 - 1 and sets p5 <- (new e14 > 0, signed 16 bits); a
-        // pass repeats when p5 was set as it began, so the count lags one pass (e14 0 with p5: 2
-        // passes, e14 k > 0: k + 1; p5 clear: 1).  All passes but the last run here.
-        var passes: u32 = 1;
-        var e14: u32 = state.e[14];
-        var go = state.p[5] != 0;
-        while (true) {
-            e14 = (e14 -% 1) & 0xFFFF;
-            if (!go) break;
-            go = sx16(e14) > 0;
-            passes += 1;
-        }
-        if (passes > 1) {
-            var n = passes;
-            while (n > 1) : (n -= 1) {
-                state.e[12] = (state.e[12] +% 1) & 0xFFFF;
-                state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
-                state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
-                try state.putY(gpa, state.e[10], state.s[3] & 0xFFFF);
-            }
-            state.setA(5, state.readA(1));
-        }
         state.e[12] = (state.e[12] +% 1) & 0xFFFF;
-        state.e[14] = e14;
-        state.p[5] = @intFromBool(sx16(e14) > 0);
+        state.e[14] = (state.e[14] -% 1) & 0xFFFF;
+        state.p[5] = @intFromBool(sx16(state.e[14]) > 0);
         return true;
     }
     return false;
@@ -233,11 +202,6 @@ pub fn bandStarts(state: *State, bundle: []const u32, late: *Late(true)) RunErro
         state.setA(1, (state.readA(1) +% 1) & 0xFFFF);
         state.e[14] = (state.e[10] -% 1) & 0xFFFF;
         state.e[10] = (state.e[12] +% state.r[1]) & 0xFFFF;
-        return true;
-    }
-    // 1418 (mk203): 4c2e2107 writes s3 <- e8 - R1 (e8 0x64: R1 0 -> 0x64, R1 1 -> 0x63).  Only that word.
-    if (wordsEq(bundle, &.{0x4C2E2107})) {
-        state.s[3] = (state.e[8] -% state.r[1]) & M24;
         return true;
     }
     // 1407 (mk186): 4c054e17 c037281e 81699200 writes A6 <- R3, e2 <- #head[20:5] (0x2A70), e9 <- e9 - 1 and
@@ -426,25 +390,33 @@ test "40054e0f a25e0961: R1 <- 0x2A70, e12 + 1 (1438, 1442, mk219, mk227)" {
     try testing.expectEqual(@as(u32, 0x10C1), state.e[12]);
 }
 
-test "026003f7 4283ca00 .. / 00000019 00040000 .. / 1142a817 b20ce19c ..: e14 and the band's last line (1446 - 1448, mk233 - mk235)" {
+test "026003f7 4283ca00 ..: e14 <- e10 - 1 (1446, mk235)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[10] = 4;
-    state.r[1] = 0x2A70;
     try executeBundle(testing.allocator, &state, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 });
     try testing.expectEqual(@as(u32, 3), state.e[14]);
+}
+
+test "00000019 00040000 ..: e14 - 1, p5 set, Y:[e10] <- s3 (1447, mk233)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[10] = 0x2A70;
+    state.e[14] = 3;
+    state.s[3] = 0x1F;
     try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0x00040000, 0xAE010EE3, 0x15201980 });
     try testing.expectEqual(@as(u32, 2), state.e[14]);
     try testing.expectEqual(@as(u8, 1), state.p[5]);
     try testing.expectEqual(@as(?u32, 0x1F), state.getY(0x2A70));
-    state.setA(1, 0x210);
-    try executeBundle(testing.allocator, &state, &.{ 0x1142A817, 0xB20CE19C, 0x40002C00 });
-    try testing.expectEqual(@as(u32, 3), state.e[12]);
-    try testing.expectEqual(@as(u32, 0xFFFF), state.e[14]);
+}
+
+test "840c3592 a0128510: e10 <- e12 + R1 and A1 + 1 (1451, mk247 - mk249)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[12] = 3;
+    state.r[1] = 0x2A70;
+    state.setA(1, 0x212);
     try executeBundle(testing.allocator, &state, &.{ 0x840C3592, 0xA0128510 });
-    try executeBundle(testing.allocator, &state, &.{0x40C00748}); // 1452 (mk244, mk245): Y:[e10] <- s3
-    for (0x2A70..0x2A74) |a| try testing.expectEqual(@as(?u32, 0x1F), state.getY(@intCast(a)));
-    try testing.expectEqual(@as(?u32, null), state.getY(0x2A74));
     try testing.expectEqual(@as(u32, 0x2A73), state.e[10]);
     try testing.expectEqual(@as(u32, 0x213), state.readA(1));
 }
@@ -782,15 +754,6 @@ test "026003f7 4283ca00 ..: s3 <- 0x1F, A1 + 1, e10 <- e12 (1421, 1435, mk214, m
     try testing.expectEqual(@as(u32, 0x211), state.readA(1));
     try testing.expectEqual(@as(u32, 0x10C0), state.e[10]);
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-}
-
-test "4c2e2107: s3 <- e8 - R1 (1418, mk203)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.e[8] = 0x64;
-    state.r[1] = 1;
-    try executeBundle(testing.allocator, &state, &.{0x4C2E2107});
-    try testing.expectEqual(@as(u32, 0x63), state.s[3]);
 }
 
 // e13 is not in kit 203's slots.

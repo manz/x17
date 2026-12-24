@@ -59,7 +59,6 @@ const State = state_zig.State;
 pub fn ruleBundle(bundle: []const u32) bool {
     if (bundle.len == 0) return false;
     switch (bundle[0]) {
-        0x4C2E2107,
         0x618000EB,
         0x80000015,
         0xC0C006E8,
@@ -352,7 +351,7 @@ pub fn bandWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         try bandLimits(state, bundle) or
         try bandWidth(gpa, state, bundle) or
         try shiftWords(state, bundle) or
-        try repeatStores(gpa, state, bundle) or
+        repeatStores(state, bundle) or
         try bandStarts(state, bundle, late);
 }
 

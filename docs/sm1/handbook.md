@@ -597,7 +597,8 @@ index 0 means always, except where noted.
 | 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
 | 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868) | p<w1[6:3]>, 0 open | set |
 
-An offset field of 0 means no jump in S2 classes 010, 011 and 100. In bcc and 0x18 it is a jump to itself.
+An offset field of 0 means no jump in S2 classes 011 and 100. In bcc, 0x18 and 0x17's S2 class 010 it is a jump to itself:
+the bundle and its two slots run again while p is set as the pass begins (§1916).
 
 **jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3 and 12 to 31 are measured to
 follow this table; 4 to 11 do something else there and are open.

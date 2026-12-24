@@ -95,7 +95,8 @@ pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
 /// and 12 to 31, and every p).  Modes 4 to 11 do something else and are refused.
 pub fn class2Jumps(state: *const State, bundle: []const u32) RunError!?Jump {
     if (bundle.len != 3 or bundle[0] & 0x1F != 0x17 or bundle[2] >> 29 != 2) return null;
-    if ((bundle[2] >> 14) & 0x7FF == 0) return null;
+    // 1916 (kits 247 to 249, 374): an offset of 0 loops over this bundle and its two slots.
+    if ((bundle[2] >> 9) & 0xFFFF == 0) return null;
     const k: u32 = (bundle[2] & 1) << 3 | bundle[1] >> 29;
     return jumpMode((bundle[2] >> 9) & 0x1F, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
 }
@@ -278,7 +279,11 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
         try testing.expectEqual(if (want) c.off else null, state.pending_jmp_offset);
     };
     var state = State{};
-    try testing.expectEqual(@as(?Jump, null), try class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })); // no offset
+    for ([_]u8{ 0, 1 }) |p| {
+        state.p[1] = p;
+        const jump = (try class2Jumps(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })).?;
+        try testing.expectEqual(p == 1, jump.taken); // to itself
+    }
     for (4..12) |mode| {
         const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | @as(u32, @intCast(mode)) << 9 };
         try testing.expectError(RunError.UnknownForm, class2Jumps(&state, &w));
