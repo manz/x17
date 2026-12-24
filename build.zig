@@ -125,6 +125,32 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&names.step);
     b.step("test-lib", "Only the CLI-root tests (pair with -Dtest-filter)").dependOn(&cli_run.step);
 
+    // The emulator as a device: include/x17.h, libx17.a (zig build lib) and its tests, one of them in C.
+    const device_mod = b.addModule("device", .{ .root_source_file = b.path("src/device.zig"), .target = target, .optimize = optimize });
+    device_mod.addImport("asm", asm_mod);
+    device_mod.addImport("emu", emu_mod);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = device_mod, .use_llvm = needs_llvm })).step);
+    const c_mod = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .pic = true });
+    c_mod.addImport("device", device_mod);
+    const c_lib = b.addLibrary(.{ .name = "x17", .root_module = c_mod, .linkage = .static, .use_llvm = needs_llvm });
+    c_lib.bundle_compiler_rt = true;
+    c_lib.installHeader(b.path("include/x17.h"), "x17.h");
+    b.step("lib", "Build libx17.a and x17.h for a machine emulator").dependOn(&b.addInstallArtifact(c_lib, .{}).step);
+    const c_test_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    c_test_mod.addCSourceFile(.{ .file = b.path("src/capi_test.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
+    c_test_mod.linkLibrary(c_lib);
+    test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "capi-test", .root_module = c_test_mod, .use_llvm = needs_llvm })).step);
+
+    // zig build regress-device: the same set played through the device's registers and SRAM.
+    const dev_play = b.createModule(.{ .root_source_file = b.path("src/device_play.zig"), .target = target, .optimize = optimize });
+    for ([_][]const u8{ "asm", "image", "host", "device" }, [_]*std.Build.Module{ asm_mod, image_mod, host_mod, device_mod }) |name, m|
+        dev_play.addImport(name, m);
+    const dev_cmd = b.addSystemCommand(&.{"zsh"});
+    dev_cmd.addFileArg(b.path("regress/run.sh"));
+    dev_cmd.addArtifactArg(b.addExecutable(.{ .name = "device-play", .root_module = dev_play, .use_llvm = needs_llvm }));
+    dev_cmd.has_side_effects = true;
+    b.step("regress-device", "Run the decoder regression set through the device (use -Doptimize=ReleaseFast)").dependOn(&dev_cmd.step);
+
     // zig build regress: plays the decoder regression set (regress/: packets, configure args,
     // the decoders' images and the MD5 of each case's PCM) on its own ReleaseFast x17, whatever
     // -Doptimize says (a Debug x17 takes about 12 times as long, same output).

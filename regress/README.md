@@ -10,4 +10,7 @@ checks each output's MD5. It fails on any difference. Run it before calling an e
 - `MD5`: the expected PCM for each case. ALAC and MP3 are sosumi's references. AAC is x17's own
   output from when it matched silicon on a full track.
 
+`zig build regress-device -Doptimize=ReleaseFast` plays the same cases through `src/device.zig`, as a
+machine emulator would: by registers, SRAM bytes and packets, in slices of 997 bundles.
+
 `zsh regress/run.sh X17_BIN [IMAGE_DIR]` runs the same check by hand.
