@@ -57,7 +57,7 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     else
         agu10bEval((w1 >> 28) & 0xF, xe_val, y);
     const st_val: u32 = state.s[(h >> 22) & 0xF] & 0xFFFF;
-    try execX18Q23c(gpa, state, bundle); // may refuse, so before the store
+    try execX18Q23(gpa, state, bundle); // may refuse, so before the store
     if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
         state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     }
@@ -66,7 +66,7 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (arms and e != 0) state.e[e] = (h >> 5) & 0xFFFF;
 }
 
-fn execX18Q23c(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     if (bundle.len < 4) return RunError.UnknownForm;
     const w2 = bundle[2];
@@ -194,25 +194,6 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & 0xFFFF;
     if (lo_dest != 0) state.s[lo_dest] = lo;
     if (hi_dest != 0) state.s[hi_dest] = hi;
-}
-
-fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    const w2 = bundle[2];
-    const mode: u32 = (w2 >> 28) & 0x7;
-    const dest_s: u32 = (w2 >> 12) & 0xF;
-    const a_s: u32 = (w2 >> 16) & 0xF;
-    const b_s: u32 = (w2 >> 20) & 0xF;
-    const av: u64 = state.s[a_s] & M24;
-    const bv: u64 = state.s[b_s] & M24;
-    const prod: u64 = av * bv;
-    // w3[0] = 1 rounds to nearest, 0 truncates (684).
-    const rnd = bundle[3] & 1 == 1;
-    const v: u32 = switch (mode) {
-        4 => @truncate((if (rnd) @as(u64, @intCast(roundShr(@intCast(prod), 23))) else prod >> 23) & M24),
-        else => return RunError.UnknownForm,
-    };
-    if (dest_s != 0) state.s[dest_s] = v;
 }
 
 fn execX18Rimm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -1202,4 +1183,13 @@ test "class 100's multiply keeps both halves of the 48-bit product (1904)" {
     try executeBundle(gpa, &state, &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 });
     const want = [3]u32{ @truncate((p >> 24) & 0xFFFFFF), 0xCD5900, @truncate(p & 0xFFFFFF) };
     try testing.expectEqual(want, [3]u32{ state.s[1], state.s[2], state.s[3] });
+}
+
+test "class 010's multiply is signed, as class 001's (1912)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0xFFF781;
+    state.s[2] = 0x75F400;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000018, 0x22040003, 0x40212000, 0x44030181 });
+    try testing.expectEqual(@as(u32, 0xFFF82C), state.s[2]);
 }
