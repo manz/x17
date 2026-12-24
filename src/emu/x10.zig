@@ -133,10 +133,14 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     // 1713 (kit 574): 00800410 with S1[15:14] = 01 reads one stream bit while p<S1[20:17]> is clear,
     // p<S1[28:25]> <- its negation (00800410 84044000 p2, 00800410 82024000 p1, 00800410 8a0a4000 p5); set,
     // it does nothing.
-    // 1898 (kit 657): 40000410 84040003, S1[15:14] = 00 and m 0, sets p2 too; that it reads its bit, whatever p2, is INFERRED.
+    // 1936 (kits 657, 686): with m 0 the count is h[22:19], and 0 reads no bit: 00000410 80c04000 gives R6 <- 0, and
+    // 40000410 84040003 sets p2.
     if ((h >> 5) & 0x3F == 0x20 and h & 0x3F7FF800 == 0) {
         if ((s1 >> 14) & 3 == 1 and state.p[ps] != 0 and ps != 0) return;
-        const bit = streamBits(state, 1) orelse return;
+        const m1 = (h >> 23) & 7 == 1;
+        const bit = if (m1) streamBits(state, 1) orelse return else 0;
+        const rd = (s1 >> 21) & 0xF;
+        if (!m1 and rd != 0) state.r[rd] = 0;
         if ((s1 >> 25) & 0xF != 0) state.p[(s1 >> 25) & 0xF] = @intFromBool(bit == 0);
         return;
     }
@@ -460,4 +464,12 @@ test "a bcc lands q - 3 on p2: head bit 30 adds 1 (facts 1069, 1078)" {
     state.p[2] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x478081D0, 0x000101FF });
     try testing.expectEqual(@as(?i32, -3), state.pending_jmp_offset);
+}
+
+test "00000410 80c04000 reads no stream bit and clears R6 (1936)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[6] = 0x3006;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000410, 0x80C04000 });
+    try testing.expectEqual(@as(u32, 0), state.r[6]);
 }

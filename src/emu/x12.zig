@@ -18,7 +18,7 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[29:26]> - #S[5:3]), the
+/// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[30:26]> - #S[5:3]), the
 /// difference read as 16-bit signed.  The rows over all 32 conditions were measured on 15 A
 /// values with S[5:3] = 0; 1011: cond 30 (!=) against S[5:3] = 1, 4-7 is A != k (seven
 /// measured words).
@@ -27,10 +27,10 @@ pub fn execTst(state: *State, bundle: []const u32) RunError!void {
     state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCondOf(state, bundle));
 }
 
-/// tst's condition: cond h[25:21] of A<h[29:26]> - S[5:3] (16 bits).
+/// tst's condition: cond h[25:21] of A<h[30:26]> - S[5:3] (16 bits).
 pub fn tstCondOf(state: *const State, bundle: []const u32) bool {
     const h = bundle[0];
-    const hk: u32 = (h >> 26) & 0xF;
+    const hk: u32 = (h >> 26) & 0x1F; // five bits: 43a00012 tests A16 (1934, kit 686)
     const sel: u5 = @intCast((h >> 21) & 0x1F);
     // 1724: the constant is 16 bits, S[18:3]: 1598's 22084000 compares with 0x800, and 24080060 with 12 (p2 =
     // 0 at A9 = 0xA, ck146).
@@ -192,5 +192,15 @@ test "a class-101 x12 counts an e register into a flag beside its A step (1850)"
         state.setA(9, 0x290);
         try executeBundle(testing.allocator, &state, &c.w);
         try testing.expectEqual([4]u32{ c.e4, c.e5, c.a8, c.p7 }, [4]u32{ state.e[4], state.e[5], state.readA(8), state.p[7] });
+    }
+}
+
+test "43a00012 34080000 tests A16, five index bits (1934)" {
+    for ([_][2]u32{ .{ 0x380, 0 }, .{ 0, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(16, c[0]);
+        try executeBundle(testing.allocator, &state, &.{ 0x43A00012, 0x34080000 });
+        try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[10]);
     }
 }

@@ -256,8 +256,8 @@ pub fn routineWords(state: *State, bundle: []const u32, late: *Late(true)) void 
     // 1589 (kit 444): four words of 00029dd7 37208000 ..'s routine, after the generic handler.  Only those words.
     //   00000003 00000080 .. x03 00000003 00000080 07806000 00000001 0008d078 20d00100: s15 <- R3, p3 <- 1
     //   00000003 00000100 .. x03 00000003 00000100 07804000 02800001 000ad078 20000100: p2 <- 1
-    //   017469c0 00000008 .. x01 017469c0 ... 5011e020 06800030 0000f004: s15 <- 0x11C3 for both seeds (its
-    //          source OPEN: a constant, or a cell no seed reaches)
+    //   017469c0 00000008 .. x01 017469c0 ... 5011e020 06800030 0000f004: s15 <- A17 (1937, kit 686), 0x11C3 in
+    //          1589's kits
     //   017519c0 00000088 .. x01 017519c0 ... 5511e020 07000038 0000f004: s15 <- R5 (w4[27:24] = 5 against 017469c0 00000008 ..'s 0)
     const r444 = routine444(bundle);
     if (r444 != 0) late.put(.r444, .{ .k = r444, .r3 = state.r[3], .r5 = state.r[5], .e1 = state.e[1], .p = state.p[0..6].* });

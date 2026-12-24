@@ -610,9 +610,9 @@ test "fns 12 to 17 add the bit-reversed sum in the second A write (1758, 1892, k
     // A3 <- A3 + 1, A2 <- A13 + rev(A3 + 1) over R6 = 4 bits.
     try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 12 << 22 | 3 << 17, 6 << 15 | 2 << 10 | 13 << 5 | 3, 0x0800, 0 });
     try testing.expectEqual([2]u32{ 0x201, 0x1208 }, [2]u32{ state.readA(3), state.readA(2) });
-    // 1932: a width past 16 reverses nothing.
+    // 1932: a width past 10 reverses nothing.
     state.a[3] = 0x230;
-    state.r[6] = 0x3006;
+    state.r[6] = 11;
     try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 12 << 22 | 3 << 17, 6 << 15 | 2 << 10 | 13 << 5 | 3, 0x0800, 0 });
     try testing.expectEqual(@as(u32, 0x1231), state.readA(2));
 }

@@ -174,7 +174,7 @@ fn routineWords(l: *const Late(true), state: *State, bundle: []const u32) void {
     if (l.get(.r444)) |v| {
         switch (v.k) {
             1 => {
-                state.s[15] = 0x11C3;
+                state.s[15] = state.readA(17); // 1937
                 // ck52: e1 0x2EA5 before, 0x2E8D after (x17's generic wrote 0); e1 - 0x18 or a
                 // constant 0x2E8D, OPEN (the dump frames do not show e1).
                 state.e[1] = (v.e1 -% 0x18) & 0xFFFF;

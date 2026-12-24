@@ -230,7 +230,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
 }
 
-/// 1897 (kits 371, 593, 657): the other muxes load the same A, and p<S1[7:4]> by S1[11:8]: 10 sets it, 9 clears it while h[10:5]
+/// 1897 (kits 371, 593, 657): the other muxes load the same A, and p<S1[7:4]> by S1[11:8]: 0 (1935, kit 686, one word) and 10 set it, 9 clears it while h[10:5]
 /// is 0 (it kept a set p at 0x20): the constants of 0x00's flag functions (1899).
 fn msFlagAndA(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
@@ -242,7 +242,7 @@ fn msFlagAndA(state: *State, bundle: []const u32) RunError!void {
         9 => if ((bundle[0] >> 5) & 0x3F == 0) {
             state.p[pd] = 0;
         },
-        10 => state.p[pd] = 1,
+        0, 10 => state.p[pd] = 1,
         else => {},
     }
 }
@@ -432,6 +432,7 @@ fn isX17Load(s1: u32) bool {
 ///   A<{S1[3:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
 ///   e<S2[9:6]> <- e<S2[19:16]> - 1 and p<S1[7:4]> <- that > 0, signed 16 bits, with S1[28:27] = 11 (every word
 ///   measured has the same e in both fields: which is the source is INFERRED)
+///   Without a count p<S1[7:4]> <- 1 (1935, kit 686, one word)
 ///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>
 fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -457,7 +458,10 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const a_dest = try aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
-    if (!counts) return;
+    if (!counts) {
+        if ((s1 >> 4) & 0xF != 0) state.p[(s1 >> 4) & 0xF] = 1;
+        return;
+    }
     if ((s2 >> 6) & 0xF != 0) state.e[(s2 >> 6) & 0xF] = count;
     if ((s1 >> 4) & 0xF != 0) state.p[(s1 >> 4) & 0xF] = @intFromBool(sx16(count) > 0);
 }
