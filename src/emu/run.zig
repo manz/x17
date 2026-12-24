@@ -262,7 +262,6 @@ const Run = struct {
     fn track(r: *Run, slice: []const u32) RunError!bool {
         const state = r.state;
         updateE0(state, slice);
-        state.e11_dec_run = if (isE11Counter(slice)) state.e11_dec_run +| 1 else 0;
         state.since_st_wr = if (isStWr(slice)) 0 else state.since_st_wr +| 1;
         var yields = false;
         if (r.shadow == null) {
@@ -483,13 +482,6 @@ fn pLen(state: *const State, syllables: []const u32) usize {
 
 pub fn bundleLen(head: u32) ?u8 {
     return isa.bundleLen(head);
-}
-
-/// 1320: the bundles that count e11 down ahead of the repeating x18.
-fn isE11Counter(b: []const u32) bool {
-    if (b.len == 2) return b[0] == 0x00400010 and b[1] == 0xA0076560;
-    return b.len == 4 and b[0] == 0x00000018 and b[1] == 0xC9800020 and b[3] == 0x0C000101 and
-        (b[2] == 0x004180EE or b[2] == 0x002180EE or b[2] == 0x000180EE);
 }
 
 /// e0 is no register (fact 65, 466, 468, 470): after ldi, lde e0, a 0x05 alu/movb (the

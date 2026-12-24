@@ -99,16 +99,10 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
         0x00000176,
         0x0003D812,
         0x0D819C70,
-        0x00600018,
         0x46819D45,
         => scaleWords(&t, state, bundle),
-        0x00200018,
-        0x80200018,
-        0x80800018,
-        0x80400018,
         0x454118D5,
         0x0E0288F4,
-        0x81400018,
         0x00000F77,
         0x10004019,
         0x00280000,
@@ -410,16 +404,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.r, 7, v);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x00600018, 0xC0028013, 0x0000A65D, 0x00030080 })) {
-        // 00600018 c0028013 ..: s3 <- X:[A6], A6 += 1, e7 counts down on p1; the word runs again while the old
-        // p1 is set (ck161: 11 passes from e7 = 10).
-        t.own = true;
-        if (state.p[1] != 0) t.jump = 0;
-        t.put(.s, 3, load(state, state.readA(6)));
-        t.put(.a, 6, state.readA(6) +% 1);
-        down(t, state, 7, 1);
-        return true;
-    }
     if (wordsEq(bundle, &.{0x46819D45})) {
         // 1028 (kit 607): s3 <- max(s3, s1), signed.
         t.own = true;
@@ -435,37 +419,6 @@ fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const e = &state.e;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
-    if (wordsEq(bundle, &.{ 0x00200018, 0xC0030040, 0x0002805D, 0x00000000 })) {
-        // 1069: s1 <- 0, e7 counts down on p4.
-        t.own = true;
-        t.put(.s, 1, 0);
-        down(t, state, 7, 4);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x80200018, 0x00030042, 0x00028073, 0x00538000 })) {
-        // 1096: s1 <- 0, A5 <- A7, e12 counts down on p4.
-        t.own = true;
-        t.put(.s, 1, 0);
-        t.put(.a, 5, state.readA(7));
-        down(t, state, 12, 4);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x80800018, 0x00028001, 0x00202200, 0x00010200 })) {
-        // 80800018 00028001 ..: s4 <- X:[A2], A3 <- A2 + 1.
-        t.own = true;
-        t.put(.s, 4, load(state, state.readA(2)));
-        t.put(.a, 3, state.readA(2) +% 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x80400018, 0x00028001, 0x3FD02200, 0x00018200 })) {
-        // 80400018 00028001 ..: s2 <- X:[A2], A3 += 1, back to c0000003 20006800 .. on p4 (w2[29:19] = -6).  Its slots do
-        // not run (ck161: nine passes, 00000003 20006800 .. once).
-        t.own = true;
-        if (state.p[4] != 0) t.back = 10;
-        t.put(.s, 2, load(state, state.readA(2)));
-        t.put(.a, 3, state.readA(3) +% 1);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x454118D5, 0xA96BB881 })) {
         // 454118d5 a96bb881: s1 <- X:[A5], s2 <- s1 shifted by s3 (1057's), e7 counts down on p4.
         t.put(.s, 1, load(state, state.readA(5)));
@@ -479,16 +432,6 @@ fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.own = true;
         t.put(.a, 7, (bundle[0] >> 5) & 0xFFFF);
         t.put(.e, 7, r[5] +% 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x81400018, 0x00030043, 0x00048073, 0x0023C000 })) {
-        // 81400018 00030043 ..: s10 <- 0, A7 += R8, e12 counts down on p4 (all INFERRED: 1096's fields, and
-        // ck161's A7 0x75E, e12 0xFFFF after nine passes).  Alone in a kit it stopped the dump
-        // for any p (OPEN).
-        t.own = true;
-        t.put(.s, 10, 0);
-        t.put(.a, 7, state.readA(7) +% r[8]);
-        down(t, state, 12, 4);
         return true;
     }
     if (wordsEq(bundle, &.{ 0x00000F77, 0x60027100, 0xE0080060 })) {

@@ -89,7 +89,6 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 - **xa**: the X-store address, used before its own bundle updates it (§90).
 - **ax**: the dual-load X address (§58).
 - **xi**: the X index (§116).
-- **T**: a phase toggle (§180).
 - **MAC**: the 48-bit accumulator, read out as hi = [47:24] and lo = [23:0] (§701). Older
   readings of [39:24] and [15:0] were 16-bit dumps (§203, §213).
 
@@ -434,6 +433,13 @@ unknown.
   bit-exact with its x00.ctl twin over 100 packets). §1042's bare-field landing was in RetailOS's
   own player flow, which x17 does not model. Both
   returns (mode 5, x00 control 5) come back past the call's slots in a decode arm too (§1258). Seven syllables for `x00.ctl #(L - entry), #4`.
+- **x18's own branch (§1853, §1854).** Class 000 with w2[18:17] = 00 jumps q + sx11(w2[29:19]) on the old
+  p<w3[10:7]>, beside its load, its A step and its count: e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and
+  p<w1[7:4]> <- (that > 0, signed). Two delay slots, which run on every pass; offset 0 repeats the word.
+  Since the branch reads the old p, a word that counts for itself runs one pass more than its count.
+  With w2[18:17] = 10 the word arms the halt deadline instead, and the branches after it run no slots until
+  one falls through (seen in a step trace; how the deadline is then lifted is OPEN). Armed code stops 32
+  syllables after the start of the arming word (kits 641, 642).
 - **One-syllable return (§1248).** jmp modes 5, 6 and 7 (`ret`) return to the link a call
   opened, whatever p holds, after two delay slots, like x00 control 5 (§911). Other jmp modes:
   17 always jumps to q + imm; 19 and 23 jump on p set; 14 jumps on p set and, on p clear, falls

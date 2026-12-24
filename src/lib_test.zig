@@ -521,24 +521,15 @@ test "the deadline counts words: a two-word st pair takes two" {
     }
 }
 
-test "x18 class 000 with w2[17], w2[18] and w3[7] clear is refused: it may stop" {
-    // fact 485, 487: x18.eagu's template with w2[17] cleared stops, with w3[8] set too;
-    // w3[7] set runs on. own-x18e2nd-w17 (180: 80800018 80028024 0000A97B 00048100) runs on
-    // silicon yet no field separates it; 1040 measured its slots and admits that word alone.
+test "x18 class 000 with w2[17] and w2[18] clear repeats itself while its p is set (485, 487, 1854)" {
+    // On p0 it never ends: refused.  On p1 .. p15 it runs on once the p is clear.
     const gpa = testing.allocator;
-    var state = emu.State{};
-    defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x00000018, 0x00000004, 0x0000AC00, 0x00040000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
-    var ok = emu.State{};
-    defer ok.deinit(gpa);
-    _ = try emu.runFrom(gpa, &ok, &.{ 0x00000018, 0x00000004, 0x0000AC00, 0x00040080, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    var img = emu.State{};
-    defer img.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &img, &.{ 0x80800018, 0x80028024, 0x0000A97B, 0x00048200, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
-    for ([_][4]u32{.{ 0x00000018, 0x00000004, 0x0000AC00, 0x00040100 }}) |b| {
-        var st = emu.State{};
-        defer st.deinit(gpa);
-        try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &st, &(b ++ [_]u32{ 0x00000017, 0x31308000, 0xA0000000 }), 0, 16));
+    const end = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+    for ([_]struct { w3: u32, ok: bool }{ .{ .w3 = 0x00040000, .ok = false }, .{ .w3 = 0x00040080, .ok = true }, .{ .w3 = 0x00040100, .ok = true } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        const r = emu.runFrom(gpa, &state, &([_]u32{ 0x00000018, 0x00000004, 0x0000AC00, c.w3 } ++ end), 0, 16);
+        if (c.ok) _ = try r else try testing.expectError(error.UnknownForm, r);
     }
 }
 
@@ -12624,7 +12615,7 @@ test "an x18 repeat runs e11 down to -k (1320, mk86)" {
         var st = emu.State{};
         defer st.deinit(gpa);
         st.e[6] = 0x1451;
-        _ = try emu.runFrom(gpa, &st, c.prog, 0, 64);
+        _ = try emu.runFrom(gpa, &st, c.prog, 0, 1000);
         try testing.expectEqual(c.e11, st.e[11]);
         try testing.expectEqual(c.e6, st.e[6]);
     }

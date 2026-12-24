@@ -1011,11 +1011,10 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 /// one e AGU, fn w1[29:26], x = e<w3[28:25]>, y = e<{w2[1:0], w1[31:30]}>, w2[15]
 /// picking the table; e<w1[25:22]> <- it; s<head[24:21]> and s<w1[21:18]> <- X mux
 /// w1[17:15] (0 / - / the AGU / - / - / X:[A<w2[12:8]>] when w2[14:13] = 01, else
-/// xd / - / 0); Y store (w2[7], w2[16]) of s<{w3[2:0], w2[31]}> at Y:[x]; second e
-/// slot e<w2[5:2]> <- y - 1, where w2[17] = 0 reads y as 0 in phase T = 0 and
-/// flips T (T survives runs, reset to 0).  A<2*w1[3:0] + head[31]> <- #head[20:5]
-/// (w2[30] = 1) or AGU3 over A and R plus y on the phase the second e slot reads 0
-/// (fact 351, 352, 956).
+/// xd / #head[20:5] / 0); Y store (w2[7], w2[16]) of s<{w3[2:0], w2[31]}> at Y:[x]; second e
+/// slot e<w2[5:2]> <- y - 1, and p<w1[7:4]> <- (that > 0, signed); w2[17] = 0
+/// is a branch (x18Branch).  A<2*w1[3:0] + head[31]> <- #head[20:5] (w2[30] = 1) or
+/// AGU3 over A and R (fact 351, 352, 956).
 pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
@@ -1048,28 +1047,54 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_s: u32 = (h >> 21) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
     const src: u32 = if (dest_s == 0 and dest_s2 == 0) 0 else switch ((w1 >> 15) & 7) {
-        0, 7 => 0,
+        0, 1, 7 => 0,
         2 => eop,
+        // 1853 (kit 638): the immediate, not sign-extended; what the second s slot takes beside it is OPEN.
+        6 => if (dest_s2 == 0) (h >> 5) & 0xFFFF else return RunError.UnknownForm,
         5 => if ((w2 >> 13) & 3 == 1) state.readX(state.readA((w2 >> 8) & 0x1F)) orelse 0 else state.xd_pre,
         else => return RunError.UnknownForm,
     };
     const st_val: u32 = state.s[((w3 & 7) << 1) | (w2 >> 31)] & 0xFFFF;
     const dest_e2: u32 = (w2 >> 2) & 0xF;
-    const y2: u32 = if ((w2 >> 17) & 1 == 0 and !state.x18_t) 0 else y;
-    if ((w2 >> 17) & 1 == 0) state.x18_t = !state.x18_t;
+    // 1853 (kits 638 - 640): the count; with w2[15] = 0 it writes 0, and the flag is then !w2[6].
+    const counts = (w2 >> 15) & 1 == 1;
+    const count: u32 = if (counts) (y -% 1) & 0xFFFF else 0;
+    const dest_p: u32 = (w1 >> 4) & 0xF;
+    const flag = if (counts) sx16(count) > 0 else (w2 >> 6) & 1 == 0;
+    if ((w2 >> 17) & 1 == 0) try x18Branch(state, bundle);
     if ((w2 >> 7) & 1 == 1 and (w2 >> 16) & 1 == 1) {
         state.putY(gpa, x, st_val) catch return RunError.OutOfMemory;
     }
     // 351, 352, 956: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[30] = 1, else
-    // AGU3[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>), plus the second e slot's source on the
-    // T phase where that slot reads 0.  Index 0 unmeasured.
+    // AGU3[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>).  Index 0 unmeasured.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    const a_val: u32 = if ((w2 >> 30) & 1 == 1) (h >> 5) & 0xFFFF else (x18RSlot(state, w3) +% (y -% y2)) & 0xFFFF;
+    const a_val: u32 = if ((w2 >> 30) & 1 == 1) (h >> 5) & 0xFFFF else x18RSlot(state, w3) & 0xFFFF;
     if (dest_e != 0) state.e[dest_e] = eop;
     if (dest_s != 0) state.s[dest_s] = src;
     if (dest_s2 != 0) state.s[dest_s2] = src;
-    if (dest_e2 != 0) state.e[dest_e2] = (y2 -% 1) & 0xFFFF;
+    if (dest_e2 != 0) state.e[dest_e2] = count;
+    if (dest_p != 0) state.p[dest_p] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
+}
+
+/// 1854 (kits 638 - 642): class 000 with w2[17] = 0.  w2[18] = 0 is a branch, q + sx11(w2[29:19]) on the old p<w3[10:7]>
+/// after two slots.  w2[18] = 1 opens a loop on p<w1[7:4]>: the branches that follow run no slots, until one falls through.
+fn x18Branch(state: *State, bundle: []const u32) RunError!void {
+    const w2 = bundle[2];
+    if ((w2 >> 18) & 1 == 1) {
+        state.loop_mode = true;
+        return;
+    }
+    const p: u32 = (bundle[3] >> 7) & 0xF;
+    const off = @as(i32, @bitCast((w2 >> 19) << 21)) >> 21;
+    if (p != 0 and state.p[p] == 0) {
+        state.loop_mode = false;
+        return;
+    }
+    // On p0 a word that jumps to itself never ends (485, 487).
+    if (p == 0 and off == 0) return RunError.UnknownForm;
+    state.pending_jmp_offset = off;
+    state.jump_no_slot = state.loop_mode;
 }
 
 /// Class 100 (fact 172, 196-198, 204), slots latched then written:
@@ -1184,4 +1209,46 @@ test "x18.macf refuses s0 as its hi or lo input (1213)" {
         st.s[2] = 0x100;
         try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &st, m.slice()));
     }
+}
+
+/// An A register's step, two syllables.
+fn markA(comptime n: u32) [2]u32 {
+    return .{ (n & 1) << 31 | n << 26 | 0x12, 0xA0000000 | n >> 1 };
+}
+
+test "x18 class 000 branches on the old p, two slots behind it, none in an open loop (1854)" {
+    const run_zig = @import("run.zig");
+    const end = [_]u32{ 0x40000005, 0x40000005, 0x00000017, 0x31308000, 0xA0000000 };
+    const marks = markA(5) ++ markA(6) ++ markA(7) ++ markA(9);
+    const back = [_]u32{ 0x20000012, 0xAF1040A4, 0x01400018, 0x00028005, 0x3FF02A00, 0x00050380 };
+    const Row = struct { w: []const u32, p7: u8 = 1, e8: u32 = 5, a: [5]u32 };
+    for ([_]Row{
+        // The passes A10 counts, then the runs of the four markers behind the word (kits 639 - 641).
+        .{ .w = &([_]u32{ 0x00000018, 0x00030075, 0x00308062, 0x00050380 } ++ marks), .a = .{ 1, 1, 2, 1, 1 } },
+        .{ .w = &([_]u32{ 0x00000018, 0x00030075, 0x00508062, 0x00050380 } ++ marks), .a = .{ 1, 1, 1, 0, 1 } },
+        .{ .w = &([_]u32{ 0x00000018, 0x00030075, 0x00508062, 0x00050380 } ++ marks), .p7 = 0, .a = .{ 1, 1, 1, 1, 1 } },
+        .{ .w = &([_]u32{ 0x00000018, 0x00030075, 0x00528062, 0x00050380 } ++ marks), .a = .{ 1, 1, 1, 1, 1 } },
+        .{ .w = &([_]u32{ 0x00000018, 0x00030075, 0x00008062, 0x00050380 } ++ marks), .e8 = 4, .a = .{ 5, 5, 5, 1, 1 } },
+        .{ .w = &(back ++ marks), .e8 = 4, .a = .{ 4, 4, 4, 1, 1 } },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[7] = c.p7;
+        state.e[8] = c.e8;
+        for ([_]u32{ 5, 6, 7, 9, 10 }) |k| state.setA(k, 0x100);
+        const prog = try std.mem.concat(testing.allocator, u32, &.{ c.w, &end });
+        defer testing.allocator.free(prog);
+        _ = try run_zig.runFrom(testing.allocator, &state, prog, 0, 200);
+        var got: [5]u32 = undefined;
+        for (&got, [_]u32{ 10, 5, 6, 7, 9 }) |*g, k| g.* = state.readA(k) - 0x100;
+        try testing.expectEqual(c.a, got);
+    }
+    // Opened by w2[18] the same loop runs no slots.
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[8] = 4;
+    state.loop_mode = true;
+    for ([_]u32{ 5, 10 }) |k| state.setA(k, 0x100);
+    _ = try run_zig.runFrom(testing.allocator, &state, &(back ++ marks ++ end), 0, 200);
+    try testing.expectEqual([3]u32{ 4, 1, 0 }, [3]u32{ state.readA(10) - 0x100, state.readA(5) - 0x100, @intFromBool(state.loop_mode) });
 }

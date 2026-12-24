@@ -67,6 +67,8 @@ pub const State = struct {
     jump_one_slot: bool = false,
     /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
     jump_no_slot: bool = false,
+    /// 1854: x18's loop is open: its branches run no delay slots.
+    loop_mode: bool = false,
     /// 1379: set by the e6 count of 00000018 88c00050 800380d9 06000000 when it leaves e6 > 0, for
     /// the c0400668 that closes its loop (which clears it).
     loop1379: bool = false,
@@ -83,9 +85,6 @@ pub const State = struct {
     pending_jmp_offset: ?i32 = null,
     /// A loop word without delay slots: syllables from its end back to the next bundle (1777).
     skip_back: usize = 0,
-    /// 1320: how many bundles in a row just before this one counted e11 down (the agu10r
-    /// 00400010 a0076560 and the 0c000101 x18s); the repeating x18 reads it.
-    e11_dec_run: u8 = 0,
     /// 842: set by an x00 with w2[17:14] = 1, w4[4:1] = 2 and w5[3]; until the run halts the
     /// x18 class-000 step + store and ystm bundles execute twice (not the plain step, 1218).
     x00_double: bool = false,
@@ -224,8 +223,6 @@ pub const State = struct {
     bundles_total: u64 = 0,
     /// Whether e0, the address entry, is known (fact 466, 468): see updateE0.
     e0_known: bool = false,
-    /// The 0x18 class-000 phase T, flipped by w2[17] = 0 (fact 180).
-    x18_t: bool = false,
 
     /// When set, counts X / Y reads of addresses nothing has written (compat runs).
     unset_reads: ?*UnsetReads = null,

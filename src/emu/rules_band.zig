@@ -338,16 +338,6 @@ pub fn shiftWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         state.setA(12, state.readA(8));
         return true;
     }
-    // 1461 (mk269, mk270): 00e00018 08428004 0002ac00 02040000 reads no p and writes e1 <- e1 + 1, A8 <- A8 +
-    // 1 and s7 <- X[A12] (planted 0x1111 at A12 0x480, 0x3333 at 0x700; after 00c00019 66041006 .. the new
-    // A12).  Only that word.
-    if (wordsEq(bundle, &.{ 0x00E00018, 0x08428004, 0x0002AC00, 0x02040000 })) {
-        const x = state.getX(state.readA(12)) orelse return RunError.UnknownForm;
-        state.e[1] = (state.e[1] +% 1) & 0xFFFF;
-        state.setA(8, (state.readA(8) +% 1) & 0xFFFF);
-        state.s[7] = x & M24;
-        return true;
-    }
     // 1457 (mk258 - mk260), 1746 (kit 597): 1d0330e3 00000018 b0008000 8a800000 00004002 00310010 writes e3
     // <- Y[e1], s6 <- s7 >> s6 (arithmetic, rounded to nearest), e5 <- e5 - 1 and p4 <- (old e5 != 0).  With
     // p4 set and e5 not 0 it jumps to itself after the next two bundles (1459, kit 268: they run e5 + 1
