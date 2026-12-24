@@ -506,7 +506,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # ptst 5d1d016d (1586, kits 441, 442; 5d1d016d): p7 <- (s3 != 0), not 981's always-set; the field naming s3 is OPEN.
 # 000101c2 00000000 .. (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).
 # 00029dd7 37208000 .. (1588, ck50, kit 443): x17 00029dd7 37208000 a0355202, a stop-row word, calls base + S2[21:9] = 40229286 (lda A1, #0x1494 = silicon's A1); e1 <- #h[20:5].
-# 00000003 00000080 .. / 00000003 00000100 .. / 017469c0 00000008 .. / 017519c0 00000088 .. (1589, kit 444): s15 <- R3 and p3 <- 1; p2 <- 1; s15 <- 0x11C3 (source OPEN) and e1 <- e1 - 0x18 (ck52; or 0x2E8D, OPEN); s15 <- R5.
+# 00000003 00000080 .. / 00000003 00000100 .. / 017469c0 00000008 .. / 017519c0 00000088 .. (1589, kit 444): s15 <- R3 and p3 <- 1; p2 <- 1; s15 <- A17 (1937, kit 686) and e1 <- e1 - 0x18 (ck52; or 0x2E8D, OPEN); s15 <- R5.
 # 017519c0 00000088 .. (1592, kits 449-451): also p3 <- p5 (p5 unchanged); kit 444's frames had p5 = 1.
 # 84a29db3 62240303 (1595, kit 454): also A7 <- A1.  14402492 a0100001 (1596): e2 <- e4.  Only those words.
 # 00029dd7 37208000 .. x17 call 00029dd7 37208000 a0355202 (1599, ck59, kit 457): also Y:[e1] <- s7 before e1 <- 0x14EE (1588).
@@ -757,7 +757,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x02 source (1890, kits 657, 658): w5[31:30] picks one word (00 the Y side, 01 the product's low half, 10 the third slot, 11 #head[26:11]) for R<w3[22:19]> (w5[27:26] = 00), e<w1[6:3]> (w5[17]) and A<w2[21:17]> (w5[18]). Without w5[17] and with w5[11] the e takes AGU10[w1[10:7]](e<w3[30:27]>, R<w5[25:22]>).
 # x02 slots (1929, kit 681): e<w1[6:3]> <- the AGU's step whatever w5[11], which picks its table; with w4[13:11] = 0, s<w4[6:3]> <- 0 and the third slot ORs into the low product on the same s; with 1, the product lands too when w1[13:11] = 4; w5[19] leaves the low half in place.  OPEN: w5[20], which zeroed the low half.
 # x02 multiply (1891, kit 658): w1[17:15] = 000 is 2ab, signed, 48 bits, saturated: high half s<w2[12:9]>, low half s<w4[10:7]>, cut.
-# x02 (1892, kits 565, 598, 601): fns 12 to 17 reverse the low R<w3[18:15]> bits of the sum in the second A write only (1932, kit 672: the count is all of R, and one past 16 reverses nothing: 0x40, 0x1166, 0x3006; 11 to 16 are unmeasured); mode 1 runs both A writes; w5[16] = 1 with w5[10:9] = 01 gives the third slot X:[A<w4[21:17]>].
+# x02 (1892, kits 565, 598, 601): fns 12 to 17 reverse the low R<w3[18:15]> bits of the sum in the second A write only (1932, kit 686: the count is all of R, and one past 10 reverses nothing); mode 1 runs both A writes; w5[16] = 1 with w5[10:9] = 01 gives the third slot X:[A<w4[21:17]>].
 # x02 (1893, kit 638): w2[27] = 1 jumps to q + sx11(w1[28:18]); which p it goes by is OPEN.
 # pair (876): with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits) beside the e write.
 # alu.m 0x20 (877): writes 0 under every m / # / b tried, as 0x22 (775).

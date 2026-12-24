@@ -4318,6 +4318,7 @@ test "005001d7 8002a060 .. loads s5 from X:[A12] without steps (1578)" {
     try st.putX(testing.allocator, 0x500, 0x999);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x005001D7, 0x8002A060, 0xC0005401 });
     try testing.expectEqual(@as(u32, 0x999), st.s[5]);
+    try testing.expectEqual(@as(u8, 1), st.p[6]);
     try testing.expectEqual(@as(u32, 0x500), st.readA(12));
     try testing.expectEqual(@as(u32, 0x1040), st.e[4]);
 }
@@ -4474,8 +4475,9 @@ test "00000003 00000080 .. to 017519c0 00000088 .. s15 and p writes (1589)" {
     try testing.expectEqual(@as(u8, 1), st.p[3]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 });
     try testing.expectEqual(@as(u8, 1), st.p[2]);
+    st.setA(17, 0x388);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 });
-    try testing.expectEqual(@as(u32, 0x11C3), st.s[15]);
+    try testing.expectEqual(@as(u32, 0x388), st.s[15]);
     try testing.expectEqual(@as(u32, 0xFFE8), st.e[1]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
     try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
