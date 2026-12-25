@@ -504,7 +504,8 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     // 762: 0x00 mode 0 without w4[22] writes 0; product and X unused.
     if (!x01 and mode == 0) return 0;
     if (x01) return mpy01(state, w1, xs, pa * pb);
-    if ((w1 >> 14) & 1 == 0) return RunError.UnknownForm;
+    // 1990 (kit 688): mode 4 is the product alone, w1[14] inert.
+    if (mode != 4 and (w1 >> 14) & 1 == 0) return RunError.UnknownForm;
     const sh: u6 = if ((w1 >> 17) & 1 == 1) 24 else 23;
     const bias: i64 = if ((w1 >> 15) & 1 == 1) @as(i64, 1) << (sh - 1) else 0;
     const p: i64 = (pa * pb + bias) >> sh;
