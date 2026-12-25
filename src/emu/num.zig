@@ -139,3 +139,8 @@ test "roundShr rounds half up, negatives included" {
     try testing.expectEqual(@as(i64, -2), roundShr(-5, 1));
     try testing.expectEqual(@as(i64, 0x30), roundShr(0x4000 * 0x6000, 23));
 }
+
+/// An 11-bit jump offset.
+pub fn sx11(v: u32) i32 {
+    return @as(i32, @bitCast(v << 21)) >> 21;
+}

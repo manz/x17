@@ -1,5 +1,8 @@
 //! The address units' functions: AGU3, AGUA, AGU10 and their immediate forms.
 
+const std = @import("std");
+const testing = std.testing;
+
 const num_zig = @import("num.zig");
 const sx16 = num_zig.sx16;
 
@@ -11,16 +14,22 @@ const AGU10B_TAB = [16]u8{ 0, 1, 2, 3, 4, 5, 6, 7, 2, 2, 1, 1, 1, 8, 9, 10 };
 
 /// AGU10B (fact 120, S2[8] = 0): x, y, 0, -x, -y, 1, x+y, x-y, 0, 0,
 /// y, y, y, -y, y+1, y-1.
-const Agu10QOp = enum { x, y, q, neg_x, neg_y, q_inc, add, x_sub_y, zero, y_sub_q, q_sub_y, y_sub_q_inc, y_sub_q_dec };
+const Agu10QOp = enum { x, y, q, neg_x, neg_y, q_inc, add, x_sub_y, zero, y_wrap, neg_y_wrap, y_wrap_inc, y_wrap_dec };
 
-/// AGU10Q (fact 636), 16 of 16 measured; AGU10B (120) is this table with q = 0.
-const AGU10Q = [16]Agu10QOp{ .x, .y, .q, .neg_x, .neg_y, .q_inc, .add, .x_sub_y, .zero, .zero, .y, .y, .y_sub_q, .q_sub_y, .y_sub_q_inc, .y_sub_q_dec };
+/// AGU10Q (fact 636), 16 of 16 measured; AGU10B (120) is this table with q = 0.  2013: 12 to 15 take y or -y wrapped once by q
+/// (every y measured was over its q, where that is y - q and q - y; the compare is INFERRED from a pointer walk that must stay
+/// inside q).
+const AGU10Q = [16]Agu10QOp{ .x, .y, .q, .neg_x, .neg_y, .q_inc, .add, .x_sub_y, .zero, .zero, .y, .y, .y_wrap, .neg_y_wrap, .y_wrap_inc, .y_wrap_dec };
 
 /// 1903 (kit 662): the A a two- or three-syllable word's second one names beside the head, {S[3:0], h[31]}.  A31 is not a plain
 /// register (649): refused.
 pub fn aDest(h: u32, s: u32) RunError!u32 {
     const a = (s & 0xF) << 1 | h >> 31;
     return if (a == 31) RunError.UnknownForm else a;
+}
+
+fn wrapQ(y: u32, q: u32) u32 {
+    return if (y >= q) y - q else y;
 }
 
 pub fn agu10qEval(fn_op: u32, x: u32, y: u32, q: u32) u32 {
@@ -34,10 +43,10 @@ pub fn agu10qEval(fn_op: u32, x: u32, y: u32, q: u32) u32 {
         .add => x +% y,
         .x_sub_y => x -% y,
         .zero => 0,
-        .y_sub_q => y -% q,
-        .q_sub_y => q -% y,
-        .y_sub_q_inc => y -% q +% 1,
-        .y_sub_q_dec => y -% q -% 1,
+        .y_wrap => wrapQ(y, q),
+        .neg_y_wrap => q -% y,
+        .y_wrap_inc => wrapQ(y, q) +% 1,
+        .y_wrap_dec => wrapQ(y, q) -% 1,
     };
     return r & 0xFFFF;
 }
@@ -160,6 +169,26 @@ pub fn aguWraps(fn_op: u32) bool {
     return fn_op >= 6 and fn_op <= 11;
 }
 
+/// 1758 (kits 598, 601): a with its low `width` bits reversed.  1932 (kit 686): widths 0 to 10 reverse,
+/// 11 and up (every one to 18, then up to 0xFFFF) reverse nothing.
+pub fn rev1758(a: u32, width: u32) u32 {
+    const n = width & 0xFFFF;
+    if (n > 10) return a;
+    if (n == 0) return a;
+    const w: u5 = @intCast(n);
+    const mask = (@as(u32, 1) << w) - 1;
+    return (a & ~mask) | (@bitReverse(a & mask) >> @intCast(32 - @as(u6, w)));
+}
+
+/// What the A AGU's second write adds to: the sum, its low R<k> bits reversed in fns 12 to 15, 17 (1758, 1892) and
+/// 21 (2003: rows with R<k> past 10 show x alone, and a 32-point transform needs the reversal).
+pub fn reversedStep(state: *const State, fn_op: u32, sum: u32, k: u32) u32 {
+    return switch (fn_op) {
+        12...15, 17, 21 => rev1758(sum, state.r[k]),
+        else => sum,
+    };
+}
+
 /// agu_xr's once-only modulo (566-568).
 pub fn wrapOnce(state: *const State, sum: u32, k: u32) u32 {
     const m: u32 = state.r[k];
@@ -232,4 +261,23 @@ pub fn aguXrEval(fn_op: u32, x: u32, r: u32) u32 {
         },
     };
     return v & 0xFFFF;
+}
+
+test "AGU10Q's fns 12 to 15 wrap y once by q (636, 2013)" {
+    for ([_]struct { y: u32, q: u32, want: [4]u32 }{
+        .{ .y = 0x3006, .q = 0x1060, .want = .{ 0x1FA6, 0xE05A, 0x1FA7, 0x1FA5 } },
+        .{ .y = 0x1F, .q = 0x23F, .want = .{ 0x1F, 0x220, 0x20, 0x1E } },
+        .{ .y = 0x23F, .q = 0x23F, .want = .{ 0, 0, 1, 0xFFFF } },
+    }) |c| {
+        for (c.want, 12..) |v, op| try testing.expectEqual(v, agu10qEval(@intCast(op), 0x1040, c.y, c.q));
+    }
+}
+
+test "a second A write's fn 21 reverses the low R<k> bits, others do not (2003)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.r[3] = 5;
+    try testing.expectEqual([3]u32{ 0x130, 0x121, 0x121 }, [3]u32{
+        reversedStep(&state, 21, 0x121, 3), reversedStep(&state, 21, 0x121, 0), reversedStep(&state, 2, 0x121, 3),
+    });
 }

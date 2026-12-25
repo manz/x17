@@ -1,6 +1,7 @@
 //! Low5 0x11.
 
 const std = @import("std");
+const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
@@ -62,10 +63,21 @@ fn headSlot(state: *State, head: u32, s1: u32) RunError!bool {
 }
 
 /// jr2 (fact 302, 303, 617): the head is a 0x05 ALU word (head[31:30] inert) and the
-/// bundle jumps unconditionally to q + 2 * sx14(w1[18:5]) after two delay slots; w1[20:19]
-/// inert.
+/// bundle jumps unconditionally to q + sx15(w1[18:4]) after two delay slots; w1[20:19]
+/// inert.  2011: w1[4], the odd bit, INFERRED from words whose targets then start an instruction.
 pub fn execJr2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     try execAlu(gpa, state, bundle[0]);
-    const off: i32 = @as(i32, @bitCast(((bundle[1] >> 5) & 0x3FFF) << 18)) >> 18;
-    state.pending_jmp_offset = 2 * off;
+    state.pending_jmp_offset = @as(i32, @bitCast(((bundle[1] >> 4) & 0x7FFF) << 17)) >> 17;
+}
+
+test "jr2's offset has an odd bit, w1[4] (2011)" {
+    for ([_]struct { w: [2]u32, off: i32 }{
+        .{ .w = .{ 0x1402F1D1, 0x802F09F0 }, .off = -0xF61 },
+        .{ .w = .{ 0x00018411, 0x802EFD20 }, .off = -0x102E },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try execJr2(testing.allocator, &state, &c.w);
+        try testing.expectEqual(c.off, state.pending_jmp_offset.?);
+    }
 }

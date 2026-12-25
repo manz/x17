@@ -6,6 +6,7 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10bEval = agu_zig.agu10bEval;
+const agu10IEval = agu_zig.agu10IEval;
 
 const slot_zig = @import("alu_slot.zig");
 const headAlu = slot_zig.headAlu;
@@ -22,6 +23,7 @@ const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
+const bits = num_zig.bits;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
@@ -49,22 +51,13 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // gives the stale latch.  h[26] = 1 with the store on: s[20] = 0 is AGU10B, 1 AGU10.
     const store_on = (sw >> 16) & 3 == 3;
     const i: u32 = ((sw & 0xFFF) << 4) | (h >> 28);
-    // 868: with the store on, h[26] = h[27] = 0 runs op h[20:17] on the immediate: 1000 i, 1010
-    // y + i, 1011 y - i (y = R<h[16:13]>; 868 measured them with R0, hence its i / -i; mk58, mk60:
-    // R4 - 3, R4 - 9, R8 + 0x96, R8 + 0x83, R8 - 0x92 under two seed sets), 0010 0, 1110 x + 1;
-    // e<h[12:9]> takes it.  Other ops, h[27] = 1 (a Y word), and the R / A / e side slots
-    // (S[28:25], h[24:21], S[24:21]) are OPEN there.
+    // 2010 (kits 657, 672, 687, 688; replaces 868 and 1945): with the store on and h[27:26] = 0, e<h[12:9]> takes fn
+    // h[20:17] of x, R<h[16:13]> and i: AGU10 with S[20], else AGU10B, 8, 10 and 11 naming i in both.  h[27] = 1 (a Y
+    // word) and the R / A / e side slots (S[28:25], h[24:21], S[24:21]) are OPEN there.
     if (store_on and (h >> 26) & 3 == 0) {
-        const v: u32 = switch ((h >> 17) & 0xF) {
-            0b1000 => i & 0xFFFF,
-            0b1010 => (y +% i) & 0xFFFF,
-            0b1011 => (y -% i) & 0xFFFF,
-            0b0010 => 0,
-            // 1945 (kit 688).
-            0b0100 => (x -% 1) & 0xFFFF,
-            0b1110 => (x +% 1) & 0xFFFF,
-            else => return RunError.UnknownForm,
-        };
+        const fn_op = bits(h, 20, 17);
+        const by_i = fn_op == 8 or fn_op == 10 or fn_op == 11;
+        const v: u32 = if (by_i or (sw >> 20) & 1 == 1) try agu10IEval(fn_op, x, y, i) else agu10bEval(fn_op, x, y);
         if ((sw >> 21) & 0xFF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
         state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
         if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = v;

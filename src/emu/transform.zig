@@ -75,17 +75,6 @@ pub fn shift1757(v: u32, count: u32) u32 {
     return sat1750(@intCast(std.math.clamp(@as(i64, sx24(v)) << @intCast(@min(-n, 24)), -0x800000, 0x7FFFFF)));
 }
 
-/// 1758 (kits 598, 601): a with its low `width` bits reversed.  1932 (kit 686): widths 0 to 10 reverse,
-/// 11 and up (every one to 18, then up to 0xFFFF) reverse nothing.
-pub fn rev1758(a: u32, width: u32) u32 {
-    const n = width & 0xFFFF;
-    if (n > 10) return a;
-    if (n == 0) return a;
-    const w: u5 = @intCast(n);
-    const mask = (@as(u32, 1) << w) - 1;
-    return (a & ~mask) | (@bitReverse(a & mask) >> @intCast(32 - @as(u6, w)));
-}
-
 pub fn aacLoops(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     return try aac1610(gpa, state, bundle) or try aac1611(gpa, state, bundle) or
         try aac1616(gpa, state, bundle);

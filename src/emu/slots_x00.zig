@@ -21,7 +21,6 @@ const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
-const rev1758 = transform_zig.rev1758;
 const shift1757 = transform_zig.shift1757;
 const y8_1610 = transform_zig.y8_1610;
 
