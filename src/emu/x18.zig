@@ -26,6 +26,8 @@ const executeBundle = bundle_zig.executeBundle;
 
 const flags_zig = @import("flags.zig");
 const pReads = flags_zig.pReads;
+const ptstRel = flags_zig.ptstRel;
+const ptstValue = flags_zig.ptstValue;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -588,7 +590,7 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const counts = (w2 >> 15) & 1 == 1;
     const count: u32 = if (counts) (y -% 1) & 0xFFFF else 0;
     const named = bits(w3, 10, 7) != 0 and pReads(state, bits(w3, 10, 7));
-    const flag = if (counts) sx16(count) > 0 else if ((w2 >> 7) & 1 == 1) !named else (w2 >> 9) & 1 == 1 and named;
+    const flag = if (class0Compare(state, bundle)) |on| on else if (counts) sx16(count) > 0 else if ((w2 >> 7) & 1 == 1) !named else (w2 >> 9) & 1 == 1 and named;
     const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
@@ -619,6 +621,15 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (dest_e2 != 0) state.e[dest_e2] = count;
     if (dest_p != 0) state.p[dest_p] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
+}
+
+/// 1991 (kit 687): under a compare code h[30:25] class 000's flag is the ALU slot's: m w2[15:13], # w2[12:9], a s<w1[11:8]>,
+/// b s<w3[6:3]>.  Null under the other codes.
+fn class0Compare(state: *const State, bundle: []const u32) ?bool {
+    const w2 = bundle[2];
+    const s = [2]i32{ sx24(sReg(state, bits(bundle[1], 11, 8))), sx24(sReg(state, bits(bundle[3], 6, 3))) };
+    const v = ptstValue(bits(bundle[0], 30, 25), bits(w2, 15, 13), s[0], s[1]) orelse return null;
+    return ptstRel(bits(w2, 12, 9), v);
 }
 
 /// 1854 (kits 638 - 642): class 000 with w2[17] = 0.  w2[18] = 0 is a branch, q + sx11(w2[29:19]) on the old p<w3[10:7]>

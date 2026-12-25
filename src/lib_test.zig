@@ -14175,3 +14175,23 @@ test "0x03 puts the X word in the low half's place, and 0x10 jumps back (1988, 1
     try emu.executeBundle(gpa, &state, &.{ 0x4DD03BB0, 0x84023FFA });
     try testing.expectEqual(@as(?i32, -23), state.pending_jmp_offset);
 }
+
+test "0x18 class 000 compares two s registers into its p (1991, kit 687)" {
+    const words = [_]u32{ 0x1A000018, 0x00202635, 0x00022A00, 0x00209050 };
+    for ([_][2]u32{ .{ 0, 1 }, .{ 3, 0 } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.s[10] = c[0];
+        try emu.executeBundle(testing.allocator, &state, &words);
+        try testing.expectEqual(c[1], state.p[3]);
+    }
+}
+
+test "0x00's multiply under mode 4 leaves X out (1990, kit 688)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    state.s[8] = 0x823;
+    state.s[13] = 0xD23;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x00020280, 0x0000A000, 0x0034001C, 0xA0000000, 0x30020000, 0x0E000002, 0x8D97B09A });
+    try testing.expectEqual(@as(u32, 1), state.s[7]);
+}
