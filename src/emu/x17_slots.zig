@@ -278,7 +278,7 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const alu = try slot.once(state, t_dest | e_dest | r_dest != 0) orelse return;
     const t = alu orelse 0;
     const mux = bits(s1, 30, 28);
-    const flag: ?bool = if (p_dest == 0 and (s_dest == 0 or mux != 0)) null else class7Flag(state, slot, alu);
+    const flag: ?bool = if (p_dest == 0 and (s_dest == 0 or mux != 0)) null else class7Flag(slot, alu);
     const s_val: u32 = if (s_dest == 0) 0 else switch (mux) {
         0 => @intFromBool(!(flag orelse return RunError.UnknownForm)),
         1 => sx16To24(yWord(state, state.e[bits(s2, 24, 21)])),
@@ -301,8 +301,8 @@ pub fn wideImm(h: u32) u32 {
 }
 
 /// The slot's own; code 0x20's is 1 when the bits it reads are 0; 1897's code 0x3B under m 6 is a >= 0.
-fn class7Flag(state: *const State, slot: Slot, alu: ?u32) ?bool {
-    if (slot.streams(state)) return alu.? == 0;
+fn class7Flag(slot: Slot, alu: ?u32) ?bool {
+    if (slot.streams()) return alu.? == 0;
     if (slot.code == 0x3B and slot.m == 6) return sx24(slot.s[0]) >= 0;
     return slot.wholeFlag();
 }

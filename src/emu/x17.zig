@@ -254,7 +254,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     if (!counts and ((s1 >> 27) & 3 != 0 or (s2 >> 6) & 0xF != 0)) return RunError.UnknownForm;
     if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
     const slot = headSlot(state, bundle);
-    const alu_v: ?u32 = if (slot.streams(state)) try slot.value(state) orelse return else if (alu_dest == 0) null else try aluWord(h, sx24(slot.s[0]), sx24(slot.s[1])) orelse
+    const alu_v: ?u32 = if (slot.streams()) try slot.value(state) orelse return else if (alu_dest == 0) null else try aluWord(h, sx24(slot.s[0]), sx24(slot.s[1])) orelse
         return RunError.UnknownForm;
     const fn_op: u32 = (s2 >> 20) & 0x1F;
     const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);

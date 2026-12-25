@@ -148,6 +148,9 @@ pub const Host = struct {
         self.resume_at = null;
         self.overwritten = null;
         self.state.stream_on = false;
+        self.state.stream_limited = false;
+        self.state.stream_lsb = false;
+        self.state.stream_order = null;
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
         self.state.stream_skipped = 0;

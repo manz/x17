@@ -82,7 +82,7 @@ pub fn sReg(state: *const State, k: u32) u32 {
 /// 1986: works the stream once for a bundle whose slot is read more than once or has no destination, leaving the value
 /// in wide_read.  False for a stream with too few bits.
 pub fn takeStream(state: *State, k: Slot) RunError!bool {
-    state.wide_read = if (k.streams(state)) try k.value(state) orelse return false else null;
+    state.wide_read = if (k.streams()) try k.value(state) orelse return false else null;
     return true;
 }
 
@@ -105,11 +105,10 @@ pub const Slot = struct {
         };
     }
 
-    /// Whether the slot works the stream, which it does with or without a destination (1986).  Only a control register's
-    /// write does with the stream off.
-    pub fn streams(k: Slot, state: *const State) bool {
-        if (k.code == 0x22 and code22Streams(k.m, k.n)) return state.stream_on or k.m == 2;
-        return (k.code == 0x20 or k.code == 0x21) and state.stream_on;
+    /// Whether the slot works the stream, which it does with or without a destination (1986), and switched off too: a read
+    /// then sets a flag (2092).
+    pub fn streams(k: Slot) bool {
+        return k.code == 0x20 or k.code == 0x21 or (k.code == 0x22 and code22Streams(k.m, k.n));
     }
 
     /// 0x16's two head forms: ofHead with b = s<S2[28:25]>, steered by p<S1[8:5]>.
@@ -124,7 +123,7 @@ pub const Slot = struct {
     /// reads it by a; code 0x21 takes the next a bits while # adds (steers), else 0 and no bit (2005: an escape's extra
     /// bits need it; the kits ran it with the stream off, where it gives 0); the rest is the ALU's.  null while the stream has too few bits.
     pub fn value(k: Slot, state: *State) RunError!?u32 {
-        if (!k.streams(state)) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+        if (!k.streams()) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
         if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
         if (k.code == 0x21) return if (steers(k.n, k.p)) streamCode22(state, 0, 1, k.s) else 0;
         if (k.m == 1 and k.p[1]) return 0;
@@ -134,7 +133,7 @@ pub const Slot = struct {
     /// The slot's value where something takes it, or where it works the stream: that happens once a bundle whatever takes
     /// the result (1986).  The outer null is a stream with too few bits.
     pub fn once(k: Slot, state: *State, used: bool) RunError!??u32 {
-        if (!used and !k.streams(state)) return @as(?u32, null);
+        if (!used and !k.streams()) return @as(?u32, null);
         return try k.value(state) orelse return null;
     }
 

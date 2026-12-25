@@ -168,7 +168,7 @@ fn headMul(h: u32, a: u32, b: u32) u32 {
 /// Over the stream it is alu, the bits the slot took, being 0 (2001): they are not taken twice.
 fn x16Agu2Flag(state: *State, slot: Slot, dest: u32, alu: ?u32) void {
     if (dest == 0) return;
-    const flag = if (slot.streams(state)) (alu orelse return) == 0 else slot.flag() orelse return;
+    const flag = if (slot.streams()) (alu orelse return) == 0 else slot.flag() orelse return;
     state.p[dest] = @intFromBool(flag);
 }
 
