@@ -271,7 +271,7 @@ fn x19Compared(state: *const State, bundle: []const u32) ?bool {
     const w3 = bundle[3];
     const fn_op = bits(w3, 24, 20);
     if (fn_op < 16) return null;
-    return aguFlagImm(fn_op, state.readA(bits(w3, 19, 15)), state.r[bits(bundle[0], 30, 27)], bits(w3, 14, 0) << 1 | bundle[2] >> 31);
+    return aguFlagImm(state, fn_op, bits(w3, 19, 15), state.r[bits(bundle[0], 30, 27)], bits(w3, 14, 0) << 1 | bundle[2] >> 31);
 }
 
 /// 858: ytst's flag, !(Y:[e<w3[28:25]>] & 1), under function 0; w2[0] skips it.  An address with bit 15 set is
@@ -339,9 +339,9 @@ fn execX19Imm(state: *State, bundle: []const u32) RunError!void {
 fn x19ImmFlag(state: *const State, bundle: []const u32, y: u32) bool {
     const w3 = bundle[3];
     const fn_op = bits(w3, 24, 20);
-    const x = state.readA(bits(w3, 19, 15));
-    if (bits(bundle[2], 13, 13) == 1) return aguFlagImm(fn_op, x, y, bits(w3, 14, 0) << 1 | bundle[2] >> 31);
-    return aguFlag(fn_op, x, y, aguXrEval(fn_op, x, y));
+    const k = bits(w3, 19, 15);
+    if (bits(bundle[2], 13, 13) == 1) return aguFlagImm(state, fn_op, k, y, bits(w3, 14, 0) << 1 | bundle[2] >> 31);
+    return aguFlag(state, fn_op, k, y);
 }
 
 /// 1839: the sum beside a store; h[25] = 0 is only seen with 1c000019 10048141 and its sister.
@@ -478,7 +478,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const r_val: u32 = if (r_dest == 0) 0 else if (use10) try agu10IEval(fn_r, ex, ry, ri) else agu10qIEval(fn_r, ex, ry, q, ri);
     const p_dest = bits(w2, 17, 14);
     // Without a constant in the A slot its flag has none either (one word).
-    const flag = if (bits(w1, 25, 25) == 1) aguFlagImm(fn_a, x, ry, i) else aguFlag(fn_a, x, ry, t);
+    const flag = if (bits(w1, 25, 25) == 1) aguFlagImm(state, fn_a, bits(w3, 19, 15), ry, i) else aguFlag(state, fn_a, bits(w3, 19, 15), ry);
     const e1_dest: u32 = w2 & 0xF;
     const e1_val: u32 = if (e1_dest == 0) 0 else if (use10) blk: {
         if (fn_r < 12) break :blk (state.e[(w2 >> 4) & 0xF] -% 1) & 0xFFFF;

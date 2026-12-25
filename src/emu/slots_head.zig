@@ -208,8 +208,8 @@ pub fn run11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 pub fn run13(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len >= 2) {
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
-        // S class 011 runs as 001 (621).
-        if (s_class == 0b001 or s_class == 0b011) return execX13Agu(gpa, state, bundle);
+        // S classes 010 (1981, INFERRED: its kit's row has no register) and 011 (621) run as 001.
+        if (s_class == 0b001 or s_class == 0b010 or s_class == 0b011) return execX13Agu(gpa, state, bundle);
         if (s_class == 0b101) return execX13Alu(gpa, state, bundle);
     }
     return byForm(gpa, state, bundle);

@@ -112,7 +112,7 @@ const X00Beside = struct {
                 1 => sx16(try units.count) > 0,
                 // 938, 1952: 1 and 0x123 clear it, 0, 0xA06 and 0xD06 set it; that it is bit 0 alone is INFERRED.
                 2 => (try dValue(state, bundle)) & 1 == 0,
-                else => aguFlag(fn_a, state.readA((bundle[3] >> 5) & 0x1F), state.r[(w4 >> 24) & 0xF], units.three),
+                else => aguFlag(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(w4 >> 24) & 0xF]),
             },
         };
         if ((bundle[1] >> 3) & 0xF != 0) r.e = if ((w4 >> 20) & 1 == 1) d else try units.ten;

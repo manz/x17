@@ -236,7 +236,7 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     if (rd != 0) state.r[rd] = rv;
     // 1699, 1852, 1905: p<S2[20:17]> <- the compare the AGU makes beside that sum.
     const p_dest: u32 = (s2 >> 17) & 0xF;
-    if (p_dest != 0) state.p[p_dest] = @intFromBool(aguFlag(fn_op, x, y, agu));
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(aguFlag(state, fn_op, (s1 >> 25) & 0x1F, y));
     // 1038, 1852, 1876 (kit 656, every bit flipped): the sum also goes to A<{S1[3:0], h[31]}>, whichever
     // value S1[24] gives R<S2[16:13]>, and #h[20:5] to e<S1[23:20]> (00200016 42046001 40000080: A2 <- A1 + R1;
     // 0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).  It takes the wrapped sum too (1962, kit 687).

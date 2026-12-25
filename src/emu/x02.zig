@@ -50,13 +50,10 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
     if (w4_mode == 6) {
         if ((bundle[2] >> 9) & 0xF != 0) return RunError.UnknownForm;
-        // 971, 1328, 1691, 1955: s<w4[6:3]> <- head[31:11], with bits 23:21 set beside an X store with
-        // w5[31:30] = 0.  Where those bits
-        // come from is OPEN.
-        const top: u32 = if ((bundle[5] >> 9) & 3 == 3 and bundle[5] >> 30 == 0) 0xE00000 else 0;
+        // 1980 (971, 1328, 1691, 1955): s<w4[6:3]> <- #{w1[2:0], h[31:11]}.
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
         const s_pre = state.s;
-        if (dest_s != 0) state.s[dest_s] = top | (bundle[0] >> 11);
+        if (dest_s != 0) state.s[dest_s] = (bundle[1] & 7) << 21 | bundle[0] >> 11;
         try execX02Ainc(gpa, state, bundle);
         try execX02X3Pre(gpa, state, bundle, s_pre);
         return true;
@@ -205,7 +202,7 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
         0 => src,
         1 => try x02Agu(state, bundle),
         // The A slot's sum, wrapped by R<w3[18:15]> for fn 6..11 (566, 567, 963).
-        2 => wrapOnce(state, aguXrEval((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), state.r[(w5 >> 22) & 0xF]), if (aguWraps((w2 >> 22) & 0x1F)) (w3 >> 15) & 0xF else 0),
+        2 => x02Sum(state, bundle),
         else => return RunError.UnknownForm,
     };
     try x02Flag(state, bundle, &c);
@@ -234,12 +231,7 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
         0 => c.p_val = try x02SlotFlag(state, bundle) orelse true,
         1 => c.p_val = sx16(c.count) > 0,
         2 => c.p_val = try x02Even(state, bundle),
-        else => {
-            const fn_op: u32 = (w2 >> 22) & 0x1F;
-            const x = state.readA(w3 & 0x1F);
-            const r = state.r[(bundle[5] >> 22) & 0xF];
-            c.p_val = aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
-        },
+        else => c.p_val = aguFlag(state, (w2 >> 22) & 0x1F, w3 & 0x1F, state.r[(bundle[5] >> 22) & 0xF]),
     }
 }
 
@@ -290,6 +282,14 @@ pub fn x02YSide(state: *const State, bundle: []const u32) u32 {
     return state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0;
 }
 
+/// The A slot's sum: function w2[26:22] of A<w3[4:0]> and R<w5[25:22]>, wrapped once by R<w3[18:15]> for functions 6 to
+/// 11 (403, 566, 567, 963).
+fn x02Sum(state: *const State, bundle: []const u32) u32 {
+    const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
+    const sum = aguXrEval(fn_op, state.readA(bundle[3] & 0x1F), state.r[(bundle[5] >> 22) & 0xF]);
+    return wrapOnce(state, sum, if (aguWraps(fn_op)) (bundle[3] >> 15) & 0xF else 0);
+}
+
 fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     const w2 = bundle[2];
@@ -303,7 +303,7 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const dest_b: u32 = (w3 >> 10) & 0x1F;
     // Wrapped once by R<w3[18:15]> for fn 6..11 only (567, 963); the second write adds to the
     // wrapped sum, unwrapped (626, 963).  Mode 5 (vc) wraps the same way (964).
-    const sum = wrapOnce(state, aguXrEval(fn_op, state.readA(w3 & 0x1F), state.r[(w5 >> 22) & 0xF]), if (aguWraps(fn_op)) (w3 >> 15) & 0xF else 0);
+    const sum = x02Sum(state, bundle);
     if (dest_a != 0) state.setA(dest_a, if ((w5 >> 18) & 1 == 1) state.yd else sum);
     if (dest_b != 0) {
         if ((w5 >> 21) & 1 == 1) {
@@ -545,7 +545,8 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
             2 => state.e[(w3 >> 23) & 0xF],
             else => return RunError.UnknownForm,
         },
-        1 => if (mode == 2) (state.readA(w3 & 0x1F) +% 1) & M24 else return RunError.UnknownForm,
+        // 1978 (kit 688; 953's asrc): the A slot's sum.
+        1 => x02Sum(state, bundle),
         // 863: a fresh Y read (w5[12]) lands sign-extended (mode 001); 734's stale yd does not.
         else => if ((w5 >> 12) & 1 == 1) sx16To24(x02YSide(state, bundle)) else x02YSide(state, bundle),
     };
@@ -739,7 +740,7 @@ test "x02 third slot: sub, and an OR with plo on one register (fact 1165)" {
     try testing.expectEqual(@as(u32, 0x19F7B3), state.s[11]);
 }
 
-test "x02 mode 6 writes 0xE00000 | head[31:11]; the X store takes the old s (fact 971)" {
+test "x02 mode 6 writes {w1[2:0], head[31:11]}; the X store takes the old s (facts 971, 1980)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.s[9] = 0x923;
@@ -795,5 +796,28 @@ test "0x02's slots under w4[13:11] = 0 and 1: products, the third slot's OR, s a
         word[c.word] |= @as(u32, 1) << c.bit;
         try executeBundle(testing.allocator, &state, &word);
         try testing.expectEqual(c.want, if (c.dest == .s) state.s[c.reg] else state.e[c.reg]);
+    }
+}
+
+test "x02 mode 1 with w5[29:28] = 01 gives s4, R8 and A1 the A slot's sum (1978, kit 688)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(1, 0x210);
+    state.s[3] = 0x323;
+    state.s[4] = 0x423;
+    try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0x0002A010, 0x00020086, 0x00400001, 0x00000820, 0x58020000 });
+    try testing.expectEqual(@as(u32, 0x211), state.s[4]);
+    try testing.expectEqual(@as(u32, 0x211), state.r[8]);
+    try testing.expectEqual(@as(u32, 0x211), state.readA(1));
+}
+
+test "the A compare's 23 is A > R unsigned, and R >= 0 on A0 (1979, kits 657, 687)" {
+    for ([_][4]u32{ .{ 10, 0x2A0, 0x3007, 0 }, .{ 10, 0x2A0, 0x29F, 1 }, .{ 10, 0, 0, 0 }, .{ 0, 0, 0x3007, 1 }, .{ 0, 0, 0x8000, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(c[0], c[1]);
+        state.r[7] = c[2];
+        try executeBundle(testing.allocator, &state, &.{ 0x00382802, 0x00000018, 0x05C46000, 0x18000000 | c[0], 0x0000C000, 0xC1E40800 });
+        try testing.expectEqual(@as(u8, @intCast(c[3])), state.p[3]);
     }
 }

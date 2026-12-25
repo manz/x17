@@ -167,16 +167,23 @@ pub fn wrapOnce(state: *const State, sum: u32, k: u32) u32 {
     return if (sum >= m) (sum -% m) & 0xFFFF else sum;
 }
 
-/// The compare the AGU makes beside aguXrEval's `result`, signed 16 bits (378, 1230, 1564): fns 0 to 21 result > 0
-/// (16 tests the bit it shifts out), 22 to 27 R > 0, >= 0, <= 0, < 0, != 0, == 0, 28 to 31 R <, >=, !=, == x.
-pub fn aguFlag(fn_op: u32, x: u32, r: u32, result: u32) bool {
+/// A<k> as the compare sees it: A0 is the previous bundle's latch (649, 1326).
+fn aguX(state: *const State, k: u32) u32 {
+    return (if (k == 0) state.a0_prev else state.readA(k)) & 0xFFFF;
+}
+
+/// The compare the A AGU makes beside aguXrEval's result, on A<k> and r, signed 16 bits (378, 1230, 1564): fns 0 to 21
+/// result > 0 (16 tests the bit it shifts out), 22 r > 0, 25 to 27 r < 0, != 0, == 0, 28 to 31 r <, >=, !=, == A<k>.  23
+/// and 24 are A<k> > r and A<k> <= r, unsigned, but r >= 0 and r <= 0 on A0 (1979, kits 632, 657, 687).
+pub fn aguFlag(state: *const State, fn_op: u32, k: u32, r: u32) bool {
+    const x = aguX(state, k);
     const rs = sx16(r & 0xFFFF);
-    const xs = sx16(x & 0xFFFF);
+    const xs = sx16(x);
     return switch (fn_op & 0x1F) {
         16 => x & 1 == 0,
         22 => rs > 0,
-        23 => rs >= 0,
-        24 => rs <= 0,
+        23 => if (k == 0) rs >= 0 else x > r & 0xFFFF,
+        24 => if (k == 0) rs <= 0 else x <= r & 0xFFFF,
         25 => rs < 0,
         26 => rs != 0,
         27 => rs == 0,
@@ -184,19 +191,18 @@ pub fn aguFlag(fn_op: u32, x: u32, r: u32, result: u32) bool {
         29 => rs >= xs,
         30 => rs != xs,
         31 => rs == xs,
-        else => sx16(result & 0xFFFF) > 0,
+        else => sx16(aguXrEval(fn_op, x, r) & 0xFFFF) > 0,
     };
 }
 
-/// An A AGU's flag where the bundle has a constant (1974; 375 with r 0, kit 632 with r and i): 21 is x - i > 0, 23 and 24
-/// x > r and x <= r, unsigned, 25 i > 0, and 26 to 31 x >=, <, >, <=, !=, == i.
-pub fn aguFlagImm(fn_op: u32, x: u32, r: u32, i: u32) bool {
+/// The same compare where the bundle has a constant (1974; 375 with r 0, kit 632 with r and i): 21 is A<k> - i > 0, 25 i > 0,
+/// and 26 to 31 A<k> >=, <, >, <=, !=, == i.
+pub fn aguFlagImm(state: *const State, fn_op: u32, k: u32, r: u32, i: u32) bool {
+    const x = aguX(state, k);
     const xs = sx16(x & 0xFFFF);
     const is = sx16(i & 0xFFFF);
     return switch (fn_op & 0x1F) {
         21 => sx16((x -% i) & 0xFFFF) > 0,
-        23 => x & 0xFFFF > r & 0xFFFF,
-        24 => x & 0xFFFF <= r & 0xFFFF,
         25 => is > 0,
         26 => xs >= is,
         27 => xs < is,
@@ -204,7 +210,7 @@ pub fn aguFlagImm(fn_op: u32, x: u32, r: u32, i: u32) bool {
         29 => xs <= is,
         30 => xs != is,
         31 => xs == is,
-        else => aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r)),
+        else => aguFlag(state, fn_op, k, r),
     };
 }
 

@@ -313,9 +313,7 @@ fn yLoad(state: *const State, a: u32, mux: u32) RunError!u32 {
 fn class3Flag(state: *State, slot: Slot, w3: u32, known: ?u32) RunError!?bool {
     if (slot.code == 0x0E and slot.n == 0) {
         const fn_op = bits(w3, 24, 20);
-        const x = state.readA(bits(w3, 19, 15));
-        const r = state.r[bits(w3, 14, 11)];
-        return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
+        return aguFlag(state, fn_op, bits(w3, 19, 15), state.r[bits(w3, 14, 11)]);
     }
     return slot.anyFlag(state, known);
 }
