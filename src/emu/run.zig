@@ -839,7 +839,7 @@ test "800217b6 01180020 ..'s layout runs 800216b6 01180020 ..'s slots (1537's te
     const halt = try asm_mod.assembleOne("x17.halt");
     var buf: [48]u32 = @splat(0x40000005);
     @memcpy(buf[0..3], &[_]u32{ 0x800217B6, 0x01180020, 0x80004400 }); // +0x22 on p6
-    @memcpy(buf[3..10], &[_]u32{ 0x00000000, 0x00000040, 0x00000000, 0x20000000, 0x00106020, 0x06000030, 0x00001002 });
+    @memcpy(buf[3..10], (try asm_mod.assembleOne("x00 { put s9, #0x0 }")).slice());
     @memcpy(buf[10..13], &[_]u32{ 0x800216B6, 0x01180020, 0x80000C00 }); // +6 on p6, slot 2
     buf[13] = (try asm_mod.assembleOne("ldi s3, #1")).slice()[0];
     buf[14] = (try asm_mod.assembleOne("ldi s5, #1")).slice()[0];
@@ -857,7 +857,7 @@ test "800217b6 01180020 ..'s layout runs 800216b6 01180020 ..'s slots (1537's te
 
 test "a jump in another's delay slot leaves it live: a run of words (1533, mk383)" {
     const wc0000003 = [_]u32{ 0xC0000003, 0x20180001, 0x180E6000, 0xA2800007, 0x00004002, 0x003CE600 };
-    const loop = [_]u32{ 0xC0000003, 0x20000001, 0x180E6000, 0x82800007, 0x00004002, 0x001CC000, 0x20F4A070, 0x406E0000, 0x6A000019, 0x00070816, 0x00022008, 0x27D38000 };
+    const loop = [_]u32{ 0xC0000003, 0x20000001, 0x180E6000, 0x82800007, 0x00004002, 0x001CC000, 0x6A000019, 0x00070816, 0x00022008, 0x27D38000, 0x20F4A070, 0x406E0000 };
     const halt = try asm_mod.assembleOne("x17.halt");
     for ([_]bool{ true, false }) |via_c65| {
         for ([_]u32{ 1, 2, 3, 5 }) |n| {
@@ -883,10 +883,10 @@ test "a jump in another's delay slot leaves it live: a run of words (1533, mk383
             try state.putY(testing.allocator, 0x129C, 0xE0);
             _ = try runFrom(testing.allocator, &state, buf[0..len], 0, 200);
             // Through c0000003 20180001 .. the slot pair runs at the first pass and at the exit only.
-            try testing.expectEqual(@as(u32, if (via_c65) 0x400 else 0xE0), state.readA(7));
+            try testing.expectEqual(@as(u32, 0xE0), state.readA(7));
             try testing.expectEqual(@as(u32, if (via_c65) 0xFFFE else 0xFFFF), state.e[5]);
-            try testing.expectEqual(@as(u32, 0x129C), state.e[3]);
-            try testing.expectEqual(@as(u32, 0x400), state.r[8]);
+            try testing.expectEqual(@as(u32, 0x12A2), state.e[3]);
+            try testing.expectEqual(@as(u32, if (via_c65) 0xE0 else 0x400), state.r[8]);
         }
     }
 }
