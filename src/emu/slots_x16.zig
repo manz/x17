@@ -38,7 +38,6 @@ const execX16Agu = @import("x16_agu.zig").execX16Agu;
 const execX16C7 = @import("x16_c7.zig").execX16C7;
 const execX16HdMul = x16_zig.execX16HdMul;
 const execX16Ld = x16_zig.execX16Ld;
-const execX16Mac = x16_zig.execX16Mac;
 const execX16Mul = x16_zig.execX16Mul;
 const execX16Mul2 = x16_zig.execX16Mul2;
 const execX16Sh = x16_zig.execX16Sh;
@@ -59,6 +58,7 @@ const execX18C7 = x18_zig.execX18C7;
 const execX18Mpy = x18_zig.execX18Mpy;
 const execX18Xrd = x18_zig.execX18Xrd;
 const class6Slot = x18_zig.class6Slot;
+const sReg = @import("alu_slot.zig").sReg;
 
 /// The x16 bundles, by the second slot word's class.
 pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -92,8 +92,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0b101 => return execX16Agu2(state, bundle),
         0b110 => {
             const op = (bundle[2] >> 16) & 0x1F;
-            if (s1_class == 0 and (op <= 7 or op == 0x11 or op == 0x15)) return execX16Mul(gpa, state, bundle);
-            if (s1_class == 1) return execX16Mac(state, bundle);
+            if (op <= 7 or op == 0x11 or op == 0x15) return execX16Mul(gpa, state, bundle);
         },
         else => return execX16C7(gpa, state, bundle),
     }
@@ -136,8 +135,7 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const mux = bits(w1, 14, 12);
     if (dest_a == 31) return RunError.UnknownForm;
     const alu = try slot.once(state, alu_dest != 0) orelse return;
-    // 470: 1 with w3[9:8] set (one word).  Not understood.
-    const flag: ?bool = if (p_dest == 0) null else if (bits(bundle[3], 9, 8) != 0) true else try slot.anyFlag(state, alu) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else try class6Flag(state, bundle, slot, alu) orelse return;
     const at = state.readA(bits(w2, 21, 17));
     const off = sx11(bits(w1, 28, 18));
     const jumps_on = bits(w2, 31, 28);
@@ -153,6 +151,23 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (alu_dest != 0) state.s[alu_dest] = alu.?;
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));
+}
+
+/// Class 110's p by w3[9:8]: 0 the ALU slot's flag; 1 set (470, three words; not understood); 2 whether the pair of the
+/// multiply's operands, s<w2[4:1]> : s<w2[8:5]>, is at least the pair s<{w2[0], w1[31:29]}> : s<w3[13:10]>, unsigned (2065,
+/// kit 696, one word; that equal pairs give 1 is INFERRED from its use).
+fn class6Flag(state: *State, bundle: []const u32, slot: x18_zig.Slot, alu: ?u32) RunError!?bool {
+    const w2 = bundle[2];
+    const w3 = bundle[3];
+    return switch (bits(w3, 9, 8)) {
+        0 => slot.anyFlag(state, alu),
+        2 => pairOf(state, bits(w2, 4, 1), bits(w2, 8, 5)) >= pairOf(state, (w2 & 1) << 3 | bundle[1] >> 29, bits(w3, 13, 10)),
+        else => true,
+    };
+}
+
+fn pairOf(state: *const State, hi: u32, lo: u32) u64 {
+    return @as(u64, sReg(state, hi) & M24) << 24 | sReg(state, lo) & M24;
 }
 
 test "x16 00200016 42046001 zeroes s1 and writes A2 <- A1 + R1 (fact 1038)" {

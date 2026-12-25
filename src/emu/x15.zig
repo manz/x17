@@ -32,7 +32,7 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // removes it.  Read before the e write.
     const y_on = (s >> 15) & 3 == 3;
     const y_addr: u32 = state.e[(s >> 17) & 0xF];
-    const y_val: u32 = state.s[(s >> 21) & 0xF] & 0xFFFF;
+    const y_val: u32 = state.s[(s >> 21) & 0xF] & M24;
     // 860: e<2*S[2:0] + head[31]> <- #head[20:5], the 845 / 851 form.
     const dest_e: u32 = ((s & 7) << 1) | (head >> 31);
     // 921, 911, 1029, 1116, 1946: p<S[28:25]> <- plog's function {S[10:8], S[7]} of a = p<S[14:11]> and b = p<S[6:3]>;

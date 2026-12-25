@@ -60,8 +60,8 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     const v: u32 = switch (mux) {
         0 => try stepValue((s1 >> 7) & 0xF, x, y, i),
         1, 2, 3 => try agu10ImmEval((s1 >> 7) & 0xF, x, y, i),
-        4 => shl7((state.getY(x) orelse 0) & 0xFFFF),
-        5 => (state.getY(x) orelse 0) & 0xFFFF,
+        4 => shl7((state.getY(x) orelse 0) & M24),
+        5 => (state.getY(x) orelse 0) & M24,
         6 => (i << 6) & 0xFFFF,
         else => return RunError.UnknownForm,
     };
@@ -108,8 +108,6 @@ fn slotFlag(state: *const State, bundle: []const u32) ?bool {
     const n: u32 = (s1 >> 20) & 0xF;
     if (code == 0x0E and n < 9 and n != 7) return null;
     const s = [2]u32{ state.s[(s1 >> 16) & 0xF], state.s[(bundle[2] >> 25) & 0xF] };
-    // Kit 687's one overflowing word reads the wrapped difference here, where ptst reads the whole one.
-    if (ptstValue(code, m, sx24(s[0]), sx24(s[1]))) |v| return ptstRel(n, sx24(@as(u32, @bitCast(v)) & M24));
     return aluFlag(code, m, n, s, .{ true, pReads(state, s1 >> 3) });
 }
 

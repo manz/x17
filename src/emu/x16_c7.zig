@@ -53,7 +53,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const at_e: u32 = state.e[(s2 >> 21) & 0xF];
     const e_val: u32 = if (e_dest == 0) 0 else if (!e_steps) word else if ((s2 >> 17) & 7 == 3) 0 else try agu10Eval((s1 >> 24) & 0xF, at_e, 0);
     const x_val: u32 = state.s[(s1 >> 28) & 0xF] & M24;
-    const y_val: u32 = state.s[s2 & 0xF] & 0xFFFF;
+    const y_val: u32 = state.s[s2 & 0xF] & M24;
     if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.readA((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;
     if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 1) state.putY(gpa, at_e, y_val) catch return RunError.OutOfMemory;
     if (s_dest != 0) state.s[s_dest] = v & M24;
@@ -69,7 +69,7 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
     const s2 = bundle[2];
     const mux: u32 = (s1 >> 12) & 7;
     const plain = s1 >> 29 == 0;
-    const y: u32 = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF;
+    const y: u32 = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & M24;
     switch (mux) {
         0, 7 => return 0,
         1 => {

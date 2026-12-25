@@ -36,6 +36,25 @@ pub fn streamBits(state: *State, count: usize) ?u32 {
     return v;
 }
 
+/// The same bits, left in the stream (2060: INFERRED from two words of a unary code's reader, which then skips the code's own
+/// length; the kits do not show the position).  Bits past the last queued one read 0, and only an empty stream waits
+/// (INFERRED: such a reader's last code can end nearer to the packet's end than the bits it looks at).
+pub fn peekBits(state: *State, count: usize) ?u32 {
+    if (!state.stream_on) return 0;
+    const left = state.stream.items.len * 8 -| state.stream_bit;
+    if (left >= count or left == 0) return peekAll(state, count);
+    return (peekAll(state, left) orelse return null) << @intCast(count - left);
+}
+
+fn peekAll(state: *State, count: usize) ?u32 {
+    const at = state.stream_bit;
+    const left = state.stream_regs[2];
+    const v = streamBits(state, count);
+    state.stream_bit = at;
+    state.stream_regs[2] = left;
+    return v;
+}
+
 /// Code 0x22 under m 2 #2 writes b to the stream's control register a, and m 3 #2 reads it (1969, 1984).  Bit 2 of
 /// register 1 switches the stream on (783: with bits 1:0 clear; 01 and 11 leave it off, and 10 starts elsewhere:
 /// refused).  Register 4 counts down the bits read or skipped, 16 bits and through 0; byte skips and aligning leave it
@@ -213,5 +232,20 @@ test "code 0x22 m 2 #2 switches the stream on through register 1, in either word
             try executeBundle(gpa, &state, w);
             try testing.expectEqual(c.on, state.stream_on);
         }
+    }
+}
+
+test "code 0x20 m 2 looks at bits and leaves them, 0 past the last (2060)" {
+    const gpa = testing.allocator;
+    // s1 <- the next 9 bits.
+    const w = [_]u32{0x5 | 0x20 << 5 | 1 << 15 | 8 << 19 | 2 << 23 | 1 << 30};
+    for ([_]struct { at: usize, want: u32 }{ .{ .at = 0, .want = 0b000100100 }, .{ .at = 12, .want = 0b010000000 } }) |c| {
+        var state = State{ .stream_on = true, .stream_bit = c.at };
+        defer state.deinit(gpa);
+        try state.stream.appendSlice(gpa, &.{ 0x12, 0x34 });
+        try executeBundle(gpa, &state, &w);
+        try testing.expectEqual(c.want, state.s[1]);
+        try testing.expectEqual(c.at, state.stream_bit);
+        try testing.expect(!state.stream_starved);
     }
 }

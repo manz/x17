@@ -57,6 +57,13 @@ pub fn lsr24(v: i64, b: i64) RunError!i64 {
     return sx24(pat >> @intCast(b));
 }
 
+/// v's 24 bits << b, 0 past the width.  A negative amount is measured only past it (2057).
+pub fn lsl24(v: i64, b: i64) RunError!i64 {
+    if (b < 0 and b > -24) return RunError.UnknownForm;
+    if (b < 0 or b >= 24) return 0;
+    return sx24((try in24(v)) << @intCast(b));
+}
+
 pub fn rshRound(a: i64, b: i64, big_neg: bool) RunError!i64 {
     if (big_neg) return RunError.UnknownForm;
     if (b == 0) return a;

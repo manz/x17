@@ -18,7 +18,7 @@ const Slot = alu_slot_zig.Slot;
 const slotAluOn = alu_slot_zig.slotAluOn;
 
 const flags_zig = @import("flags.zig");
-const slotFlag = @import("alu_slot.zig").slotFlag;
+const aluFlag = @import("flags.zig").aluFlag;
 
 const num_zig = @import("num.zig");
 const bits = num_zig.bits;
@@ -53,7 +53,7 @@ fn setP(state: *State, k: u32, v: ?bool) void {
 }
 
 fn yWord(state: *const State, a: u32) u32 {
-    return (state.getY(a) orelse 0) & 0xFFFF;
+    return (state.getY(a) orelse 0) & M24;
 }
 
 /// S2 class 000:
@@ -193,7 +193,7 @@ pub fn class3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const t = try slot.once(state, used) orelse return orelse 0;
     const port = bits(s2, 12, 11);
     if (port == 2) state.yd = yWord(state, x);
-    if (port == 3) state.putY(gpa, x, state.s[(s2 & 1) << 3 | s1 >> 29] & 0xFFFF) catch return RunError.OutOfMemory;
+    if (port == 3) state.putY(gpa, x, state.s[(s2 & 1) << 3 | s1 >> 29] & M24) catch return RunError.OutOfMemory;
     setS(state, alu_dest, t);
     setE(state, e_dest, if (mode < 4) v else if (e_alu) t else state.yd);
     setR(state, r_dest, if (r_alu) t else if (mode & 2 != 0) v else state.yd);
@@ -204,7 +204,7 @@ pub fn class3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 ///   AGU10Q without
 ///   w = agu_xr S2[24:20] of A<S1[29:25]> and the same R, into A<h[29:25]>
 ///   e<S2[11:8]> <- #h[20:5] with S1[18], else v
-///   s<h[24:21]> by S2[3:2]: 0 #h[20:5], 1 w, 2 v sign-extended
+///   s<h[24:21]> by S2[3:2]: 0 #h[20:5], 1 w, 2 v, its sign dropped with S1[19] (2045, kit 696; the bit INFERRED from three words)
 pub fn class4(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
@@ -220,7 +220,7 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
     const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s2, 3, 2)) {
         0 => imm,
         1 => w,
-        2 => sx16To24(v),
+        2 => if ((s1 >> 19) & 1 == 0) sx16To24(v) else v & 0xFFFF,
         else => return RunError.UnknownForm,
     };
     setE(state, bits(s2, 11, 8), if ((s1 >> 18) & 1 == 1) imm else v);
@@ -251,7 +251,7 @@ fn flagOfB(state: *State, code: u32, m: u32, n: u32, a: u32, b: u32) RunError!??
         return @as(?bool, (try slot.value(state) orelse return null) == 0);
     }
     if (code == 0x0E and n < 9) return RunError.UnknownForm;
-    return @as(?bool, slotFlag(code, m, n, .{ a, b }, .{ true, true }) orelse return RunError.UnknownForm);
+    return @as(?bool, aluFlag(code, m, n, .{ a, b }, .{ true, true }) orelse return RunError.UnknownForm);
 }
 
 /// S2 class 111:
@@ -284,16 +284,21 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0 => @intFromBool(!(flag orelse return RunError.UnknownForm)),
         1 => sx16To24(yWord(state, state.e[bits(s2, 24, 21)])),
         2 => yWord(state, state.e[bits(s2, 24, 21)]),
-        6 => bits(h, 26, 11),
+        6 => wideImm(h),
         else => return RunError.UnknownForm,
     };
-    if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], state.s[bits(s2, 2, 0) << 1 | s1 >> 31] & 0xFFFF) catch return RunError.OutOfMemory;
+    if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], state.s[bits(s2, 2, 0) << 1 | s1 >> 31] & M24) catch return RunError.OutOfMemory;
     if (port == 1) state.yd = yWord(state, state.e[bits(s2, 24, 21)]);
     setS(state, t_dest, t);
     setE(state, e_dest, t);
     setR(state, r_dest, t);
     setS(state, s_dest, s_val);
     setP(state, p_dest, flag);
+}
+
+/// 2050 (kits 687, 696): #h[31:11], 21 bits signed, as 0x00's mux 6 takes it too.
+pub fn wideImm(h: u32) u32 {
+    return @as(u32, @bitCast(@as(i32, @bitCast(h)) >> 11)) & M24;
 }
 
 /// The slot's own; code 0x20's is 1 when the bits it reads are 0; 1897's code 0x3B under m 6 is a >= 0.

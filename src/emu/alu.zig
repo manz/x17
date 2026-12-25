@@ -7,6 +7,7 @@ const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
+const lsl24 = num_zig.lsl24;
 const lsr24 = num_zig.lsr24;
 const M24 = num_zig.M24;
 const rshRound = num_zig.rshRound;
@@ -233,6 +234,11 @@ pub fn adderM(m: u8, x: i64, y: i64, c: i64) AdderTuple {
     };
 }
 
+/// How many bits below b's sign repeat it: 23 for 0 and -1 (INFERRED), 0 where bit 22 differs.
+fn signRun(b: i32) i64 {
+    return @clz(bits(b ^ (b >> 31)) & M24) - 9;
+}
+
 /// XOR_M: for xor at code 0x16 with s = 0, [25:23] = m picks the combiner.
 /// Entry 5 is OPEN in the Python model.  Returns null for OPEN.
 fn xorM(m: u8, a: u32, b: u32) ?u32 {
@@ -242,7 +248,7 @@ fn xorM(m: u8, a: u32, b: u32) ?u32 {
         2 => (a | b) & M24,
         3 => (a & b) & M24,
         4 => (~a) & M24,
-        5 => ~b & M24, // 2036: INFERRED from the use two words make of it
+        5 => null,
         6 => a & M24,
         7 => a & M24,
         else => unreachable,
@@ -297,7 +303,8 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
         },
         0x19 => if ((n == 0 and m == 0) or m == 5) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null) >> @intCast(n),
         // 1227: codes 0x1D, 0x1F, 0x27 and 0x2B under m 7 give a negative b, else a.
-        0x1D, 0x1E, 0x1F, 0x25 => if (m == 7 and b < 0 and (code == 0x1D or code == 0x1F)) b else if (n == 0 and m == 0) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null),
+        // 2051 (kit 696): 0x1F under m 5 counts b's bits that repeat its sign.
+        0x1D, 0x1E, 0x1F, 0x25 => if (code == 0x1F and m == 5 and n == 0) signRun(b) else if (m == 7 and b < 0 and (code == 0x1D or code == 0x1F)) b else if (n == 0 and m == 0) return null else sx24(xorM(m, bits(a), bits(b)) orelse return null),
         0x26, 0x2A => selects(m, a, b),
         0x2C => try satShl(selects(m, a, b), n),
         0x2D => try rshRound(selects(m, a, b), n, false),
@@ -327,9 +334,11 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
             else => return null,
         },
         // The adder's sum >> a, logical (269 has m 2's other #).
+        // 2057 (kit 696): << a under # 4.
         0x3F => blk: {
-            if (n != 8) return null;
             const t = adderM(m, a, b, 0);
+            if (n == 4) break :blk try lsl24(t.x + t.y + t.c, a);
+            if (n != 8) return null;
             break :blk try lsr24(t.x + t.y + t.c, a);
         },
         else => return null,
@@ -343,6 +352,8 @@ fn shiftSum(code: u8, left: bool, sum: i64, a: i32) RunError!i64 {
         const by: i64 = if (left) a else -@as(i64, a);
         return if (by >= 24) 0 else if (by >= 0) sum << @intCast(by) else sum >> @intCast(@min(-by, 63));
     }
+    // 2066 (kit 696): code 8 loses what it shifts out, where 7 saturates.
+    if (left and code == 0x08) return lsl24(sum, a);
     if (left or a < 0) {
         const by = if (left) a else -a;
         // 2040 (kit 696): code 7 turns round too (two words, both past the word's width).

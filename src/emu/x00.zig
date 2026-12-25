@@ -153,9 +153,9 @@ pub fn setsP(state: *const State, bundle: []const u32) bool {
 
 /// 0x00's D (595, 550's rule): w5[4] = 1 a fresh Y:[e<w4[8:5]>] (setting yd), 0 yd.
 fn x00D(state: *const State, w4: u32, w5: u32, yd_new: *?u32) u32 {
-    if ((w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
+    if ((w5 >> 4) & 1 == 0) return state.yd & M24;
     const ri: u32 = (w4 >> 5) & 0xF;
-    const v = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
+    const v = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
     yd_new.* = v;
     return v;
 }
@@ -290,14 +290,14 @@ fn execX00Painted(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const b: i64 = sx24(state.s[(w6 >> 28) & 0xF]);
     const hi: i64 = sx24(state.s[(w4 >> 13) & 0xF]);
     // 1240: both results OR in yd's 16 bits (0 from reset, then the last Y read).
-    const yd: u32 = state.yd & 0xFFFF;
+    const yd: u32 = state.yd & M24;
     const mpy: u32 = @truncate(@as(u64, @bitCast(hi + ((2 * a * b + (1 << 23)) >> 24))) | yd);
     const neg: i64 = -@as(i64, sx24(state.s[(w2 >> 2) & 0xF]));
     const alu_raw: u32 = @truncate(@as(u64, @bitCast(neg << @intCast((w2 >> 6) & 0xF))));
     const alu: u32 = alu_raw | yd;
     const y: u32 = state.r[(w4 >> 24) & 0xF];
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
-    const y_val: u32 = state.s[(w4 >> 13) & 0xF] & 0xFFFF;
+    const y_val: u32 = state.s[(w4 >> 13) & 0xF] & M24;
     state.s[(w6 >> 8) & 0xF] = 0;
     state.s[(w6 >> 12) & 0xF] = 0;
     state.s[(w6 >> 16) & 0xF] = mpy & M24;
@@ -335,7 +335,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const y_on = (w5 >> ye) & 3 == 3;
     const x_on = (w5 >> xe) & 3 == 3;
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
-    const y_val: u32 = state.s[(w4 >> 13) & 0xF] & 0xFFFF;
+    const y_val: u32 = state.s[(w4 >> 13) & 0xF] & M24;
     const x_addr: u32 = state.readA((w2 >> 18) & 0x1F);
     const x_src: u32 = (w2 >> 10) & 0xF;
     const x_val: u32 = if (x01 and x_src == 0) (state.xd << 8) & M24 else state.s[x_src] & M24;
@@ -421,7 +421,7 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
                 else => d,
             };
         },
-        6 => sx16To24(imm),
+        6 => @import("x17_slots.zig").wideImm(h),
         else => unreachable,
     };
 }
@@ -462,10 +462,12 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
     }
     if (mode == 0) return 0;
     // 755: w4[15:13] = 0 reads X_lo = xd << 8, not s0.
-    const xl: u32 = (w4 >> 13) & 7;
+    // 2053 (kit 696): the field is four bits wide.
+    const xl: u32 = (w4 >> 13) & if (x01) 7 else @as(u32, 0xF);
     const x_lo: u32 = if (xl == 0) (state.xd << 8) & M24 else state.s[xl];
     const x40: i64 = (xs << 24) + sx24(x_lo);
-    const p2: i64 = 2 * pa * pb;
+    // 2049 (kit 696): w1[17] leaves 0x00's product undoubled, as in its high half.
+    const p2: i64 = pa * pb * @as(i64, if (!x01 and (w1 >> 17) & 1 == 1) 1 else 2);
     const acc: i64 = switch (mode) {
         3 => x40,
         // 1238: mode 4 is the product alone; on 0x01 at 24 bits (1870).
@@ -507,9 +509,7 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     if (x01) return mpy01(state, w1, xs, pa * pb);
     // 1990 (kit 688): mode 4 is the product alone, w1[14] inert.
     if (mode != 4 and (w1 >> 14) & 1 == 0) return RunError.UnknownForm;
-    const sh: u6 = if ((w1 >> 17) & 1 == 1) 24 else 23;
-    const bias: i64 = if ((w1 >> 15) & 1 == 1) @as(i64, 1) << (sh - 1) else 0;
-    const p: i64 = (pa * pb + bias) >> sh;
+    const p = productHigh(w1, pa * pb);
     const r: i64 = switch (mode) {
         3 => xs,
         4 => p,
@@ -521,6 +521,13 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     return @truncate(@as(u64, @bitCast(r)) & M24);
 }
 
+/// The high half both words take: w1[17] shifts 24 and never rounds (2047, kit 696), else 23, rounded with w1[15].
+fn productHigh(w1: u32, product: i64) i64 {
+    if ((w1 >> 17) & 1 == 1) return product >> 24;
+    const half: i64 = if ((w1 >> 15) & 1 == 1) 1 << 22 else 0;
+    return (product + half) >> 23;
+}
+
 /// 0x01's product (496, 507, 1870, 1875: kit 655, 24-bit operands of both signs), saturated to 24 bits: mode 4 the
 /// product alone, 5 to 7 with X, 0 writes 0.  w1[17] shifts 24 without rounding; else 23, rounded with w1[15].
 /// X is s<w2[13:10]> with w1[14], else xd << 8 whatever that index.  w1[16] (kit 650: s15) is OPEN.
@@ -529,8 +536,7 @@ fn mpy01(state: *const State, w1: u32, xs: i64, product: i64) RunError!u32 {
     if (mode == 0) return 0;
     const own_x = (w1 >> 14) & 1 == 1;
     if (!own_x or mode == 4) if ((w1 >> 16) & 1 != 0) return RunError.UnknownForm;
-    const half: i64 = if ((w1 >> 15) & 1 == 1) 1 << 22 else 0;
-    const p: i64 = if ((w1 >> 17) & 1 == 1) product >> 24 else (product + half) >> 23;
+    const p = productHigh(w1, product);
     const x: i64 = if (own_x) xs else sx24((state.xd << 8) & M24);
     const r: i64 = switch (mode) {
         3 => if (own_x) x else return RunError.UnknownForm,
@@ -658,9 +664,9 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     if (sel == 2 and !x01) return try wideAlu(state, bundle) & 0xFFFF;
     if (sel == 1 and (w1 >> 11) & 7 == 4) return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
     // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
-    if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
+    if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & M24;
     const ri: u32 = (w4 >> 5) & 0xF;
-    const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
+    const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
     // 1926: on 0x01 both are on the bus.  505 read the Y word beside a result of 0, kit 657 the result beside a Y word
     // of 0; that they are ORed is INFERRED.  With a Y store (w5[13:12] = 3) the result is alone (2006, kit 687).
     if (sel == 2 and x01 and (w5 >> 12) & 3 == 3) return try wideAlu(state, bundle) & 0xFFFF;

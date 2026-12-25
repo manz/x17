@@ -306,7 +306,16 @@ pub const State = struct {
             if (u.first_y == null) u.first_y = addr;
         };
         if (v == null) if (self.poison) |seed| return junk(seed, .y, addr) & 0xFFFF;
-        return if (v) |w| w & 0xFFFF else null;
+        return if (v) |w| self.yCellValue(addr, w) else null;
+    }
+
+    /// What Y:[addr] gives of its stored word: 16 bits, or 24 from a 4-byte cell (2062: a codec keeps 24-bit constants and
+    /// negative differences there and reads them back signed).
+    fn yCellValue(self: *const State, addr: u32, v: u32) u32 {
+        if (v <= 0xFFFF) return v;
+        const t = &(self.map orelse return v & 0xFFFF);
+        const c = memmap.cell(t, .y, addr) orelse return v & 0xFFFF;
+        return if (c.width == 4) v & 0xFF_FFFF else v & 0xFFFF;
     }
 
     /// Whether the DSP sees X:[addr] under the current map (facts 961, 1188).
@@ -378,7 +387,7 @@ pub const State = struct {
         if (!self.yMapped(addr)) return;
         if (self.live) |m| return self.liveStore(m, .y, addr, v);
         if (self.write_log) |l| l.add(.y, addr, self.y_mem.get(addr));
-        try self.y_mem.put(gpa, addr, v);
+        try self.y_mem.put(gpa, addr, self.yCellValue(addr, v));
         try self.sramStore(gpa, .y, addr, v);
     }
 
@@ -813,4 +822,14 @@ test "an X line with 2-byte cells keeps the low 16 bits, read zero-extended (119
     try st.putX(gpa, 1, 0xFFFFFE);
     try testing.expectEqual(@as(?u32, 0x3456), st.getX(0));
     try testing.expectEqual(@as(?u32, 0xFFFE), st.getX(1));
+}
+
+test "a 4-byte Y cell keeps 24 bits, a 2-byte one 16 (2062)" {
+    const gpa = testing.allocator;
+    var st: State = .{ .map = memmap.presetTable(3).? };
+    defer st.deinit(gpa);
+    try st.putY(gpa, 0x2400, 0xFFFFFE);
+    try st.putY(gpa, 0x100, 0xFFFFFE);
+    try testing.expectEqual(@as(?u32, 0xFFFFFE), st.getY(0x2400));
+    try testing.expectEqual(@as(?u32, 0xFFFE), st.getY(0x100));
 }

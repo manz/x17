@@ -46,11 +46,10 @@ pub const Mac = struct {
 
     /// Doubled mode (600): hi = P[39:24] of the signed product, w3[22] = 1 rounding half up,
     /// 0 flooring.  Integer mode (after 600): no rounding; w3[22] = 1 a signed product,
-    /// 0 unsigned 24-bit (b measured negative, a only positive: a negative a refuses).
+    /// 0 unsigned 24-bit (b measured negative, and a too: 2052, kit 696).
     pub fn product(m: Mac) RunError!u32 {
         if (m.integer) {
             if (!m.w22) {
-                if (sx24(m.a) < 0) return RunError.UnknownForm;
                 return @truncate(((@as(u64, m.a & M24) * (m.b & M24)) >> 24) & M24);
             }
             const sp: i64 = @as(i64, sx24(m.a)) * sx24(m.b);
@@ -126,7 +125,19 @@ pub const Mac = struct {
         // w3[21] = 0 with a field: no X term (712, 713); w3[21] = 1: hi +- the index X (714).
         if (m.mode != 5 and m.mode != 6) return RunError.UnknownForm;
         if (!m.w21) return if (m.field) p else RunError.UnknownForm;
-        return (if (m.mode == 5) p +% m.xi else p -% m.xi) & M24;
+        // 2052 (kit 696): the two X are one 48-bit number here too, so the low half carries.
+        const low: i64 = if (m.field) m.xf & M24 else 0;
+        const x = (@as(i64, sx24(m.xi)) << 24) + low;
+        const whole: i64 = if (m.w22) @as(i64, sx24(m.a)) * sx24(m.b) else @as(i64, m.a & M24) * (m.b & M24);
+        const acc = if (m.mode == 5) whole +% x else whole -% x;
+        return @truncate(@as(u64, @bitCast(acc >> 24)) & M24);
+    }
+
+    /// 2064 (kit 696): integer mode 0 with w3[23:21] = 001 is no product: the pair Xi : Xf where p<w3[17:14]> is set, else a : b.
+    /// Which of the word's two p picks is INFERRED from its use.
+    pub fn picked(m: Mac, on: bool) ?[2]u32 {
+        if (!m.integer or m.w23 or m.w22 or !m.w21 or m.mode != 0 or !m.field) return null;
+        return if (on) .{ m.xi & M24, m.xf & M24 } else .{ m.a & M24, m.b & M24 };
     }
 
     /// Fractional hi: the terms sit at acc[47:24].
