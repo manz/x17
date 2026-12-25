@@ -1256,9 +1256,12 @@ fewer than 1 in 100 takes more than 5.
 
 **What it costs (§2088).** A decode of k table steps takes 3k + 4 bundle times, so about 11 for a typical symbol, however many
 bits a step takes. The whole engine waits: work placed after the decode hides none of it. A plain bit read or `x16.getb`
-takes one bundle time like any other, and so does a peek as far as the reads tell (inferred). Through a whole
+takes one bundle time like any other, and so does a peek (§2089). Through a whole
 fresh packet the decodes cost the same; only 8-bit reads in every bundle run ahead of the feed, about one bundle time more
 each. So give the commonest symbols one step, and read signs and escapes with plain reads.
+
+A unary read that takes L bits costs L + 2 bundle times, 3 to 9 for L from 1 to 7, whether a bit or its limit ends it (§2089).
+Peeks and bit skips take one like a plain read.
 
 **The error flags (§2087)** gather until the stream is set up again; writing 0 clears none, and what does is open.
 
@@ -1576,8 +1579,8 @@ delay slots; the next goes on from there. A slice's bundles are its time over th
 
 - `X17_PS_PER_BUNDLE` is for the engine's fastest clock. The slower dividers take 37 ns a bundle and more
   (chapter 6), so use the rate of the clock your guest set.
-- x17 counts bundles, not stalls. A variable-length decode counts as one bundle and takes several times that on the
-  chip (chapter 11), so a guest that measures the engine's speed sees it too fast.
+- x17 counts bundles, not stalls. A variable-length decode or a unary read counts as one bundle and takes several times that on
+  the chip (chapter 11), so a guest that measures the engine's speed sees it too fast.
 
 To finish as early as possible instead, run large slices until the state changes. Keep a limit: a program that loops
 for ever stays `X17_RUNNING`.
