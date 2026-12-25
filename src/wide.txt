@@ -1,7 +1,7 @@
 # Wide words written as their parts:  x17.0 { agu e5, R3, e2, R4, #6 | dec e6, e7, #1 }
 #
-# A line at the margin is a shape:  name  syllables  low5  BITS=fixed value  BITS:usual value, of bits not understood.  The indented lines after it are its parts:
-# name, then one operand per column, KIND NAME = BITS without the spaces.
+# A line at the margin is a shape:  name  syllables  low5  BITS=fixed value  BITS:usual value, of bits not understood.
+# The indented lines after it are its parts: name, then one operand per column, KIND NAME = BITS without the spaces.
 #   KIND  s e R A p   a register       #  a number       @  a jump offset in syllables (a label or #raw)
 #   BITS  h.10-5 is head[10:5], s1 to s6 the syllables after it; a,b joins fields, high bits first; ~ inverts
 # In source, trailing operands left out are 0, and a part left out is all zeros.  No bit belongs to two parts; what no
@@ -43,7 +43,7 @@ x17.5	3	0x17	s2.31-29=5
 	ld	sdest=h.24-21	#how=s2.3-1	#on=s1.28
 	imm	edest=s2.0,s1.31-29	Rdest=s2.8-5	Adest=s1.3-0,h.31	#i=h.20-5
 	flag	pdest=s1.7-4	sb=s2.28-25	#code=h.30-25	#m=s1.14-12	#n=s1.11-8
-	row	#row=s1.22-19	@to=s2.23-9
+	row	#row=s1.22-19	@to=s2.24-9
 x17.6	3	0x17	s2.31-29=6	s1.13:1
 	alu	sdest=h.18-15	sa=h.14-11	sb=s2.28-25	#code=h.10-5	#m=h.25-23	#n=h.22-19
 	agua	Adest=s1.3-0,h.31	Ax=h.30-26	Ry=s1.21-18	#fn=s2.24-20	Rwrap=s2.5-2
@@ -55,3 +55,50 @@ x17.7	3	0x17	s2.31-29=7	s1.14:1
 	alu	sdest=s1.27-24	edest=s1.6-3	Rdest=s2.16-13	sa=s1.19-16	sb=s2.28-25	#code=h.10-5	#m=s1.13-11	#n=s1.23-20	psteer=s2.12-9	psteer2=s2.8-5	pflag=s2.20-17
 	y	#port=s2.4-3	eat=s2.24-21	sfrom=s2.2-0,s1.31
 	put	sdest=s1.10-7	#from=s1.30-28	#i=h.31-11
+
+# 0x16 by S2[31:29]: src/emu/x16.zig, x16_c0.zig (000), x16_agu.zig (011), x16_c7.zig (111).  A field two parts use is
+# listed with one: the predicate of 000, 001 and 100's jump also steers their alu, and st's s of 110 is its steer.
+# The 15-bit jump offsets are written with the bit above them, a copy of their sign in every word seen (INFERRED).
+# With s1[23:21] = 1 a word of 110 (s1[31:29] not 1), or of 100 (s1[20:19] = 0), is a call instead.
+x16.0	3	0x16	s2.31-29=0
+	ldx	sdest=s1.31-28	Aat=s2.8-4	#on=s2.3
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s2.28-25	#code=h.30-25	#m=s1.17-15	#n=s1.23-20
+	put	sdest=h.24-21	#from=s1.14-12
+	lda	Adest=s1.3-0,h.31	#i=h.20-5
+	jmp	@to=s2.24-9	pif=s1.27-24
+x16.1	3	0x16	s2.31-29=1
+	alu	sdest=h.18-15	sa=h.14-11	sb=s2.28-25	#code=h.10-5	#m=h.25-23	#n=h.22-19
+	mul	sdest=s2.1-0,s1.31-30	sa=s1.4-1	sb=s1.29-26	#on=h.28	#round=h.30	#half=s1.0
+	stx	Aat=s2.8-4	sfrom=s1.25-22	#on=s2.3-2
+	jmp	@to=s2.24-9	pif=s1.8-5	#off=s1.14-13
+x16.2	3	0x16	s2.31-29=2	s1.18:1
+	agua	Adest=s1.3-0,h.31	Ax=s1.29-25	Ry=s2.1-0,s1.31-30	#fn=s2.10-6	Rwrap=s2.5-2	pflag=s2.20-17
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s2.28-25	#code=h.30-25	#m=s1.17-15
+	put	sdest=h.24-21	#from=s1.14-12	eat=s2.24-21	#y=s2.12-11
+	imm	edest=s1.23-20	Rdest=s2.16-13	#i=h.20-5	#sum=s1.24
+x16.3	3	0x16	s2.31-29=3	s1.14:1	s2.13:1
+	agu	edest=s1.2-0,h.31	sdest=s2.6-3	ex=s2.2-0,s1.31	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11	#from=s1.30-28	#y=s2.12-11
+	alu	sdest=s1.27-24	sa=s1.19-16	sb=s2.28-25	#code=h.10-5	#m=s1.13-11	#n=s1.23-20	psteer=s1.6-3	pflag=s2.10-7
+	jmp	@to=s2.24-14
+x16.4	3	0x16	s2.31-29=4
+	alu	sdest=s1.28-25	sa=s2.7-4	sb=s2.28-25	#code=h.30-25	#m=s2.3-1	#n=s2.0,s1.31-29
+	imm	edest=s1.2-0,h.31	Rdest=s1.14-11	#i=h.20-5	#on=s1.24
+	put	sdest=h.24-21	ex=s1.18-15	#fn=s1.10-7
+	jmp	#mode=s1.21-19	@to=s2.24-9	pif=s1.6-3
+x16.5	3	0x16	s2.31-29=5	s1.13:1
+	agu	edest=s1.25-22	Rdest=s2.16-13	ex=s2.24-21	Ry=s1.21-18	#fn=s1.29-26	#set=s2.8
+	put	sdest=s1.12-9	#from=s1.17-15
+	alu	sdest=h.18-15	sa=h.14-11	sb=s2.28-25	#code=h.10-5	#m=h.25-23	#n=h.22-19	psteer=s2.12-9	psteer2=s1.8-5	pflag=s2.20-17
+	mul	sdest=s2.1-0,s1.31-30	sa=s1.4-1	sb=s2.5-2	#on=h.28	#round=h.30
+x16.6	3	0x16	s2.31-29=6	s1.18:1
+	mac	shigh=s2.13-10	slow=s1.23-20	sa=s2.4-1	sb=s2.8-5	#op=s2.20-16	#sum=s2.15-14	sx=s2.0,s1.31-29
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s2.28-25	#code=h.30-25	#m=s1.17-15
+	imm	sdest=h.24-21	Adest=s1.3-0,h.31	#i=h.20-5	#how=s1.14-13
+	st	eat=s2.24-21	sfrom=s1.27-24	#on=s1.28	#on2=s2.9
+x16.7	3	0x16	s2.31-29=7	s1.18:1
+	put	sdest=h.24-21	#from=s1.14-12
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s2.28-25	#code=h.30-25	#m=s1.17-15	#n=s2.7-4
+	agu	edest=s1.23-20	ex=s2.24-21	#fn=s1.27-24	#alu=s2.20
+	imm	Adest=s1.3-0,h.31	#i=h.20-5	#on=s2.17
+	x	Aat=s2.12-8	sfrom=s1.31-28	#port=s2.14-13	#read=s2.19
+	y	sfrom=s2.3-0	#port=s2.18	#store=s2.16

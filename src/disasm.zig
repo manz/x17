@@ -435,3 +435,12 @@ test "a wide word written as its parts assembles to the same bits, whatever they
         try std.testing.expectEqualSlices(u32, bundle, got.words[0..got.len]);
     };
 }
+
+test "x16.st2 and x16.mac take any s (0x16 goes by its S2 class alone)" {
+    for ([_][3]u32{ .{ 0x16, 0x90040000, 0xE0256D0D }, .{ 0x16, 0x67D40000, 0xC003FDBE } }) |bundle| {
+        var buf: [256]u8 = undefined;
+        const n = try disasmBundle(&buf, &bundle);
+        const got = asm_mod.assembleOneResult(buf[0..n]).ok;
+        try std.testing.expectEqualSlices(u32, &bundle, got.words[0..got.len]);
+    }
+}
