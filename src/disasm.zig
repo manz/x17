@@ -45,6 +45,8 @@ pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
         }
     }
 
+    if (isa.wide.match(bundle)) |shape| return writeParts(out, shape, bundle);
+
     // Any low5 we know is multi-syllable must have matched a sub-form above;
     // if it did not, the bundle is unknown.  Keeps us from printing a 1-syll
     // line for a partial x17/x19/alu11 bundle.
@@ -73,6 +75,38 @@ fn disasmX17(out: []u8, bundle: []const u32) DisasmError!usize {
     const sf = isa.matchSubForm(bundle) orelse return DisasmError.UnknownForm;
     const ops = isa.operandsFor(sf.name);
     return writeFormLine(out, sf.name, ops, bundle);
+}
+
+/// A wide word as its parts, those with a bit set; the bits no part has come last, as `bits`, where they are not the usual ones.
+fn writeParts(out: []u8, shape: *const isa.wide.Shape, bundle: []const u32) DisasmError!usize {
+    var w = std.Io.Writer.fixed(out);
+    parts(&w, shape, bundle) catch return DisasmError.BufferTooSmall;
+    return w.end;
+}
+
+fn parts(w: *std.Io.Writer, shape: *const isa.wide.Shape, bundle: []const u32) !void {
+    try w.print("{s} {{", .{shape.name});
+    var sep: []const u8 = " ";
+    for (shape.list()) |*p| {
+        const n = p.used(bundle);
+        if (n == 0) continue;
+        try w.print("{s}{s}", .{ sep, p.name });
+        for (p.list()[0..n], 0..) |*f, i| {
+            var buf: [16]u8 = undefined;
+            const len = formatOperand(&buf, f.operand(p.name), f.get(bundle));
+            try w.print("{s}{s}", .{ if (i == 0) " " else ", ", buf[0..len] });
+        }
+        sep = " | ";
+    }
+    var rest: [isa.MAX_BUNDLE_SYLLABLES]u32 = undefined;
+    var n: usize = 0;
+    for (0..bundle.len) |i| {
+        rest[i] = shape.odd(bundle, i);
+        if (rest[i] != 0) n = i + 1;
+    }
+    if (n != 0) try w.print("{s}bits", .{sep});
+    for (rest[0..n], 0..) |v, i| try w.print("{s}#0x{x}", .{ if (i == 0) " " else ", ", v });
+    try w.writeAll(" }");
 }
 
 fn writeFormLine(
@@ -382,4 +416,22 @@ test "one-word 0x0B: every bit of a jmp, plog, ldi or ldy.m survives its text" {
         const back = try asm_mod.assembleOne(c[1]);
         try testing.expectEqualSlices(u32, &.{c[0]}, back.slice());
     }
+}
+
+test "a wide word written as its parts assembles to the same bits, whatever they are" {
+    var prng = std.Random.DefaultPrng.init(17);
+    const random = prng.random();
+    for (isa.wide.shapes) |*shape| for (0..200) |_| {
+        var words: [isa.MAX_BUNDLE_SYLLABLES]u32 = undefined;
+        const bundle = words[0..shape.syllables];
+        for (bundle, 0..) |*w, i| w.* = (random.int(u32) & ~shape.fixed[i]) | (shape.base[i] & shape.fixed[i]);
+        var buf: [1024]u8 = undefined;
+        const n = try writeParts(&buf, shape, bundle);
+        errdefer std.debug.print("{s}\n", .{buf[0..n]});
+        const got = switch (asm_mod.assembleOneResult(buf[0..n])) {
+            .ok => |b| b,
+            .err => return error.DoesNotAssemble,
+        };
+        try std.testing.expectEqualSlices(u32, bundle, got.words[0..got.len]);
+    };
 }

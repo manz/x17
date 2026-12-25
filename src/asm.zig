@@ -907,6 +907,8 @@ pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
     if (head.kind == .end) return diagAt(.e0002_empty_input, .{ .start = 0, .end = 0 }, "no instruction on this line", "");
     if (head.kind != .ident) return diagAt(.e0001_unknown_mnemonic, tokSpan(head), "expected a mnemonic at the start of the line", "");
 
+    if (isa.wide.byName(head.text)) |shape| return assembleWide(shape, &lex, src, env);
+
     // Multi-syllable bundles all route through the same data-driven packer
     // in assembleX17.  The sub-form name (x17.e, x19.ld, alu11, ...) picks
     // the base words + operand table; the "x17/x19" prefix is not special.
@@ -946,6 +948,80 @@ pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
         b.len = n;
     }
     return .{ .ok = b };
+}
+
+/// `x17.0 { agu e5, R3 | dec e6, e7, #1 }`: the shape's word with each part's fields set.
+fn assembleWide(shape: *const isa.wide.Shape, lex: *Lexer, src: []const u8, env: ?*const Env) Result {
+    const code = src[0 .. std.mem.indexOfScalar(u8, src, ';') orelse src.len];
+    const open = std.mem.indexOfScalarPos(u8, code, lex.i, '{');
+    const close = std.mem.lastIndexOfScalar(u8, code, '}');
+    if (open == null or close == null or close.? < open.? or std.mem.trim(u8, code[lex.i..open.?], " \t").len != 0 or
+        std.mem.trim(u8, code[close.? + 1 ..], " \t\r").len != 0)
+        return diagAt(.e0005_missing_operand, .{ .start = lex.i, .end = code.len }, "expected the word's parts in braces", "x17.0 { agu e5, R3, e2, R4, #6 | dec e6, e7, #1 }");
+
+    var b: Bundle = .{ .words = undefined, .len = shape.syllables };
+    const base = shape.empty();
+    @memcpy(b.words[0..b.len], base[0..b.len]);
+    var given: u32 = 0;
+    var at = open.? + 1;
+    while (at < close.?) {
+        const end = std.mem.indexOfAnyPos(u8, code[0..close.?], at, "|") orelse close.?;
+        // Up to `end` only, so that spans stay line-relative.
+        var part = Lexer{ .src = src[0..end], .i = at };
+        if (widePart(shape, &part, &b, &given, env)) |r| return r;
+        at = end + 1;
+    }
+    return .{ .ok = b };
+}
+
+/// One part's text into the word; the error if it does not fit.
+fn widePart(shape: *const isa.wide.Shape, lex: *Lexer, b: *Bundle, given: *u32, env: ?*const Env) ?Result {
+    const name = switch (nextTok(lex)) {
+        .tok => |t| t,
+        .err => |r| return r,
+    };
+    if (name.kind == .end) return if (shape.n != 0 and given.* == 0 and std.mem.indexOfScalar(u8, lex.src, '|') == null) null else diagAt(.e0002_empty_input, tokSpan(name), "an empty part", "");
+    if (std.mem.eql(u8, name.text, "bits")) return wideBits(shape, lex, b, env);
+    const part = shape.part(name.text) orelse {
+        return .{ .err = diagFmt(.e0001_unknown_mnemonic, tokSpan(name), "{s} has no part '{s}'", .{ shape.name, name.text }) };
+    };
+    const bit = @as(u32, 1) << @intCast((@intFromPtr(part) - @intFromPtr(&shape.parts)) / @sizeOf(isa.wide.Part));
+    if (given.* & bit != 0) return .{ .err = diagFmt(.e0007_extra_tokens, tokSpan(name), "'{s}' is given twice", .{name.text}) };
+    given.* |= bit;
+    for (part.list(), 0..) |*f, i| {
+        // Trailing operands left out are 0.
+        if (peekKind(lex) == .end) break;
+        const op = f.operand(part.name);
+        const tok = switch (operandToken(lex, lex.src, op, i, part.n)) {
+            .tok => |t| t,
+            .err => |r| return r,
+        };
+        switch (wordOperand(lex, lex.src, tok, op, env)) {
+            .ok => |v| f.put(b.words[0..b.len], v),
+            .err => |r| return r,
+        }
+    }
+    return extraToken(lex);
+}
+
+/// `bits #head, #s1, ...`: the bits that belong to no part and differ from their usual value.
+fn wideBits(shape: *const isa.wide.Shape, lex: *Lexer, b: *Bundle, env: ?*const Env) ?Result {
+    const op: isa.Operand = .{ .form = "bits", .name = "bits", .kind = .imm, .lo = 0, .hi = 31 };
+    for (b.words[0..b.len], 0..) |*w, i| {
+        if (peekKind(lex) == .end) break;
+        const tok = switch (operandToken(lex, lex.src, op, i, b.len)) {
+            .tok => |t| t,
+            .err => |r| return r,
+        };
+        const v = switch (wordOperand(lex, lex.src, tok, op, env)) {
+            .ok => |v| v,
+            .err => |r| return r,
+        };
+        if (v & (shape.owned(i) | shape.fixed[i]) != 0)
+            return .{ .err = diagFmt(.e0013_imm_out_of_range, tokSpan(tok), "0x{x} has bits that belong to a part of {s}", .{ v, shape.name }) };
+        w.* ^= v;
+    }
+    return extraToken(lex);
 }
 
 /// The first token of operand `i` of `n`, past the comma before it.
@@ -2832,4 +2908,34 @@ test "a predicate above p15 is refused, not wrapped" {
         try std.testing.expectError(error.AssemblyFailed, assembleOne(src));
     }
     _ = try assembleOne("x18.pset p15");
+}
+
+fn expectWideError(src: []const u8, code: ErrorCode) !void {
+    switch (assembleOneResult(src)) {
+        .ok => return error.Assembled,
+        .err => |d| try std.testing.expectEqual(code, d.code),
+    }
+}
+
+test "a wide word's parts come in any order, and what is left out is 0" {
+    const a = assembleOneResult("x17.0 { agu e5, R3, e2, R4, #6 | dec e6, e7, #1 } ; both").ok;
+    const b = assembleOneResult("x17.0 { dec e6, e7, #1 | agu e5, R3, e2, R4, #6, #0 }").ok;
+    try std.testing.expectEqualSlices(u32, a.words[0..a.len], b.words[0..b.len]);
+    const none = assembleOneResult("x17.0 { }").ok;
+    try std.testing.expectEqualSlices(u32, &.{ 0x17, 0, 0 }, none.words[0..none.len]);
+}
+
+test "what a wide word cannot hold is an error" {
+    try expectWideError("x17.0 { jmp #1 }", .e0001_unknown_mnemonic);
+    try expectWideError("x17.0 { dec e6 | dec e7 }", .e0007_extra_tokens);
+    try expectWideError("x17.0 { dec e6, e7, #2 }", .e0013_imm_out_of_range);
+    try expectWideError("x17.0 { dec e6, e7, #1, #1 }", .e0007_extra_tokens);
+    try expectWideError("x17.0 { bits #0x20 }", .e0013_imm_out_of_range);
+    try expectWideError("x17.0 { dec e6 | }", .e0002_empty_input);
+    try expectWideError("x17.0 dec e6", .e0005_missing_operand);
+}
+
+test "a wide word's jump goes backwards" {
+    const near = assembleOneResult("x17.3 { jmp #1, #-3 }").ok;
+    try std.testing.expectEqualSlices(u32, &.{ 0x17, 0, 0x61FF6000 }, near.words[0..near.len]);
 }
