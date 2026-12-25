@@ -32,7 +32,6 @@ const savedFlags = rules_beside_zig.savedFlags;
 const rules_block_zig = @import("rules_block.zig");
 const blockWords = rules_block_zig.blockWords;
 const countsBeside = rules_block_zig.countsBeside;
-const groupLoop = rules_block_zig.groupLoop;
 const ringAndEscape = rules_block_zig.ringAndEscape;
 const routineWords = rules_block_zig.routineWords;
 const streamReads = rules_block_zig.streamReads;
@@ -281,7 +280,6 @@ pub fn beforeAll(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
     if (bundle.len == 0) return false;
     if (try ringAndEscape(gpa, state, bundle, late)) return true;
     if (try countsBeside(state, bundle, late)) return true;
-    if (try groupLoop(gpa, state, bundle)) return true;
     if (try streamReads(gpa, state, bundle, late)) return true;
     if (try blockWords(gpa, state, bundle, late)) return true;
     routineWords(state, bundle, late);

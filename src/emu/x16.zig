@@ -48,8 +48,8 @@ const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const slot_zig = @import("alu_slot.zig");
-const headAluB = slot_zig.headAluB;
-const slotAlu = slot_zig.slotAlu;
+const Slot = slot_zig.Slot;
+const sReg = slot_zig.sReg;
 
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
@@ -61,12 +61,10 @@ const condAluOn = x00_zig.condAluOn;
 pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
     if (bundle.len < 3) return RunError.UnknownForm;
-    const head = bundle[0];
-    const s2 = bundle[2];
-    const dest_s: u32 = (head >> 15) & 0xF;
-    if (dest_s == 0) return;
+    const dest_s: u32 = (bundle[0] >> 15) & 0xF;
     // Full class-05 word with its [25:19] m/s modifiers (fact 210), steered by p<S1[8:5]> (1962, kits 687 and 688).
-    state.s[dest_s] = try headAluB(state, head, s2 >> 25, bundle[1] >> 5);
+    const alu = try Slot.ofHead16(state, bundle).once(state, dest_s != 0) orelse return;
+    if (dest_s != 0) state.s[dest_s] = alu.?;
 }
 
 /// S2 class 001 with an ALU slot in its head: fact 121's multiply (jump, store) runs beside it (1866).  Both read first.
@@ -144,7 +142,7 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const dest_e: u32 = (s1 >> 22) & 0xF;
     const v = if (dest_r | dest_e != 0) try x16Agu2Step(state, bundle) else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
-    const alu = if (alu_dest != 0) try headAluB(state, h, s2 >> 25, s1 >> 5) else 0;
+    const alu = try Slot.ofHead16(state, bundle).once(state, alu_dest != 0) orelse return orelse 0;
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
     const prod = headMul(h, state.s[(s1 >> 1) & 0xF], state.s[(s2 >> 2) & 0xF]);
@@ -296,7 +294,14 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // -1 x -1 saturates to 0x7FFFFF as in 402 (1210: #1 and #5 measured).
     const q: i64 = @min(if (op & 4 != 0) roundShr(prod, 23) else prod >> 23, 0x7FFFFF);
     const v: u32 = if (op & 1 == 0) 0 else @truncate(@as(u64, @bitCast(q)) & M24);
-    const alu = if (alu_dest == 0) 0 else try slotAlu((h >> 25) & 0x3F, (s1 >> 15) & 7, 0, pReads(state, s1 >> 24), .{ state.s[(s1 >> 4) & 0xF], state.s[(s2 >> 25) & 0xF] });
+    const slot: Slot = .{
+        .code = (h >> 25) & 0x3F,
+        .m = (s1 >> 15) & 7,
+        .n = 0,
+        .s = .{ sReg(state, (s1 >> 4) & 0xF), sReg(state, (s2 >> 25) & 0xF) },
+        .p = .{ true, pReads(state, s1 >> 24) },
+    };
+    const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = try aDest(h, s1);
     if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
     if (mul_dest != 0) state.s[mul_dest] = v;
@@ -368,7 +373,7 @@ fn x16Taken(state: *const State, s1: u32) RunError!bool {
 }
 
 /// x16 S2 class 100 (92, 558, 589, 1549, 1583, 1680, 1819, 1896, 1964), reads first:
-///   s<S1[28:25]> <- the ALU (x16Agu100Alu)
+///   s<S1[28:25]> <- the ALU (x16Agu100Slot)
 ///   R<S1[14:11]> and e<{S1[2:0], h[31]}> <- #h[20:5] with S1[24], else the ALU's low 16 bits
 ///   s<h[24:21]> <- fn S1[10:7] of e<S1[18:15]>: x, 0, x + 1, 1, x - 1, -1, x, x, 0 x5, x, 0, 0
 ///   a jump to q + sx15(S2[23:9]) after two delay bundles, by x16Taken
@@ -383,7 +388,10 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const step_dest: u32 = (h >> 21) & 0xF;
     const picks_imm = (s1 >> 24) & 1 == 1;
     const uses_alu = alu_dest != 0 or (!picks_imm and (r_dest | e_dest) != 0);
-    const alu: u32 = if (uses_alu) try x16Agu100Alu(state, h, s1, bundle[2]) else 0;
+    const slot = x16Agu100Slot(state, h, s1, bundle[2]);
+    // 581, 591: code 0x22 at # 0 moves a here, where the one-syllable word gives 0 (775).
+    const moves = slot.code == 0x22 and slot.n == 0 and (slot.m == 0 or slot.m == 2);
+    const alu: u32 = if (moves) slot.s[0] else try slot.once(state, uses_alu) orelse return orelse 0;
     const word: u32 = (if (picks_imm) h >> 5 else alu) & 0xFFFF;
     const step: u32 = switch ((s1 >> 7) & 0xF) {
         3 => 1,
@@ -399,18 +407,14 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
 
 /// The class-100 s ALU (517, 518, 580-591, 1947): the class-05 word, code h[30:25], m S2[3:1], # {S2[0], S1[31:29]},
 /// a = s<S2[7:4]>, b = s<S2[28:25]>, the steered codes on p<S1[6:3]>, p0 reading 1.  S2[8] is inert (588).
-fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
-    const code = (h >> 25) & 0x3F;
-    const m = (s2 >> 1) & 7;
-    const n = (s2 & 1) << 3 | s1 >> 29;
-    const a = state.s[(s2 >> 4) & 0xF] & M24;
-    const b = state.s[(s2 >> 25) & 0xF] & M24;
-    const k = (s1 >> 3) & 0xF;
-    // 1729's stream read, # + 1 bits (kit 688: 1 and 5 bits, the kit's stream unknown).
-    if (code == 0x20 and m == 0 and state.stream_on) return streamBits(state, n + 1) orelse RunError.UnknownForm;
-    // 581, 591: code 0x22 at # 0 moves a here, where the one-syllable word gives 0 (775).
-    if (code == 0x22 and n == 0 and (m == 0 or m == 2)) return a;
-    return slotAlu(code, m, n, pReads(state, k), .{ a, b });
+fn x16Agu100Slot(state: *const State, h: u32, s1: u32, s2: u32) Slot {
+    return .{
+        .code = (h >> 25) & 0x3F,
+        .m = (s2 >> 1) & 7,
+        .n = (s2 & 1) << 3 | s1 >> 29,
+        .s = .{ sReg(state, (s2 >> 4) & 0xF), sReg(state, (s2 >> 25) & 0xF) },
+        .p = .{ true, pReads(state, s1 >> 3) },
+    };
 }
 
 /// The class-111 ALU (563, 564, 1947): the class-05 word, code h[30:25], m S1[17:15], # S2[7:4], a = s<S1[7:4]>,

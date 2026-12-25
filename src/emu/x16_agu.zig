@@ -35,8 +35,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-const stream_zig = @import("stream.zig");
-const streamBits = stream_zig.streamBits;
+const slot_zig = @import("alu_slot.zig");
+const Slot = slot_zig.Slot;
+const sReg = slot_zig.sReg;
 
 const Write = struct { dest: u32, val: u32 };
 
@@ -67,14 +68,18 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     // 488: with S2[12] clear 3 varies from run to run on silicon.
     if (mux == 3 and (s2 >> 12) & 1 == 0) return RunError.UnknownForm;
     const flag_dest: u32 = (s2 >> 7) & 0xF;
-    const flag = if (flag_dest == 0 or mux > 1) null else slotFlag(state, bundle);
+    // 1986: codes 0x20 and 0x22 work the stream, once for the s and the flag.
+    const slot = commonSlot(state, bundle);
+    const taken: ?u32 = try slot.once(state, false) orelse return;
+    const flag: ?bool = if (flag_dest == 0 or mux > 1) null else if (taken) |bits| bits == 0 else slotFlag(state, bundle);
     const s_val: u32 = switch (mux) {
         0 => 0,
         1, 2 => sx16To24(v),
         3 => ((state.getY(x) orelse 0) << 8) & M24,
         else => v,
     };
-    const alu = if ((s1 >> 24) & 0xF != 0) try aluSlot(state, bundle) else null;
+    const alu_dest = (s1 >> 24) & 0xF;
+    const alu: ?Write = if (alu_dest == 0) null else if (taken) |bits| .{ .dest = alu_dest, .val = bits } else try aluSlot(state, bundle);
     if (alu) |w| if (dest_s != 0 and dest_s == w.dest) return RunError.UnknownForm;
     if (dest_s != 0) state.s[dest_s] = s_val;
     if (dest_e != 0 and mux <= 3) state.e[dest_e] = v;
@@ -82,15 +87,25 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     if (flag) |f| state.p[flag_dest] = @intFromBool(f);
 }
 
-/// 942, 1132, 1687, 1722, 1899, 1964: the ALU slot's flag, null where it writes none.  Code 0x20 at m 0 with no s to
-/// write reads its bits for the flag alone, 1 when they are 0 (one bit measured).  Which p plog's first operand names is
+/// The ALU slot's fields: code h[10:5], m S1[13:11], # S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>, steered by p<S1[6:3]>.
+fn commonSlot(state: *const State, bundle: []const u32) Slot {
+    const s1 = bundle[1];
+    return .{
+        .code = (bundle[0] >> 5) & 0x3F,
+        .m = (s1 >> 11) & 7,
+        .n = (s1 >> 20) & 0xF,
+        .s = .{ sReg(state, (s1 >> 16) & 0xF), sReg(state, (bundle[2] >> 25) & 0xF) },
+        .p = .{ true, pReads(state, s1 >> 3) },
+    };
+}
+
+/// 942, 1132, 1687, 1722, 1899, 1964: the ALU slot's flag, null where it writes none.  Which p plog's first operand names is
 /// OPEN: of its functions only 7 (as in the other units, INFERRED), 9 and 10 run.
-fn slotFlag(state: *State, bundle: []const u32) ?bool {
+fn slotFlag(state: *const State, bundle: []const u32) ?bool {
     const s1 = bundle[1];
     const code: u32 = (bundle[0] >> 5) & 0x3F;
     const m: u32 = (s1 >> 11) & 7;
     const n: u32 = (s1 >> 20) & 0xF;
-    if (code == 0x20 and m == 0 and (s1 >> 24) & 0xF == 0) return (streamBits(state, n + 1) orelse return null) == 0;
     if (code == 0x0E and n < 9 and n != 7) return null;
     const s = [2]u32{ state.s[(s1 >> 16) & 0xF], state.s[(bundle[2] >> 25) & 0xF] };
     // Kit 687's one overflowing word reads the wrapped difference here, where ptst reads the whole one.
@@ -110,18 +125,14 @@ fn stepValue(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
 }
 
 /// The 0x05 ALU's word in S1 (592): s<S1[27:24]> <- code h[10:5] of a = s<S1[19:16]>, b = s<S2[28:25]>, m = S1[13:11],
-/// n = S1[23:20].  Code 0x20 with m 0 reads the stream's next n + 1 bits instead (1355, 1710, 1720, 1813).  Null while the
-/// stream has too few.
-fn aluSlot(state: *State, bundle: []const u32) RunError!?Write {
+/// n = S1[23:20].
+fn aluSlot(state: *const State, bundle: []const u32) RunError!Write {
     const s1 = bundle[1];
     const dest: u32 = (s1 >> 24) & 0xF;
     const code: u32 = (bundle[0] >> 5) & 0x3F;
     const m: u32 = (s1 >> 11) & 7;
     const n: u32 = (s1 >> 20) & 0xF;
-    if (code == 0x20) {
-        if (m != 0 or !state.stream_on) return .{ .dest = dest, .val = 0 };
-        return .{ .dest = dest, .val = streamBits(state, n + 1) orelse return null };
-    }
+    if (code == 0x20) return .{ .dest = dest, .val = 0 };
     const a = sx24(state.s[(s1 >> 16) & 0xF]);
     const b = sx24(state.s[(bundle[2] >> 25) & 0xF]);
     // 1895: m 7 lets p<S1[6:3]> decide code 0x33's shift: b >> n, else b.

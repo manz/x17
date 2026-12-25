@@ -32,9 +32,6 @@ const streamControl = @import("stream.zig").streamControl;
 pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
-    // S[18] = 0 hung every run with the engine cycling q..q+4 (63 of 63, two passes; the
-    // measured rows all have S[18] = 1): refused.  With head[31] = 1 it runs (607).
-    if (h >> 31 == 0 and bits(sw, 18, 18) == 0) return RunError.UnknownForm;
     const slot = Slot{
         .code = bits(h, 30, 25),
         .m = bits(sw, 17, 15),
@@ -53,7 +50,7 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const a_dest = try aDest(h, sw);
     if (slot.code == 0x22 and slot.m == 2) {
         if (alu_dest != 0) return RunError.UnknownForm;
-        try streamControl(state, 2, slot.n, slot.s[0], slot.s[1]);
+        if (slot.n == 2) try streamControl(state, slot.s[0], slot.s[1]);
     }
     if (alu_dest != 0) state.s[alu_dest] = alu;
     if (s_dest != 0) state.s[s_dest] = s_val;

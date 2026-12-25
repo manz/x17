@@ -240,8 +240,8 @@ exceptions are listed below.
 - **x0e is an `alu` plus an `ldi` in 2 syllables (§221, §1241).** Its ALU half equals the
   one-syllable `alu` for every code at m = 0 (63 codes, 24-bit operands), and the head register
   takes head[20:5] sign-extended (mux 1: 0xFFFF gives 0xFFFFFF, §1255), after the operands are
-  read: an operand that is the head register, as A or B, reads its old value (§1255). S[18] must be 1: with 0
-  the engine hangs, and x17 refuses it.
+  read: an operand that is the head register, as A or B, reads its old value (§1255). With S[18] = 0
+  and h[31] = 0 it also arms the halt deadline (§1983).
 
 - **Absolute value (§1227, §1231).** x18 class 011 under op 7 with b = s0, by code: |a| for
   0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F (n ignored); |a| saturated (0x800000 gives
@@ -800,6 +800,7 @@ writes nothing. Class 000 is not written out here: x17 has its forms one by one.
 | Word | ALU slot | s<h[24:21]> |
 |---|---|---|
 | 0x0E | code h[30:25], m S[17:15], # S[23:20], a s<S[7:4]>, b s<S[31:28]>, p<S[27:24]>, into s<S[11:8]> | by S[14:12]: 0 the flag's complement, 1, 2 and 6 #h[20:5], 3 X << 8, 4 X << 7, 5 X, 7 the ALU's value |
+| 0x00, 0x01 | code h[10:5], m w5[29:27], # w2[9:6], a s<w6[23:20]>, b s<w2[5:2]>, p<w2[26:23]> and the jump's p, into s<w6[7:4]> (§1982) | |
 | 0x14, second class 010 or 011 | code h[30:25], m S[14:12], # S[11:8], a 0, b s<S[22:19]>, flag p<S[7:4]> | by S[28:27]: 0 the flag's complement, 1 and 2 #h[20:5] |
 
 ## 10. Writing fast code
@@ -1156,19 +1157,26 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m sD, s0, s0, #0x20, #0x0, #n` | sD <- the next n + 1 bits, right-aligned | §1729 |
 | `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x1` | skips sA bits, 0 to 16 | §1829 |
-| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes | §1829 |
+| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned; past the end the next read waits | §1829, §1987 |
 | `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte | §1829 |
+| `alu.m s0, sA, sB, #0x22, #0x2, #0x2` | control register sA <- sB | §1969 |
+| `alu.m sD, sA, s0, #0x22, #0x3, #0x2` | sD <- control register sA | §1984 |
 | `alu.m sD, s0, s0, #0x22, #0x6, #0x0` | sD <- the bits taken so far, without the bytes skipped | §1829 |
 
 For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bundle. Decodes can
-follow each other with no gap, and sT keeps its value unless it is sD too (§1828). s0 on either side
-is unmeasured, and x17 refuses it.
+follow each other with no gap, and sT keeps its value unless it is sD too (§1828).
+
+**Counting bits (§1985).** Control register 4 counts down every bit read or skipped, 16 bits wide and on through 0: write a
+block's length there, and the register reads what is left of it. Byte skips and going back to the byte's first bit do not count.
+
+The ALU slot of a wide word works the stream the same way (§1986): 0x00 to 0x03, 0x0E, 0x11, 0x15 to 0x19. With no
+destination it skips the bits it would have read.
 
 The ALU slot of 0x17's S2 class 000 makes the same reads with an e count-down beside them, which makes a loop over a
 run of symbols (§1737) or of values of s<S1[18:15]> bits (§1736).
 
 **No way back** (§1829) past the current byte's first bit: a bit skip of 100, 1000 or any negative
-count moves nothing, and a negative byte skip waits like a read past the packet. Counts of 17 to 99
+count moves nothing, and a negative byte skip goes past the packet. Counts of 17 to 99
 are unmeasured; x17 moves nothing for them. How the position counts after going back from past the
 first byte's bits is unmeasured too.
 

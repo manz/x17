@@ -140,17 +140,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1486 (mk329, mk331): 9c029c95 30004219 writes p8 <- p8 | p3 (p3 alone set gave p3 1, p8 1; p8 alone
     // left p3 0).  Only that word.
     if (wordsEq(bundle, &.{ 0x9C029C95, 0x30004219 })) state.p[8] |= state.p[3];
-    // 1483 (mk318): 00a75c02 20000110 0 03000000 40021028 e0020604 reads 2 stream bits beside its own writes (getb8 after it: 0x48
-    // on 12 34 56 ..).
-    if (wordsEq(bundle, &.{ 0x00A75C02, 0x20000110, 0, 0x03000000, 0x40021028, 0xE0020604 })) {
-        // 1791 (kit 611): the window sequence lands in s1.
-        state.s[1] = streamBits(state, 2) orelse return;
-    }
-    // 1480 (mk314): 01764c02 00000118 .. also writes p1 <- !(the next stream bit).
-    if (wordsEq(bundle, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 })) {
-        const bit = streamBits(state, 1) orelse return;
-        state.p[1] = @intFromBool(bit == 0);
-    }
     // 1468 (mk280, mk281): 0007f800 36400000 .. writes R3 <- e1 (e1 0x77, e2 0x66: 0x77; the old R3 does not
     // enter) on top of A1 <- 0xFF.  1827: with p9 set its frame never came back;
     // INFERRED: it jumps q + sx15({w2[0], w1[31:18]}), 1427's field.

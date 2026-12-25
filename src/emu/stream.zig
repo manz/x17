@@ -25,6 +25,7 @@ pub fn streamBits(state: *State, count: usize) ?u32 {
         state.stream_starved = true;
         return null;
     }
+    state.stream_regs[2] -%= @truncate(count);
     var v: u32 = 0;
     for (0..count) |_| {
         const b = state.stream_bit;
@@ -35,59 +36,69 @@ pub fn streamBits(state: *State, count: usize) ?u32 {
     return v;
 }
 
-/// 1829 (kits 590, 623): op 0x22 moves the stream.  m 0 # 1 skips s<a> bits, up to 16 (100, 1000 and
-/// every negative count move nothing); m 0 # 2 and m 1 # 2 skip s<a> bytes, and a negative count
-/// waits; m 7 # 1, and # 13 with any b, go back to the byte's first bit.  m 6 # 0 is s<dest> <- the bits taken so far,
-/// skipped bytes left out.  True when `head` is one of them.
-pub fn streamMove(state: *State, head: u32) bool {
-    const n = state.s[(head >> 11) & 0xF] & M24;
-    const dest = (head >> 15) & 0xF;
-    switch (head & 0x7FFF87FF) {
-        // 1829 (kits 590, 623): the words but for s<a> and s<dest>.
-        0x40080445 => if (n <= 16) {
-            state.stream_bit += n;
+/// Code 0x22 under m 2 #2 writes b to the stream's control register a, and m 3 #2 reads it (1969, 1984).  Bit 2 of
+/// register 1 switches the stream on (783: with bits 1:0 clear; 01 and 11 leave it off, and 10 starts elsewhere:
+/// refused).  Register 4 counts down the bits read or skipped, 16 bits and through 0; byte skips and aligning leave it
+/// alone (1985).  Register 0 makes the next read give 0: refused.  2, 3 and 5 hold what is written, 5 its low byte: what they
+/// do is OPEN.  The rest take no write.
+pub fn streamControl(state: *State, a: u32, b: u32) RunError!void {
+    switch (a) {
+        0 => if (state.stream_on) return RunError.UnknownForm,
+        1 => if (b & 4 != 0) switch (b & 3) {
+            0 => state.stream_on = true,
+            2 => return RunError.UnknownForm,
+            else => {},
         },
-        0x40100445, 0x40900445 => if (n >> 23 == 1) {
-            state.stream_starved = true;
-        } else {
-            state.stream_bit += 8 * n;
-            state.stream_skipped += 8 * n;
-        },
-        0x43880445 => state.stream_bit &= ~@as(usize, 7),
-        else => {
-            if (head & 0x43FFFFFF == 0x43E80445) {
-                state.stream_bit &= ~@as(usize, 7);
-                return true;
-            }
-            if (head & 0x7FF87FFF != 0x43000445 or dest == 0) return false;
-            state.s[dest] = @intCast((state.stream_bit -| state.stream_skipped) & M24);
-        },
-    }
-    return true;
-}
-
-/// Code 0x22 under m 2 #2 writes b to the stream's control register a, and m 3 #2 reads it (1969).  Bit 2 of register 1
-/// switches the stream on (783: with bits 1:0 clear; 01 and 11 leave it off, and 10 starts elsewhere: refused).
-/// What the other registers do is OPEN: a write to them changes nothing here.
-pub fn streamControl(state: *State, m: u32, n: u32, a: u32, b: u32) RunError!void {
-    if (m != 2 or n != 2 or a & M24 != 1 or b & 4 == 0) return;
-    switch (b & 3) {
-        0 => state.stream_on = true,
-        2 => return RunError.UnknownForm,
+        2...4 => state.stream_regs[a - 2] = @truncate(b),
+        5 => state.stream_regs[3] = @truncate(b & 0xFF),
         else => {},
     }
 }
 
-/// Whether the ALU's code 0x22 reads the stream (1710, 1727, 1736, 1967): m 0 #1 and m 1 #3.
-pub fn readsStream(m: u32, n: u32) bool {
-    return (m == 0 and n == 1) or (m == 1 and n == 3);
+/// Control register a as code 0x22 under m 3 #2 reads it: 0 with the stream off (1984, kits 657, 687, 691).  6 to 9 show
+/// the first four words of the input, and 13 and 14 read 8 and 5 after five bits: how those move is unmeasured.
+pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
+    if (!state.stream_on) return 0;
+    // 1984 (kit 687): 0x8F5DA1 read 4 as well; which bits name the register is OPEN.
+    if (a & 0x1F == 1) return 4;
+    return switch (a) {
+        2...5 => state.stream_regs[a - 2],
+        6...9, 13, 14 => RunError.UnknownForm,
+        else => 0,
+    };
 }
 
-/// Code 0x22's read: #1 the next a bits, 0 for a width of 0 or over 16 (565); #3 a symbol by the table at X:a.
-pub fn streamCode22(state: *State, n: u32, a: u32) ?u32 {
-    if (n == 3) return streamVlc(state, a);
-    const width = a & 0xFFFFFF;
-    return if (width == 0 or width > 16) 0 else streamBits(state, width);
+/// Whether code 0x22 under m and # works the stream (streamCode22); under the others it is the ALU's.
+pub fn code22Streams(m: u32, n: u32) bool {
+    return switch (m << 4 | n) {
+        0x01, 0x02, 0x12, 0x13, 0x22, 0x32, 0x60, 0x71, 0x7D => true,
+        else => false,
+    };
+}
+
+/// What code 0x22 does to the stream, and the value it leaves (565, 1710, 1727, 1736, 1829, 1967, 1969):
+///   m 0 #1   the next a bits, 0 and no move for a width of 0 or over 16
+///   m 0 #2, m 1 #2   skips a bytes, a unsigned: past the end the next read waits (1987, kit 687)
+///   m 1 #3   a symbol by the table at X:a
+///   m 2 #2   control register a <- b;  m 3 #2 reads it
+///   m 6 #0   the bits taken so far, skipped bytes left out
+///   m 7 #1, #13   back to the byte's first bit
+/// null while the stream has too few bits.
+pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
+    const a = s[0] & M24;
+    switch (m << 4 | n) {
+        0x01 => return if (a == 0 or a > 16) 0 else streamBits(state, a),
+        0x13 => return streamVlc(state, a),
+        0x22 => try streamControl(state, a, s[1]),
+        0x32 => return try streamStatus(state, a),
+        0x60 => return @intCast((state.stream_bit -| state.stream_skipped) & M24),
+        0x71, 0x7D => state.stream_bit &= ~@as(usize, 7),
+        else => {
+            state.stream_bit += 8 * a;
+            state.stream_skipped += 8 * a;
+        },
+    }
+    return 0;
 }
 
 /// 1727, 1828 (kit 622): the variable-length decode.  The table is in X at `table`, two 12-bit

@@ -26,7 +26,7 @@ const x01Xori = x00_zig.x01Xori;
 
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
-const readsStream = stream_zig.readsStream;
+const code22Streams = stream_zig.code22Streams;
 const streamCode22 = stream_zig.streamCode22;
 
 const state_zig = @import("state.zig");
@@ -85,6 +85,13 @@ pub fn sReg(state: *const State, k: u32) u32 {
     return if (k == 0) 0 else state.s[k];
 }
 
+/// 1986: works the stream once for a bundle whose slot is read more than once or has no destination, leaving the value
+/// in wide_read.  False for a stream with too few bits.
+pub fn takeStream(state: *State, k: Slot) RunError!bool {
+    state.wide_read = if (k.streams(state)) try k.value(state) orelse return false else null;
+    return true;
+}
+
 /// An ALU slot's fields: code, m and #, the two operands, and the predicates that steer it.
 pub const Slot = struct {
     code: u32,
@@ -104,13 +111,34 @@ pub const Slot = struct {
         };
     }
 
+    /// Whether the slot works the stream, which it does with or without a destination (1986).  Only a control register's
+    /// write does with the stream off.
+    pub fn streams(k: Slot, state: *const State) bool {
+        if (k.code == 0x22 and code22Streams(k.m, k.n)) return state.stream_on or k.m == 2;
+        return k.code == 0x20 and state.stream_on;
+    }
+
+    /// 0x16's two head forms: ofHead with b = s<S2[28:25]>, steered by p<S1[8:5]>.
+    pub fn ofHead16(state: *const State, bundle: []const u32) Slot {
+        var k = ofHead(state, bundle[0], bundle[1] >> 5);
+        k.s[1] = sReg(state, (bundle[2] >> 25) & 0xF);
+        return k;
+    }
+
     /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear; code 0x22
     /// reads it by a; the rest is the ALU's.  null while the stream has too few bits.
     pub fn value(k: Slot, state: *State) RunError!?u32 {
-        if (k.code == 0x22 and state.stream_on and readsStream(k.m, k.n)) return streamCode22(state, k.n, k.s[0]);
-        if (k.code != 0x20 or !state.stream_on) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+        if (!k.streams(state)) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+        if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
         if (k.m == 1 and k.p[1]) return 0;
         return streamBits(state, k.n + 1);
+    }
+
+    /// The slot's value where something takes it, or where it works the stream: that happens once a bundle whatever takes
+    /// the result (1986).  The outer null is a stream with too few bits.
+    pub fn once(k: Slot, state: *State, used: bool) RunError!??u32 {
+        if (!used and !k.streams(state)) return @as(?u32, null);
+        return try k.value(state) orelse return null;
     }
 
     /// The flag of the wrapped difference; class 111 reads the whole one (one overflowing word each).

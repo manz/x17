@@ -126,7 +126,7 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const ps = (s1 >> 17) & 0xF;
     const taken = ps == 0 or state.p[ps] != 0;
-    if ((s1 >> 29) & 3 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and taken) state.pending_jmp_offset = @intCast(4 * (s1 & 0x1FFF) + (h >> 30));
+    if ((s1 >> 29) & 3 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and taken) state.pending_jmp_offset = @as(i32, @bitCast(((s1 & 0x1FFF) << 2 | h >> 30) << 17)) >> 17; // 1989
     // 1713 (kit 574): 00800410 with S1[15:14] = 01 reads one stream bit while p<S1[20:17]> is clear,
     // p<S1[28:25]> <- its negation (00800410 84044000 p2, 00800410 82024000 p1, 00800410 8a0a4000 p5); set,
     // it does nothing.

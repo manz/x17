@@ -627,6 +627,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     if (low5 == 0x03 and bundle.len >= 6) return bundle[2] >> 29 == 0b010; // 479
     // 1981 (kit 688): 9ce04813 40000a34's row stops where 0x02's armer's does.
     if (low5 == 0x13 and bundle.len >= 2) return bundle[1] >> 29 == 0b010;
+    // 1983 (kit 688): so does 0x0E with S[18] = 0; with h[31] = 1 it does not (607).
+    if (low5 == 0x0E and bundle.len >= 2) return bundle[0] >> 31 == 0 and (bundle[1] >> 18) & 1 == 0;
     // 479: lde with h[30] = 0 (lde.arm, A0000026) and rop with h[31] = 1 (882000E7, which x17
     // does not execute yet).
     if (bundle.len == 1 and low5 == 0x06 and (bundle[0] >> 30) & 1 == 0) return true;

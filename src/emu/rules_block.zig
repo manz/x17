@@ -10,7 +10,6 @@ const Pre1719 = blocks_zig.Pre1719;
 const Pre1722 = blocks_zig.Pre1722;
 const Pre1730 = blocks_zig.Pre1730;
 const routine444 = blocks_zig.routine444;
-const sectionRead = blocks_zig.sectionRead;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -70,23 +69,7 @@ pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunEr
     return false;
 }
 
-/// 1700 to 1710: the group loop's section data.
-pub fn groupLoop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // 1710 (kit 572): the group loop's section data.  000a2451 34c41b00 reads s4 <- s4
-    // stream bits (the length; 5 measured) and c4000018 00000242 .. s2 <- s4
-    // bits (the length after an escape; by analogy).  A width over 16, as the kits' frames have, read 0
-    // (565).
-    if (sectionRead(bundle)) |dest| {
-        const n: usize = state.s[4];
-        const v = if (n > 16) 0 else streamBits(state, n) orelse return true;
-        try executeSlotsImpl(false, gpa, state, bundle);
-        state.s[dest] = v;
-        return true;
-    }
-    return false;
-}
-
-/// 1708, 1716, 1720, 1787 and 1788: the section data's and the escape's stream reads.
+/// 1708, 1716 and 1787: the section data's and the escape's stream reads.
 pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     // 1708 (kits 568, 570): what a run of words write beside, or in place of, the generic.
     if (Pre1708.read(state, bundle)) |pre| {
@@ -100,28 +83,10 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         state.r[7] = streamVlc(state, state.s[4]) orelse return true;
         return true;
     }
-    // One bit each: 0x883 R3, 0x8CA s4, 0x8D8 R5.
-    const bit_1720: u32 = if (wordsEq(bundle, &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 })) 1 else 0;
-    if (bit_1720 != 0) late.put(.bit_1720, .{ .to = bit_1720, .bit = streamBits(state, 1) orelse return true });
     // 1722: c0c006e8 is Y:[e7] <- s3 alone.
     if (wordsEq(bundle, &.{0xC0C006E8})) {
         try state.putY(gpa, state.e[7], state.s[3] & 0xFFFF);
         return true;
-    }
-    // 1788 (ck164): the rest of the escape.  43020445 (43020445, 43020445), 43010445 and 43050445 copy the
-    // stream's bit position into s<h[18:15]>, 16 bits, so that the difference across the prefix is its
-    // length; 40091445 and 400a2445 read s<h[14:11]> bits into s<h[18:15]>.  INFERRED from the standard's
-    // escape; the position's width and wrap are OPEN.
-    if (bundle.len == 1 and state.stream_on) {
-        const d: usize = (bundle[0] >> 15) & 0xF;
-        switch (bundle[0]) {
-            0x40091445, 0x400A2445 => {
-                const n = state.s[(bundle[0] >> 11) & 0xF] & M24;
-                state.s[d] = if (n == 0 or n > 16) 0 else streamBits(state, n) orelse return true;
-                return true;
-            },
-            else => {},
-        }
     }
     return false;
 }

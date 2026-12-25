@@ -7,7 +7,8 @@ const agu_zig = @import("agu.zig");
 const aDest = agu_zig.aDest;
 
 const slot_zig = @import("alu_slot.zig");
-const slotAlu = slot_zig.slotAlu;
+const Slot = slot_zig.Slot;
+const sReg = slot_zig.sReg;
 const pOn = slot_zig.pOn;
 
 const num_zig = @import("num.zig");
@@ -35,7 +36,14 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     const word_dest = (h >> 21) & 0xF;
     const word_val = if (word_dest != 0) try word(state, h, s1) else 0;
     const alu_dest = (s1 >> 8) & 0xF;
-    const alu = if (alu_dest != 0) try slotAlu((h >> 25) & 0x3F, (s1 >> 15) & 7, (s1 >> 20) & 0xF, p_on, .{ state.s[(s1 >> 4) & 0xF], state.s[(s2 >> 25) & 0xF] }) else 0;
+    const slot: Slot = .{
+        .code = (h >> 25) & 0x3F,
+        .m = (s1 >> 15) & 7,
+        .n = (s1 >> 20) & 0xF,
+        .s = .{ sReg(state, (s1 >> 4) & 0xF), sReg(state, (s2 >> 25) & 0xF) },
+        .p = .{ true, p_on },
+    };
+    const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = try aDest(h, s1);
     const off = (s2 >> 9) & 0x7FFF;
     // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump.

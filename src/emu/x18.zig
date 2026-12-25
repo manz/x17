@@ -82,15 +82,15 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const alu_dest = bits(w1, 6, 3);
     const p_dest = bits(w1, 14, 11);
     const e_dest = bits(h, 29, 26);
-    const alu: u32 = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
-    const flag: ?bool = if (p_dest == 0) null else try slot.anyFlag(state, if (alu_dest != 0) alu else null) orelse return;
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else try slot.anyFlag(state, alu) orelse return;
     const st_val: u32 = state.s[(h >> 22) & 0xF] & 0xFFFF;
     try execX18Q23(gpa, state, bundle); // may refuse, so before the store
     if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
         state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     }
     if (dest_r != 0) state.r[dest_r] = r_val;
-    if (alu_dest != 0) state.s[alu_dest] = alu;
+    if (alu_dest != 0) state.s[alu_dest] = alu.?;
     if (e_dest != 0) state.e[e_dest] = bits(h, 20, 5);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
 }
@@ -279,11 +279,12 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_a = bits(w1, 3, 0) << 1 | h >> 31;
     if (dest_a == 31) return RunError.UnknownForm;
     const used = dest_s != 0 or (!w3_imm and (dest_r | dest_a) != 0);
-    const v: u32 = if (used) try slot.value(state) orelse return else 0;
+    const alu = try slot.once(state, used) orelse return;
+    const v = alu orelse 0;
     const dest_p = bits(w2, 17, 14);
     const dest_l = bits(h, 24, 21);
     const mux = bits(w1, 14, 12);
-    const flag: ?bool = if (dest_p == 0 and (dest_l == 0 or mux != 0)) null else try class3Flag(state, slot, w3, if (used) v else null) orelse return;
+    const flag: ?bool = if (dest_p == 0 and (dest_l == 0 or mux != 0)) null else try class3Flag(state, slot, w3, alu) orelse return;
     const loaded: u32 = if (dest_l == 0) 0 else switch (mux) {
         0 => if (flag) |on| @intFromBool(!on) else 0,
         1, 2, 5 => try yLoad(state, state.e[bits(w3, 28, 25)], mux),
@@ -347,19 +348,16 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // after); the low write is the unrounded acc (665).
     // 1217: on the 48-bit acc the rounding saturates rather than wraps (7FFFFF FFFFFF stays).
     const acc_hi: i64 = if ((w3 >> 8) & 1 == 0) acc else @min(acc + (1 << 23), (@as(i64, 1) << 47) - 1);
-    var alu_v: u32 = 0;
-    if (alu_dest != 0) {
-        const slot: Slot = .{
-            .code = bits(h, 30, 25),
-            .m = bits(w1, 17, 15),
-            .n = bits(w3, 14, 11),
-            .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w2, 19, 16)) },
-            .p = .{ true, true },
-        };
-        // Which predicate steers it is not known.
-        if (slot.readsP()) return RunError.UnknownForm;
-        alu_v = try slot.value(state) orelse return;
-    }
+    const slot: Slot = .{
+        .code = bits(h, 30, 25),
+        .m = bits(w1, 17, 15),
+        .n = bits(w3, 14, 11),
+        .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w2, 19, 16)) },
+        .p = .{ true, true },
+    };
+    // Which predicate steers it is not known.
+    if (alu_dest != 0 and slot.readsP()) return RunError.UnknownForm;
+    const alu_v = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const acc_u: u64 = @bitCast(acc);
     const hi_u: u64 = @bitCast(acc_hi);
     // The e slot (703): e<w1[23:20]> <- AGU10[w1[27:24]](e<w3[28:25]>); fn 2 (+1) measured.
@@ -521,16 +519,14 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         else => if (dest_s != 0) return RunError.UnknownForm else 0,
     };
     const alu_dest: u32 = (w1 >> 8) & 0xF;
-    const alu_val: ?u32 = if (alu_dest == 0) null else blk: {
-        const slot: Slot = .{
-            .code = bits(h, 30, 25),
-            .m = bits(w1, 17, 15),
-            .n = bits(w2, 7, 4),
-            .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) },
-            .p = .{ true, pReads(state, bits(w3, 2, 0) << 1 | w2 >> 31) },
-        };
-        break :blk try slot.value(state) orelse return;
+    const slot: Slot = .{
+        .code = bits(h, 30, 25),
+        .m = bits(w1, 17, 15),
+        .n = bits(w2, 7, 4),
+        .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) },
+        .p = .{ true, pReads(state, bits(w3, 2, 0) << 1 | w2 >> 31) },
     };
+    const alu_val = try slot.once(state, alu_dest != 0) orelse return;
     // 955: A<{w1[3:0], h[31]}> also gets the R slot's sum, or 1562, 1968 the Y word at e<w3[28:25]> with w2[24].
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
     const a_val: u32 = if ((w2 >> 24) & 1 == 1) (state.getY(state.e[bits(w3, 28, 25)]) orelse 0) & 0xFFFF else r_val;
@@ -692,17 +688,15 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         break :blk try x02_zig.multiply(state, w1, (w3 >> 17) & 0xF, (w3 >> 21) & 0xF);
     };
     const dest_sh: u32 = (w1 >> 24) & 0xF;
-    const sh_val: u32 = if (dest_sh == 0) 0 else blk: {
-        const slot: Slot = .{
-            .code = bits(h, 30, 25),
-            .m = bits(w3, 9, 7),
-            .n = bits(w1, 23, 20),
-            .s = .{ sReg(state, bits(w3, 6, 3)), sReg(state, bits(w2, 19, 16)) },
-            .p = .{ true, true },
-        };
-        if (slot.readsP()) return RunError.UnknownForm;
-        break :blk try slot.value(state) orelse return;
+    const slot: Slot = .{
+        .code = bits(h, 30, 25),
+        .m = bits(w3, 9, 7),
+        .n = bits(w1, 23, 20),
+        .s = .{ sReg(state, bits(w3, 6, 3)), sReg(state, bits(w2, 19, 16)) },
+        .p = .{ true, true },
     };
+    if (dest_sh != 0 and slot.readsP()) return RunError.UnknownForm;
+    const sh_val = try slot.once(state, dest_sh != 0) orelse return orelse 0;
     const dest_x: u32 = (h >> 21) & 0xF;
     const x_val: u32 = if (dest_x == 0) 0 else blk: {
         if (ysel != 1 or ((w3 >> 10) & 7) != 3) return RunError.UnknownForm;

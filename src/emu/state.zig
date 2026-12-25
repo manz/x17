@@ -241,6 +241,10 @@ pub const State = struct {
     stream_skipped: usize = 0,
     /// Set by the ld0e enable word (783); reads give 0 before it.
     stream_on: bool = false,
+    /// The bits 0x00's or 0x01's ALU slot took, while its bundle runs (1986).
+    wide_read: ?u32 = null,
+    /// The stream's control registers 2 to 5 (1985): 4 counts the bits taken down, 5 starts at 0xFF.
+    stream_regs: [4]u16 = .{ 0, 0, 0, 0xFF },
     /// Set when a read found too few bits queued: the run stops at that read, which runs
     /// again once the host queues more (784).
     stream_starved: bool = false,

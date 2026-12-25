@@ -130,7 +130,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
         state.setA(16, v);
     }
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;
-    if (l.get(.rd1355)) |v| state.s[2] = v;
     if (l.get(.cnt1374)) |v| {
         state.e[2 * (bundle[4] & 7) + (bundle[3] >> 31)] = v;
         const pd: u32 = (bundle[2] >> 13) & 0xF; // 1375
@@ -167,18 +166,11 @@ fn blockWords(l: *const Late(true), state: *State) void {
     if (l.get(.pre1722)) |v| v.apply(state);
     if (l.get(.pre1719)) |v| v.apply(state);
     if (l.get(.pre1715)) |v| v.apply(state);
-    if (l.get(.bit_1720)) |v| {
-        switch (v.to) {
-            1 => state.r[3] = v.bit,
-            else => state.r[5] = v.bit,
-        }
-    }
     if (l.get(.pre1708)) |v| v.apply(state);
 }
 
 fn shortWindows(l: *const Late(true), state: *State) void {
     if (l.get(.band_1837)) |b| b.apply(state);
-    if (l.get(.flag_1831)) |v| state.s[3] = v;
 }
 
 /// 1650 to 1672 and 1784: the output ring's and the escape's.
@@ -189,13 +181,12 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { flag_1831, band_1837, y1650, s6_1666, e1_1667, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, r444, s0, a8_1397, a0, cnt1374, rd1355, wc40289d6, s1_r1p3, not_p, w50, p1614, x17_jump, cnt1379, arm1379 };
+const LateRule = enum { band_1837, y1650, s6_1666, e1_1667, a11_1671, pre1708, pre1715, pre1719, pre1722, pre1730, r444, s0, a8_1397, a0, cnt1374, wc40289d6, s1_r1p3, not_p, w50, p1614, x17_jump, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
     a11_1671: u32,
     a8_1397: u32,
-    bit_1720: struct { to: u32, bit: u32 },
     cnt1374: u32,
     e1_1667: u32,
     e6w: u32,
@@ -207,9 +198,7 @@ const LateValues = struct {
     pre1722: Pre1722,
     pre1730: Pre1730,
     r444: struct { k: u8, r3: u32, r5: u32, e1: u32, p: [6]u8 },
-    flag_1831: u32,
     band_1837: Band1837,
-    rd1355: u32,
     s1_r1p3: u32,
     s6_1666: u32,
     w00000017_y: u32,

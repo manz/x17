@@ -932,7 +932,7 @@ test "the 0x01 slot's xori and asr codes" {
         .{ .code = 0x06, .i = 0, .m = 0, .a = 24, .b = 0x4000, .want = 0 },
         .{ .code = 0x06, .i = 0, .m = 0, .a = 30, .b = 0xFF8000, .want = 0xFFFFFF },
         .{ .code = 0x06, .i = 0, .m = 0, .a = 0xFFFFF6, .b = 0x4000, .want = 0 },
-        .{ .code = 0x06, .i = 0, .m = 0, .a = 0xFFFFF6, .b = 0xFF8000, .want = null },
+        .{ .code = 0x06, .i = 0, .m = 0, .a = 0xFFFFF6, .b = 0xFF8000, .want = 0 }, // 731
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -5459,7 +5459,7 @@ test "0x00's class-05 slot takes a = s<w6[23:20]> and m = w5[29:27]; 0x23 adds (
         .{ .a = 0, .want = 0x0030 },
         .{ .a = 3, .m = 1, .want = 0xFFFF30 }, // b - a
         .{ .a = 3, .m = 2, .want = 0x0030 }, // a dropped
-        .{ .code = 0x12, .a = 3, .want = null }, // rsub with a: OPEN
+        .{ .code = 0x12, .a = 3, .want = 0x0130 }, // steered, adding (1982)
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -10264,9 +10264,6 @@ test "the alu's variable-length decode takes any s for its symbol and its table 
         try testing.expectEqual(@as(u32, 1), state.s[d]);
         try testing.expectEqual(@as(usize, 3), state.stream_bit);
     };
-    for ([_]u32{ 0x40990445, 0x40983C45 }) |word| {
-        try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{word}));
-    }
 }
 
 test "the alu moves the stream and reads its position (1829)" {
@@ -10294,8 +10291,11 @@ test "the alu moves the stream and reads its position (1829)" {
     for ([_]u32{ align_down, position }) |w| try emu.executeBundle(gpa, &state, &.{w});
     try testing.expectEqual(@as(usize, 200), state.stream_bit);
     try testing.expectEqual(@as(u32, 0), state.s[7]);
+    // Past the end, the next read waits.
     state.s[9] = 0xFFFFFF;
     try emu.executeBundle(gpa, &state, &.{skip_bytes});
+    try testing.expect(!state.stream_starved);
+    try emu.executeBundle(gpa, &state, &.{0x40098405});
     try testing.expect(state.stream_starved);
 }
 
@@ -11432,11 +11432,14 @@ test "x03.tapjrc: the tap jumps on p and writes its p and e side operands (682, 
     try testing.expectEqual(@as(u8, 1), state.p[14]);
 }
 
-test "x0e with S[18] = 0 is refused: it hung every silicon run" {
+test "x0e with S[18] = 0 runs (1983)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
+    st.s[1] = 0x20;
+    st.s[2] = 0x300;
     const b = try asm_mod.assembleOne("x0e s7, #0x1a5, #0xe, s5, s1, s2, #0, #1, #0");
-    try testing.expectError(emu.RunError.UnknownForm, emu.executeBundle(testing.allocator, &st, b.slice()));
+    try emu.executeBundle(testing.allocator, &st, b.slice());
+    try testing.expectEqual(@as(u32, 0x320), st.s[5]);
 }
 
 test "alu codes that saturate at 24 bits, and x0e matching alu (1241)" {
@@ -14122,4 +14125,53 @@ test "words of low5 0x03, 0x05, 0x0F, 0x10, 0x13, 0x14 and 0x15 over kit 688's f
             .r => st.r[x.k],
         });
     }
+}
+
+test "a wide word's ALU slot skips stream bits with no destination (1986)" {
+    const gpa = testing.allocator;
+    for ([_]struct { w: []const u32, from: usize, to: usize }{
+        .{ .w = &.{ 0x80000403, 0x20380001, 0x1F810001, 0x4000000C, 0x0006C000, 0x002E2D00 }, .from = 3, .to = 4 }, // 1 bit
+        .{ .w = &.{ 0xFFFFFC42, 0x0000005F, 0x00000000, 0x58000000, 0xC0800810, 0x00000805 }, .from = 3, .to = 8 }, // s2 bits
+        .{ .w = &.{ 0xC3880451, 0x21000002 }, .from = 13, .to = 8 }, // back to the byte's first bit
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.stream_on = true;
+        try state.stream.appendSlice(gpa, &.{ 0xA5, 0x3C, 0x5A });
+        state.stream_bit = c.from;
+        state.s[2] = 5;
+        try emu.executeBundle(gpa, &state, c.w);
+        try testing.expectEqual(c.to, state.stream_bit);
+    }
+}
+
+test "stream control register 4 counts the bits taken down (1985, kit 691)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.stream_on = true;
+    try state.stream.appendSlice(gpa, &.{ 0xA5, 0x3C });
+    state.s[6] = 4;
+    state.s[2] = 6;
+    try emu.executeBundle(gpa, &state, &.{0x49103445});
+    state.s[4] = 4;
+    for ([_]u32{ 2, 0xFFFE, 0xFFFA }) |left| {
+        try emu.executeBundle(gpa, &state, &.{0x40198405}); // 4 bits
+        try emu.executeBundle(gpa, &state, &.{0x41922445});
+        try testing.expectEqual(left, state.s[4]);
+        state.s[4] = 4;
+    }
+}
+
+test "0x03 puts the X word in the low half's place, and 0x10 jumps back (1988, 1989)" {
+    const gpa = testing.allocator;
+    var state = emu.State{};
+    defer state.deinit(gpa);
+    state.setA(10, 0x2A0);
+    try state.putX(gpa, 0x2A0, 0xE000A);
+    try emu.executeBundle(gpa, &state, &.{ 0x80000003, 0x00000002, 0x01400000, 0x0000280E, 0x0E600400, 0x00040182 });
+    try testing.expectEqual(@as(u32, 0xE000A), state.s[8]);
+    state.p[1] = 1;
+    try emu.executeBundle(gpa, &state, &.{ 0x4DD03BB0, 0x84023FFA });
+    try testing.expectEqual(@as(?i32, -23), state.pending_jmp_offset);
 }
