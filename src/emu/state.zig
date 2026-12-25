@@ -275,14 +275,19 @@ pub const State = struct {
         self.stream.deinit(gpa);
     }
 
-    /// The host's bytes join the stream behind the ones not read yet (2079, kits 708, 709): an arm drops none.  Leaves room for
-    /// the bytes putBack inserts.
-    pub fn queueStream(self: *State, gpa: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!void {
+    /// Take the bytes already read out of the front of the stream.
+    pub fn dropRead(self: *State) void {
         const read = @min(self.stream_bit / 8, self.stream.items.len);
         self.stream.replaceRangeAssumeCapacity(0, read, &.{});
         self.stream_bit -= 8 * read;
         self.stream_skipped -%= 8 * read;
         self.stream_back_end -|= read;
+    }
+
+    /// The host's bytes join the stream behind the ones not read yet (2079, kits 708, 709): an arm drops none.  Leaves room for
+    /// the bytes putBack inserts.
+    pub fn queueStream(self: *State, gpa: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!void {
+        self.dropRead();
         try self.stream.ensureUnusedCapacity(gpa, bytes.len + max_history);
         self.stream.appendSliceAssumeCapacity(bytes);
     }
