@@ -651,7 +651,7 @@ its count (§1853).
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28]; the p takes it with S1[27], else the ALU slot's flag (§1877, §2063) |
-| 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854); with a compare code in h[30:25] the p compares two s registers instead, m w1[14:12] and # w2[12:9] (§1991, §2009) |
+| 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> with w2[6] (§1854); without it the p takes the ALU slot's flag: code h[30:25], m w1[14:12], # w1[11:8], a s<w2[23:20]>, b s<w3[6:3]>, steered by p<w3[10:7]> (§2073). With w2[15] = 0 the e takes the e AGU's value instead (§2076) |
 | 0x18 class 100 | e<w2[11:8]> <- e<w2[7:4]> - 1, with w2[20] = 1 | p<w2[30:27]> (§1888) |
 
 - **Back-jump on 0x17.** The class-011 row of the jump table, beside the bundle's other slots, runs on under p1 with no
@@ -1179,6 +1179,9 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte | §1829 |
 | `alu.m s0, sA, sB, #0x22, #0x2, #0x2` | control register sA <- sB | §1969 |
 | `alu.m sD, sA, s0, #0x22, #0x3, #0x2` | sD <- control register sA | §1984 |
+| `alu.m sD, sA, sB, #0x22, #0x3, #0x3` | unary code: takes bits up to and with the first one equal to sB's bit 0, at most sA, and gives how many | §2072 |
+| `alu.m sD, s0, s0, #0x20, #0x2, #n` | the next n + 1 bits, left in the stream | §2060 |
+| `alu.m sD, s0, s0, #0x20, #0x4, #n` | the n + 1 bits 16 further on, left in the stream; n up to 7 | §2074 |
 | `alu.m sD, s0, s0, #0x22, #0x6, #0x0` | sD <- the bits taken so far, without the bytes skipped | §1829 |
 
 For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bundle. Decodes can

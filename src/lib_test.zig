@@ -1795,20 +1795,25 @@ test "codes 3, 4 and 5 shift the whole sum, past 24 bits too (1968, kit 688)" {
     }) |c| try testing.expectEqual(@as(?u32, c.want), try emu.aluWord(c.code << 5 | c.n << 19, c.a, c.b));
 }
 
-test "x18 class 000 without a count writes p from w2's own fields, and 0 to the e (1968)" {
+test "x18 class 000's p takes its ALU slot's flag, or the count's with w2[6] (2073, kits 701 and 702)" {
     const gpa = testing.allocator;
-    // w2[7]: not p<w3[10:7]>; w2[9]: p itself; neither: 0.
-    for ([_]struct { w2: u32, p: u8, want: u8 }{
-        .{ .w2 = 0x80, .p = 0, .want = 1 },
-        .{ .w2 = 0x80, .p = 1, .want = 0 },
-        .{ .w2 = 0x200, .p = 1, .want = 1 },
-        .{ .w2 = 0, .p = 1, .want = 0 },
+    // The slot: code 0x0E #7 is not p<w3[10:7]>, code 0x0B m 2 tests s<w3[6:3]> by # = w1[11:8], code 0 gives 1.
+    for ([_]struct { code: u32, m: u32 = 0, n: u32 = 0, w2: u32 = 0, p: u8 = 0, b: u32 = 0, want: u8 }{
+        .{ .code = 0x0E, .n = 7, .p = 0, .want = 1 },
+        .{ .code = 0x0E, .n = 7, .p = 1, .want = 0 },
+        .{ .code = 0x0B, .m = 2, .n = 7, .b = 0x123, .want = 1 },
+        .{ .code = 0x0B, .m = 2, .n = 7, .b = 0xFFFFFB, .want = 0 },
+        .{ .code = 0x0B, .m = 2, .n = 6, .b = 0x123, .want = 0 },
+        .{ .code = 0, .want = 1 },
+        .{ .code = 0, .w2 = 0x8041, .want = 0 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
         state.p[3] = c.p;
         state.p[5] = 1 - c.want;
-        try emu.executeBundle(gpa, &state, &.{ 0x00000018, 5 << 4, 0x20000 | c.w2, 3 << 7 });
+        state.s[1] = c.b;
+        state.e[4] = 1;
+        try emu.executeBundle(gpa, &state, &.{ 0x18 | c.code << 25, c.m << 12 | c.n << 8 | 5 << 4, 0x20000 | c.w2, 3 << 7 | 1 << 3 });
         try testing.expectEqual(c.want, state.p[5]);
     }
 }

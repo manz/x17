@@ -25,7 +25,7 @@ const condAluOn = x00_zig.condAluOn;
 const x01Xori = x00_zig.x01Xori;
 
 const stream_zig = @import("stream.zig");
-const peekBits = stream_zig.peekBits;
+const code20 = stream_zig.code20;
 const streamBits = stream_zig.streamBits;
 const code22Streams = stream_zig.code22Streams;
 const streamCode22 = stream_zig.streamCode22;
@@ -128,7 +128,7 @@ pub const Slot = struct {
         if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
         if (k.code == 0x21) return if (steers(k.n, k.p)) streamCode22(state, 0, 1, k.s) else 0;
         if (k.m == 1 and k.p[1]) return 0;
-        return if (k.m == 2) peekBits(state, k.n + 1) else streamBits(state, k.n + 1);
+        return code20(state, k.m, k.n + 1);
     }
 
     /// The slot's value where something takes it, or where it works the stream: that happens once a bundle whatever takes

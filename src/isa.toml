@@ -376,7 +376,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 1988 (kit 688): 0x03's w5[7] puts the X word in s<w4[10:7]>, as w5[6] and w5[3] do in the other two slots.
 # 1989 INFERRED: 0x10's jump offset {S1[12:0], h[31:30]} is signed.
 # 1990 (kit 688): 0x00's multiply under mode 4 is the product alone, whatever w1[14] says.
-# 1991 (kit 687): 0x18 class 000 under a compare code h[30:25] writes p<w1[7:4]> from its ALU slot: m w2[15:13], # w2[12:9], a s<w1[11:8]>, b s<w3[6:3]>.
+# 2073 (kits 701, 702, and every measured row; replaces 1991 and 2028): 0x18 class 000 writes p<w1[7:4]> with the count's flag where w2[6] = 1, else with its ALU slot's: code h[30:25], m w1[14:12], # w1[11:8], b s<w3[6:3]>, steered by p<w3[10:7]>, a s<w2[23:20]> (kits 704, 705).
+# 2076 (kit 706): 0x18 class 000 with w2[15] = 0 gives e<w2[5:2]> the e AGU's own value, not a count.  Class 100 with w2[20] = 0 likewise: fn w1[10:7] of x = e<w3[28:25]>, y = e<w2[7:4]> (0, 6, 7 x; 2 y; 3 -x; 5 y + 1; 14 1; 15 y - 1; else 0) goes to e<w2[11:8]>, e<{w1[2:0], h[31]}> and the R (R INFERRED).
 # 1992 (kits 672, 687, 688): 0x19 class 110 jumps by w1[28:18], 11 bits signed; w1[31:29] is only the store's s register.  The sign is INFERRED from a loop.
 # 1993 (kit 693): 0x11 with h[31:30] = 11 stores s<S[3:0]> at Y:[e<S[24:21]>].
 # 1994 (kit 693): 0x19 class 100 with w2[10:9] = 11 stores s<w1[31:28]> at X:[A<w2[26:22]>].
@@ -780,7 +781,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x16 S1 class 000 with S2 class 110 and op 0x11 writes the low half as 0x15 does (2022).  AGU10 with an immediate: fn 11 is y - i (2023), fn 2 x + 1 (2039).
 # 0x17 class 110 counts with S1[28]; S1[27] gives p that count > 0, else the ALU's flag (2024, 2063).  0x02's third slot runs every code of the 0x05 word (2025).
 # 0x02's w4 slot under mode 2 is #h[26:11] without its sign (2026).  Mode 6 runs the multiply's low half (2035).
-# 0x18 class 011's s mux 0 is the complement of the ALU slot's flag even where w3[2] gives the p to the AGU (2027).  Class 000 under code 0x0E keeps its flag beside a count (2028).
+# 0x18 class 011's s mux 0 is the complement of the ALU slot's flag even where w3[2] gives the p to the AGU (2027).
 # 0x19 class 010 with w1[27:26] = 10 arms the halt deadline (2029), as 0x18's w2[18:17] = 10.
 # 0x0F with a class-001 second: p<w1[28:25]> <- the AGU's compare w1[14:10] of R<h[28:25]> (2030; 1528 and 1958 were rows of it).
 # 0x11 with a class-100 second loads s<S1[29:26]> <- X as class 101 does (2034).  Logic modifier 5: code 0x1F # 0 counts b's bits that repeat its sign (2051, replaces 2036; 0 and -1 INFERRED).
@@ -792,7 +793,8 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x00's multiply: w1[17] shifts the high half by 24, never rounding (2047), and leaves the low half undoubled (2049); w4[16:13] names the low half's X (2053).
 # 0x14 class 001 writes A<h[29:25]> <- the word its p tests (2048, INFERRED with the immediate).  Mux 6 of 0x17 class 111 and 0x00 is #h[31:11], signed (2050).
 # 0x18 class 110, integer: the unsigned product takes a negative a, and the X pair's low half carries (2052).  Mode 0 with w3[23:21] = 001: the pair Xi : Xf where p<w3[17:14]>, else a : b (2064).  w3[9:8] = 2: p <- a : b >= {w2[0], w1[31:29]} : w3[13:10], unsigned (2065).
-# 0x18 class 100: mode 2 subtracts the pair X from the pair of its operands (2054), s mux w3[12:10] = 6 is #h[20:5] (2055), code 0x20 m 1 is steered by p<w1[19:16]> (2068, INFERRED field).
+# 0x18 class 100: mode 2 subtracts the pair X from the pair of its operands (2054), s mux w3[12:10] = 6 is #h[20:5] (2055), code 0x20 m 1 is steered by p<w1[6:3]> (2075, kits 701 to 704; 2068 had another field).  Where the count and the R slot name one e the count stays (kit 704).
 # Code 0x3F # 4 shifts left by a, losing bits (2057); so does code 8 # 8 (2066).  0x17 class 110 S1[17:15] = 2: s<S2[13:10]> <- the A step (2058).  0x18 class 101 writes its e only with w2[28] (2059).
-# Code 0x20 m 2 looks at the next # + 1 stream bits and leaves them (2060, INFERRED; past the last bit 0).  0x10 class 001 S[18:14] = 5 returns from a call, two delay slots (2061, INFERRED).
+# Code 0x20 m 2 looks at the next # + 1 stream bits and leaves them (2060; past the last bit 0, INFERRED); m 4 leaves them too and gives those 16 bits further on, up to 8 bits, 0 for more; m 3, 5, 6 and 7 give 0 (2074, kits 702, 703).  0x10 class 001 S[18:14] = 5 returns from a call, two delay slots (2061, INFERRED).
+# Code 0x22 m 3 #3 reads a unary code (2072, kits 702, 703): it takes bits up to and with the first one equal to b's bit 0, at most a of them (unsigned), and gives how many.
 # Y in 4-byte cells holds 24 bits, and reads into s give all of them (2062, INFERRED).  A class-010 lde writes A<h[25:21]> too, but with k = 3 (2067).  0x0F with a class-001 second, S[9:0] = 0x200: s<h[24:21]> <- e<S[20:17]> (2069, one word).

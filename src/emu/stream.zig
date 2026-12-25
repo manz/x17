@@ -36,8 +36,18 @@ pub fn streamBits(state: *State, count: usize) ?u32 {
     return v;
 }
 
-/// The same bits, left in the stream (2060: INFERRED from two words of a unary code's reader, which then skips the code's own
-/// length; the kits do not show the position).  Bits past the last queued one read 0, and only an empty stream waits
+/// Code 0x20's value for `count` bits under m (2060, 2074, kits 701 to 703): 0 and 1 take them, 2 leaves them, 4 leaves them
+/// too and reads 16 bits further on, up to 8 bits; 3, 5, 6 and 7 give 0.
+pub fn code20(state: *State, m: u32, count: usize) ?u32 {
+    return switch (m) {
+        0, 1 => streamBits(state, count),
+        2 => peekBits(state, count),
+        4 => if (count > 8) 0 else (peekBits(state, 16 + count) orelse return null) & @as(u32, 0xFF) >> @intCast(8 - count),
+        else => 0,
+    };
+}
+
+/// The same bits, left in the stream (2060, kit 701).  Bits past the last queued one read 0, and only an empty stream waits
 /// (INFERRED: such a reader's last code can end nearer to the packet's end than the bits it looks at).
 pub fn peekBits(state: *State, count: usize) ?u32 {
     if (!state.stream_on) return 0;
@@ -90,7 +100,7 @@ pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
 /// Whether code 0x22 under m and # works the stream (streamCode22); under the others it is the ALU's.
 pub fn code22Streams(m: u32, n: u32) bool {
     return switch (m << 4 | n) {
-        0x01, 0x02, 0x12, 0x13, 0x22, 0x32, 0x60, 0x71, 0x7D => true,
+        0x01, 0x02, 0x12, 0x13, 0x22, 0x32, 0x33, 0x60, 0x71, 0x7D => true,
         else => false,
     };
 }
@@ -100,6 +110,7 @@ pub fn code22Streams(m: u32, n: u32) bool {
 ///   m 0 #2, m 1 #2   skips a bytes, a unsigned: past the end the next read waits (1987, kit 687)
 ///   m 1 #3   a symbol by the table at X:a
 ///   m 2 #2   control register a <- b;  m 3 #2 reads it
+///   m 3 #3   a unary code: streamUnary(a, b)
 ///   m 6 #0   the bits taken so far, skipped bytes left out
 ///   m 7 #1, #13   back to the byte's first bit
 /// null while the stream has too few bits.
@@ -110,6 +121,7 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
         0x13 => return streamVlc(state, a),
         0x22 => try streamControl(state, a, s[1]),
         0x32 => return try streamStatus(state, a),
+        0x33 => return streamUnary(state, a, @intCast(s[1] & 1)),
         0x60 => return @intCast((state.stream_bit -| state.stream_skipped) & M24),
         0x71, 0x7D => state.stream_bit &= ~@as(usize, 7),
         else => {
@@ -118,6 +130,47 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
         },
     }
     return 0;
+}
+
+/// 2072 (kits 702, 703): takes bits up to and with the first one equal to `stop`, at most `limit` (unsigned), and gives how
+/// many: a unary code's prefix.  Out of bits it waits (INFERRED).
+fn streamUnary(state: *State, limit: u32, stop: u1) ?u32 {
+    const start = state.stream_bit;
+    var count: u32 = 0;
+    while (count < limit) {
+        const bit = streamBits(state, 1) orelse {
+            state.stream_bit = start;
+            return null;
+        };
+        count += 1;
+        if (bit == stop) break;
+    }
+    return count;
+}
+
+test "code 0x22 m 3 #3 counts a unary code's bits (2072, kits 702, 703)" {
+    for ([_]struct { at: usize, limit: u32, b: u32, want: u32 }{
+        .{ .at = 0, .limit = 0, .b = 1, .want = 0 },  .{ .at = 0, .limit = 30, .b = 0, .want = 1 },
+        .{ .at = 0, .limit = 30, .b = 1, .want = 4 }, .{ .at = 0, .limit = 30, .b = 2, .want = 1 },
+        .{ .at = 0, .limit = 3, .b = 1, .want = 3 },  .{ .at = 8, .limit = 30, .b = 0, .want = 5 },
+        .{ .at = 12, .limit = 7, .b = 1, .want = 7 }, .{ .at = 12, .limit = M24, .b = M24, .want = 8 },
+    }) |c| {
+        var state = State{ .stream_on = true, .stream_bit = c.at };
+        defer state.deinit(testing.allocator);
+        try state.queueStream(testing.allocator, &.{ 0x12, 0xF0, 0x12 });
+        try testing.expectEqual(@as(?u32, c.want), try streamCode22(&state, 3, 3, .{ c.limit, c.b }));
+        try testing.expectEqual(c.at + c.want, state.stream_bit);
+    }
+}
+
+test "code 0x20 under m 4 looks 16 bits ahead, 8 bits wide at most (2074, kit 703)" {
+    var state = State{ .stream_on = true };
+    defer state.deinit(testing.allocator);
+    try state.queueStream(testing.allocator, &.{ 0x12, 0x34, 0x56, 0x78, 0x9A });
+    for ([_]usize{ 1, 2, 3, 4, 5, 8, 9, 16 }, [_]u32{ 0, 1, 2, 5, 0xA, 0x56, 0, 0 }) |n, want|
+        try testing.expectEqual(@as(?u32, want), code20(&state, 4, n));
+    for ([_]u32{ 3, 5, 6, 7 }) |m| try testing.expectEqual(@as(?u32, 0), code20(&state, m, 4));
+    try testing.expectEqual(@as(usize, 0), state.stream_bit);
 }
 
 /// 1727, 1828 (kit 622): the variable-length decode.  The table is in X at `table`, two 12-bit
