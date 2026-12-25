@@ -115,12 +115,6 @@ fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     return false;
 }
 
-/// The AGU's compare: fn h[25:21] of A<h[29:26]> and R<h[16:13]>.
-fn aguCompare(state: *const State, h: u32) bool {
-    const fn_op: u32 = (h >> 21) & 0x1F;
-    return aguFlag(state, fn_op, (h >> 26) & 0xF, state.r[(h >> 13) & 0xF]);
-}
-
 /// The x12 bundles.
 pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
@@ -152,12 +146,12 @@ pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // 30; 2be00132 24980000 p2, 236c8672 p3, 23a00032 p1 clear under conds 31, 27, 29).
         const tst_p: u32 = if ((bundle[1] >> 19) & 1 == 1) (bundle[1] >> 25) & 0xF else 0;
         const cond = tst_p != 0 and tstCondOf(state, bundle);
-        // 1538, 1728: S[20:19] = 10 is a tst too, against R<h[16:13]> in the constant's place, read
+        // 1538, 1728, 2081 (kit 717): S[19] = 0 is a tst too, against R<h[16:13]> in the constant's place, read
         // before the AGU writes.  2ba021f2 24900000 sets p2 = A10 <= R1 (1 in both seed frames, 0 on the
         // first of two sections); 1fa4f332 28100000 p4 = A7 <= R7 (kit 389: 1 for A7 = 0, 1, 5 and 0x8000
         // beside R7 = 0x3007).
-        const set_p: u32 = if ((bundle[1] >> 19) & 3 == 2) (bundle[1] >> 25) & 0xF else 0;
-        const cond_r = set_p != 0 and aguCompare(state, head);
+        const set_p: u32 = if ((bundle[1] >> 19) & 1 == 0) (bundle[1] >> 25) & 0xF else 0;
+        const cond_r = set_p != 0 and x12_zig.aguRFlag(state, head);
         try execX12Agu(gpa, state, bundle);
         if (tst_p != 0) state.p[tst_p] = @intFromBool(cond);
         if (set_p != 0) state.p[set_p] = @intFromBool(cond_r);
@@ -220,7 +214,8 @@ pub fn runX15(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
     if (bundle.len >= 2) {
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
-        if (s_class == 0b101) return execX15Alu(gpa, state, bundle);
+        // Class 111 runs as 101 (2083, kit 707).
+        if (s_class == 0b101 or s_class == 0b111) return execX15Alu(gpa, state, bundle);
         if (s_class == 0b001) return execX15Pt(gpa, state, bundle);
     }
     return byForm(gpa, state, bundle);

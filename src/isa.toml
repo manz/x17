@@ -377,6 +377,9 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
 # 2080 (kit 708): the position (m 6 #0) is 16 bits wide and m 7 #1 sets it to 0.
+# 2081 (kits 707, 717): 0x12's A step is the A / R AGU (28 to 31 are A - R).  Its p<S[28:25]> is that AGU's flag with S[9] = 1 on class 101, and with S[19] = 0 on class 001 (S[9] inert); 23 and 24 test R alone.
+# 2082 (kits 707, 717): 0x01's A<w3[19:15]> with w5[8] = 1 adds R<h[30:27]>: fn 2 x + R + i, 3, 23 and 24 x - R + i, 10 i - x, 16 (x >> 1) + i on an even x.
+# 2083 (kits 707, 717): 0x15 class 101, 111 alike: s<S[10:7]> by S[24:22]: 0 to 2 zero, 3 X << 8, 4 X << 7, 5 X, 6 #h[20:5], 7 the ALU's (none under code 0x22 m 1).  e<S[18:15]> <- e<S[14:11]> - 1 with S[19], else 0; the p is e > 0.
 # 1988 (kit 688): 0x03's w5[7] puts the X word in s<w4[10:7]>, as w5[6] and w5[3] do in the other two slots.
 # 1989 INFERRED: 0x10's jump offset {S1[12:0], h[31:30]} is signed.
 # 1990 (kit 688): 0x00's multiply under mode 4 is the product alone, whatever w1[14] says.

@@ -60,22 +60,30 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s1 = bundle[1];
-    const loaded = state.readX(state.readA(((s1 & 7) << 2) | (head >> 30))) orelse 0;
+    const loaded = (state.readX(state.readA(((s1 & 7) << 2) | (head >> 30))) orelse 0) & M24;
     const dest_s: u32 = (head >> 15) & 0xF;
-    const mux: u32 = (s1 >> 22) & 0x7;
     const dest_s2: u32 = (s1 >> 7) & 0xF;
     // 1883: the whole class-05 word, m h[25:23] and # h[22:19] included.
     const v = try Slot.ofHead(state, head, s1 >> 3).value(state) orelse return;
     if (dest_s != 0) state.s[dest_s] = v;
-    if (mux == 0b111 and dest_s2 != 0) state.s[dest_s2] = v;
-    // 1883 (kits 657, 658): S1[24:21] = 1011 loads s<S1[10:7]> <- X:[A<{S1[2:0], h[31:30]}>], the whole 24 bits.
-    if ((s1 >> 21) & 0xF == 0b1011 and dest_s2 != 0) state.s[dest_s2] = loaded & M24;
-    if ((s1 >> 19) & 3 == 1) countE(state, s1);
+    // 1883, 2083 (kits 657, 658, 717): s<S1[10:7]> by S1[24:22], D the word X:[A<{S1[2:0], h[31:30]}>].
+    if (dest_s2 != 0) switch ((s1 >> 22) & 7) {
+        0, 1, 2 => state.s[dest_s2] = 0,
+        3 => state.s[dest_s2] = (loaded << 8) & M24,
+        4 => state.s[dest_s2] = (loaded << 7) & 0xFFFF, // 16 bits as the other load muxes: INFERRED
+        5 => state.s[dest_s2] = loaded,
+        6 => state.s[dest_s2] = (head >> 5) & 0xFFFF,
+        // 123: the ALU's result.  0x22 under m 1 gives the slot none (kit 717); its other m are INFERRED.
+        else => if ((head >> 5) & 0x3F != 0x22) {
+            state.s[dest_s2] = v;
+        },
+    };
+    countE(state, s1);
 }
 
-/// 1883: S1[20:19] = 01 counts, e<S1[18:15]> <- e<S1[14:11]> - 1, and p<S1[28:25]> <- (that > 0, signed).
+/// 1883, 2083: e<S1[18:15]> <- e<S1[14:11]> - 1 with S1[19] set, else 0, and p<S1[28:25]> <- (that > 0, signed).
 fn countE(state: *State, s1: u32) void {
-    const count = (state.e[(s1 >> 11) & 0xF] -% 1) & 0xFFFF;
+    const count = if ((s1 >> 19) & 1 == 1) (state.e[(s1 >> 11) & 0xF] -% 1) & 0xFFFF else 0;
     const dest_e = (s1 >> 15) & 0xF;
     const dest_p = (s1 >> 25) & 0xF;
     if (dest_e != 0) state.e[dest_e] = count;
@@ -150,5 +158,29 @@ test "x15pt lut 2 with S[7] = 0 ORs its p (fact 1029)" {
         try executeBundle(testing.allocator, &state, &.{ 0x9c0278b5, 0x26e5ba41 });
         try testing.expectEqual(c[2], state.p[3]);
         try testing.expectEqual(@as(u32, 0x13C5), state.e[3]);
+    }
+}
+
+test "0x15 class 101's second s takes X, scaled X or #h[20:5], and its e counts or clears (2083, kit 717)" {
+    for ([_]struct { s1: u32, s2: u32, e4: u32 = 0x880, p4: u8 = 1 }{
+        .{ .s1 = 0xA9620100, .s2 = 0x0E0002, .e4 = 0, .p4 = 0 }, // S[19] clear
+        .{ .s1 = 0xA97A1900, .s2 = 0x0E0002, .e4 = 0x85F }, // S[20:19] = 11 counts as 01
+        .{ .s1 = 0xA0600100, .s2 = 0 },
+        .{ .s1 = 0xA0C00100, .s2 = 0x200 },
+        .{ .s1 = 0xA1000100, .s2 = 0x100 },
+        .{ .s1 = 0xA1800100, .s2 = 0xE8A2 },
+        .{ .s1 = 0xA1C00100, .s2 = 0xC1E54B },
+        .{ .s1 = 0xE1600100, .s2 = 0x0E0002 }, // class 111
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[2] = 0xC1E54B;
+        state.e[3] = 0x860;
+        state.e[4] = 0x880;
+        state.p[4] = 1;
+        state.setA(2, 0x110);
+        try state.putX(testing.allocator, 0x110, 0x0E0002);
+        try executeBundle(testing.allocator, &state, &.{ 0x809D1455, c.s1 });
+        try testing.expectEqual([3]u32{ c.s2, c.e4, c.p4 }, [3]u32{ state.s[2], state.e[4], state.p[4] });
     }
 }
