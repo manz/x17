@@ -527,7 +527,8 @@ unknown.
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
   parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
   arm bit, as in x02, is INFERRED. A class-010 x19 with w1[27:26] = 10 arms as well (§2029).
-- **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x16 lifts it (§2012, inferred).**
+- **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x10, 0x13 or 0x16 lifts it, 2 and 3 do
+  not (§2071).**
 - **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
