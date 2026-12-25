@@ -382,7 +382,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2092 (kits 723 to 725): only a[4:0] names a control register.  A write to 6 to 21 sets flag 0x80 (measured 6 to 8, 9, 10 to 17, 20, 21), one to 22 to 31 none (22, 23, 24, 28, 30, 31).  With the stream off, reads, peeks, skips, unary codes and symbols give 0, move nothing and set flag 0x20; the rest of code 0x22 works.
 # 2093 (kits 715, 725): control register 1 is three switches and reads back: 4 the stream, 2 LSB-first reading, 1 the limit.  LSB first, each byte's low bit comes first and the first bit of a read is its value's lowest, for every read, peek, unary code and symbol step; byte moves are as before.  Switched to it in mid-stream, bytes already taken in come MSB first with each value reversed: refused.
 # 2094 (kits 723, 724): m 6 #1 goes back to the byte's first bit before it puts bytes back, for a of 0 too, and the position with it.
-# 2095 (kits 672, 687, 696): S1[22:20] = 010 stops 0x17 in S2 class 101 only.  Class 011 with an ALU destination of s4 or s7, class 000 with s4 to s7 and class 111 with # = 2 or 3 run on.
+# 2095 (kits 672, 687, 696, 726): S1[22:20] = 010 stops 0x17 in S2 class 101 only.  Class 011 and class 000 with an ALU destination of s4 to s7, and class 111 with every #, run on.
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
 # 2080 (kit 708): the position (m 6 #0) is 16 bits wide and m 7 #1 sets it to 0.
