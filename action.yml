@@ -5,8 +5,8 @@ branding:
   icon: 'cpu'
   color: 'blue'
 
-# On an ARM64 Linux runner (e.g. ubuntu-26.04-arm) with a release tag, the action downloads
-# that release's prebuilt binary.  Anywhere else, or without a release, it builds x17 from
+# On a Linux or an ARM64 macOS runner with a release tag, the action downloads that
+# release's prebuilt binary.  Anywhere else, or without a release, it builds x17 from
 # the action's own checkout.
 
 inputs:
@@ -28,15 +28,20 @@ runs:
   steps:
     - name: Download release binary
       id: release
-      if: runner.os == 'Linux' && runner.arch == 'ARM64'
       shell: bash
       env:
         TAG: ${{ inputs.version != '' && inputs.version || github.action_ref }}
       run: |
         bin="${{ runner.temp }}/x17-bin"
         case "$TAG" in v*) ;; *) echo "No release tag; building from source."; exit 0 ;; esac
+        case "${{ runner.os }}-${{ runner.arch }}" in
+          Linux-ARM64) name=aarch64-linux ;;
+          Linux-X64) name=x86_64-linux ;;
+          macOS-ARM64) name=aarch64-macos ;;
+          *) echo "No binary for this runner; building from source."; exit 0 ;;
+        esac
         mkdir -p "$bin"
-        url="https://github.com/manz/x17/releases/download/$TAG/x17-aarch64-linux.tar.gz"
+        url="https://github.com/manz/x17/releases/download/$TAG/x17-$name.tar.gz"
         if curl -fsSL --proto "=https" --proto-redir "=https" "$url" | tar -xz -C "$bin"; then
           echo "$bin" >> "$GITHUB_PATH"
           echo "found=true" >> "$GITHUB_OUTPUT"

@@ -36,13 +36,14 @@ steps:
   - uses: manz/x17@v0.1.0
 ```
 
-On an ARM64 Linux runner pinned to a release tag, the action downloads that
-release's static binary. On any other runner, or at a branch ref, it builds
-x17 from source with Zig (`zig-version`, default 0.17.0) and caches the
+On a Linux (ARM64 or x64) or macOS (ARM64) runner pinned to a release tag, the
+action downloads that release's binary. On any other runner, or at a branch
+ref, it builds x17 from source with Zig (`zig-version`, default 0.17.0) and caches the
 binary per OS, arch, ref and Zig version.
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the
-stripped aarch64-linux binary, smoke-tests it and attaches it to the release.
+To release, set the version in `build.zig.zon`, write its notes in
+`docs/releases/<tag>.md` and push the tag. `.github/workflows/release.yml`
+builds each binary, smoke-tests it on its own system and publishes them.
 
 ## Layout
 
