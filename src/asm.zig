@@ -907,7 +907,11 @@ pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
     if (head.kind == .end) return diagAt(.e0002_empty_input, .{ .start = 0, .end = 0 }, "no instruction on this line", "");
     if (head.kind != .ident) return diagAt(.e0001_unknown_mnemonic, tokSpan(head), "expected a mnemonic at the start of the line", "");
 
-    if (isa.wide.byName(head.text)) |shape| return assembleWide(shape, &lex, src, env);
+    if (isa.wide.byName(head.text)) |shape| {
+        // `x0e` is a form's name too: the brace tells which.
+        const braced = std.mem.startsWith(u8, std.mem.trimStart(u8, src[lex.i..], " \t"), "{");
+        if (braced or isa.subFormByName(head.text) == null) return assembleWide(shape, &lex, src, env);
+    }
 
     // Multi-syllable bundles all route through the same data-driven packer
     // in assembleX17.  The sub-form name (x17.e, x19.ld, alu11, ...) picks
@@ -2900,6 +2904,12 @@ test "what a wide word cannot hold is an error" {
     try expectWideError("x17.0 { bits #0x20 }", .e0013_imm_out_of_range);
     try expectWideError("x17.0 { dec e6 | }", .e0002_empty_input);
     try expectWideError("x17.0 dec e6", .e0005_missing_operand);
+}
+
+test "x0e is a form and a word written as its parts" {
+    const named = try assembleOne("x0e s3, #0x0, #0xe, s5, s3, s5, #0x0, #0x1, #0x1");
+    const parts = try assembleOne("x0e { alu s5, s3, s5, #0xe | put s3, #0x1 }");
+    try testing.expectEqualSlices(u32, named.slice(), parts.slice());
 }
 
 test "a wide word's jump goes backwards" {
