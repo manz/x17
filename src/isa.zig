@@ -234,6 +234,43 @@ pub fn tiesHold(ops: []const Operand, words: []const u32) bool {
     return true;
 }
 
+/// The s register x02's X read (xrd_d) writes while the multiply (mpy_a / mpy_b) reads it,
+/// with a product kept (mpy_d or plo): the multiply sees the old value (fact 1167), which
+/// x17 got wrong until then, so such a line is refused rather than silently changed.
+pub fn mpyReadsLoad(ops: []const Operand, words: []const u32) ?u32 {
+    var xrd: u32 = 0;
+    var a: ?u32 = null;
+    var b: ?u32 = null;
+    var kept = false;
+    for (ops) |o| {
+        if (o.syll >= words.len) continue;
+        const v = o.valueIn(words);
+        if (std.mem.eql(u8, o.name, "xrd_d")) xrd = v;
+        if (std.mem.eql(u8, o.name, "mpy_a")) a = v;
+        if (std.mem.eql(u8, o.name, "mpy_b")) b = v;
+        if ((std.mem.eql(u8, o.name, "mpy_d") or std.mem.eql(u8, o.name, "plo")) and v != 0) kept = true;
+    }
+    if (xrd == 0 or !kept) return null;
+    return if (a == xrd or b == xrd) xrd else null;
+}
+
+/// The s register both x02's third slot ({x3_dlo, x3_dhi}) and its low product (plo) name,
+/// when they name the same nonzero one.
+pub fn x3PloShared(ops: []const Operand, words: []const u32) ?u32 {
+    var lo: ?u32 = null;
+    var hi: ?u32 = null;
+    var plo: ?u32 = null;
+    for (ops) |o| {
+        if (o.syll >= words.len) continue;
+        if (std.mem.eql(u8, o.name, "x3_dlo")) lo = o.valueIn(words);
+        if (std.mem.eql(u8, o.name, "x3_dhi")) hi = o.valueIn(words);
+        if (std.mem.eql(u8, o.name, "plo")) plo = o.valueIn(words);
+    }
+    const p = plo orelse return null;
+    const d = (lo orelse return null) << 2 | (hi orelse return null);
+    return if (p != 0 and p == d) p else null;
+}
+
 fn tieSourceOp(ops: []const Operand, t: Operand) ?Operand {
     for (ops) |o| {
         if (!o.isTie() and std.mem.eql(u8, o.name, t.tieSource())) return o;
