@@ -3,6 +3,7 @@
 # A line at the margin is a shape:  name  syllables  low5  BITS=fixed value  BITS:usual value, of bits not understood.
 # The indented lines after it are its parts: name, then one operand per column, KIND NAME = BITS without the spaces.
 #   KIND  s e R A p   a register       #  a number       @  a jump offset in syllables (a label or #raw)
+#         +  an offset that only goes forward
 #   BITS  h.10-5 is head[10:5], s1 to s6 the syllables after it; a,b joins fields, high bits first; ~ inverts
 # In source, trailing operands left out are 0, and a part left out is all zeros.  No bit belongs to two parts; what no
 # part has and is not at its usual value is written as  bits #head, #s1, ...  (the bits that differ), so that every word
@@ -102,3 +103,135 @@ x16.7	3	0x16	s2.31-29=7	s1.18:1
 	imm	Adest=s1.3-0,h.31	#i=h.20-5	#on=s2.17
 	x	Aat=s2.12-8	sfrom=s1.31-28	#port=s2.14-13	#read=s2.19
 	y	sfrom=s2.3-0	#port=s2.18	#store=s2.16
+
+# 0x18 by s3[31:29]: src/emu/x18.zig.  Shared fields: 0's st takes agu's x as its address, 4's and 7's st mac's xlow as
+# its s, 7's agua alu's n as its R, 3 and 6's jump predicate steers their alu.
+x18.0	4	0x18	s3.31-29=0	s2.17=1
+	agu	edest=s1.25-22	ex=s3.28-25	ey=s2.1-0,s1.31-30	#fn=s1.29-26	#counts=s2.15
+	dec	edest=s2.5-2	pflag=s1.7-4	#count=s2.6
+	agua	Adest=s1.3-0,h.31	Ax=s3.19-15	Ry=s3.14-11	#fn=s3.24-20	#imm=s2.30
+	put	sdest=h.24-21	#from=s1.17-15	#i=h.20-5
+	ldx	sdest=s1.21-18	Aat=s2.12-8	#on=s2.14-13
+	alu	sa=s2.23-20	sb=s3.6-3	#code=h.30-25	#m=s1.14-12	#n=s1.11-8	psteer=s3.10-7
+	st	sfrom=s3.2-0,s2.31	#on=s2.7	#store=s2.16
+# With s2[17] clear it jumps; the offset covers alu's a.  s2[18] opens the loop.
+x18.0j	4	0x18	s3.31-29=0	s2.17=0
+	agu	edest=s1.25-22	ex=s3.28-25	ey=s2.1-0,s1.31-30	#fn=s1.29-26	#counts=s2.15
+	dec	edest=s2.5-2	pflag=s1.7-4	#count=s2.6
+	agua	Adest=s1.3-0,h.31	Ax=s3.19-15	Ry=s3.14-11	#fn=s3.24-20	#imm=s2.30
+	put	sdest=h.24-21	#from=s1.17-15	#i=h.20-5
+	ldx	sdest=s1.21-18	Aat=s2.12-8	#on=s2.14-13
+	alu	sb=s3.6-3	#code=h.30-25	#m=s1.14-12	#n=s1.11-8
+	st	sfrom=s3.2-0,s2.31	#on=s2.7	#store=s2.16
+	jmp	@to=s2.29-19	pif=s3.10-7	#loop=s2.18
+x18.1	4	0x18	s3.31-29=1	s1.26:1
+	agu	Rdest=s3.10-7	ex=s3.28-25	Ry=s3.14-11	#fn=s1.31-28
+	agua	Ax=s3.19-15	#fn=s3.24-20	Rwrap=s2.27-24	#toR=h.30
+	alu	sdest=s1.6-3	sa=s1.2-0,h.31	sb=s3.6-3	#code=s1.25-20	#m=s2.10-8	#n=s1.10-7	psteer=s1.18-15	pflag=s1.14-11
+	mul	sdest=s2.15-12	sa=s2.19-16	sb=s2.23-20	#mode=s2.30-28	#how=s3.2-0
+	st	sfrom=h.25-22	#on=s1.19	#store=s2.11
+	imm	edest=h.29-26	#i=h.20-5
+	dec	edest=s2.3-0	efrom=s2.7-4
+x18.2	4	0x18	s3.31-29=2	s1.18:1
+	agu	edest=s1.23-20	Rdest=s3.10-7	ex=s3.28-25	Ry=s3.14-11	#fn=s1.27-24	#on=s1.30-29	#sum=s2.10
+	agua	Adest=s1.3-0,h.31	Ax=s3.19-15	#fn=s3.24-20	Rwrap=s2.27-24	#imm=s1.31
+	adda	Adest=s2.9-5	Ax=s2.4-0
+	put	sdest=h.24-21	#from=s1.14-12	#i=h.20-5	#y=s1.28
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s3.6-3	#code=h.30-25	#m=s1.17-15
+	mul	sdest=s2.15-12	sa=s2.19-16	sb=s2.23-20	#mode=s2.30-28	#how=s3.2-0
+x18.3	4	0x18	s3.31-29=3
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s2.5-2	#code=h.30-25	#m=s1.17-15	#n=s2.9-6	psteer=s2.26-23	pflag=s2.17-14
+	copy	Rdest=s3.10-7	Adest=s1.3-0,h.31	#imm=s3.3
+	put	sdest=h.24-21	#from=s1.14-12	eat=s3.28-25	#i=h.20-5
+	cmp	Ax=s3.19-15	Ry=s3.14-11	#fn=s3.24-20	#on=s3.2
+	stx	Aat=s2.21-18	sfrom=s2.13-10	#on=s3.5-4	#off=s2.22
+	jmp	#on=~s3.0	@to=s2.0,s1.31-18	pif=s2.31-28
+x18.4	4	0x18	s3.31-29=4	s1.18:1
+	agu	edest=s1.2-0,h.31	Rdest=s3.2-0,s2.31	ex=s3.28-25	Ry=s2.26-23	#fn=s1.10-7
+	dec	edest=s2.11-8	efrom=s2.7-4	#on=s2.20	pflag=s2.30-27
+	alu	sdest=s1.27-24	sa=s3.6-3	sb=s2.19-16	#code=h.30-25	#m=s3.9-7	#n=s1.23-20	psteer=s1.6-3
+	mac	shigh=s3.16-13	slow=s2.15-12	sa=s3.20-17	sb=s3.24-21	#mode=s1.13-11	#how=s1.17-14	sx=s1.31-28	sxlow=s2.3-0
+	put	sdest=h.24-21	#from=s3.12-10	#i=h.20-5
+	y	#port=s2.22-21
+x18.5	4	0x18	s3.31-29=5
+	agua	Adest=s1.3-0,h.31	Rdest=s3.10-7	Ax=s3.19-15	Ry=s3.14-11	#fn=s3.24-20
+	agu	edest=s2.0,s1.31-29	#fn=s2.27-25	#i=s2.23-8	#on=s2.28
+	ldy	eat=s3.28-25	#on=s2.24
+	put	sdest=h.24-21	#from=s1.14-12	#i=h.20-5
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s3.6-3	#code=h.30-25	#m=s1.17-15	#n=s2.7-4
+	jmp	#off=s2.30-29	@to=s1.28-18	pif=s3.2-0,s2.31
+x18.6	4	0x18	s3.31-29=6	s3.0:1
+	mac	shigh=s2.12-9	slow=s2.27-24	sa=s2.4-1	sb=s2.8-5	#mode=s3.20-18	#how=s3.24-21	sx=s2.0,s1.31-29	sxlow=s3.13-10
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s3.6-3	#code=h.30-25	#m=s1.17-15	#n=s3.28-25	psteer=s3.17-14	pflag=s2.16-13
+	put	sdest=h.24-21	#from=s1.14-12	#i=h.20-5
+	lda	Adest=s1.3-0,h.31
+	flag	#how=s3.9-8
+	x	Aat=s2.21-17	#port=s2.23-22
+	jmp	@to=s1.28-18	pif=s2.31-28
+x18.7	4	0x18	s3.31-29=7	s1.18:1
+	mac	shigh=s3.3-0	slow=s2.15-12	sa=s2.27-24	sb=s2.31-28	#mode=s3.6-4	#round=s3.8	sx=s1.31-28	sxlow=s2.3-0
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s2.19-16	#code=h.30-25	#m=s1.17-15	#n=s3.14-11
+	agu	edest=s1.23-20	ex=s3.28-25	#fn=s1.27-24
+	dec	edest=s2.11-8	efrom=s2.7-4	#on=s2.20
+	put	sdest=h.24-21	#from=s1.14-12	#i=h.20-5
+	agua	Adest=s1.3-0,h.31	Ax=s3.19-15	#fn=s3.24-20	#imm=s2.23
+	y	#port=s2.22-21
+
+# 0x19 by s3[31:29]: src/emu/x19_units.zig (000), x19.zig.  agu's x is the address of every Y word, and the predicate of
+# 6 and 7's jump steers their alu.
+x19.0	4	0x19	s3.31-29=0	s1.18:1
+	agu	edest=s1.23-20	Rdest=s3.10-7	ex=s3.28-25	Ry=s3.14-11	#fn=s1.27-24	#imm=s2.24	#sum=s2.31
+	dec	edest=s2.11-8	efrom=s2.7-4	#on=s2.25
+	agua	Adest=s1.3-0,h.31	Ax=s3.19-15	#fn=s3.24-20	#imm=s3.2
+	flag	pdest=s2.30-27	#compare=s3.0
+	put	sdest=h.24-21	#from=s1.14-12	#i=h.20-5
+	ld	sdest=s2.15-12	#x=s3.1
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s3.6-3	#code=h.30-25	#m=s1.17-15
+	x	Aat=s2.21-17	#port=s2.23-22	sfrom=s1.31-28
+	y	#on=s2.26	#store=s2.16	sfrom=s2.3-0
+x19.1	4	0x19	s3.31-29=1
+	agu	edest=s1.0,h.31-29	sdest=h.24-21	ex=s3.28-25	Ry=h.28-25	#fn=s1.4-1	#i=s2.30-15	#y=s2.5
+	ldr	Rdest=s1.16-13	#y=s2.3	#imm=s2.14	#i=h.20-5
+	ldx	sdest=s1.23-20	Aat=s2.10-6	#on=s2.12-11
+	cmp	pdest=s1.12-9	Ax=s3.19-15	#fn=s3.24-20	#i=s3.14-0,s2.31	#on=s2.13
+	jmp	+to=s1.31-24	pif=s1.8-5
+x19.2	4	0x19	s3.31-29=2	s1.26:1
+	agua	Adest=s1.20-16	Ax=s3.19-15	Ry=h.30-27	#fn=s3.24-20	#i=s3.14-0,s2.31	#copy=s1.15
+	adda	Adest=s1.7-3	#on=s1.25
+	agu	Rdest=s1.14-11	edest=s2.3-0	ex=s3.28-25	#fn=s1.31-28	#i=h.26-11	#ten=s2.13	efrom=s2.7-4
+	copy	edest=s1.2-0,h.31	sfrom=s2.21-18
+	ldy	sdest=s2.30-27	#how=s2.12-11
+	flag	pdest=s2.17-14
+	stx	Aat=s2.26-22	sfrom=s1.24-21	#on=s1.8	#store=s1.10
+x19.3	4	0x19	s3.31-29=3	s1.27:1
+	agua	Adest=h.29-25	Ax=s3.19-15	Ry=s1.21-18	#fn=s3.24-20	#i=s3.14-0,s2.31	#y=s2.11
+	adda	Adest=s1.26-22
+	agu	Rdest=s1.14-11	ex=s3.28-25	#fn=s1.10-7	#i=s2.30-15	#sum=s2.10
+	put	sdest=h.24-21	#from=s1.17-15	#y=s2.4
+	x	Aat=s1.2-0,h.31-30	#port=s2.13-12	sfrom=s2.8-5
+	y	edest=s1.6-3	#on=s2.9	#store=s2.1	sfrom=s2.0,s1.31-29	#i=h.20-5
+x19.4	4	0x19	s3.31-29=4	s1.14:1
+	alu	sdest=s1.27-24	sa=s1.19-16	sb=s2.21-18	#code=h.10-5	#m=s1.13-11	#n=s1.23-20	psteer=s1.6-3
+	agu	edest=s1.2-0,h.31	ex=s3.28-25	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11
+	x	Aat=s2.26-22	sdest=s2.7-4	#store=s2.10-9	sfrom=s1.31-28
+	put	sdest=s2.30-27	#from=s2.3-1
+	cmp	pdest=s2.17-14	Ax=s3.19-15	#fn=s3.24-20	#i=s3.14-0,s2.31	#off=s2.0
+x19.5	4	0x19	s3.31-29=5
+	agu	edest=s1.6-3	ex=s3.28-25	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11	#on=s2.25-24
+	put	sdest=s2.30-27	#from=s3.12-11
+	mul	sdest=s3.16-13	sa=s3.24-21	sb=s3.20-17	#how=s1.17-11
+	y	sfrom=s3.6-3	#on=s2.18	#store=s2.26
+	jmp	@to=s2.1-0,s1.31-18	pif=s3.2-0,s2.31
+x19.6	4	0x19	s3.31-29=6	s2.29:1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19	pflag=s2.16-13
+	mul	shigh=s2.12-9	sa=s2.8-5	sb=s2.4-1	#how=s1.17-11
+	agu	edest=s1.6-3	Rdest=s3.10-7	ex=s3.28-25	Ry=s3.14-11	#fn=s1.10-7	#toE=s2.25-24	#toR=s2.28
+	agua	Adest=s2.21-17	Ax=s3.19-15	#fn=s3.24-20
+	x	Aat=s1.2-0,h.31-30	#port=s2.23-22	sfrom=s2.0,s1.31-29
+	jmp	@to=s1.28-18	pif=s3.2-0,s2.31
+x19.7	4	0x19	s3.31-29=7	s3.0:1
+	alu	sdest=s2.31-28	sa=s2.23-20	sb=s2.5-2	#code=h.10-5	#m=s3.9-7	#n=s2.9-6
+	agu	edest=s1.2-0,h.31	Rdest=s2.19-16	ex=s3.28-25	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11
+	ldy	sdest=s2.13-10	#how=s3.11-10	#on=s3.1
+	mul	sdest=s3.16-13	sa=s3.24-21	sb=s3.20-17	#how=s1.17-11
+	jmp	@to=s2.0,s1.31-18	pif=s1.6-3

@@ -3684,3 +3684,230 @@ Disassembly uses this form for a wide word that no form above names.
 | x | a_reg at s2[12:8], s from s1[31:28], imm port s2[14:13], imm read s2[19] |
 | y | s from s2[3:0], imm port s2[18], imm store s2[16] |
 
+### `x18.0`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[25:22], e x s3[28:25], e y s2[1:0]:s1[31:30], imm fn s1[29:26], imm counts s2[15] |
+| dec | e dest s2[5:2], p flag s1[7:4], imm count s2[6] |
+| agua | a_reg dest s1[3:0]:head[31], a_reg x s3[19:15], r_reg y s3[14:11], imm fn s3[24:20], imm imm s2[30] |
+| put | s dest head[24:21], imm from s1[17:15], imm i head[20:5] |
+| ldx | s dest s1[21:18], a_reg at s2[12:8], imm on s2[14:13] |
+| alu | s a s2[23:20], s b s3[6:3], imm code head[30:25], imm m s1[14:12], imm n s1[11:8], p steer s3[10:7] |
+| st | s from s3[2:0]:s2[31], imm on s2[7], imm store s2[16] |
+
+### `x18.0j`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[25:22], e x s3[28:25], e y s2[1:0]:s1[31:30], imm fn s1[29:26], imm counts s2[15] |
+| dec | e dest s2[5:2], p flag s1[7:4], imm count s2[6] |
+| agua | a_reg dest s1[3:0]:head[31], a_reg x s3[19:15], r_reg y s3[14:11], imm fn s3[24:20], imm imm s2[30] |
+| put | s dest head[24:21], imm from s1[17:15], imm i head[20:5] |
+| ldx | s dest s1[21:18], a_reg at s2[12:8], imm on s2[14:13] |
+| alu | s b s3[6:3], imm code head[30:25], imm m s1[14:12], imm n s1[11:8] |
+| st | s from s3[2:0]:s2[31], imm on s2[7], imm store s2[16] |
+| jmp | rel to s2[29:19], p if s3[10:7], imm loop s2[18] |
+
+### `x18.1`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | r_reg dest s3[10:7], e x s3[28:25], r_reg y s3[14:11], imm fn s1[31:28] |
+| agua | a_reg x s3[19:15], imm fn s3[24:20], r_reg wrap s2[27:24], imm toR head[30] |
+| alu | s dest s1[6:3], s a s1[2:0]:head[31], s b s3[6:3], imm code s1[25:20], imm m s2[10:8], imm n s1[10:7], p steer s1[18:15], p flag s1[14:11] |
+| mul | s dest s2[15:12], s a s2[19:16], s b s2[23:20], imm mode s2[30:28], imm how s3[2:0] |
+| st | s from head[25:22], imm on s1[19], imm store s2[11] |
+| imm | e dest head[29:26], imm i head[20:5] |
+| dec | e dest s2[3:0], e from s2[7:4] |
+
+### `x18.2`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[23:20], r_reg dest s3[10:7], e x s3[28:25], r_reg y s3[14:11], imm fn s1[27:24], imm on s1[30:29], imm sum s2[10] |
+| agua | a_reg dest s1[3:0]:head[31], a_reg x s3[19:15], imm fn s3[24:20], r_reg wrap s2[27:24], imm imm s1[31] |
+| adda | a_reg dest s2[9:5], a_reg x s2[4:0] |
+| put | s dest head[24:21], imm from s1[14:12], imm i head[20:5], imm y s1[28] |
+| alu | s dest s1[11:8], s a s1[7:4], s b s3[6:3], imm code head[30:25], imm m s1[17:15] |
+| mul | s dest s2[15:12], s a s2[19:16], s b s2[23:20], imm mode s2[30:28], imm how s3[2:0] |
+
+### `x18.3`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| alu | s dest s1[11:8], s a s1[7:4], s b s2[5:2], imm code head[30:25], imm m s1[17:15], imm n s2[9:6], p steer s2[26:23], p flag s2[17:14] |
+| copy | r_reg dest s3[10:7], a_reg dest s1[3:0]:head[31], imm imm s3[3] |
+| put | s dest head[24:21], imm from s1[14:12], e at s3[28:25], imm i head[20:5] |
+| cmp | a_reg x s3[19:15], r_reg y s3[14:11], imm fn s3[24:20], imm on s3[2] |
+| stx | a_reg at s2[21:18], s from s2[13:10], imm on s3[5:4], imm off s2[22] |
+| jmp | imm on not s3[0], rel to s2[0]:s1[31:18], p if s2[31:28] |
+
+### `x18.4`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[2:0]:head[31], r_reg dest s3[2:0]:s2[31], e x s3[28:25], r_reg y s2[26:23], imm fn s1[10:7] |
+| dec | e dest s2[11:8], e from s2[7:4], imm on s2[20], p flag s2[30:27] |
+| alu | s dest s1[27:24], s a s3[6:3], s b s2[19:16], imm code head[30:25], imm m s3[9:7], imm n s1[23:20], p steer s1[6:3] |
+| mac | s high s3[16:13], s low s2[15:12], s a s3[20:17], s b s3[24:21], imm mode s1[13:11], imm how s1[17:14], s x s1[31:28], s xlow s2[3:0] |
+| put | s dest head[24:21], imm from s3[12:10], imm i head[20:5] |
+| y | imm port s2[22:21] |
+
+### `x18.5`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agua | a_reg dest s1[3:0]:head[31], r_reg dest s3[10:7], a_reg x s3[19:15], r_reg y s3[14:11], imm fn s3[24:20] |
+| agu | e dest s2[0]:s1[31:29], imm fn s2[27:25], imm i s2[23:8], imm on s2[28] |
+| ldy | e at s3[28:25], imm on s2[24] |
+| put | s dest head[24:21], imm from s1[14:12], imm i head[20:5] |
+| alu | s dest s1[11:8], s a s1[7:4], s b s3[6:3], imm code head[30:25], imm m s1[17:15], imm n s2[7:4] |
+| jmp | imm off s2[30:29], rel to s1[28:18], p if s3[2:0]:s2[31] |
+
+### `x18.6`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| mac | s high s2[12:9], s low s2[27:24], s a s2[4:1], s b s2[8:5], imm mode s3[20:18], imm how s3[24:21], s x s2[0]:s1[31:29], s xlow s3[13:10] |
+| alu | s dest s1[11:8], s a s1[7:4], s b s3[6:3], imm code head[30:25], imm m s1[17:15], imm n s3[28:25], p steer s3[17:14], p flag s2[16:13] |
+| put | s dest head[24:21], imm from s1[14:12], imm i head[20:5] |
+| lda | a_reg dest s1[3:0]:head[31] |
+| flag | imm how s3[9:8] |
+| x | a_reg at s2[21:17], imm port s2[23:22] |
+| jmp | rel to s1[28:18], p if s2[31:28] |
+
+### `x18.7`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| mac | s high s3[3:0], s low s2[15:12], s a s2[27:24], s b s2[31:28], imm mode s3[6:4], imm round s3[8], s x s1[31:28], s xlow s2[3:0] |
+| alu | s dest s1[11:8], s a s1[7:4], s b s2[19:16], imm code head[30:25], imm m s1[17:15], imm n s3[14:11] |
+| agu | e dest s1[23:20], e x s3[28:25], imm fn s1[27:24] |
+| dec | e dest s2[11:8], e from s2[7:4], imm on s2[20] |
+| put | s dest head[24:21], imm from s1[14:12], imm i head[20:5] |
+| agua | a_reg dest s1[3:0]:head[31], a_reg x s3[19:15], imm fn s3[24:20], imm imm s2[23] |
+| y | imm port s2[22:21] |
+
+### `x19.0`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[23:20], r_reg dest s3[10:7], e x s3[28:25], r_reg y s3[14:11], imm fn s1[27:24], imm imm s2[24], imm sum s2[31] |
+| dec | e dest s2[11:8], e from s2[7:4], imm on s2[25] |
+| agua | a_reg dest s1[3:0]:head[31], a_reg x s3[19:15], imm fn s3[24:20], imm imm s3[2] |
+| flag | p dest s2[30:27], imm compare s3[0] |
+| put | s dest head[24:21], imm from s1[14:12], imm i head[20:5] |
+| ld | s dest s2[15:12], imm x s3[1] |
+| alu | s dest s1[11:8], s a s1[7:4], s b s3[6:3], imm code head[30:25], imm m s1[17:15] |
+| x | a_reg at s2[21:17], imm port s2[23:22], s from s1[31:28] |
+| y | imm on s2[26], imm store s2[16], s from s2[3:0] |
+
+### `x19.1`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[0]:head[31:29], s dest head[24:21], e x s3[28:25], r_reg y head[28:25], imm fn s1[4:1], imm i s2[30:15], imm y s2[5] |
+| ldr | r_reg dest s1[16:13], imm y s2[3], imm imm s2[14], imm i head[20:5] |
+| ldx | s dest s1[23:20], a_reg at s2[10:6], imm on s2[12:11] |
+| cmp | p dest s1[12:9], a_reg x s3[19:15], imm fn s3[24:20], imm i s3[14:0]:s2[31], imm on s2[13] |
+| jmp | relu to s1[31:24], p if s1[8:5] |
+
+### `x19.2`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agua | a_reg dest s1[20:16], a_reg x s3[19:15], r_reg y head[30:27], imm fn s3[24:20], imm i s3[14:0]:s2[31], imm copy s1[15] |
+| adda | a_reg dest s1[7:3], imm on s1[25] |
+| agu | r_reg dest s1[14:11], e dest s2[3:0], e x s3[28:25], imm fn s1[31:28], imm i head[26:11], imm ten s2[13], e from s2[7:4] |
+| copy | e dest s1[2:0]:head[31], s from s2[21:18] |
+| ldy | s dest s2[30:27], imm how s2[12:11] |
+| flag | p dest s2[17:14] |
+| stx | a_reg at s2[26:22], s from s1[24:21], imm on s1[8], imm store s1[10] |
+
+### `x19.3`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agua | a_reg dest head[29:25], a_reg x s3[19:15], r_reg y s1[21:18], imm fn s3[24:20], imm i s3[14:0]:s2[31], imm y s2[11] |
+| adda | a_reg dest s1[26:22] |
+| agu | r_reg dest s1[14:11], e x s3[28:25], imm fn s1[10:7], imm i s2[30:15], imm sum s2[10] |
+| put | s dest head[24:21], imm from s1[17:15], imm y s2[4] |
+| x | a_reg at s1[2:0]:head[31:30], imm port s2[13:12], s from s2[8:5] |
+| y | e dest s1[6:3], imm on s2[9], imm store s2[1], s from s2[0]:s1[31:29], imm i head[20:5] |
+
+### `x19.4`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| alu | s dest s1[27:24], s a s1[19:16], s b s2[21:18], imm code head[10:5], imm m s1[13:11], imm n s1[23:20], p steer s1[6:3] |
+| agu | e dest s1[2:0]:head[31], e x s3[28:25], r_reg y head[30:27], imm fn s1[10:7], imm i head[26:11] |
+| x | a_reg at s2[26:22], s dest s2[7:4], imm store s2[10:9], s from s1[31:28] |
+| put | s dest s2[30:27], imm from s2[3:1] |
+| cmp | p dest s2[17:14], a_reg x s3[19:15], imm fn s3[24:20], imm i s3[14:0]:s2[31], imm off s2[0] |
+
+### `x19.5`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| agu | e dest s1[6:3], e x s3[28:25], r_reg y head[30:27], imm fn s1[10:7], imm i head[26:11], imm on s2[25:24] |
+| put | s dest s2[30:27], imm from s3[12:11] |
+| mul | s dest s3[16:13], s a s3[24:21], s b s3[20:17], imm how s1[17:11] |
+| y | s from s3[6:3], imm on s2[18], imm store s2[26] |
+| jmp | rel to s2[1:0]:s1[31:18], p if s3[2:0]:s2[31] |
+
+### `x19.6`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| alu | s dest head[18:15], s a head[14:11], s b head[29:26], imm code head[10:5], imm m head[25:23], imm n head[22:19], p flag s2[16:13] |
+| mul | s high s2[12:9], s a s2[8:5], s b s2[4:1], imm how s1[17:11] |
+| agu | e dest s1[6:3], r_reg dest s3[10:7], e x s3[28:25], r_reg y s3[14:11], imm fn s1[10:7], imm toE s2[25:24], imm toR s2[28] |
+| agua | a_reg dest s2[21:17], a_reg x s3[19:15], imm fn s3[24:20] |
+| x | a_reg at s1[2:0]:head[31:30], imm port s2[23:22], s from s2[0]:s1[31:29] |
+| jmp | rel to s1[28:18], p if s3[2:0]:s2[31] |
+
+### `x19.7`
+
+- Syllables: 4
+
+| part | operands |
+|---|---|
+| alu | s dest s2[31:28], s a s2[23:20], s b s2[5:2], imm code head[10:5], imm m s3[9:7], imm n s2[9:6] |
+| agu | e dest s1[2:0]:head[31], r_reg dest s2[19:16], e x s3[28:25], r_reg y head[30:27], imm fn s1[10:7], imm i head[26:11] |
+| ldy | s dest s2[13:10], imm how s3[11:10], imm on s3[1] |
+| mul | s dest s3[16:13], s a s3[24:21], s b s3[20:17], imm how s1[17:11] |
+| jmp | rel to s2[0]:s1[31:18], p if s1[6:3] |
+
