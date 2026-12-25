@@ -1117,8 +1117,8 @@ Offsets are from the sm1 block's MMIO base.
 - **Arm order:** +0x988, +0x98C, +0x118, +0xA8C.
 - **Input:** a DMA descriptor chain at +0x100 feeds a stream port that is not visible in SRAM
   (§82). The program reads it as a bit stream:
-  - `ld0e.sen #addr, #n` with s12 = 1 and s14 = 4 enables it (any s14 with bit 2 set and bits 1:0
-    clear). Until then reads give 0 and consume nothing (§783). It is a write to control register 1: ALU code 0x22 under
+  - `ld0e.sen #addr, #n` with s12 = 1 and s14 = 4 enables it (its low bits are the
+    switches below). Until then reads give 0 and consume nothing (§783). It is a write to control register 1: ALU code 0x22 under
     m 2, # 2 writes s<b> to control register s<a>, and under m 3, # 2 reads it (§1969).
   - `x16.getb #k, #n` loads A<2k+1> with the next n+1 bits (1 to 13), MSB first, right-aligned.
     Each read continues where the last stopped within a packet (§783). The input is one
@@ -1165,7 +1165,7 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x1` | skips sA bits, 0 to 16 | §1829 |
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned, and keeps them in the history buffer; past the end the next read waits | §1829, §1987, §2077 |
-| `alu.m s0, sA, s0, #0x22, #0x6, #0x1` | puts the history buffer's last sA bytes back in front of the stream | §2077 |
+| `alu.m s0, sA, s0, #0x22, #0x6, #0x1` | goes back to the first bit of the current byte, then puts the history buffer's last sA bytes in front of it | §2077, §2094 |
 | `alu.m sD, s0, s0, #0x22, #0x1, #0x0` | sD <- the error flags, below | §2077, §2087 |
 | `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte, and counts the position from there | §1829, §2080 |
 | `alu.m sD, sA, s0, #0x22, #0x2, #0x1` | sD <- the next sA bits, 0 to 16, left in the stream | §2086 |
@@ -1180,8 +1180,25 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bundle. Decodes can
 follow each other with no gap, and sT keeps its value unless it is sD too (§1828).
 
-**Counting bits (§1985).** Control register 4 counts down every bit read or skipped, 16 bits wide and on through 0: write a
-block's length there, and the register reads what is left of it. Byte skips and going back to the byte's first bit do not count.
+**The control registers (§2090 to §2093).** Only the low five bits of sA name one.
+
+| Register | Holds |
+|---|---|
+| 0 | the error flags 1 to 0x20; write 0 to clear them |
+| 1 | three switches: 4 the stream, 2 LSB-first reading, 1 the bit limit |
+| 2, 3 | where the history buffer starts in X, and its size in bytes |
+| 4 | the bits left to read, the low 16 of the count |
+| 5 | the count's high 8 |
+
+**LSB first (§2093).** Write 6 to register 1 for a format that fills each byte from its low bit, as Deflate and Vorbis do. The first
+bit read is then a value's lowest, for plain reads, peeks, unary codes and each step of a symbol. Choose the order when you
+first switch the stream on: bytes already taken in come out in neither order after a change, and x17 refuses one.
+
+**Counting and limiting bits (§1985, §2091).** The count in registers 5 and 4 goes down with every bit read or skipped, and on
+through 0: write a block's length there, and it reads what is left of it. Byte skips and going back to the byte's first bit do not count.
+With 1 set in register 1 (write 5, or 7), a read, peek or skip of more bits than are left gives 0, moves nothing and sets error flag
+1, so a damaged block can't run into the next. Write the count first: it starts at 0. To go on, write 0 to register 0 and a new count.
+A host can switch the limit on as well, so a program that doesn't want one should not count on register 1 alone.
 
 **Bytes from an earlier packet (§2077, §2078).** The engine has a history buffer for formats whose frames reach back into
 the ones before, like MP3's bit reservoir. Write its size in bytes to control register 3 (0x200 for MP3) and an X address to
@@ -1237,14 +1254,18 @@ each. So give the commonest symbols one step, and read signs and escapes with pl
 A unary read that takes L bits costs L + 2 bundle times, 3 to 9 for L from 1 to 7, whether a bit or its limit ends it (§2089).
 Peeks and bit skips take one like a plain read.
 
-**The error flags (§2087)** gather until the stream is set up again; writing 0 clears none, and what does is open.
+**The error flags (§2087, §2090)** gather until the program writes 0 to control register 0, which clears those up to 0x20. What
+clears the others is open.
 
 | Flag | Set by |
 |---|---|
 | 1 | a read past the bit limit; every read then gives 0 and the position stays |
 | 4 | a peek wider than its limit, which gives 0 |
 | 8 | more bytes put back than the history buffer holds |
-| 0x80 | a write to a control register that isn't there |
+| 0x20 | a read, peek or skip with the stream off, which gives 0 and moves nothing (§2092) |
+| 0x80 | a write to control registers 6 to 21, which aren't there |
+| 0x400 | a symbol cut short by the limit, a flag or the stream being off |
+| 0x800 | a unary code cut short the same way |
 
 `alu.m s0, sA, s0, #0x22, #0x2, #0x0` sets the flags of sA's low 12 bits itself. 0x10 stops the reads as 1 does.
 

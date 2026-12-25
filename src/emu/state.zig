@@ -246,8 +246,16 @@ pub const State = struct {
     stream_on: bool = false,
     /// The bits 0x00's or 0x01's ALU slot took, while its bundle runs (1986).
     wide_read: ?u32 = null,
-    /// The stream's control registers 2 to 5 (1985): 4 counts the bits taken down, 5 starts at 0xFF.
-    stream_regs: [4]u16 = .{ 0, 0, 0, 0xFF },
+    /// The stream's control registers 2 and 3: where its history buffer is and how long.
+    stream_regs: [2]u16 = .{ 0, 0 },
+    /// Control registers 5 and 4 as one 24-bit count, down by every bit read and on through 0 (1985, 2091).
+    stream_left: u24 = 0,
+    /// Whether a read past that count stops the stream: bit 0 of control register 1 (2091).
+    stream_limited: bool = false,
+    /// Whether reads take each byte's low bit first: bit 1 of control register 1 (2093).
+    stream_lsb: bool = false,
+    /// The order the stream was first switched on with: the bytes the chip has taken in stay in it.
+    stream_order: ?enum { msb, lsb } = null,
     /// The last bytes the byte skips passed over, and where the next goes (2077).  The chip keeps them in X, from control
     /// register 2; how they pack into its words is OPEN, so they are not there.
     stream_history: [max_history]u8 = @splat(0),

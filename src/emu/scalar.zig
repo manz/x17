@@ -173,7 +173,7 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 
     // 1729, 1986: codes 0x20 and 0x22 work the stream.
     const slot = Slot.ofHead(state, head, 0);
-    if (slot.streams(state)) {
+    if (slot.streams()) {
         const v = try slot.value(state) orelse return;
         if (dest != 0) state.s[dest] = v;
         return;

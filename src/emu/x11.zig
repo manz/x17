@@ -56,7 +56,7 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 fn headSlot(state: *State, head: u32, s1: u32) RunError!bool {
     const dest: u32 = (head >> 15) & 0xF;
     const slot = Slot.ofHead(state, head, s1 >> 4);
-    if (dest == 0 and !slot.streams(state)) return true;
+    if (dest == 0 and !slot.streams()) return true;
     const v = try slot.value(state) orelse return false;
     if (dest != 0) state.s[dest] = v;
     return true;
