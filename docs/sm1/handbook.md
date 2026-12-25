@@ -1077,7 +1077,7 @@ Each is measured unless it says otherwise.
   m = 7 gives b < 0 ? b : i (§502). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
   the x16 ALU table (add measured) and p's sense set by S[21]; its head write,
   s<head[24:21]> <- #head[20:5] or 0, runs in the same bundle (§497, §531, §607, §608).
-- **24-bit logic, min/max and abs (§708).** `x18.or` (class 011) and `x18.una sD, sA, #7` =
+- **24-bit logic, min/max and abs (§708).** `x18.or` (class 011) and `x18.una sD, sA, #7, R0, s0` =
   |a| over 24 bits. `x18.min` and `x18.max` do **not** compare a with b (§951): min gives
   a when a < 0 and max gives a when a > 0, otherwise b. With b = s0 that is a one-bundle
   clamp at 0 (max: relu); never use the pair to clamp against another bound, since
