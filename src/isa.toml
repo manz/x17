@@ -769,7 +769,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # ALU code 0x21 (2005): the next a stream bits while # adds, else 0 and none taken; 0 with the stream off.
 # 0x18 class 110 jumps q + sx11(w1[28:18]) on p<w2[31:28]> when the offset is not 0 (2007, kits 688, 695); w3[8] has no part in it.
 # 0x19 class 000's s<w2[15:12]> takes the read word, X with w3[1], else Y (2008, kit 687).
-# AGU10Q's fns 12 to 15 wrap y once by q (2013): y - q when y >= q, else y; the compare INFERRED.
+# AGU10Q's fns 12 to 15 are y, -y, y + 1, y - 1, signed, then q added once below 0 or taken off once from q on (2070).
 # yld10's ALU slot (2014, kit 696; takes in 1861): code h[30:25], m S[11:9], the low bit of # S[8], a s<S[15:12]>, b s<S[21:18]>, into s<S[6:3]>.
 # 0x14 class 001 with no Y read tests the immediate's low bit (2015), and 0x16 class 111's load mux 2 is the Y word.
 # 0x16 class 101's s mux: 0 the complement of the ALU slot's flag (2016), 5 the Y word (2032).  Class 010's: 1 and 2 #h[20:5], with and without its sign (2017).
