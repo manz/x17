@@ -3490,15 +3490,15 @@ Returns to the address after the last call's delay slots, after two delay slots 
 - Syllables: 1
 - Base: `40a0000b`
 
-## Wide words by their parts
+## Words by their parts
 
-A wide word can be written as the parts it runs at once, all reading before any writes:
+A word can be written as the parts it runs at once, all reading before any writes:
 
     x17.0 { agu e5, R3, e2, R4, #6 | dec e6, e7, #1 }
 
 The name picks the encoding. Parts come in any order, and a part left out is all zeros, as are trailing operands left out.
 `bits #head, #s1, ...` sets bits whose meaning is not known: those that differ from the encoding's usual value.
-Disassembly uses this form for a wide word that no form above names.
+Disassembly uses this form for a word that no form above names bit for bit.
 
 ### `x17.0`
 
@@ -4258,4 +4258,79 @@ Disassembly uses this form for a wide word that no form above names.
 | x | a_reg at s1[2:0]:head[31:30] |
 | dec | e dest s1[18:15], e from s1[14:11], imm on s1[19] |
 | flag | p dest s1[28:25] |
+
+### `x05`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| alu | s dest head[18:15], s a head[14:11], s b head[29:26], imm code head[10:5], imm m head[25:23], imm n head[22:19] |
+
+### `x06`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| lde | e dest head[29:26], a_reg dest head[25:21], imm i head[20:5] |
+
+### `x07`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| agu | s dest head[29:26], r_reg dest head[25:22], e dest head[12:9], e x head[8:5], r_reg y head[16:13], imm fn head[20:17], imm ten head[21] |
+
+### `x08`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| y | e at head[8:5], s from head[25:22], imm port head[10:9] |
+
+### `x09`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| x | a_reg at head[19:15], s dest head[25:22], imm on head[20] |
+| y | e at head[8:5], s dest head[29:26], e dest head[12:9], imm on head[13] |
+
+### `x0a`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| x | a_reg at head[15:11], s from head[19:16], imm port head[21:20] |
+| y | e at head[8:5], s dest head[29:26], r_reg dest head[25:22], imm on head[9] |
+
+### `x0c.0`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| rli | r_reg dest head[30:27], s dest head[24:21], imm i head[20:5] |
+
+### `x0c.4`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| agua | r_reg dest head[30:27], a_reg x head[16:12], r_reg y head[20:17], imm fn head[11:7] |
+| flag | p dest head[24:21] |
+
+### `x0d`
+
+- Syllables: 1
+
+| part | operands |
+|---|---|
+| alu | p dest head[29:26], s a head[14:11], s b head[22:19], imm code head[10:5], imm m head[25:23], imm cond head[18:15] |
 
