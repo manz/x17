@@ -438,28 +438,26 @@ test "x02 w2[30] arms the halt deadline" {
     }
 }
 
-test "x17.sty.stop stores, runs two shadow bundles and stops unhalted" {
-    // fact 478: any continue-shape x17 with S1[22:20] = 010 stops after its slots.
+test "S1[22:20] = 010 stops S2 class 101 only: elsewhere the ALU's destination or its # is there (2095)" {
     const gpa = testing.allocator;
-    const prog = try assemble(gpa,
-        \\        ldi s13, #0x6FF
-        \\        x17.mve e5, s13
-        \\        ldi s3, #0x42
-        \\        x17.sty.stop e5, #3, #0
-        \\        ldi s1, #1
-        \\        ldi s2, #2
-        \\        ldi s4, #4
-        \\        x17.halt
-        \\
-    );
-    defer gpa.free(prog);
-    var state = emu.State{};
-    defer state.deinit(gpa);
-    _ = try emu.runFrom(gpa, &state, prog, 0, 64);
-    try testing.expectEqual(@as(?u32, 0x42), state.getY(0x700));
-    try testing.expectEqual(@as(u32, 2), state.s[2]);
-    try testing.expectEqual(@as(u32, 0), state.s[4]);
-    try testing.expect(!state.halted);
+    const Case = struct { line: []const u8, dest: usize, want: u32 = 3 };
+    for ([_]Case{
+        .{ .line = "x17.3 { agu e6, R0, e5, R0, #0x2 | alu s4, s1, s2, #0x1 | y #0x3, s3 }", .dest = 4 },
+        .{ .line = "x17.3 { agu e6, R0, e5, R0, #0x2 | alu s5, s1, s2, #0x1 }", .dest = 5 },
+        .{ .line = "x17.0 { agu e6, R0, e5, R0, #0x2 | alu s4, s2, s1, #0x1 }", .dest = 4 },
+        .{ .line = "x17.7 { alu s8, e8, R8, s1, s2, #0x1, #0x0, #0x2 }", .dest = 8, .want = 3 << 2 },
+    }) |c| {
+        const src = try std.fmt.allocPrint(gpa, "ldi s1, #1\nldi s2, #2\n{s}\nldi s9, #1\nldi s9, #2\nldi s9, #3\nx17.halt\n", .{c.line});
+        defer gpa.free(src);
+        const prog = try assemble(gpa, src);
+        defer gpa.free(prog);
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        _ = try emu.runFrom(gpa, &state, prog, 0, 64);
+        try testing.expect(state.halted);
+        try testing.expectEqual(@as(u32, 3), state.s[9]);
+        try testing.expectEqual(c.want, state.s[c.dest]);
+    }
 }
 
 test "x03 with w2[31:29] = 010 arms the halt deadline" {

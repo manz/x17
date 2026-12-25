@@ -51,7 +51,7 @@ fn disasmNamed(out: []u8, bundle: []const u32) DisasmError!usize {
     // single-syllable form.
     if (bundle.len >= 2) {
         if (isa.matchSubForm(bundle)) |sf| return writeFormLine(out, sf.name, isa.operandsFor(sf.name), bundle);
-        // S1[22:20] = 010 on a continue-shape x17: the 000 form plus `.stop`.
+        // S1[22:20] = 010 on an x17 of S2 class 101: the 000 form plus `.stop`.
         if (bundle.len >= 3 and bundle[0] & 0x1F == 0x17 and bundle[1] & (7 << 20) == isa.STOP_ROW) {
             var b3 = [3]u32{ bundle[0], bundle[1] & ~isa.STOP_ROW, bundle[2] };
             if (isa.matchSubForm(&b3)) |sf| if (isa.stopCapable(sf)) {
@@ -333,17 +333,15 @@ test "disasm pc14 and x18.pnot round-trip silicon gate words" {
     try testing.expectEqualStrings("x18.pnot p1, p5", b);
 }
 
-test "disasm prints the generic .stop suffix" {
+test "disasm prints the .stop suffix" {
     const a = try roundTrip("x17.ms.stop s0, #0x0, s5, e3, #0x1, #0x3, #0x0, R2, #0x1");
     defer testing.allocator.free(a);
     try testing.expectEqualStrings("x17.ms.stop s0, #0x0, s5, e3, #0x1, #0x3, #0x0, R2, #0x1", a);
-    const b = try roundTrip("x17.sty.stop e5, #0x3, #0x0");
-    defer testing.allocator.free(b);
-    try testing.expectEqualStrings("x17.sty.stop e5, #0x3, #0x0", b);
 }
 
-test "a form with an operand on S1[22:20] takes no .stop" {
+test "only S2 class 101 takes .stop (2095)" {
     try testing.expectError(error.AssemblyFailed, asm_mod.assembleOne("x17.ld.stop s1, e2"));
+    try testing.expectError(error.AssemblyFailed, asm_mod.assembleOne("x17.sty.stop e5, #0x3, #0x0"));
 }
 
 test "disasm one-word sub-forms" {
