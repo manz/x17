@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const clap = @import("clap");
+const options = @import("options");
 const isa = @import("isa");
 const asm_mod = @import("asm");
 const emu = @import("emu");
@@ -53,6 +54,7 @@ pub const top = [_]Verb{
 
 pub fn run(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void {
     if (args.len == 0) return printHelp(&top, "x17", out);
+    if (std.mem.eql(u8, args[0], "--version")) return out.print("x17 {s}\n", .{options.version});
     return dispatchInto(gpa, &top, args, "x17", out);
 }
 
