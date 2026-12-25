@@ -153,9 +153,9 @@ pub const Slot = struct {
         if (k.code == 0x20) return (known orelse try k.value(state) orelse return null) == 0;
         // 1221: the and is not compared with 0 here while a is not 0 (three rows).  Not understood.
         if (k.code == 0x1D and k.m == 3 and k.n == 0 and a != 0) return true;
-        if (k.flag()) |on| return on;
-        // 2021 (kit 696): code 0x1F's is its logic being 0, seen under # 0.
+        // 2021 (kit 696): code 0x1F's is its logic being 0 here, seen under # 0; 0x17's is plog (2099).
         if (k.code == 0x1F and k.n == 0) return (known orelse try k.value(state) orelse return null) == 0;
+        if (k.flag()) |on| return on;
         if (k.n != 0 or a != 0) return true;
         // 743, 776: the codes below 0x10 under # 0 on b alone.  Not understood: 1953 has them at 1.
         return switch (k.code) {

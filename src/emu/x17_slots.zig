@@ -7,6 +7,7 @@ const agu_zig = @import("agu.zig");
 const aDest = agu_zig.aDest;
 const agu10IEval = agu_zig.agu10IEval;
 const agu10ImmEval = agu_zig.agu10ImmEval;
+const agu10qIEval = agu_zig.agu10qIEval;
 const agu10qEval = agu_zig.agu10qEval;
 const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
@@ -57,17 +58,23 @@ fn yWord(state: *const State, a: u32) u32 {
 }
 
 /// S2 class 000:
-///   v = AGU10[S1[10:7]](x = e<S2[24:21]>, y = R<h[30:27]>, i = #h[26:11]) into e<{S1[2:0], h[31]}> and R<S1[14:11]>
+///   v = fn S1[10:7] of x = e<S2[24:21]>, y = R<h[30:27]>, i = #h[26:11], into e<{S1[2:0], h[31]}> and R<S1[14:11]>:
+///     AGU10 with S1[29], else AGU10Q with q the count's source (2098, kits 726 to 728)
 ///   s<S2[13:10]> by S2[9:6]: 0 and 2 v, 1 v sign-extended, 6 and 7 Y:[x]
 ///   s<S1[22:19]> <- the ALU: code h[10:5], m S2[16:14], # S1[26:23], s<S1[18:15]>, s<S2[28:25]>, steered by p<S1[6:3]>
-///   e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 with S1[29], else v
+///   e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 with S1[29], else v; v + i under fn 12 to 15 (2098)
 ///   p<S2[20:17]> <- that count > 0 with S2[6], else the ALU's flag
 pub fn class0(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
     const x = state.e[bits(s2, 24, 21)];
-    const v = try agu10IEval(bits(s1, 10, 7), x, state.r[bits(h, 30, 27)], bits(h, 26, 11));
+    const fn_op = bits(s1, 10, 7);
+    const y = state.r[bits(h, 30, 27)];
+    const i = bits(h, 26, 11);
+    const src = state.e[bits(s2, 1, 0) << 2 | s1 >> 30];
+    const counts = (s1 >> 29) & 1 == 1;
+    const v = if (counts) try agu10IEval(fn_op, x, y, i) else agu10qIEval(fn_op, x, y, src, i);
     const slot: Slot = .{
         .code = bits(h, 10, 5),
         .m = bits(s2, 16, 14),
@@ -82,10 +89,13 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
         6, 7 => yWord(state, x),
         else => return RunError.UnknownForm,
     };
-    const count = (state.e[bits(s2, 1, 0) << 2 | s1 >> 30] -% 1) & 0xFFFF;
+    const count = (src -% 1) & 0xFFFF;
+    const e_dest = bits(s2, 5, 2);
+    // 2098: counting fn 14 and 15 write something else there.
+    if (e_dest != 0 and counts and fn_op >= 14) return RunError.UnknownForm;
     const p_dest = bits(s2, 20, 17);
-    // 1874: with S1[27] = 0 the word never came back.
-    if (p_dest != 0 and (s1 >> 27) & 1 == 0) return RunError.UnknownForm;
+    // 2098: with S1[27] = 0 only x17.cont came back.
+    if ((s1 >> 27) & 1 == 0 and s1 >> 16 != 0x3100) return RunError.UnknownForm;
     const flag: ?bool = if (p_dest == 0) null else if ((s2 >> 6) & 1 == 1) sx16(count) > 0 else slot.flag();
     const alu_dest = bits(s1, 22, 19);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
@@ -93,7 +103,7 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
     setS(state, s_dest, s_val);
     setE(state, bits(s1, 2, 0) << 1 | h >> 31, v);
     setR(state, bits(s1, 14, 11), v);
-    setE(state, bits(s2, 5, 2), if ((s1 >> 29) & 1 == 1) count else v);
+    setE(state, e_dest, if (fn_op >= 12) (v +% i) & 0xFFFF else if (counts) count else v);
     setP(state, p_dest, flag);
 }
 
