@@ -1181,8 +1181,10 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x1` | skips sA bits, 0 to 16 | §1829 |
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned, and keeps them in the history buffer; past the end the next read waits | §1829, §1987, §2077 |
 | `alu.m s0, sA, s0, #0x22, #0x6, #0x1` | puts the history buffer's last sA bytes back in front of the stream | §2077 |
-| `alu.m sD, s0, s0, #0x22, #0x1, #0x0` | sD <- the error flags: 8 = more bytes back than the buffer holds | §2077 |
+| `alu.m sD, s0, s0, #0x22, #0x1, #0x0` | sD <- the error flags, below | §2077, §2087 |
 | `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte, and counts the position from there | §1829, §2080 |
+| `alu.m sD, sA, s0, #0x22, #0x2, #0x1` | sD <- the next sA bits, 0 to 16, left in the stream | §2086 |
+| `alu.m sD, sA, s0, #0x22, #0x4, #0x1` | the sA bits 16 further on, 0 to 8, left in the stream | §2086 |
 | `alu.m s0, sA, sB, #0x22, #0x2, #0x2` | control register sA <- sB | §1969 |
 | `alu.m sD, sA, s0, #0x22, #0x3, #0x2` | sD <- control register sA | §1984 |
 | `alu.m sD, sA, sB, #0x22, #0x3, #0x3` | unary code: takes bits up to and with the first one equal to sB's bit 0, at most sA, and gives how many | §2072 |
@@ -1236,8 +1238,30 @@ costs one step, and a node's fan-out (2, 4 or 8) can differ per node.
   a real table before the first decode (§1727).
 - Signs and escapes are not part of the decode: read them after it.
 
-Open: how many cycles a decode takes, and the other function 0x22 variants, among them what looks
-like a read without moving.
+**Size and depth.** A complete code of N symbols laid out this way took 0.7 to 0.81 N words of X for codes of 16 symbols
+and more: MP3's 17 tables come to 1,059 words, AAC's 12 to 959. Take up to 3 bits a node, but no more than the node's
+shortest code has left, and no entry is wasted. On real AAC and MP3 music a symbol takes 1.7 to 2.4 steps on average, and
+fewer than 1 in 100 takes more than 5.
+
+**What it costs (§2088).** A decode of k table steps takes 3k + 4 bundle times, so about 11 for a typical symbol, however many
+bits a step takes. The whole engine waits: work placed after the decode hides none of it. A plain bit read or `x16.getb`
+takes one bundle time like any other, and so does a peek as far as the reads tell (inferred). Through a whole
+fresh packet the decodes cost the same; only 8-bit reads in every bundle run ahead of the feed, about one bundle time more
+each. So give the commonest symbols one step, and read signs and escapes with plain reads.
+
+**The error flags (§2087)** gather until the stream is set up again; writing 0 clears none, and what does is open.
+
+| Flag | Set by |
+|---|---|
+| 1 | a read past the bit limit; every read then gives 0 and the position stays |
+| 4 | a peek wider than its limit, which gives 0 |
+| 8 | more bytes put back than the history buffer holds |
+| 0x80 | a write to a control register that isn't there |
+
+`alu.m s0, sA, s0, #0x22, #0x2, #0x0` sets the flags of sA's low 12 bits itself. 0x10 stops the reads as 1 does.
+
+Function 0x22 has 32 variants, m by the low two bits of # (§2086). There is none for signs or escapes: the ones not in the
+table above do nothing seen, but for m 4 #0 with an odd sA, which stops the stream, and m 7 #2, which sets flags. Leave both alone.
 
 ### Fixed by the engine, chosen by the host
 
