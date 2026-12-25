@@ -382,7 +382,9 @@ is +1; S1[28] = 1 writes the result back into the e as well. Three words measure
 **x12's and x13's A step (§1554, §1560, §1850).** A<{S[3:0], h[31]}> <- fn h[25:21] of A<h[30:26]> and
 R<h[16:13]> (R<S[16:13]> in x13): 0 is x + 1, 1 is x - 1, 2 is x + y, 4 is -x, 5 is x, 22 is y. A
 class-101 x12 also counts: with S[20] = 1, e<S[24:21]> <- e<S[14:11]> - 1 and p<S[28:25]> <- (that > 0,
-signed); with S[20] = 0 the head's own e value takes the count's place.
+signed); with S[20] = 0 the head's own e value takes the count's place. With S[9] = 1 the p is the compare of A<h[30:26]>
+with R<h[16:13]> under fn h[25:21] instead, and a class-001 x12 sets the same p with S[19] = 0 (§2081). 0x01's second
+A sum takes all three inputs, x + R<h[30:27]> + i under fn 2 (§2082).
 
 **x02's immediate (§1345, §1851).** With w5[31:30] = 3, #h[26:11] goes to R<w3[22:19]> (w5[27:26] = 0),
 e<w1[6:3]> (w5[17] = 1) and A<w2[21:17]> (w5[18] = 1), each picked on its own.
@@ -647,7 +649,7 @@ its count (§1853).
 | 0x00, 0x01, 0x03, 0x04, 0x19 | the second e slot (chapter 8) | the p slot's count row |
 | 0x02 | e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1, in every row of w4[15:14] | p<w2[16:13]>, with w4[15:14] = 01 (§1889) |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
-| 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[20:19] = 01 | p<S[28:25]> (§1883) |
+| 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[19] = 1; 0 without it | p<S[28:25]> (§1883, §2083) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28]; the p takes it with S1[27], else the ALU slot's flag (§1877, §2063) |

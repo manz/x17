@@ -62,6 +62,16 @@ pub const X01Units = struct {
     }
 };
 
+/// 2082 (kits 707, 717): x19's sum with R<h[30:27]> in it: 2 is x + R + i, 3 x - R + i, 10 i - x.  16 is (x >> 1) + i
+/// here, for an even x.
+fn aguaOfThree(fn_a: u32, x: u32, y: u32, i: u32) ?u32 {
+    return switch (fn_a) {
+        16 => ((x >> 1) +% i) & 0xFFFF,
+        2, 8, 14, 3, 9, 15, 10, 18, 19, 20, 22, 23, 24 => (agu3Eval(fn_a, x, y, i) +% i) & 0xFFFF,
+        else => aguaEval(fn_a, x, i),
+    };
+}
+
 fn xOf(state: *const State, bundle: []const u32) u32 {
     return state.readA((bundle[3] >> 5) & 0x1F);
 }
@@ -73,7 +83,7 @@ fn immOf(bundle: []const u32) u32 {
 /// The writes:
 ///   e<{w1[2:0], h[31]}> <- D with w5[4], else ten; e<w4[12:9]> <- the count
 ///   A<w3[24:20]> <- D with w5[5], else three
-///   A<w3[19:15]> <- x19's A AGU of x and i with w5[8], else three + A<w3[14:10]> (INFERRED from 0x00's)
+///   A<w3[19:15]> <- x19's A AGU of x and i, plus its R (2082), with w5[8], else three + A<w3[14:10]> (INFERRED from 0x00's)
 ///   p<w2[17:14]> <- by w5[31:30]: 0 as 0x00's, 1 the count > 0 (signed), 3 x against i; 2 is OPEN, no write
 pub const X01Beside = struct {
     e: u32,
@@ -98,7 +108,7 @@ pub const X01Beside = struct {
             .a2 = if ((w3 >> 15) & 0x1F == 0)
                 0
             else if ((w5 >> 8) & 1 == 1)
-                aguaEval(fn_a, x, i) orelse return RunError.UnknownForm
+                aguaOfThree(fn_a, x, state.r[(bundle[0] >> 27) & 0xF], i) orelse return RunError.UnknownForm
             else
                 (units.three +% state.readA((w3 >> 10) & 0x1F)) & 0xFFFF,
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
@@ -155,5 +165,17 @@ test "0x01's A slot takes the ALU's result: A9 <- s2 & 3 (1926, kit 657)" {
         state.s[2] = c[0];
         try executeBundle(testing.allocator, &state, &.{ 0x30001B81, 0x00000587, 0x280000C8, 0x00918060, 0x2F520000, 0x1C000920, 0x00000000 });
         try testing.expectEqual(c[1], state.readA(9));
+    }
+}
+
+test "0x01's second A sum adds the R too (2082, kits 707, 717)" {
+    for ([_][2]u32{ .{ 2, 0x383E }, .{ 0, 0x839 }, .{ 3, 0xD832 }, .{ 23, 0xD832 }, .{ 10, 0x2F8 }, .{ 16, 0x6E8 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(10, 0x2A0);
+        state.r[6] = 0x3006;
+        const word = [_]u32{ 0x30000001, 0x299EA032, c[0] << 27, 0xC0038143, 0x0B300080, 0x02200910, 0x96000000 };
+        try executeBundle(testing.allocator, &state, &word);
+        try testing.expectEqual(c[1], state.readA(7));
     }
 }

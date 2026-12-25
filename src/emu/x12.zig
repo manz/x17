@@ -6,7 +6,8 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const aguFlagImm = agu_zig.aguFlagImm;
-const agu3Eval = agu_zig.agu3Eval;
+const aguFlag = agu_zig.aguFlag;
+const aguXrEval = agu_zig.aguXrEval;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -36,6 +37,14 @@ pub fn tstCondOf(state: *const State, bundle: []const u32) bool {
     return aguFlagImm(state, h >> 21, hk, state.r[(h >> 13) & 0xF], (bundle[1] >> 3) & 0xFFFF);
 }
 
+/// 2081 (kits 707, 717): the A / R AGU's flag, fn h[25:21] of A<h[30:26]> and R<h[16:13]>.  23 and 24 look at the R
+/// alone (>= 0, <= 0), as elsewhere from A0.
+pub fn aguRFlag(state: *const State, h: u32) bool {
+    const fn_op = (h >> 21) & 0x1F;
+    const k = if (fn_op == 23 or fn_op == 24) 0 else (h >> 26) & 0x1F;
+    return aguFlag(state, fn_op, k, state.r[(h >> 13) & 0xF]);
+}
+
 pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
@@ -55,19 +64,24 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     // fn 6; 14402492 a0100001: e2 <- e4, fn 0; 0003d812 a0110580: e12 <- R14, fn 1).
     const y = if (src_r == 0) 0 else state.r[src_r];
     const x_e: u32 = (head >> 5) & 0xF;
-    const e_val = try agu10Eval((head >> 17) & 0xF, if (x_e == 0) 0 else state.e[x_e], y);
     const dest_e: u32 = (head >> 9) & 0xF;
+    // An fn with no value here (8, 10, 11) is refused only where the value goes somewhere.
+    const counts = (s >> 20) & 1 == 1;
+    const e_used = dest_e != 0 or (!counts and ((s >> 21) & 0xF != 0 or ((s >> 25) & 0xF != 0 and (s >> 9) & 1 == 0)));
+    const e_val = if (e_used) try agu10Eval((head >> 17) & 0xF, if (x_e == 0) 0 else state.e[x_e], y) else 0;
     // 1850 (kit 637): e<S[24:21]> and p<S[28:25]> <- (it > 0, signed), from e<S[14:11]> - 1 with S[20] = 1 (20000012
     // ae9425a4: e4, p7), else from the head's e value (9441e152 a4000001: p2 <- e10 > 0).
-    const count = if ((s >> 20) & 1 == 1) (state.e[(s >> 11) & 0xF] -% 1) & 0xFFFF else e_val;
-    // 1554, 1571, 1764, 1850: A<{S[3:0], h[31]}> <- AGU3 fn h[25:21] of A<h[30:26]> and R<h[16:13]>.  23 is R alone, as
-    // measured from A0.
+    const count = if (counts) (state.e[(s >> 11) & 0xF] -% 1) & 0xFFFF else e_val;
+    // 1554, 1571, 1764, 1850, 2081 (kit 707): A<{S[3:0], h[31]}> <- the A / R AGU's fn h[25:21] of A<h[30:26]> and
+    // R<h[16:13]>: 29 is A - R.
     const fn_a: u32 = (head >> 21) & 0x1F;
     const x_a = state.readA((head >> 26) & 0x1F);
-    const a_val = if (fn_a == 23) y else agu3Eval(fn_a, x_a, y, 0);
+    const a_val = aguXrEval(fn_a, x_a, y);
+    // 2081 (kit 707): S[9] = 1 makes p<S[28:25]> that AGU's flag instead of the count's.
+    const flag = if ((s >> 9) & 1 == 1) aguRFlag(state, head) else sx16(count) > 0;
     if (dest_e != 0) state.e[dest_e] = e_val;
     if ((s >> 21) & 0xF != 0) state.e[(s >> 21) & 0xF] = count;
-    if ((s >> 25) & 0xF != 0) state.p[(s >> 25) & 0xF] = @intFromBool(sx16(count) > 0);
+    if ((s >> 25) & 0xF != 0) state.p[(s >> 25) & 0xF] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
@@ -182,5 +196,27 @@ test "43a00012 34080000 tests A16, five index bits (1934)" {
         state.setA(16, c[0]);
         try executeBundle(testing.allocator, &state, &.{ 0x43A00012, 0x34080000 });
         try testing.expectEqual(@as(u8, @intCast(c[1])), state.p[10]);
+    }
+}
+
+test "0x12 compares A with R under S[9], and A - R is its fn 29 (2081, kits 707, 717)" {
+    for ([_]struct { w: [2]u32, p: u8, a1: u32 = 0 }{
+        .{ .w = .{ 0xABA10012, 0xA8070720 }, .p = 1, .a1 = 0xD298 }, // fn 29: R8 >= A10
+        .{ .w = .{ 0x2B810012, 0xA8070720 }, .p = 0 }, // fn 28: R8 < A10
+        .{ .w = .{ 0x2BA00012, 0xA8070720 }, .p = 0 }, // fn 29 against R0
+        .{ .w = .{ 0x2BA10012, 0xA8070520 }, .p = 0 }, // S[9] clear: the count, 0 here
+        .{ .w = .{ 0xAAE10012, 0xA8070720 }, .p = 1, .a1 = 0x3008 }, // fn 23: R8 >= 0
+        .{ .w = .{ 0xAB010012, 0xA8070720 }, .p = 0, .a1 = 0x3008 }, // fn 24: R8 <= 0
+        .{ .w = .{ 0x2BB10012, 0xA8070720 }, .p = 1 }, // the e slot's fn 8 goes nowhere
+        .{ .w = .{ 0x2BA10012, 0x28070720 }, .p = 1 }, // class 001 with S[19] clear
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(10, 0x2A0);
+        state.r[8] = 0x3008;
+        state.p[4] = 1 - c.p;
+        try executeBundle(testing.allocator, &state, &c.w);
+        try testing.expectEqual(c.p, state.p[4]);
+        try testing.expectEqual(c.a1, state.readA(1));
     }
 }
