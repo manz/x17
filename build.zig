@@ -144,6 +144,20 @@ pub fn build(b: *std.Build) void {
     c_test_mod.linkLibrary(c_lib);
     test_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "capi-test", .root_module = c_test_mod, .use_llvm = needs_llvm })).step);
 
+    // examples/device.c, on the program x17 assembles from examples/device.sm.
+    const assemble = b.addRunArtifact(exe);
+    assemble.addArgs(&.{ "asm", "--format", "c" });
+    assemble.addFileArg(b.path("examples/device.sm"));
+    const generated = b.addWriteFiles();
+    _ = generated.addCopyFile(assemble.captureStdOut(.{}), "program.h");
+    const example_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    example_mod.addCSourceFile(.{ .file = b.path("examples/device.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
+    example_mod.addIncludePath(generated.getDirectory());
+    example_mod.linkLibrary(c_lib);
+    const example_run = b.addRunArtifact(b.addExecutable(.{ .name = "example-device", .root_module = example_mod, .use_llvm = needs_llvm }));
+    b.step("example-device", "Run examples/device.c, x17 as a device in C").dependOn(&example_run.step);
+    test_step.dependOn(&example_run.step);
+
     // zig build regress-device: the same set played through the device's registers and SRAM.
     const dev_play = b.createModule(.{ .root_source_file = b.path("src/device_play.zig"), .target = target, .optimize = optimize });
     for ([_][]const u8{ "asm", "image", "host", "device" }, [_]*std.Build.Module{ asm_mod, image_mod, host_mod, device_mod }) |name, m|

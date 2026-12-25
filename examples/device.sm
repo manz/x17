@@ -1,0 +1,11 @@
+; The program examples/device.c runs: X:0x100 <- the packet's first byte times 2, then stop.
+
+        ldi s12, #1             ; turn the input stream on
+        ldi s14, #4
+        ld0e.sen #0, #0
+        alu.m s1, s0, s0, #0x20, #0, #7 ; s1 <- the next 8 bits
+        lda A7, #0x100
+        alu s2, s1, s1, #14     ; s2 <- s1 + s1
+        alu s0, s0, s0, #0
+        stx A7, s2
+        x17.halt                ; stop and raise the interrupt

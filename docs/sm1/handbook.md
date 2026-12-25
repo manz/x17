@@ -1532,6 +1532,82 @@ evidence and notes. CI fails when the file is stale (`x17 doc --check docs/sm1/r
 The notes are the lab's own and still carry some superseded wording; fixing a note fixes the
 reference.
 
+## 14. x17 as a device
+
+x17 can stand in for the sm1 inside a machine emulator such as QEMU. The guest's driver keeps doing what it does on an
+iPod: it writes registers, copies programs into the SRAM and takes the interrupt. x17 answers for the engine. This is
+the same emulator as `x17 play`, without its model of the host: here the guest is the host.
+
+`zig build lib -Doptimize=ReleaseFast` puts `libx17.a` and `x17.h` in `zig-out`. Without the option the library is a
+debug build, many times slower. A Zig project can use the module "device" (`src/device.zig`) instead.
+
+`examples/device.c` is a complete program: it loads `examples/device.sm`, sends it one packet and handles the
+interrupt. Run it with `zig build example-device`. `x17.h` documents each call.
+
+### Who owns what
+
+| Part | Owner |
+|---|---|
+| The 128 KB SRAM at 0x22020000 | your emulator. x17 reads and writes your buffer directly and keeps no copy, so guest accesses need no hook. Don't change it while a call runs. |
+| Registers | x17, for those listed in `x17.h`. Forward the guest's 32-bit accesses to `x17_read` and `x17_write`. |
+| Other registers | your emulator. `x17_write` returns 0 for them and `x17_read` gives 0. |
+| The descriptor chain at +0x100 | your emulator. Follow it through guest memory and pass the bytes it names to `x17_queue`. |
+| The interrupt line | your emulator raises VIC line 18 from `x17_status.irq`, a level. |
+| Time | your emulator decides how many bundles to run, and when. |
+
+### One packet
+
+1. **Set up.** The guest writes the descriptor table at +0x938 (chapter 12), copies its program into the SRAM and
+   writes the entry to +0x988. None of it needs more than the forwarding above. With no live table entries, X and Y
+   stores go nowhere.
+2. **Queue.** When the guest writes the chain at +0x100, call `x17_queue` with its bytes, before the arm or after it.
+3. **Arm.** A write to +0x98C starts the engine at the entry, and one to +0x984 at q 0 for an init pass. The write only
+   starts it: the program runs in `x17_run`. An arm while the engine is busy does nothing.
+4. **Run.** Call `x17_run` with a number of bundles, and again while the state is `X17_RUNNING`.
+5. **Finish.** The state is `X17_IDLE` and `irq` is 1. The guest reads its results from the SRAM and writes 4 to
+   +0xC48, which lowers the line.
+
+A register write can change the line. After each one, `x17_run(d, 0, &st)` gives the new level without running anything.
+
+### Slices and time
+
+Run the engine from a timer in slices, so the guest's CPU gets its turn. A slice may end anywhere, even in a jump's
+delay slots; the next goes on from there. A slice's bundles are its time over the time of one bundle:
+
+- `X17_PS_PER_BUNDLE` is for the engine's fastest clock. The slower dividers take 37 ns a bundle and more
+  (chapter 6), so use the rate of the clock your guest set.
+- x17 counts bundles, not stalls. A variable-length decode counts as one bundle and takes several times that on the
+  chip (chapter 11), so a guest that measures the engine's speed sees it too fast.
+
+To finish as early as possible instead, run large slices until the state changes. Keep a limit: a program that loops
+for ever stays `X17_RUNNING`.
+
+### States
+
+| State | Means | Do |
+|---|---|---|
+| `X17_IDLE` | stopped, or never started | wait for an arm |
+| `X17_RUNNING` | the slice ran out | call `x17_run` again |
+| `X17_WAITING` | a read went past the packet's end | wait for the guest's next chain; `x17_queue` lets it go on |
+| `X17_WEDGED` | x17 expects the chip to hang here too | show `reason` and `q`. Look at the program first |
+| `X17_UNKNOWN` | x17 doesn't know what the chip does at `q` | show `reason` and `q`. The gap is in x17: please report the syllables there |
+
+In the last three the guest sees a busy engine and no interrupt, as with a hung chip. `x17_reset` ends them; call it
+where the guest resets the engine. It drops the queued bytes and keeps the registers, the table and the SRAM.
+
+### What it leaves out
+
+- **The debugger.** Its registers read 0.
+- **Saving and restoring.** There is no call for it. The engine's registers outlive a run, so the SRAM alone isn't
+  enough, even when idle.
+- **The packet list's progress.** x17 takes all queued bytes at once and +0x114 always reads 0. On the chip it reads 4
+  while a long list is taken in, and the input buffer has a size (chapter 11).
+- **The ownership lock +0x100C** and the feed answer at +0x804 and +0x858 (chapter 11). They are your emulator's.
+- **Stalls**, as above.
+
+`zig build regress-device -Doptimize=ReleaseFast` plays the decoder regression set through the device, by registers and
+SRAM bytes in slices of 997 bundles, and expects the same samples as `x17 play`.
+
 ## Appendix A. Undefined behaviour
 
 Programs must avoid all of these. The emulator refuses each one (`UnknownForm`) rather than

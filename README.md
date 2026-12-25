@@ -107,7 +107,8 @@ builds each binary, smoke-tests it on its own system and publishes them.
 - `x17 fmt`: canonical layout for .sm sources; `--check` in CI.
 - `include/x17.h`: x17 as a device for a machine emulator: registers, the caller's own SRAM, packets, the
   interrupt line and runs in slices. `zig build lib -Doptimize=ReleaseFast` puts `libx17.a` and the header in
-  `zig-out`.
+  `zig-out`. The handbook's chapter 14 is the guide, and
+  `examples/device.c` a complete program.
 - `src/host.zig`: the host around a codec program, one packet per run:
   parameter block, packet staging, the output ring drain and its owned-buffer
   rule.  Interface facts are measured; packet reads and
