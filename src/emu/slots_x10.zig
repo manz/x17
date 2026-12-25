@@ -51,7 +51,6 @@ const execX14Agu = x14_zig.execX14Agu;
 const execYpair = x14_zig.execYpair;
 const execYrm = x14_zig.execYrm;
 const execYtst = x14_zig.execYtst;
-const pc14C3PMeasured = x14_zig.pc14C3PMeasured;
 
 const x15_zig = @import("x15.zig");
 const execX15Alu = x15_zig.execX15Alu;
@@ -199,15 +198,13 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (s_class == 0b001) return execXst(gpa, state, bundle);
     if (s_class == 0b000) return execYtst(gpa, state, bundle);
     if (s_class == 0b101) return execYrm(gpa, state, bundle);
-    if (s_class == 0b010) return execPc14(gpa, state, bundle);
+    if (s_class >> 1 == 1) return execPc14(state, bundle);
     // 1251: 26a08694 9203a100 (class-100 second) writes s<h[24:21]> = s5 <- R<S[16:13]> = R13,
     // 16 bits, zero-extended; nothing else.  Only that word.
     if (wordsEq(bundle[0..2], &.{ 0x26A08694, 0x9203A100 })) {
         state.s[5] = state.r[13] & 0xFFFF;
         return;
     }
-    // 486: a class-011 second with S[28:27] = 10 writes the immediate unconditionally.
-    if (s_class == 0b011 and (bundle[1] >> 27) & 3 == 2 and pc14C3PMeasured(bundle)) return execPc14(gpa, state, bundle);
     return byForm(gpa, state, bundle);
 }
 

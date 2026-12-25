@@ -310,16 +310,18 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
         // 644: # 2 gives a.  Not understood.
         0x3C => if (n == 2 and m > 1 and m != 5 and m != 7) a else return null,
         // b, shifted by # at m 2 and 6.
-        0x30, 0x31, 0x32 => if (n == 0 or m > 6 or m == 4 or m == 5) return null else if (m & 2 != 0 and m != 3) try satShl(b, n) else b,
+        // 1229: only 0x31 saturates.
+        0x30, 0x31, 0x32 => if (n == 0 or m > 6 or m == 4 or m == 5) return null else if (m & 2 == 0 or m == 3) b else if (code == 0x31) try satShl(b, n) else sx24(bits(b) << @intCast(n)),
         0x33, 0x34, 0x35 => if (m > 6 or m == 4 or m == 5) return null else if (m & 2 == 0 or m == 3) b else switch (code) {
             0x34 => try rshRound(b, n, false),
             0x35 => bits(b) >> @intCast(n), // 1231: logical
             else => b >> @intCast(n),
         },
-        0x3A => if (m >= 5) b >> @intCast(n) else try satShl(b, n),
-        0x3E => if (m >= 5) b >> @intCast(n) else return null,
+        // 1229: logical at m 6, and rounded with 0x3E.
+        0x3A => if (m == 6) bits(b) >> @intCast(n) else if (m >= 5) b >> @intCast(n) else try satShl(b, n),
+        0x3E => if (m == 6) (@as(i64, bits(b)) + (@as(i64, 1) << @intCast(n) >> 1)) >> @intCast(n) else if (m >= 5) b >> @intCast(n) else return null,
         0x37 => if (n & 7 != 0) return null else switch (m) {
-            0, 3 => b,
+            0 => b,
             1 => if (a < 0 or a >= 0x20) return RunError.UnknownForm else try satShl(b, a),
             2 => if (a < 0) return RunError.UnknownForm else try rshRound(b, a, b < 0 and a >= 15),
             else => return null,
@@ -354,7 +356,7 @@ fn shiftSum(code: u8, left: bool, sum: i64, a: i32) RunError!i64 {
 
 /// 728, 779, 870, 1443, 1878, 1956: b while the adder's sum of x and b is negative, else x: the lesser at m 1, the
 /// greater at m 5.
-fn selects(m: u8, x: i32, b: i32) i32 {
+pub fn selects(m: u8, x: i32, b: i32) i32 {
     const t = adderM(m, x, b, 0);
     return if (t.x + t.y + t.c < 0) b else x;
 }
@@ -461,19 +463,23 @@ fn aluAdd(code: u8, op: AluOp, m: u8, s_mod: u8, a_s: i32, b_s: i32) RunError!?u
     if (op == .sub) {
         if (try subOverflow(code, m, r)) |v| return v;
     }
-    // 1863: code 0x0F saturates under m as it does without (1241): b - a both ways in kit 598.
-    if (code == 0x0F and s_mod == 0) r = std.math.clamp(r, -0x800000, 0x7FFFFF);
-    // 1231: |b| of -2^23 saturates under the codes whose sum does (1241), and is not wrapped before a right shift.
-    if (m == 7) switch (code) {
-        0x04, 0x07, 0x0A, 0x0C, 0x0F, 0x3C => r = @min(r, 0x7FFFFF),
-        else => {},
-    };
+    // 1226: 0 - b under code 0x3D is -2^23 for every negative b.  Not understood.
+    if (code == 0x3D and m == 6 and b_s < 0) return 0x800000;
     if (op == .add and code <= 2) {
         r = r << @as(u6, @intCast(s_mod & 0x3F));
     } else if (op == .add and code <= 5) {
         // The whole sum shifts, past 24 bits too.
         if (code == 4 and s_mod != 0) r += @as(i64, 1) << @as(u6, @intCast(s_mod - 1));
-        r = r >> @as(u6, @intCast(s_mod));
+        // 1970 (kit 687): code 5 is the logical one.
+        r = (if (code == 5) r & M24 else r) >> @as(u6, @intCast(s_mod));
+    }
+    // 1241: these codes' result saturates, under every m (1226, 1231, 1863); 0x07 and 0x0A at m 7 (1231).
+    switch (code) {
+        0x04, 0x0C, 0x0F, 0x3C => r = std.math.clamp(r, -0x800000, 0x7FFFFF),
+        0x07, 0x0A => if (m == 7) {
+            r = @min(r, 0x7FFFFF);
+        },
+        else => {},
     }
     return @as(u32, @bitCast(@as(i32, @truncate(r)))) & M24;
 }

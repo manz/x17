@@ -275,7 +275,8 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const port = bits(s2, 4, 3);
     const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s1, 30, 29)) {
         3 => bits(h, 26, 11),
-        0 => if (port == 1) yWord(state, state.e[bits(s2, 24, 21)]) else return RunError.UnknownForm,
+        // Beside a store, the word it replaces: INFERRED.
+        0 => if (port & 1 == 1) yWord(state, state.e[bits(s2, 24, 21)]) else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
     };
     const flag: ?bool = if (p_dest == 0) null else try class7Flag(state, slot) orelse return;

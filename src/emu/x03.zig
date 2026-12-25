@@ -216,7 +216,7 @@ fn threeFlag(state: *const State, bundle: []const u32, step: u32) RunError!bool 
     const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
     const x = state.readA(bundle[3] & 0x1F);
     const r = state.r[(bundle[5] >> 22) & 0xF];
-    if ((bundle[5] >> 8) & 1 == 1) return aguFlagImm(fn_op, x, r, step, immediate(bundle));
+    if ((bundle[5] >> 8) & 1 == 1) return aguFlagImm(fn_op, x, r, immediate(bundle));
     return aguFlag(fn_op, x, r, step);
 }
 

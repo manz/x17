@@ -5,6 +5,7 @@ const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const aguFlagImm = agu_zig.aguFlagImm;
 const agu3Eval = agu_zig.agu3Eval;
 
 const bundle_zig = @import("bundle.zig");
@@ -27,37 +28,16 @@ pub fn execTst(state: *State, bundle: []const u32) RunError!void {
     state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCondOf(state, bundle));
 }
 
-/// tst's condition: cond h[25:21] of A<h[30:26]> - S[5:3] (16 bits).
+/// tst's condition (1974; 375, 1521): fn h[25:21] of A<h[30:26]>, R<h[16:13]> and #S[18:3].
 pub fn tstCondOf(state: *const State, bundle: []const u32) bool {
     const h = bundle[0];
     const hk: u32 = (h >> 26) & 0x1F; // five bits: 43a00012 tests A16 (1934, kit 686)
-    const sel: u5 = @intCast((h >> 21) & 0x1F);
-    // 1724: the constant is 16 bits, S[18:3]: 1598's 22084000 compares with 0x800, and 24080060 with 12 (p2 =
-    // 0 at A9 = 0xA, ck146).
-    const k: u32 = (bundle[1] >> 3) & 0xFFFF;
     // 1326: A0 here is 649's latch of the previous bundle's result (0 unless a measured word set it).
     const a: u32 = if (hk == 0) state.a0_prev else state.readA(hk);
-    return tstCond(sel, @truncate(a -% k));
+    // 1724: the constant is 16 bits: 22084000 compares with 0x800, and 24080060 with 12.
+    return aguFlagImm(h >> 21, a, state.r[(h >> 13) & 0xF], (bundle[1] >> 3) & 0xFFFF);
 }
 
-/// Fact 375's 32 conditions on a 16-bit signed v; the +1 / -1 forms wrap at 16 bits.
-pub fn tstCond(sel: u5, a: u16) bool {
-    const v: i16 = @bitCast(a);
-    return switch (sel) {
-        2, 3, 5, 8, 9, 11, 14, 15, 17, 21, 28 => v > 0,
-        0, 6, 12 => v +% 1 > 0,
-        1, 7, 13 => v -% 1 > 0,
-        4, 10 => v < 0 and v != std.math.minInt(i16),
-        16 => v & 1 == 0,
-        18 => true,
-        19, 20, 22, 25 => false,
-        23, 30 => v != 0,
-        24, 31 => v == 0,
-        26 => v >= 0,
-        27 => v < 0,
-        29 => v <= 0,
-    };
-}
 pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
@@ -134,7 +114,7 @@ test "tst rows match fact 375's measured rows over all 32 conditions" {
     };
     for (rows) |r| {
         var got: u32 = 0;
-        for (0..32) |sel| got |= @as(u32, @intFromBool(tstCond(@intCast(sel), @intCast(r[0])))) << @intCast(sel);
+        for (0..32) |sel| got |= @as(u32, @intFromBool(aguFlagImm(@intCast(sel), r[0], 0, 0))) << @intCast(sel);
         try testing.expectEqual(r[1], got);
     }
 }

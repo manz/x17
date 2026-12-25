@@ -1132,10 +1132,10 @@ test "play traps an unmodelled form with its pass, pc and syllables" {
         \\        x17.halt
     );
     defer img.deinit(gpa);
-    // Set w1[20], which x19.ld refuses (793): the bundle sits at q257, its w1 at q258 = row 64
+    // Set w1[11], a multiply mode that is refused (1976): the bundle sits at q257, its w1 at q258 = row 64
     // lane 1, the section's word 1.
     for (img.sections) |*sec| if (sec.kind == .p and sec.pass == image.decoder_pass) {
-        @constCast(sec.words)[1] |= 1 << 20;
+        @constCast(sec.words)[1] |= 1 << 11;
     };
     var r = try play(gpa, &img, &.{"x"}, .{});
     defer r.deinit(gpa);
@@ -1159,7 +1159,7 @@ test "play --trap-list skips refused bundles and counts them by shape" {
     );
     defer img.deinit(gpa);
     for (img.sections) |*sec| if (sec.kind == .p and sec.pass == image.decoder_pass) {
-        @constCast(sec.words)[4] |= 1 << 20; // the x19.ld sits at q256; its w1 at q257 = row 65 lane 0
+        @constCast(sec.words)[4] |= 1 << 11; // the x19.ld sits at q256; its w1 at q257 = row 65 lane 0
     };
     var tl: TrapList = .{ .gpa = gpa };
     defer tl.deinit();

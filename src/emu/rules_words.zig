@@ -35,7 +35,7 @@ const copyLoop1676 = transform_zig.copyLoop1676;
 const shift1749 = transform_zig.shift1749;
 
 /// 1812 to 1826: the short windows' header and the group lengths.
-pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
+pub fn callsAndWindows(state: *State, bundle: []const u32) RunError!bool {
     // 1812 (kit 616, p1 to p15 one at a time): 00000016 01000040 20008a1c jumps q + S2[21:9] on p2: the short
     // windows' max_sfb and grouping.
     if (state.p[2] != 0 and wordsEq(bundle, &.{ 0x00000016, 0x01000040, 0x20008A1C })) {
@@ -48,20 +48,11 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
         if (state.p[4] != 0) state.pending_jmp_offset = 0;
         return true;
     }
-    // 1821: 00000019 0002a370 42000082 d4000900 is 00000019 0002a370 ..'s word but for w2[30:29], and arms
-    // the halt deadline (kit 619's rows stop at their third store).  INFERRED: the same slots.
-    if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 })) {
-        try executeSlots(gpa, state, &.{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 });
-        return true;
-    }
     return false;
 }
 
-/// 1485 and 1567 to 1572: loads and counts beside the generic decode, and 1500's load.
-pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    // 1567 (kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2] (0x520 from
-    // Y:[0x200] with 402's presets, R 0 / 0x100), after the generic handler. Only that word.
-    if (wordsEq(bundle, &.{ 0x10000019, 0x082C0010, 0x00000200, 0x64240000 })) late.put(.w10000019_y, (state.getY(state.e[2]) orelse 0) & 0xFFFF);
+/// 1500's load.
+pub fn loadsBeside(state: *State, bundle: []const u32) RunError!bool {
     // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), e2 <- #h[20:5] (0x3FF); no jump at p
     // all 1.  1917: s2 <- the old s1 >> s3, rounded (h[30:25] = 7, 0x05's code; the kits' s3 shifts every bit out).
     if (wordsEq(bundle, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 })) {
@@ -88,38 +79,6 @@ pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
     // kit) is OPEN.
     if (wordsEq(bundle, &.{ 0x00000010, 0xBA040200 })) {
         state.p[1] = @intFromBool(state.e[13] != 0);
-        return true;
-    }
-    return false;
-}
-
-/// 1600 to 1608: the scale loops' loads and shifts.
-pub fn scaleWords(state: *State, bundle: []const u32) RunError!bool {
-    // 1494 (mk336, mk337): 10808017 20000000 417e4611 jumps on p9 (p9 alone of p1..p15) and otherwise writes
-    // A1 <- A1 + R8 and nothing else (gen.py and shifted seeds). 1496 (mk338, mk339): taken it jumps to q -
-    // 0x207 (relative: q 0x3E00 and 0x3C00 alike), writing nothing kit 337 read. 1594 (kit 453): x16 80000136
-    // 82140000 40004080 writes A1 <- A1 + R2 (old R2) and R2 <- 9, nothing else, on two seed sets, p all 0 /
-    // 1 and the route; no jump.  Also e1 <- 9 (kit 453's dump has no e1; ck55 e1 0x12A9 at 80000136 82140000
-    // ..'s arrival, ck58 9 at 07c00012 22084000's). 1600 (kits 458-460): x19 06600019 08088d00 00028218
-    // 62118000 writes s3 <- sx16(Y:[e1]) (planted Y at e1's seed read back; 458 / 459's values were stale Y),
-    // R1 <- R2 + 5 and A3 <- A3 - 1, nothing else seen, no jump, p unread.  Only that word.
-    if (wordsEq(bundle, &.{ 0x06600019, 0x08088D00, 0x00028218, 0x62118000 })) {
-        const y = (state.getY(state.e[1]) orelse 0) & 0xFFFF;
-        const r2 = state.r[2];
-        state.s[3] = sx16To24(y);
-        state.r[1] = (r2 +% 5) & 0xFFFF;
-        state.setA(3, (state.readA(3) -% 1) & 0xFFFF);
-        return true;
-    }
-    // 1604 (kit 465): x19 c6600019 080a8d01 00011008 60528000 writes s3 <- X:[A7], A3 <- A5 and R1 <- R2 + 2,
-    // nothing else seen, no jump.  Only that word.
-    if (wordsEq(bundle, &.{ 0xC6600019, 0x080A8D01, 0x00011008, 0x60528000 })) {
-        const x7 = (state.getX(state.readA(7)) orelse 0) & M24;
-        const a5 = state.readA(5);
-        const r2 = state.r[2];
-        state.s[3] = x7;
-        state.setA(3, a5);
-        state.r[1] = (r2 +% 2) & 0xFFFF;
         return true;
     }
     return false;

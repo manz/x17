@@ -56,7 +56,7 @@ pub fn slotAluOn(code: u32, m: u32, n: u32, on: bool, s: [2]u32) RunError!u32 {
         RunError.UnknownForm => null,
         else => return e,
     };
-    return plain orelse (try aluRest(code, m, n, a, b)) orelse RunError.UnknownForm;
+    return plain orelse (try aluRest(code, m, n, on, a, b)) orelse RunError.UnknownForm;
 }
 
 /// p<k> as a condition: p0 reads 1.
@@ -92,6 +92,17 @@ pub const Slot = struct {
     n: u32,
     s: [2]u32,
     p: [2]bool,
+
+    /// A head that is a class-05 word: code h[10:5], m h[25:23], # h[22:19], a s<h[14:11]>, b s<h[29:26]>, steered by p<k>.
+    pub fn ofHead(state: *const State, h: u32, k: u32) Slot {
+        return .{
+            .code = (h >> 5) & 0x3F,
+            .m = (h >> 23) & 7,
+            .n = (h >> 19) & 0xF,
+            .s = .{ sReg(state, (h >> 11) & 0xF), sReg(state, (h >> 26) & 0xF) },
+            .p = .{ true, pReads(state, k) },
+        };
+    }
 
     /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear; code 0x22
     /// reads it by a; the rest is the ALU's.  null while the stream has too few bits.

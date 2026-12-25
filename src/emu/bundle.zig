@@ -34,9 +34,6 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
-const x0e_zig = @import("x0e.zig");
-const execLd0e = x0e_zig.execLd0e;
-
 const x0f_zig = @import("x0f.zig");
 const execStY = x0f_zig.execStY;
 
@@ -56,7 +53,7 @@ const execX19 = x19_zig.execX19;
 /// classifying the HEAD syllable with `isa.classify`.  Unknown or
 /// not-yet-modelled forms return `UnknownForm` so the caller can tell.
 /// isa.toml forms executeBundle serves by bit pattern before classify, or refuses (unmodelled).
-const pattern_forms = [_][]const u8{ "bcc", "br", "jmp", "loop", "mv", "param", "pc14", "st1", "win32", "wr", "xst", "yagu", "ypair", "yrm", "ystm", "ytst", "zero" };
+const pattern_forms = [_][]const u8{ "ld0e", "bcc", "br", "jmp", "loop", "mv", "param", "pc14", "st1", "win32", "wr", "xst", "yagu", "ypair", "yrm", "ystm", "ytst", "zero" };
 
 const Handler = *const fn (std.mem.Allocator, *State, []const u32) RunError!void;
 
@@ -93,7 +90,6 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
     .{ "rli", onHead(execRli) },
     .{ "rop", onHead(execRop) },
     .{ "lde", onHead(execLde) },
-    .{ "ld0e", @as(Handler, execLd0e) },
     .{ "stx", onHead(execStx) },
     .{ "dld", onHeadNoAlloc(execDld) },
     .{ "ldy", onHead(execLdy) },
@@ -141,9 +137,6 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
     // 1467 (mk278): 00200017 50010003 a0000044 also writes A6 <- 0 (silicon's A6 0x880 at 9c000016 00150000
     // .. is 0 at 80485fac, so 04003008 takes the band path again).
     if (wordsEq(bundle, &.{ 0x00200017, 0x50010003, 0xA0000044 })) state.setA(6, 0);
-    // 1776 (kit 606, ck160): 005001d9 0002a038 .. sets p3 (both frames, p all 0 or 1, and the route), and
-    // 4c402b0b then goes on into the noise-shaping block.  What it compares, if anything, is OPEN.
-    if (wordsEq(bundle, &.{ 0x005001D9, 0x0002A038, 0x330060A6, 0xDA000280 })) state.p[3] = 1;
     // 1486 (mk329, mk331): 9c029c95 30004219 writes p8 <- p8 | p3 (p3 alone set gave p3 1, p8 1; p8 alone
     // left p3 0).  Only that word.
     if (wordsEq(bundle, &.{ 0x9C029C95, 0x30004219 })) state.p[8] |= state.p[3];
@@ -153,14 +146,7 @@ fn afterSlots(state: *State, bundle: []const u32) RunError!void {
         // 1791 (kit 611): the window sequence lands in s1.
         state.s[1] = streamBits(state, 2) orelse return;
     }
-    // 1480 (mk312 - mk314, getb8 stubs on packet 0): two words read one stream bit each beside their p
-    // writes.  c0a294b4 42000043 writes p4 <- !bit and s5 <- bit (stream 00: p4 1, s5 0; ff: p4 0, s5 1);
-    // 01764c02 00000118 00002000 01800000 00001028 e0020000 writes p1 <- !bit (00: 1, ff: 0).  No other p moved.
-    if (wordsEq(bundle, &.{ 0xC0A294B4, 0x42000043 })) {
-        const bit = streamBits(state, 1) orelse return;
-        state.p[4] = @intFromBool(bit == 0);
-        state.s[5] = bit;
-    }
+    // 1480 (mk314): 01764c02 00000118 .. also writes p1 <- !(the next stream bit).
     if (wordsEq(bundle, &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 })) {
         const bit = streamBits(state, 1) orelse return;
         state.p[1] = @intFromBool(bit == 0);

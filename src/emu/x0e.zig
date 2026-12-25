@@ -3,13 +3,16 @@
 const std = @import("std");
 const testing = std.testing;
 
-const alu_zig = @import("alu.zig");
-const aluWord = alu_zig.aluWord;
+const slot_zig = @import("alu_slot.zig");
+const Slot = slot_zig.Slot;
+
+const pReads = @import("flags.zig").pReads;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
+const bits = num_zig.bits;
 const M24 = num_zig.M24;
 const shl7 = num_zig.shl7;
 const sx16To24 = num_zig.sx16To24;
@@ -22,114 +25,57 @@ const State = state_zig.State;
 const agu_zig = @import("agu.zig");
 const aDest = agu_zig.aDest;
 
-const x00_zig = @import("x00.zig");
-const condAlu = x00_zig.condAlu;
-const x01Xori = x00_zig.x01Xori;
-
 const streamControl = @import("stream.zig").streamControl;
 
-const x16_zig = @import("x16.zig");
-const x16AluOp = x16_zig.x16AluOp;
-
-/// low5 0x0E, head[31] = 0, code != 0x23 (fact 221): s<S[11:8]> <-
-/// ALU05[head[30:25]](a = s<S[7:4]>, b = s<S[31:28]>), m = S[17:15]; and
-/// s<head[24:21]> <- mux S[14:12]: c / # / # / D[7:0]<<8 / (D<<7)[15:0] / D / # /
-/// the ALU result, # = head[20:5], D = X:[A<xi>], c = execPtest's value.
+/// Low5 0x0E (1972; replaces 126, 152, 221, 531, 607, 608, 972 and 1668): the ALU slot, code h[30:25], m S[17:15], # S[23:20],
+/// a s<S[7:4]>, b s<S[31:28]>, steered by p<S[27:24]>, into s<S[11:8]>; s<h[24:21]> by S[14:12]; A<{S[3:0], h[31]}> <- #h[20:5].
 pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
     // S[18] = 0 hung every run with the engine cycling q..q+4 (63 of 63, two passes; the
     // measured rows all have S[18] = 1): refused.  With head[31] = 1 it runs (607).
-    if (h >> 31 == 0 and (sw >> 18) & 1 == 0) return RunError.UnknownForm;
-    const mux: u32 = (sw >> 12) & 7;
-    const alu_dest: u32 = (sw >> 8) & 0xF;
-    const alu_val: u32 = if (alu_dest == 0 and mux != 7) 0 else blk: {
-        // 1341 (mk110): code 9 (addi) takes its # from S[23:20] (8 - s7 at m 5: 0x100 gave
-        // 0xFFFF08); 1898 (kit 657): the shifts of codes 0 to 5 too (code 3, m 2, # 3).
-        const code: u32 = (h >> 25) & 0x3F;
-        const m: u32 = (sw >> 15) & 7;
-        const imm4: u32 = if (code <= 5 or code == 9 or code == 0x1C) (sw >> 20) & 0xF else 0;
-        if (code == 0x1C) break :blk try x01Xori(m, sx24(state.s[(sw >> 28) & 0xF]), imm4);
-        const a = sx24(state.s[(sw >> 4) & 0xF]);
-        const b = sx24(state.s[(sw >> 28) & 0xF]);
-        // 1942: the steered codes, on p<S[27:24]>.
-        if (condAlu(state, code, m, (sw >> 20) & 0xF, (sw >> 24) & 0xF, a, b)) |v| break :blk v;
-        const word: u32 = (code << 5) | (m << 23) | (imm4 << 19);
-        // 1241: x0e's ALU equals the one-syllable alu's for every code at m = 0 (63 codes).
-        break :blk (try aluWord(word, a, b)) orelse return RunError.UnknownForm;
+    if (h >> 31 == 0 and bits(sw, 18, 18) == 0) return RunError.UnknownForm;
+    const slot = Slot{
+        .code = bits(h, 30, 25),
+        .m = bits(sw, 17, 15),
+        .n = bits(sw, 23, 20),
+        .s = .{ state.s[bits(sw, 7, 4)], state.s[sw >> 28] },
+        .p = .{ true, pReads(state, bits(sw, 27, 24)) },
     };
-    const imm: u32 = (h >> 5) & 0xFFFF;
-    const hd: u32 = (h >> 21) & 0xF;
-    const d: u32 = if (mux >= 3 and mux <= 5) blk: {
-        const xi = state.x16_xi orelse return RunError.UnknownForm;
-        break :blk state.readX(state.readA(xi & 0x1F)) orelse 0;
-    } else 0;
-    const hv: u32 = switch (mux) {
-        0 => blk: {
-            const pv: u8 = @intFromBool(state.p[(sw >> 24) & 0xF] != 0);
-            break :blk switch ((sw >> 21) & 7) {
-                0 => if (pv == 0) 1 else 0,
-                1 => pv,
-                // 608: 2 and 3 are constants; 972: 7 gives 0 with p10 clear or set.
-                2, 7 => 0,
-                3 => 1,
-                else => return RunError.UnknownForm,
-            };
-        },
-        // 1255: mux 1's immediate is sign-extended (0xFFFF -> 0xFFFFFF, 0x8435 -> 0xFF8435);
-        // 2 and 6 are taken the same way, unmeasured past bit 15.
-        1, 2, 6 => sx16To24(imm),
+    // 607: with no predicate named, m 0 gives a + b under these codes where the steering says a - b.  Not understood.
+    if (h >> 31 == 1 and bits(sw, 27, 24) == 0 and slot.m == 0 and slot.code != 0x23 and slot.readsP()) return RunError.UnknownForm;
+    const mux = bits(sw, 14, 12);
+    const alu_dest = bits(sw, 11, 8);
+    const used = alu_dest != 0 or mux == 7 or slot.code == 0x20;
+    const alu = if (used) try slot.value(state) orelse return else 0;
+    const s_dest = bits(h, 24, 21);
+    const s_val = if (s_dest == 0) 0 else try headMux(state, slot, mux, bits(h, 20, 5), if (used) alu else null) orelse return;
+    const a_dest = try aDest(h, sw);
+    if (slot.code == 0x22 and slot.m == 2) {
+        if (alu_dest != 0) return RunError.UnknownForm;
+        try streamControl(state, 2, slot.n, slot.s[0], slot.s[1]);
+    }
+    if (alu_dest != 0) state.s[alu_dest] = alu;
+    if (s_dest != 0) state.s[s_dest] = s_val;
+    if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
+}
+
+/// S[14:12]: 0 the slot's flag negated, 1, 2 and 6 the immediate, signed (1255), 3 to 5 the X word << 8, << 7 (16 bits) and
+/// as it is, 7 the ALU's value.
+fn headMux(state: *State, slot: Slot, mux: u32, imm: u32, alu: ?u32) RunError!?u32 {
+    switch (mux) {
+        0 => return @intFromBool(!(try slot.anyFlag(state, alu) orelse return null)),
+        1, 2, 6 => return sx16To24(imm),
+        7 => return alu,
+        else => {},
+    }
+    const xi = state.x16_xi orelse return RunError.UnknownForm;
+    const d = state.readX(state.readA(xi & 0x1F)) orelse 0;
+    return switch (mux) {
         3 => (d << 8) & M24,
         4 => shl7(d),
-        5 => d,
-        else => alu_val,
+        else => d,
     };
-    if ((h >> 25) & 0x3F == 0x22 and (sw >> 15) & 7 == 2) {
-        if (alu_dest != 0) return RunError.UnknownForm;
-        try streamControl(state, 2, (sw >> 20) & 0xF, state.s[(sw >> 4) & 0xF], state.s[sw >> 28]);
-    }
-    if (alu_dest != 0) state.s[alu_dest] = alu_val;
-    if (hd != 0) state.s[hd] = hv;
-    // 1309: ld0e's A load runs here too, A<2 * S[3:0] + head[31]> = A<2 * S[3:0]> <- #head[20:5]
-    // (ld0e's 4n + 1 + 2 * S[0] with head[31] = 1): 1d0083ae 04040006 loads A12 <- 0x41D.  A0 is unmeasured.
-    const a_idx = try aDest(h, sw);
-    if (a_idx != 0) state.setA(a_idx, imm);
-}
-
-/// psel, low5 0x0E with head[30:25] = 0x23 (fact 126, 152): s<S[11:8]> <- c ? r : b with
-/// c = p<S[27:24]> (S[21] = 0 inverts) and r = X16_ALU(a = s<S[31:28]>, b = s<S[7:4]>); and
-/// shape A's head write (531), s<head[24:21]> <- mux S[14:12]: 0 zero (152), 1/2/6
-/// #head[20:5]; the other muxes are OPEN and refused.
-pub fn execPsel(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 2) return RunError.UnknownForm;
-    const h = bundle[0];
-    const s1 = bundle[1];
-    const hv: u32 = switch ((s1 >> 12) & 7) {
-        0 => 0,
-        1, 2, 6 => (h >> 5) & 0xFFFF,
-        else => return RunError.UnknownForm,
-    };
-    const raw: u8 = state.p[(s1 >> 24) & 0xF];
-    const pv: u8 = if ((s1 >> 21) & 1 == 1) raw else @as(u8, 1) -% raw;
-    const b_val: u32 = state.s[(s1 >> 4) & 0xF] & M24;
-    const r = try x16AluOp(s1, state.s[(s1 >> 28) & 0xF] & M24, b_val);
-    state.s[(s1 >> 8) & 0xF] = if (pv != 0) r & M24 else b_val;
-    state.s[(h >> 21) & 0xF] = hv;
-    // 1903 (kit 662): ld0e's A load runs here too.
-    const a_idx = try aDest(h, s1);
-    if (a_idx != 0) state.setA(a_idx, (h >> 5) & 0xFFFF);
-}
-
-/// ld0e, head[31] = 1: psel and execX0E with an odd A destination.
-pub fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    if (bundle.len < 2) return RunError.UnknownForm;
-    const code = (bundle[0] >> 25) & 0x3F;
-    if (code == 0x23) return execPsel(gpa, state, bundle);
-    const m = (bundle[1] >> 15) & 7;
-    // 607: at m 0 these read a + b, by an unknown override (569).
-    if (m == 0 and (code >= 0x10 and code <= 0x15 or code == 0x24)) return RunError.UnknownForm;
-    return execX0E(state, bundle);
 }
 
 test "ld0e code 0x1C: s9 <- s9 & 7, A11 <- 0x18B1 (fact 913)" {

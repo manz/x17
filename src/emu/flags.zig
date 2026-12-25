@@ -10,12 +10,12 @@ const sx24 = num_zig.sx24;
 const state_zig = @import("state.zig");
 const State = state_zig.State;
 
-/// The value ptst tests (1939): the ALU code under m, here with no shift count.  0x0B is the 0x05 ALU's add, not
+/// The value ptst tests (1939): the ALU code under m, here with no shift count.  0x0B and 0x0C (380) are the 0x05 ALU's add, not
 /// wrapped; 0x0D the same on unsigned operands (m 1 and 2 measured, the others INFERRED); 0x1D and 0x1E are the and at
 /// m 3 (0x1D INFERRED from two words that it fits).  null for the codes that compare nothing.
 pub fn ptstValue(code: u32, m: u32, a: i32, b: i32) ?i32 {
     return switch (code) {
-        0x0B => adds(m, a, b),
+        0x0B, 0x0C => adds(m, a, b),
         0x0D => adds(m, @bitCast(@as(u32, @bitCast(a)) & M24), @bitCast(@as(u32, @bitCast(b)) & M24)),
         0x1D, 0x1E => if (m == 3) a & b else null,
         else => null,

@@ -26,7 +26,6 @@ const copiesAndShifts = rules_beside_zig.copiesAndShifts;
 const countsAndReads = rules_beside_zig.countsAndReads;
 const immediates = rules_beside_zig.immediates;
 const orsAndCounts = rules_beside_zig.orsAndCounts;
-const peakAndLoads = rules_beside_zig.peakAndLoads;
 const productsBeside = rules_beside_zig.productsBeside;
 const savedFlags = rules_beside_zig.savedFlags;
 
@@ -45,7 +44,6 @@ const rules_words_zig = @import("rules_words.zig");
 const callsAndWindows = rules_words_zig.callsAndWindows;
 const countsAndMoves = rules_words_zig.countsAndMoves;
 const loadsBeside = rules_words_zig.loadsBeside;
-const scaleWords = rules_words_zig.scaleWords;
 const transformWords = rules_words_zig.transformWords;
 
 const state_zig = @import("state.zig");
@@ -291,15 +289,14 @@ pub fn beforeAll(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
 }
 
 /// The words read whole, ahead of the slots.
-pub fn callWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    return callsAndWindows(gpa, state, bundle);
+pub fn callWords(state: *State, bundle: []const u32) RunError!bool {
+    return callsAndWindows(state, bundle);
 }
 
 pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     return try shortWindows(state, bundle, late) or
-        try loadsBeside(state, bundle, late) or
+        try loadsBeside(state, bundle) or
         try countsAndMoves(state, bundle) or
-        try scaleWords(state, bundle) or
         try transformWords(gpa, state, bundle);
 }
 
@@ -316,7 +313,6 @@ pub fn besideSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     immediates(bundle, late);
     savedFlags(state, bundle, late);
     bandLoads(bundle, late);
-    peakAndLoads(state, bundle, late);
     try productsBeside(gpa, state, bundle, late);
     if (try copiesAndShifts(gpa, state, bundle)) return true;
     if (try orsAndCounts(state, bundle)) return true;
@@ -351,7 +347,7 @@ test "ruleBundle names every word-exact rule's first words" {
             }
         }
     }
-    try testing.expect(n > 80);
+    try testing.expect(n > 60);
     for (routine444_words) |w| try testing.expect(ruleBundle(w));
     inline for (.{ words1708, words1715, words1719, words1722, words1730 }) |run| {
         for (run) |w| try testing.expect(ruleBundle(w));

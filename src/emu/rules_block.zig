@@ -43,32 +43,16 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
     // 59a40287 adds 1, so silicon's second pass has R6 = s6 = s7 = 2 and packet 0 ends with Y:0x2EC5 = Y:0x2ED8
     // = 2.  INFERRED from the route.
     if (wordsEq(bundle, &.{ 0x20E5D8AF, 0x20E98024 })) late.put(.y1650, state.e[4]);
-    // 1662 (kits 527, 529): 43e00019 08010000 00001b24 68580000 leaves A1 <- Y:[e4] (0xA04 / 0xD04 in kit
-    // 463's frames, whatever A16, A1, A11, R2, s9 or e2 hold), not the AGU value A16; s15 <- A16 and X:[old
-    // A1] <- s9 stand.  Only that word.
-    if (wordsEq(bundle, &.{ 0x43E00019, 0x08010000, 0x00001B24, 0x68580000 })) late.put(.a1662, state.getY(state.e[4] & 0xFFFF) orelse 0);
     // 1666 (kit 538, mk108): dc333031 20240305 s6 <- sat24((s6 + s7) << 6), 00000036 16664000 ..'s form, over
     // the generic's unshifted sum; its e1 step is the generic's.  06e00016 00040002 .. 06e00016 00040002
     // 8c000105 also writes e4 <- s6[23:8] beside the generic's s7 <- e8.  Only those words.
     if (wordsEq(bundle, &.{ 0xDC333031, 0x20240305 })) late.put(.s6_1666, satShl6_1641(state.s[6], state.s[7]));
     // 1667 (kit 540, mk108, mk109): 00040230 40177000 .. steps e1 by 1.  Only that word.
     if (wordsEq(bundle, &.{ 0x00040230, 0x40177000 })) late.put(.e1_1667, (state.e[1] +% 1) & 0xFFFF);
-    // 1668, 1782 (kits 541, 609): 4000000e 03748700 and 4000000e 08748700 4000000e 08748700 read an 8-bit
-    // field when p<S[27:24]> is 0: s7 <- the stream's next byte (0x12 under the pattern, 0 with the stream
-    // off) and 0 when the flag is set.  The fill element's length escape.  That the read consumes the
-    // byte is INFERRED.  Only those words.
-    if (wordsEq(bundle, &.{ 0x4000000E, 0x03748700 }) or wordsEq(bundle, &.{ 0x4000000E, 0x08748700 })) {
-        state.s[7] = if (state.p[bundle[1] >> 24] != 0) 0 else streamBits(state, 8) orelse return true;
-        return true;
-    }
     // 1785: 1c000016 00f50000 .. also stores the pair's first value, 214's Y:[e<w2[24:21]>] <- s<w2[3:0]>
     // (INFERRED: the escape loop's other store is 00041770 40172000).  Only that word.
     if (wordsEq(bundle, &.{ 0x1C000016, 0x00F50000, 0xE9750002 }))
         try state.putY(gpa, state.e[11], state.s[2] & 0xFFFF);
-    // 1669 (kit 541): d8002819 00004502 0003b000 90000000 leaves e5 = R11 + 5 (0x3010 / 0x11C0 in kit 463's
-    // frames), not #5: with R11 twice the slot, the output ring's next ready flag (Y:[5 + 2 slot]).  R11 is
-    // read before the word.  Only that word.
-    if (wordsEq(bundle, &.{ 0xD8002819, 0x00004502, 0x0003B000, 0x90000000 })) late.put(.e5_1669, (state.r[11] +% 5) & 0xFFFF);
     return false;
 }
 
@@ -124,13 +108,6 @@ pub fn streamReads(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
         try state.putY(gpa, state.e[7], state.s[3] & 0xFFFF);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x4140002E, 0x0204E000 }) or wordsEq(bundle, &.{ 0x4100002E, 0x0504E000 })) {
-        // 1787: only while p<S1[27:24]> is clear, as the conditional reads before it: the ninth bit of
-        // an escape's prefix.  The kits read it with p 0 (INFERRED for p 1, whose rows show no count).
-        if (state.p[bundle[1] >> 24] == 0) _ = streamBits(state, 1) orelse return true;
-        state.s[if (bundle[0] == 0x4140002E) 10 else 8] = 1;
-        return true;
-    }
     // 1788 (ck164): the rest of the escape.  43020445 (43020445, 43020445), 43010445 and 43050445 copy the
     // stream's bit position into s<h[18:15]>, 16 bits, so that the difference across the prefix is its
     // length; 40091445 and 400a2445 read s<h[14:11]> bits into s<h[18:15]>.  INFERRED from the standard's
@@ -181,11 +158,8 @@ pub fn blockWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, la
     return false;
 }
 
-/// 1580, 1589 and 1673: a flag, a jump and 1589's routine.
+/// 1580 and 1589: a jump and 1589's routine.
 pub fn routineWords(state: *State, bundle: []const u32, late: *Late(true)) void {
-    // 1673 (kits 542, 544): 00000019 06a00700 81020000 41e78002 sets p8, in both frames and with s, e, R and
-    // A all zero.  A constant or a compare true in every measured frame: OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000019, 0x06A00700, 0x81020000, 0x41E78002 })) late.add(.p8_1673);
     // 1580 (kits 434-436, ck46): x18 1ca00018 0013e306 80000000 a006002b also jumps on p7 (p_k = bits 0..2 of
     // k jumped, bit 3 not) to q + w1[29:18] = q + 4, 3282ad57 9802a076 .., which then runs twice (its delay
     // slot and its target).  1562 / 1563's predicate field w1[30:27] is 0 here; h[29:26] = 7 when it is 0

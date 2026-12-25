@@ -114,17 +114,10 @@ fn class3Jump(state: *State, bundle: []const u32) void {
 /// 1595 to 1636: products, loads and counts.
 fn products(l: *const Late(true), state: *State) void {
     if (l.get(.p1614)) |v| v.apply(state);
-    if (l.get(.s1_1606)) |v| state.s[1] = v;
 }
 
 /// 1552 to 1587 and 1756: the band loops' loads and flags.
 fn bandLoads(l: *const Late(true), state: *State, bundle: []const u32) void {
-    if (l.get(.w0a000019)) |v| state.e[13] = v;
-    if (l.get(.w08856819)) |v| {
-        state.p[7] = v.p7;
-        state.s[7] = v.y;
-        state.e[4] = v.e4;
-    }
     if (l.has(.w50)) state.setA(12, (bundle[0] >> 5) & 0xFFFF);
 }
 
@@ -138,12 +131,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
     }
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;
     if (l.get(.rd1355)) |v| state.s[2] = v;
-    if (l.get(.rd1356)) |v| {
-        // 1389 (mk162): s3 <- 1 whatever the bit (the #0x1), and p1 <- NOT the bit over the yagu's
-        // p1 <- 1 (00, FF, 6a streams; p1 seeded 0 and 1).  The one-bit cursor step is 1356's.
-        state.s[3] = 1;
-        state.p[1] = @intFromBool(v == 0);
-    }
     if (l.get(.cnt1374)) |v| {
         state.e[2 * (bundle[4] & 7) + (bundle[3] >> 31)] = v;
         const pd: u32 = (bundle[2] >> 13) & 0xF; // 1375
@@ -154,7 +141,6 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
 /// 1397, 1567 to 1572: steps and loads after the generic handler.
 fn stepsAndLoads(l: *const Late(true), state: *State) void {
     if (l.get(.a8_1397)) |v| state.setA(8, v);
-    if (l.get(.w10000019_y)) |v| state.e[2] = v;
 }
 
 /// 1580, 1589 and 1673.
@@ -173,7 +159,6 @@ fn routineWords(l: *const Late(true), state: *State) void {
             else => {},
         }
     }
-    if (l.has(.p8_1673)) state.p[8] = 1;
 }
 
 /// 1708 to 1730: the runs of words in blocks.zig.
@@ -199,24 +184,20 @@ fn shortWindows(l: *const Late(true), state: *State) void {
 /// 1650 to 1672 and 1784: the output ring's and the escape's.
 fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) error{OutOfMemory}!void {
     if (l.get(.a11_1671)) |v| state.setA(11, v);
-    if (l.get(.e5_1669)) |v| state.e[5] = @intCast(v);
     if (l.get(.e1_1667)) |v| state.e[1] = @intCast(v);
     if (l.get(.s6_1666)) |v| state.s[6] = v;
-    if (l.get(.a1662)) |v| state.setA(1, v & 0xFFFF);
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { flag_1831, band_1837, y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, r444, s0, w10000019_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, s1_r1p3, not_p, w50, w08856819, w0a000019, s1_1606, p1614, x17_jump, cnt1379, arm1379 };
+const LateRule = enum { flag_1831, band_1837, y1650, s6_1666, e1_1667, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, r444, s0, a8_1397, a0, cnt1374, rd1355, wc40289d6, s1_r1p3, not_p, w50, p1614, x17_jump, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
     a11_1671: u32,
-    a1662: u32,
     a8_1397: u32,
     bit_1720: struct { to: u32, bit: u32 },
     cnt1374: u32,
     e1_1667: u32,
-    e5_1669: u32,
     e6w: u32,
     not_p: u32,
     p1614: Patch1614,
@@ -229,14 +210,9 @@ const LateValues = struct {
     flag_1831: u32,
     band_1837: Band1837,
     rd1355: u32,
-    rd1356: u32,
-    s1_1606: u32,
     s1_r1p3: u32,
     s6_1666: u32,
     w00000017_y: u32,
-    w08856819: struct { p7: u8, y: u32, e4: u32 },
-    w0a000019: u32,
-    w10000019_y: u32,
     y1650: u32,
 };
 

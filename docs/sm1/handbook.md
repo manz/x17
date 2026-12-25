@@ -157,7 +157,7 @@ write is meant:
 
 | Form | Side write |
 |---|---|
-| x19a43 | A<h[29:25]> <- AGU3[w3[24:20]](x = A<w3[19:15]>, i) |
+| 0x19 class 011 | A<h[29:25]> <- function w3[24:20] of A<w3[19:15]>, whatever the s mux |
 | x18 class 011 | A<2*w1[3:0] + h[31]> <- the result |
 | x03 (A-copy mode) | e<2*w4[2:0] + w3[31]> <- e<w3[26:23]> - 1 |
 | x17sty, x17ld, x17agu2 | e<2*w1[2:0] + h[31]> <- AGU10[w1[10:7]](x = e<w1[18:15]>) |
@@ -243,15 +243,6 @@ exceptions are listed below.
   read: an operand that is the head register, as A or B, reads its old value (§1255). S[18] must be 1: with 0
   the engine hangs, and x17 refuses it.
 
-- **x19alu mode 0xE (§1226)** is a 24-bit negate / select / shift / rotate table over a =
-  s<w2[21:18]>, b = s<w1[19:16]>, op head[9:5]: 0-2, 27 give 0; 3 -a (wraps); 4, 28 -a
-  saturated; 5, 7, 9, 11 a; 6, 10 a < 0 ? b : a; 15 a >> b logical (b < 0 shifts left), 25 the
-  same with b < 0 giving 0; 24 rotates left by b (right for b < 0); 29 a >= 0 ? -a : 0x800000.
-  Ops 8, 12-14, 16-21, 26 and 30 shift or select with k = w1[23:20] (§1229): 8 a < 0 ? k : a,
-  12 sat((a < 0 ? b : a) << k), 13 round((a < 0 ? b : a) >> k), 14 (a < 0 ? k : a) >> b, 16 / 18
-  a << k, 17 sat(a << k), 19 a >> k, 20 round(a >> k), 21 / 26 logical >> k, 30 its rounded
-  form. In mode 0xE w1[23:20] is that amount, not §646's write condition: the write ignores p1.
-  Ops 22, 23, 31 are not understood: x17 refuses them.
 - **Absolute value (§1227, §1231).** x18 class 011 under op 7 with b = s0, by code: |a| for
   0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F (n ignored); |a| saturated (0x800000 gives
   0x7FFFFF) for 0x07, 0x0A, 0x0C, 0x0F, 0x3C; |a| << n for 0x00 / 0x02, saturated 0x01; |a| >> n
@@ -692,9 +683,9 @@ its count (§1853).
 - **Logic on flags (§1899).** ALU code 0x0E on 0x00 and 0x01 with w5[31:30] = 0 writes p<w2[17:14]> <- f(a, b), f by w2[9:6]:
   3 and, 4 or, 7 not (a and b) (seen with a set), 9 clears, 10 sets. a = p<w2[26:23]>; b = p<w4[31:28]> on 0x00,
   p<w1[6:3]> on 0x01; index 0 reads as set. x15pt has the same functions in {S[10:8], S[7]}.
-- **Compare beside the ALU.** x19alu with w3[24] = 1 sets p<w2[17:14]> to tst's condition w3[24:20] of
-  A<w3[19:15]> - {w3[14:0], w2[31]} (§1898; 29 <= 0, 30 != 0 and 31 == 0 measured), whatever the ALU slot does. The
-  assembler's x19.alu carries p15 <- (A3 != 0x10) there, so do not keep a value in p15 across it.
+- **Compare beside the ALU.** 0x19 class 100 with w3[24] = 1 sets p<w2[17:14]> to the compare w3[24:20] of A<w3[19:15]>
+  with {w3[14:0], w2[31]}, whatever the ALU slot does (§1970, table in chapter 9). The assembler's x19.alu carries
+  p15 <- (A3 != 0x10) there, so do not keep a value in p15 across it.
   x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
   (§1221, and / or); with b = 0 it is unmeasured.
 
@@ -783,6 +774,34 @@ nothing.
 - **What x17 refuses.** Classes 100 and 111 name no steering predicate that is known, so a code that reads one is refused
   there. So is class 111's second e slot with w2[20] = 0.
 
+### 0x19, slot by slot
+
+w3[31:29] is the class (§1970 to §1976). As in 0x17, every slot reads the registers as they were, and a destination of 0
+writes nothing. Class 000 is not written out here: x17 has its forms one by one.
+
+| w3 class | ALU slot | Address step and loads | Beside them |
+|---|---|---|---|
+| 001 | none | AGU10[w1[4:1]] of e<w3[28:25]>, R<h[28:25]>, #w2[30:15], or the Y word at e<w3[28:25]> with w2[5], into e<{w1[0], h[31:29]}> and s<h[24:21]>; X:[A<w2[10:6]>] into s<w1[23:20]> with w2[12:11] = 10 | R<w1[16:13]> <- the Y word (w2[3]) or #h[20:5] (w2[14]); p<w1[12:9]> <- compare w3[24:20]; a jump, q + w1[31:24] on p<w1[8:5]> |
+| 010 | none | t = function w3[24:20] of A<w3[19:15]>, R<h[30:27]>, into A<w1[20:16]>; t + i into A<w1[7:3]> with w1[25]; Y << 8 into s<w2[30:27]> | function w1[31:28] of e<w3[28:25]> into R<w1[14:11]> and e<w2[3:0]>; p<w2[17:14]> <- compare w3[24:20]; w1[8] and w1[10] store s<w1[24:21]> at X:[A<w2[26:22]>] |
+| 011 | none | t = function w3[24:20] of A<w3[19:15]>, R<w1[21:18]>, into A<h[29:25]>; t + i into A<w1[26:22]>; s<h[24:21]> by w1[17:15]: 0 and 7 zero, 1 t signed, 2 t, 4 X << 7, 5 X | AGU10[w1[10:7]] into R<w1[14:11]>; the Y port at e<w3[28:25]>, into e<w1[6:3]> or from s<{w2[0], w1[31:29]}>; an X store of s<w2[8:5]> |
+| 100 | code h[10:5], m w1[13:11], # w1[23:20], a s<w1[19:16]>, b s<w2[21:18]>, p<w1[6:3]>, into s<w1[27:24]> | X:[A<w2[26:22]>] into s<w2[7:4]>; s<w2[30:27]> by w2[3:1]: 0 zero, 1 Y signed, 4 X << 7, 5 X | AGU10[w1[10:7]] into e<{w1[2:0], h[31]}>; p<w2[17:14]> <- compare w3[24:20] (16 and up), else Y even |
+| 101 | none | #h[26:11] into s<w2[30:27]> with w3[12:11] = 3; AGU10[w1[10:7]] into e<w1[6:3]> with w2[25:24] = 2 | w2[18] and w2[26] store s<w3[6:3]> at Y:[e<w3[28:25]>]; a jump, q + {w2[1:0], w1[31:18]} on p<{w3[2:0], w2[31]}> |
+| 110 | the one-syllable word in h, into s<h[18:15]>, p<{w3[2:0], w2[31]}>, flag p<w2[16:13]> | function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, into A<w2[21:17]> | the multiply s<w2[8:5]> by s<w2[4:1]>, high half into s<w2[12:9]>, low half into e<w1[6:3]> and R<w3[10:7]>; an X store; a jump |
+| 111 | code h[10:5], m w3[9:7], # w2[9:6], a s<w2[23:20]>, b s<w2[5:2]>, into s<w2[31:28]> | AGU10[w1[10:7]] of e<w3[28:25]>, R<h[30:27]>, #h[26:11], into e<{w1[2:0], h[31]}> and R<w2[19:16]>; Y into s<w2[13:10]>, by w3[11:10] signed (1) or << 8 (3) | the multiply s<w3[24:21]> by s<w3[20:17]> into s<w3[16:13]>; a jump, q + {w2[0], w1[31:18]} on p<w1[6:3]> |
+
+- **The compares on an A register (§1974).** i is the word's constant and r the step's R (in tst, R<h[16:13]>), at 16 bits: 16 x even,
+  17 x > 0, 18 r + 1 > 0, 19 r - 1 > 0, 20 -r > 0, 21 x - i > 0, 22 r > 0, 23 x > r and 24 x <= r unsigned, 25 i > 0, and
+  26 to 31 x >=, <, >, <=, !=, == i signed.
+- **A jump of 0 is no jump (§1973).**
+- **What x17 refuses.** Class 111's steered codes, whose predicate is not known, and class 101's multiply but for one word (§1909).
+
+### 0x0E and 0x14 hold the same ALU slot (§1972)
+
+| Word | ALU slot | s<h[24:21]> |
+|---|---|---|
+| 0x0E | code h[30:25], m S[17:15], # S[23:20], a s<S[7:4]>, b s<S[31:28]>, p<S[27:24]>, into s<S[11:8]> | by S[14:12]: 0 the flag's complement, 1, 2 and 6 #h[20:5], 3 X << 8, 4 X << 7, 5 X, 7 the ALU's value |
+| 0x14, second class 010 or 011 | code h[30:25], m S[14:12], # S[11:8], a 0, b s<S[22:19]>, flag p<S[7:4]> | by S[28:27]: 0 the flag's complement, 1 and 2 #h[20:5] |
+
 ## 10. Writing fast code
 
 ### Cost model
@@ -829,7 +848,7 @@ The rules, in order of what they save:
 - **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
   and 838 nops, the 8.4K one about 200 and 523. Fill the slots (§661), merge tests
   into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
-  with selects (§646, §497) for short conditionals.
+  with selects (§1966, §497) for short conditionals.
 
 `x17 play --profile N` prints P use (syllables across every pass against 32,768); the x17i's
 debug sidecar gives each bundle's width and source line, so sum syllables per macro to find
@@ -1036,11 +1055,9 @@ Measured, cheapest first:
   Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
   0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
   would give 0x0ABC00) (§1205). x17 refuses both shapes.
-- **Free e load.** x19alu mode 8 with w1[2:0] != 0 writes #head[26:11] (or its negation, 0,
-  1 or 0xFFFF by w1[10:7]) to e<2*w1[2:0] + head[31]> and sets p<w2[17:14]> <- !(Y:[e<w3[28:25]>] & 1)
-  unless w2[0] = 1 (§851, §852, §858).
-- **Selects without branches.** x19alu's write can be conditional on p1 with h[10] = 1 (§646; with h[10] = 0 the slot is
-  the 0x05 ALU and always writes, §1898); the x01 slot's
+- **Free e load.** 0x19 class 100 writes an AGU10 value, #h[26:11] with functions 8 and 10, to e<{w1[2:0], h[31]}> beside
+  its ALU and X load (§1970).
+- **Selects without branches.** The steered ALU codes choose by a predicate in any unit that names one (§1966); the x01 slot's
   m = 7 gives b < 0 ? b : i (§502). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
   the x16 ALU table (add measured) and p's sense set by S[21]; its head write,
   s<head[24:21]> <- #head[20:5] or 0, runs in the same bundle (§497, §531, §607, §608).

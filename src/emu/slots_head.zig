@@ -37,8 +37,6 @@ const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 const x0e_zig = @import("x0e.zig");
-const execLd0e = x0e_zig.execLd0e;
-const execPsel = x0e_zig.execPsel;
 const execX0E = x0e_zig.execX0E;
 
 const x0f_zig = @import("x0f.zig");
@@ -174,20 +172,7 @@ pub fn run0D(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 
 /// The x0E bundles.
 pub fn run0E(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const head = bundle[0];
-    // 1082, 1087: 0680000e 20156200 s2 <- s2 >> 1 (arithmetic: 0x8000 gives 0xC000
-    // in the 16 bits read back), s4 <- 0.  Only that word.
-    if (wordsEq(bundle, &.{ 0x0680000E, 0x20156200 })) {
-        const v: u32 = @as(u32, @bitCast(sx24(state.s[2]) >> 1)) & M24;
-        state.s[2] = v;
-        state.s[4] = 0;
-        return;
-    }
-    if (bundle.len >= 2) {
-        if (head >> 31 == 1) return execLd0e(gpa, state, bundle);
-        if ((head >> 25) & 0x3F == 0x23) return execPsel(gpa, state, bundle);
-        return execX0E(state, bundle);
-    }
+    if (bundle.len >= 2) return execX0E(state, bundle);
     return byForm(gpa, state, bundle);
 }
 

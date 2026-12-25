@@ -188,20 +188,23 @@ pub fn aguFlag(fn_op: u32, x: u32, r: u32, result: u32) bool {
     };
 }
 
-/// aguFlag with an immediate: fns 26 to 31 are x >=, <, >, <=, !=, == i (1838 on 0x19; 0x03's words 1570, 1648,
-/// 1719).  21 to 25 are OPEN.
-pub fn aguFlagImm(fn_op: u32, x: u32, r: u32, result: u32, i: u32) RunError!bool {
+/// An A AGU's flag where the bundle has a constant (1974; 375 with r 0, kit 632 with r and i): 21 is x - i > 0, 23 and 24
+/// x > r and x <= r, unsigned, 25 i > 0, and 26 to 31 x >=, <, >, <=, !=, == i.
+pub fn aguFlagImm(fn_op: u32, x: u32, r: u32, i: u32) bool {
     const xs = sx16(x & 0xFFFF);
     const is = sx16(i & 0xFFFF);
     return switch (fn_op & 0x1F) {
-        21...25 => RunError.UnknownForm,
+        21 => sx16((x -% i) & 0xFFFF) > 0,
+        23 => x & 0xFFFF > r & 0xFFFF,
+        24 => x & 0xFFFF <= r & 0xFFFF,
+        25 => is > 0,
         26 => xs >= is,
         27 => xs < is,
         28 => xs > is,
         29 => xs <= is,
         30 => xs != is,
         31 => xs == is,
-        else => aguFlag(fn_op, x, r, result),
+        else => aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r)),
     };
 }
 

@@ -152,25 +152,6 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));
 }
 
-/// The x19 words measured whole, then the x19 form.
-pub fn runX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    // 1124 (1120): this word jumps to q - 0xE8A after two delay bundles in every clean frame;
-    // what condition, if any, it tests is OPEN (1120's blocked runs had carried-over state).
-    if (wordsEq(bundle, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 })) {
-        state.pending_jmp_offset = -0xE8A;
-        return;
-    }
-    // 1119, 1124: this word writes e1 and clears p6 (from any p row and s1..s14), and nothing
-    // else.  1492: e1 <- e4 - 1, 1119's 0x103F being the e4 seed 0x1040 less one (zero seeds give
-    // 0xFFFF; silicon's 80000019 60004200 .. with e4 2 gave e1 1).
-    if (wordsEq(bundle, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 })) {
-        state.e[1] = (state.e[4] -% 1) & 0xFFFF;
-        state.p[6] = 0;
-        return;
-    }
-    return byForm(gpa, state, bundle);
-}
-
 test "x16 00200016 42046001 zeroes s1 and writes A2 <- A1 + R1 (fact 1038)" {
     var state = State{};
     defer state.deinit(testing.allocator);
@@ -339,9 +320,12 @@ test "00000016 54640000 4002e740 sets p1 and moves no other p (1388, mk161)" {
     }
 }
 
-test "00000019 c5d80000 jumps back 0xE8A and 80000019 60004200 sets e1 <- e4 - 1, clears p6 (facts 1119, 1124, 1492)" {
+test "00000019 c5d80000 jumps back 0xE8A on p1 (1975) and 80000019 60004200 sets e1 <- e4 - 1, p6 <- A11 <= 0 (facts 1119, 1492, 1970)" {
     var state = State{};
     defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 });
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[1] = 1;
     try executeBundle(testing.allocator, &state, &.{ 0x00000019, 0xC5D80000, 0x84040003, 0xA2000038 });
     try testing.expectEqual(@as(?i32, -0xE8A), state.pending_jmp_offset);
     var b = State{};
@@ -349,12 +333,16 @@ test "00000019 c5d80000 jumps back 0xE8A and 80000019 60004200 sets e1 <- e4 - 1
     for (1..16) |k| b.p[k] = 1;
     b.e[1] = 0x1010;
     b.e[4] = 0x1040;
+    b.setA(11, 0x2B0);
     try executeBundle(testing.allocator, &b, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 });
     try testing.expectEqual(@as(u32, 0x103F), b.e[1]);
     b.e[4] = 0;
     try executeBundle(testing.allocator, &b, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 });
     try testing.expectEqual(@as(u32, 0xFFFF), b.e[1]);
     for (1..16) |k| try testing.expectEqual(@as(u8, if (k == 6) 0 else 1), b.p[k]);
+    b.setA(11, 0);
+    try executeBundle(testing.allocator, &b, &.{ 0x80000019, 0x60004200, 0x0101A701, 0x89D58000 });
+    try testing.expectEqual(@as(u8, 1), b.p[6]);
 }
 
 test "80025416 jumps +32 on p3 alone and writes e3 <- 0x12A0 (facts 1114, 1491)" {

@@ -157,15 +157,13 @@ pub const Pre1715 = struct {
 
 /// 1719 (kits 578, 581): a run of words: what they write beside, or in place of, the generic.
 pub const words1719 = [_][]const u32{
-    &.{ 0x00000019, 0x0002A3B8, 0x330000E2, 0xC4002200 }, // 1
-    &.{ 0x00040EF0, 0x40174000 }, // 2
-    &.{ 0x005001D9, 0x0002A048, 0x3300A0EA, 0xD0000180 }, // 3
-    &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 }, // 4
-    &.{ 0x18001804, 0x01B00528, 0x18000000, 0x00180000, 0x00000810, 0x25000000 }, // 5
-    &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 }, // 6
-    &.{ 0xA3EE60B2, 0x36780000 }, // 7
-    &.{ 0xA8008001, 0x00000583, 0xF802C000, 0x000000E0, 0x000040E0, 0xC0003900, 0 }, // 8
-    &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 9
+    &.{ 0x00040EF0, 0x40174000 }, // 1
+    &.{ 0x01768800, 0x00580098, 0x28000000, 0x00042943, 0x9C10E060, 0x07000038, 0x00007004 }, // 2
+    &.{ 0x18001804, 0x01B00528, 0x18000000, 0x00180000, 0x00000810, 0x25000000 }, // 3
+    &.{ 0x189CD401, 0x00000501, 0xE8014000, 0x60000100, 0, 0xC4000900, 0 }, // 4
+    &.{ 0xA3EE60B2, 0x36780000 }, // 5
+    &.{ 0xA8008001, 0x00000583, 0xF802C000, 0x000000E0, 0x000040E0, 0xC0003900, 0 }, // 6
+    &.{ 0x000001C2, 0x00000068, 0x00C00000, 0x00280008, 0x10000810, 0x99420080 }, // 7
 };
 
 pub const Pre1719 = struct {
@@ -185,7 +183,7 @@ pub const Pre1719 = struct {
     }
 
     pub fn alone(pre: Pre1719) bool {
-        return pre.k == 9;
+        return pre.k == 7;
     }
 
     fn signed(v: u32) u32 {
@@ -194,31 +192,29 @@ pub const Pre1719 = struct {
 
     pub fn apply(pre: Pre1719, state: *State) void {
         switch (pre.k) {
-            3 => state.p[5] = 1,
-            7 => {
+            5 => {
                 state.s[1] = signed(state.s[1]);
                 state.p[11] = @intFromBool(pre.a8 == 0);
             },
-            6 => {
+            4 => {
                 state.e[2] = (pre.r[3] +% 0x139A) & 0xFFFF;
                 state.p[5] = @intFromBool(pre.a8 == 0);
             },
-            5 => {
+            3 => {
                 state.s[2] = (pre.r[3] +% 3) & 0xFFFF;
                 state.e[5] = pre.e[5];
                 if (state.p[5] != 0) state.pending_jmp_offset = 0x6C;
             },
-            1 => state.r[4] = (pre.e[2] -% pre.r[4]) & 0xFFFF,
-            8 => {
+            6 => {
                 state.e[7] = (pre.r[5] -% 0x10) & 0xFFFF;
                 state.p[11] = @intFromBool(pre.a7 == 0);
             },
-            2 => state.e[7] = (pre.e[7] +% 1) & 0xFFFF,
-            4 => {
+            1 => state.e[7] = (pre.e[7] +% 1) & 0xFFFF,
+            2 => {
                 state.s[7] = pre.r[12] & 0xFFFF;
                 state.setA(8, (pre.a10 << 1) & 0xFFFF);
             },
-            9 => {
+            7 => {
                 const v = (pre.a8 -% pre.r[5]) & 0xFFFF;
                 state.s[2] = signed(v);
                 state.e[13] = pre.s[4] & 0xFFFF;
@@ -237,18 +233,14 @@ pub const words1730 = [_][]const u32{
     &.{ 0x00041110, 0x40173000 }, // 4
     &.{ 0x040238AF, 0xA00C0048 }, // 5
     &.{ 0xCC82A9D5, 0xA1600180 }, // 6
-    &.{ 0x05380179, 0x00000180, 0x30124000, 0xCE239100 }, // 7
-    &.{ 0xD80319D9, 0xBEE00380, 0x12C00000, 0xCC000882 }, // 8
-    &.{ 0x0C000019, 0x082C0030, 0x00000200, 0x6B600000 }, // 9
-    &.{ 0x0C02FB4F, 0xA00C0210 }, // 10
-    &.{ 0x9C00100E, 0x30060301 }, // 11
-    &.{ 0x14A29412, 0xA5906001 }, // 12
-    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 13
-    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 14
-    &.{ 0x4C0A8135, 0xA1600301 }, // 15
-    &.{ 0x4F0281D5, 0xA1600301 }, // 16
-    &.{ 0x98421813, 0x2BE0AF02 }, // 17
-    &.{ 0x84200019, 0x08028838, 0x00001600, 0x6E028000 }, // 18
+    &.{ 0x0C02FB4F, 0xA00C0210 }, // 7
+    &.{ 0x9C00100E, 0x30060301 }, // 8
+    &.{ 0x14A29412, 0xA5906001 }, // 9
+    &.{ 0x30000016, 0x80002003, 0x8A000036 }, // 10
+    &.{ 0x409DD001, 0x0002A502, 0xE8008000, 0x00000100, 0x00000001, 0xC2000900, 0x17000000 }, // 11
+    &.{ 0x4C0A8135, 0xA1600301 }, // 12
+    &.{ 0x4F0281D5, 0xA1600301 }, // 13
+    &.{ 0x98421813, 0x2BE0AF02 }, // 14
 };
 
 pub const Pre1730 = struct {
@@ -276,34 +268,23 @@ pub const Pre1730 = struct {
     }
 
     pub fn alone(pre: Pre1730) bool {
-        return pre.k == 11 or pre.k == 13;
+        return pre.k == 8 or pre.k == 10;
     }
 
     pub fn apply(pre: Pre1730, state: *State) void {
         switch (pre.k) {
-            14 => {
+            11 => {
                 state.e[4] = (pre.r[8] +% 0x13BA) & 0xFFFF;
                 state.p[2] = 0;
             },
             4 => state.e[8] = (pre.e[8] +% 1) & 0xFFFF,
             1 => state.setA(5, pre.a[6]),
-            18 => {
-                state.s[1] = pre.x[2];
-                state.e[7] = pre.y7;
-                state.r[1] = (pre.a[5] +% 1) & 0xFFFF;
-            },
-            7 => {
-                state.r[2] = (0 -% pre.e[7]) & 0xFFFF;
-                // 1742: the sign 09390231 21ad7520 gives the product, here and in 00000162 0000a0b8 .. (kit
-                // 597: 0 counts as positive).
-                state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
-            },
             2 => {
                 state.e[7] = pre.r[1] & 0xFFFF;
                 state.p[2] = @intFromBool(sx24(pre.s1) >= 0);
             },
             // Kit 587.  The table at X:0x1725 is indexed by A5.
-            16 => {
+            13 => {
                 state.s[5] = (0 -% pre.s3) & M24;
                 state.s[6] = pre.x5;
             },
@@ -312,31 +293,26 @@ pub const Pre1730 = struct {
             // w1[25:22]; w1's 5 with h[31]).  INFERRED.
             // Kit 593: the dequantiser and what leads to it.
             5 => state.e[9] = pre.e[8],
-            10 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
+            7 => state.e[2] = (pre.e[8] -% 1) & 0xFFFF,
             3 => state.s[5] = pre.x[3],
             6 => {
                 state.s[3] = pre.x[3];
                 state.s[5] = (pre.s3 -% pre.s5) & M24;
             },
             // Kit 593: 0xA88 and 0xA8F also move A3 to R1 + two A registers, not told apart yet.
-            11 => {
+            8 => {
                 state.s[3] = (pre.s3 -% 1) & M24;
                 state.setA(3, 0x80);
             },
-            8 => {
-                state.r[1] = (pre.e[6] -% pre.r[1]) & 0xFFFF;
-                if (state.p[4] != 0) state.pending_jmp_offset = -0x48; // kit 596
-            },
             // Kit 593: as 0d118063 00000000 .. and 4f0281d5 a1600301, with 00827937 40060000 .. and s3 + 1.
-            15 => {
+            12 => {
                 state.s[5] = (pre.s3 +% 1) & M24;
                 state.s[6] = pre.x5;
             },
-            9 => state.e[6] = pre.y5,
             // Kit 593.
-            17 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
+            14 => state.setA(5, (pre.r[5] +% pre.a[6]) & 0xFFFF),
             // Kit 593.  p5 is the stepped count > 0 (its rows with every e 0, 1 and 2).
-            12 => {
+            9 => {
                 state.setA(2, pre.a[5]);
                 state.e[12] = (pre.e[12] -% 1) & 0xFFFF;
                 state.p[2] = @intFromBool(sx16(state.e[12]) > 0);
@@ -345,7 +321,7 @@ pub const Pre1730 = struct {
             // Kits 593, 595.
             // 1743 (kits 593 .. 596), 1866: s1 was s3 & s5 in both frames, so they did not tell the two apart.  INFERRED:
             // the masked value, as |q|^(4/3) needs it.
-            13 => {
+            10 => {
                 state.e[6] = ((pre.s3 & pre.s5) >> 4) & 0xFFFF;
                 state.r[4] = state.e[6];
             },
@@ -356,17 +332,14 @@ pub const Pre1730 = struct {
 
 /// 1722 (kits 580 to 583): the group loop, a run of words, as 1719.
 pub const words1722 = [_][]const u32{
-    &.{ 0x00000019, 0x08000A40, 0x80002000, 0x21E48007 }, // 1
-    &.{ 0x00041990, 0x40172000 }, // 2
-    &.{ 0x1202E20F, 0xA00E0050 }, // 3
-    &.{ 0x14429ED3, 0x2000EE07 }, // 4
-    &.{ 0x1C629614, 0x42000997 }, // 5
-    &.{ 0x389E7019, 0x00004506, 0x2240220A, 0x80000000 }, // 6
+    &.{ 0x00041990, 0x40172000 }, // 1
+    &.{ 0x1202E20F, 0xA00E0050 }, // 2
+    &.{ 0x14429ED3, 0x2000EE07 }, // 3
+    &.{ 0x1C629614, 0x42000997 }, // 4
 };
 
 pub const Pre1722 = struct {
     k: usize,
-    to: ?i32,
     s: [16]u32,
     e: [16]u32,
     r: [16]u32,
@@ -378,15 +351,7 @@ pub const Pre1722 = struct {
         } else return null;
         var a: [10]u32 = undefined;
         for (&a, 0..) |*v, i| v.* = state.readA(@as(u32, @intCast(i))) & 0xFFFF;
-        return .{ .k = k, .to = jump(k, &state.p), .s = state.s, .e = state.e, .r = state.r, .a = a };
-    }
-
-    /// Where the word jumps, from the p before it, past what its fields say (1873).
-    fn jump(k: usize, p: *const [16]u8) ?i32 {
-        return switch (k) {
-            1 => if (p[2] != 0) 8 else null,
-            else => null,
-        };
+        return .{ .k = k, .s = state.s, .e = state.e, .r = state.r, .a = a };
     }
 
     fn above(v: u32) u8 {
@@ -394,13 +359,11 @@ pub const Pre1722 = struct {
     }
 
     pub fn apply(pre: Pre1722, state: *State) void {
-        if (pre.to) |q| state.pending_jmp_offset = q;
         switch (pre.k) {
-            4 => state.setA(14, (pre.r[7] +% pre.a[5]) & 0xFFFF),
-            5 => state.setA(14, 0x14B0),
-            3 => state.e[10] = pre.e[12],
-            6 => state.e[12] = (pre.r[7] +% 0x13CE) & 0xFFFF,
-            2 => state.e[12] = (pre.e[12] +% 1) & 0xFFFF,
+            3 => state.setA(14, (pre.r[7] +% pre.a[5]) & 0xFFFF),
+            4 => state.setA(14, 0x14B0),
+            2 => state.e[10] = pre.e[12],
+            1 => state.e[12] = (pre.e[12] +% 1) & 0xFFFF,
             else => {},
         }
     }
