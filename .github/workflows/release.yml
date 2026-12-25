@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a v* tag publishes a release with the binaries the setup-x17 action downloads.
-# The tag must match the version in build.zig.zon, and docs/releases/<tag>.md holds its notes.
+# The tag must match the version in build.zig.zon (v0.1.0b1 for 0.1.0-b1), and docs/releases/<tag>.md holds its notes.
 # A manual run builds and smoke-tests the binaries without publishing.
 on:
   push:
@@ -28,7 +28,8 @@ jobs:
       - name: Tag has its version and notes
         if: github.ref_type == 'tag'
         run: |
-          grep -qF ".version = \"${GITHUB_REF_NAME#v}\"" build.zig.zon
+          version=$(echo "${GITHUB_REF_NAME#v}" | sed -E 's/(a|b|rc)([0-9]+)$/-\1\2/')
+          grep -qF ".version = \"$version\"" build.zig.zon
           test -s "docs/releases/$GITHUB_REF_NAME.md"
       - name: Build
         run: zig build -Doptimize=ReleaseFast -Dstrip=true -Dcpu=baseline -Dtarget=${{ matrix.target }} --prefix out
