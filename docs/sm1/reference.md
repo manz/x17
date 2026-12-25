@@ -112,7 +112,7 @@ Compares two source registers (signed 24-bit) with a selected relation such as <
 
 Combines two predicates with a selected logic function (and, or, xor, not, constant) and writes the result to a third predicate.
 
-- Encoding: `word & 0xE008001F == 0x0008000B`
+- Encoding: `word & 0xC008001F == 0x0008000B`
 
 | operand | kind | syllable | bits |
 |---|---|---|---|
@@ -121,6 +121,7 @@ Combines two predicates with a selected logic function (and, or, xor, not, const
 | p_b | p | head | [29:26] |
 | fn | imm | head | [18:15] |
 | op | imm | head | [10:5] |
+| x20 (optional, 0 if left out) | imm | head | [20:20] |
 
 ### `yagu`
 
@@ -251,7 +252,7 @@ Two-syllable bundle that reads Y memory at an address entry and sets a predicate
 
 Jumps to the instruction's own address plus a signed 16-bit offset after two delay slots, always or conditionally on a predicate or its negation.
 
-- Encoding: `word & 0xE000001F == 0x4000000B`
+- Encoding: `word & 0xC000001F == 0x4000000B`
 
 | operand | kind | syllable | bits |
 |---|---|---|---|
@@ -2297,6 +2298,46 @@ Loads destination s from Y memory at the address in an e register; it also write
 |---|---|---|---|
 | dest_s | s | head | [29:26] |
 | src_e | e | head | [8:5] |
+
+### `ldy.m`
+
+Loads one Y word, at the address in an e register, into any of an s, an R, an A and an e register at once; register 0 means none.
+
+- Syllables: 1
+- Base: `8010200b`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| dest_s | s | head | [29:26] |
+| dest_R | r_reg | head | [25:22] |
+| dest_A | a_reg | head | [19:15] |
+| dest_e | e | head | [12:9] |
+| src_e | e | head | [8:5] |
+| x21 (optional, 0 if left out) | imm | head | [21:21] |
+
+### `ldi.k2`
+
+Loads a sign-extended 16-bit immediate into an s register, as ldi does, by another encoding.
+
+- Syllables: 1
+- Base: `d200000b`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| dest | s | head | [24:21] |
+| imm16 | imm | head | [20:5] |
+
+### `ldi.k6`
+
+Loads a sign-extended 16-bit immediate into an s register, as ldi does, by another encoding.
+
+- Syllables: 1
+- Base: `f200000b`
+
+| operand | kind | syllable | bits |
+|---|---|---|---|
+| dest | s | head | [24:21] |
+| imm16 | imm | head | [20:5] |
 
 ### `ragu0c`
 

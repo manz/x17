@@ -38,6 +38,12 @@ rli	imm16	imm	5	20	head
 ldi	dest	dest_ldi	21	25	head
 ldi	imm16	imm	5	20	head
 
+# ldi.k2, ldi.k6: ldi by head[29:27] = 2 and 6, the same load (501).
+ldi.k2	dest	s	21	24	head
+ldi.k2	imm16	imm	5	20	head
+ldi.k6	dest	s	21	24	head
+ldi.k6	imm16	imm	5	20	head
+
 # jmp: 1-syllable control flow.
 # Grammar: jmp #<mode>, #<pred>, <label> | #<offset>
 # mode: 1=always, 2=if !p<pred>, 3=if p<pred>.  offset in syllables.
@@ -554,6 +560,7 @@ plog	p_a	p	21	24	head
 plog	p_b	p	26	29	head
 plog	fn	imm	15	18	head
 plog	op	imm	5	10	head
+plog	?x20	imm	20	20	head
 
 # ldy (1 syllable): Y-memory load into s (ldi numbering).
 # Grammar: ldy <dest_s>, <src_e>
@@ -1022,6 +1029,15 @@ rop.c4	fn	imm	17	20	head
 # aset0b <dest_s>, <src_e>
 aset0b	dest_s	s	26	29	head
 aset0b	src_e	e	5	8	head
+
+# ldy.m <dest_s>, <dest_R>, <dest_A>, <dest_e>, <src_e>: one Y word into any of the four, register 0 for none
+# (258, 259, 324, 861, 862).  `x21`: head[21], set in a few words, no effect seen.
+ldy.m	dest_s	s	26	29	head
+ldy.m	dest_R	R	22	25	head
+ldy.m	dest_A	A	15	19	head
+ldy.m	dest_e	e	9	12	head
+ldy.m	src_e	e	5	8	head
+ldy.m	?x21	imm	21	21	head
 
 # ragu0c <dest_R>, <x_A>, #<fn>
 ragu0c	dest_R	R	27	30	head

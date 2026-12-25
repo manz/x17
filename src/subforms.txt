@@ -689,6 +689,14 @@ rop.c4     1   0x80200007
 # class 101 (s8..s15).  The template's [18:15] = 2 / [14:13] = 01 also writes A2 <- v (258).
 aset0b     1   0x8011200B
 
+# ldy.m: the same word with its other destinations (258, 324, 861, 862): R<[25:22]>, A<[19:15]> with
+# [14:13] = 01, e<[12:9]> the raw word.
+ldy.m      1   0x8010200B
+
+# ldi with another source-mux value (501): 2 and 6 load the immediate as ldi's own 1 does.
+ldi.k2     1   0xD200000B
+ldi.k6     1   0xF200000B
+
 # ragu0c: 0x0C [31] = 1, R <- agu_xr over A and R0 (fact 282, 378 / own-x0cragu).
 ragu0c     1   0x8000002C
 

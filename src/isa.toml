@@ -108,7 +108,7 @@ ref = "fact 1939: p<[29:26]> <- relation [18:15] of a value against 0; a = s<[14
 
 [[form]]
 name = "plog"
-mask = "0xE008001F"
+mask = "0xC008001F"
 value = "0x0008000B"
 evidence = "MEASURED"
 ref = "fact 96 pass 122: p<[14:11]> <- FN[18:15](a = p<[25:21]>, b = p<[28:26]>), FN b, a==b, a^b, a&b, a|b, !(a&b), !(a|b), !b, a, 0, then 1 for 10-15; op [10:5] 0E/0F/1F/2A/2B (0E is the common op; other ops write 1 in the measured context, OPEN); [19] = 0 is another form (wedges when b).  own-plog-and, own-plog-or"
@@ -219,7 +219,7 @@ ref = "fact 99 pass 125: with a second syllable of class 000 and S[25] = 1: p<S[
 
 [[form]]
 name = "jmp"
-mask = "0xE000001F"
+mask = "0xC000001F"
 value = "0x4000000B"
 evidence = "MEASURED"
 ref = "fact 94 pass 120: jump to own q + sext([20:5]) after two delay slots; mode [25:21]: 1 always, 2 if !p<[28:26]>, 3 if p<[28:26]>, 15 wedges when taken (OPEN), other modes at k = 0 measured but OPEN.  own-jmp"
