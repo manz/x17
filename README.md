@@ -139,6 +139,8 @@ fair game to rename.
 
 - [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3, ALAC and mono Opus decoders
   written in x17 assembly, from the public specs and permissively licensed decoders, built and checked with `x17 image` and `x17 play`.
+- [RepriseOS extensions](https://github.com/RepriseOS/extensions): FLAC and 24-bit WAV/AIFF playback on the iPod classic.
+  The FLAC decoder, the rate halving and the dither that run on sm1 are written in x17 assembly and built with `x17 image`.
 
 ## Origin
 
