@@ -211,10 +211,10 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
 }
 
-/// S2 class 110's address layout: S1[13] set, S1[16], S1[14] and S1[3] clear, and S1[17] and S1[15] both set for the X
+/// S2 class 110's address layout: S1[13] set, S1[16] and S1[14] clear, and S1[17] and S1[15] both set for the X
 /// load or both clear.  Every word measured has it but x17xld's own (141, 528).
 fn isX17Load(s1: u32) bool {
-    return s1 & 0x0001_6008 == 0x2000 and (s1 >> 17) & 1 == (s1 >> 15) & 1;
+    return s1 & 0x0001_6000 == 0x2000 and (s1 >> 17) & 1 == (s1 >> 15) & 1;
 }
 
 /// 1877 (kits 463 to 465, 469, 471, 489, 578, 586, 588, 601, 609, 658): an S2 of class 110 loads X, steps an A, counts an e
@@ -242,7 +242,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const fn_op: u32 = (s2 >> 20) & 0x1F;
     const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);
     const sum = if (aguWraps(fn_op) and (s2 >> 2) & 0xF != 0) wrapOnce(state, raw, (s2 >> 2) & 0xF) else raw;
-    const second = (sum +% state.readA((s1 >> 8) & 0x1F)) & 0xFFFF;
+    const second = (agu_zig.reversedStep(state, fn_op, sum, (s2 >> 2) & 0xF) +% state.readA((s1 >> 8) & 0x1F)) & 0xFFFF;
     const count = (state.e[(s2 >> 16) & 0xF] -% 1) & 0xFFFF;
     const flag: ?bool = if (counts or (s1 >> 4) & 0xF == 0) null else try slots.class6Flag(state, bundle) orelse return;
 
@@ -696,4 +696,12 @@ test "0x17's count sets p<S2[20:17]> while it is above 0 (fact 1874)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x400001D7, 0xA0440303, 0x17060048 }));
+}
+
+test "class 110 steps an A above 15 too (2002, kit 695)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(15, 0x178);
+    try executeBundle(testing.allocator, &state, &.{ 0x3C000017, 0x0002A008, 0xC0005802 });
+    try testing.expectEqual(@as(u32, 0x179), state.readA(16));
 }

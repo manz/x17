@@ -409,8 +409,9 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
             if (x01) return RunError.UnknownForm;
-            // 1899 (kit 657): with the X read on and the Y read off, D is the X word; on muxes 3 and 4 INFERRED.
-            const d = if (xRead(w5) and (w5 >> 4) & 1 == 0)
+            // 1899 (kit 657): with the X read on and no Y read, D is the X word; on muxes 3 and 4 INFERRED.  A Y
+            // store beside it (w5[5:4] = 3) is no read (2004, kits 672, 687).
+            const d = if (xRead(w5) and (w5 >> 4) & 3 != 1)
                 (state.readX(state.readA((bundle[2] >> 18) & 0x1F)) orelse 0) & M24
             else
                 x00D(state, w4, w5, yd_new);
@@ -661,7 +662,8 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     const ri: u32 = (w4 >> 5) & 0xF;
     const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
     // 1926: on 0x01 both are on the bus.  505 read the Y word beside a result of 0, kit 657 the result beside a Y word
-    // of 0; that they are ORed is INFERRED.
+    // of 0; that they are ORed is INFERRED.  With a Y store (w5[13:12] = 3) the result is alone (2006, kit 687).
+    if (sel == 2 and x01 and (w5 >> 12) & 3 == 3) return try wideAlu(state, bundle) & 0xFFFF;
     return if (sel == 2 and x01) y | (try wideAlu(state, bundle) & 0xFFFF) else y;
 }
 
@@ -778,4 +780,32 @@ test "0x01 multiplies 24-bit operands and saturates (fact 1875)" {
         const p: i64 = @as(i64, sx24(c.a)) * sx24(c.b);
         try testing.expectEqual(c.want, try mpy01(&state, c.w1, 0x323, p));
     }
+}
+
+/// The kits' frame with its memory: Y:[e_k] = 0xA00 + k and X:[A_k] = 0xE0000 + k.
+fn kitMemory(state: *State) !void {
+    kitFrame(state);
+    for (1..16) |k| {
+        const n: u32 = @intCast(k);
+        try state.putY(testing.allocator, state.e[k], 0xA00 + n);
+        try state.putX(testing.allocator, state.readA(n), 0xE0000 + n);
+    }
+}
+
+test "0x00's D is the X word beside a Y store (2004, kit 687)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try kitMemory(&state);
+    try executeBundle(testing.allocator, &state, &.{ 0x002A0020, 0x00000130, 0x30190110, 0x10E30556, 0x400316D7, 0x5600003A, 0x0000408A });
+    try testing.expectEqual(@as(u32, 0xE0006), state.s[4]);
+}
+
+test "0x01's D beside a Y store is the ALU's value alone, here five stream bits (2006, kit 687)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try kitMemory(&state);
+    try state.queueStream(testing.allocator, &.{0x10});
+    state.stream_on = true;
+    try executeBundle(testing.allocator, &state, &.{ 0xC094C401, 0x4D2C050C, 0x00000100, 0xC0000003, 0x0001C121, 0x04003800, 0x00000000 });
+    try testing.expectEqual(@as(u32, 2), state.r[14]);
 }

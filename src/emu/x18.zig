@@ -31,7 +31,6 @@ const ptstValue = flags_zig.ptstValue;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
-const rev1758 = @import("transform.zig").rev1758;
 const bits = num_zig.bits;
 const roundShr = num_zig.roundShr;
 const shl7 = num_zig.shl7;
@@ -312,9 +311,9 @@ fn yLoad(state: *const State, a: u32, mux: u32) RunError!u32 {
     return if (mux == 1) sx16To24(y) else y;
 }
 
-/// The slot's flag, with # 0 of code 0x0E the AGU's compare, aguFlag[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>) (1915).
+/// The slot's flag, or with w3[2] the AGU's compare, aguFlag[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>) (1915, 1998).
 fn class3Flag(state: *State, slot: Slot, w3: u32, known: ?u32) RunError!?bool {
-    if (slot.code == 0x0E and slot.n == 0) {
+    if ((w3 >> 2) & 1 == 1) {
         const fn_op = bits(w3, 24, 20);
         return aguFlag(state, fn_op, bits(w3, 19, 15), state.r[bits(w3, 14, 11)]);
     }
@@ -472,11 +471,8 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const sum3: u32 = wrapped(state, fn3, x18RSlot(state, w3), (w2 >> 24) & 0xF);
     const r_val: u32 = if (by_sum) sum3 else v;
     const dest_a2: u32 = (w2 >> 5) & 0x1F;
-    // 1758, 1968: fns 12 to 15 and 17 add it bit-reversed over R<w2[27:24]> bits, as 0x02's.
-    const step: u32 = switch (fn3) {
-        12...15, 17 => rev1758(sum3, state.r[bits(w2, 27, 24)]),
-        else => sum3,
-    };
+    // 1758, 1968: fns 12 to 15, 17 and 21 (2003) add it bit-reversed over R<w2[27:24]> bits, as 0x02's.
+    const step: u32 = agu_zig.reversedStep(state, fn3, sum3, bits(w2, 27, 24));
     const a2_val: u32 = (state.readA(w2 & 0x1F) +% step) & 0xFFFF;
     // 1968 (kits 687, 688): the ALU slot, whose # is not known: codes that read it are refused.
     const alu_dest: u32 = (w1 >> 8) & 0xF;
@@ -623,12 +619,12 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
-/// 1991 (kit 687): under a compare code h[30:25] class 000's flag is the ALU slot's: m w2[15:13], # w2[12:9], a s<w1[11:8]>,
+/// 1991 (kit 687): under a compare code h[30:25] class 000's flag is the ALU slot's: m w1[14:12] (2009), # w2[12:9], a s<w1[11:8]>,
 /// b s<w3[6:3]>.  Null under the other codes.
 fn class0Compare(state: *const State, bundle: []const u32) ?bool {
     const w2 = bundle[2];
     const s = [2]i32{ sx24(sReg(state, bits(bundle[1], 11, 8))), sx24(sReg(state, bits(bundle[3], 6, 3))) };
-    const v = ptstValue(bits(bundle[0], 30, 25), bits(w2, 15, 13), s[0], s[1]) orelse return null;
+    const v = ptstValue(bits(bundle[0], 30, 25), bits(bundle[1], 14, 12), s[0], s[1]) orelse return null;
     return ptstRel(bits(w2, 12, 9), v);
 }
 
@@ -722,24 +718,6 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (dest_lo != 0) state.s[dest_lo] = pair.lo;
     if (dest_sh != 0) state.s[dest_sh] = sh_val;
     if (dest_x != 0) state.s[dest_x] = x_val;
-}
-
-pub fn execX18Br(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 4) return RunError.UnknownForm;
-    const w1 = bundle[1];
-    const w2 = bundle[2];
-    const pred_idx: u32 = (w2 >> 28) & 0xF;
-    // sext({w2[0], w1[31:18]}) in words (syllables) from the branch bundle
-    // (fact 178: 00200000 = +8, FFE00000 with w2[0] = 1 = -8).
-    const off15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
-    const sx: i32 = if (off15 & 0x4000 != 0)
-        @as(i32, @bitCast(off15 | 0xFFFF8000))
-    else
-        @as(i32, @intCast(off15));
-    if (pred_idx != 0 and state.p[pred_idx] == 1) {
-        state.pending_jmp_offset = sx;
-    }
 }
 
 test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact 178, 179)" {
@@ -900,5 +878,40 @@ test "class 011's code 0x0E with n = 0 sets p to the AGU's compare (1915, kit 67
         try executeBundle(testing.allocator, &state, &.{ 0x1C000018, 0x00010001, 0x00004008, 0x61D53E85 });
         try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[1]);
         try testing.expectEqual([2]u32{ 0x1F, 0x1F }, [2]u32{ state.r[13], state.readA(2) });
+    }
+}
+
+test "class 011's branch form keeps every slot whatever R it writes (1997, kit 687)" {
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[6] = 4;
+        state.r[7] = 0x540;
+        state.p[10] = p;
+        try executeBundle(testing.allocator, &state, &.{ 0x1CC00018, 0x0010E2A0, 0xA0000008, 0x60000388 });
+        try testing.expectEqual([2]u32{ 0, 0 }, [2]u32{ state.s[6], state.r[7] });
+        try testing.expectEqual(@as(?i32, if (p == 1) 4 else null), state.pending_jmp_offset);
+    }
+}
+
+test "class 011 with w3[2] sets p to the AGU's compare whatever its code (1998, kit 688)" {
+    for ([_][3]u32{ .{ 0x1D, 0, 0 }, .{ 0, 0, 1 }, .{ 0x230, 0x3002, 1 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(3, c[0]);
+        state.r[2] = c[1];
+        try executeBundle(testing.allocator, &state, &.{ 0x44A0A818, 0x00011050, 0x000180AC, 0x67D192CD });
+        try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[6]);
+    }
+}
+
+test "class 000's compare takes m from w1[14:12]: p3 <- s10 == 0 (2009)" {
+    for ([_][2]u32{ .{ 0, 1 }, .{ 0x623, 0 }, .{ 0xB2370F, 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[6] = 0x623;
+        state.s[10] = c[0];
+        try executeBundle(testing.allocator, &state, &.{ 0x1A000018, 0x00202635, 0x00022A00, 0x00209050 });
+        try testing.expectEqual(c[1], state.p[3]);
     }
 }
