@@ -657,7 +657,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x02 A-sum wrap by function (963): only fn 6..11 wrap (fn 0..5 and 12..15 never, any M); A8 = wrapped A11 + A<w3[9:5]>.  fn 16..31 OPEN.
 # agu_xr wrap by function (964): x02.vc fn 8 wraps like x02.aa (A2 0x002, A3 0x402); x16alu R slot fn 10 wraps (568's -A1 row), fn 4 and fn 2 never.
 # ytst (625, 635): head classes 0/2/4/6; S1[8] and S1[3] both set store X:[A<{S1[2:0], head[31:30]}>] <- sx24 s<S1[7:4]>; head s<h[24:21]> <- e<S1[24:21]>, A<h[28:25]> <- h[20:5] (A0 skipped, INFERRED); store A = head A dest refused.  own-x14st, own-ytst-e
-# jr2 (302, 303, 617): 0x11 + class-100 second with w1[23:21] = 001: head is a 0x05 ALU word (head[31:30] inert), and the bundle jumps unconditionally to q + 2*sx14(w1[18:5]) after two delay slots; w1[20:19] inert.  own-x11jr
+# jr2 (302, 303, 617): 0x11 + class-100 second with w1[23:21] = 001: head is a 0x05 ALU word (head[31:30] inert), and the bundle jumps unconditionally to q + sx15(w1[18:4]) (the odd bit 2011, INFERRED) after two delay slots; w1[20:19] inert.  own-x11jr
 # 0x14 class 110 (1859, kit 647, replacing 616, 1107 and eight single words): ten = fn h[20:17] of e<h[8:5]>, R<h[16:13]> (AGU10 with S[18:17] = 1, AGU10Q with 0); three = agu_xr[h[25:21]](A<h[30:26]>, R<h[16:13]>).  e<h[12:9]> <- ten, or Y:[e<h[8:5]>] with S[18]; s<{S[2:0], h[31]}> <- S[28:27]: 0 zero, 1 / 2 ten, 3 Y << 8 (S[24:23] = 2; 0 and 3 give zero, 1 OPEN); A<S[7:3]> <- three + A<S[12:8]>; R<S[16:13]> <- three.  S[25] = 0 stops the engine.
 # x10alu (614, 615): head[31:30] inert, no w1[14] gate.
 # b16a S1[4:3] (622, 623): 01 makes head[30] = 1's mx 0 cell 4 move read a instead of b; every other cell with 01 refuses; S1[2] inert.  (622's S2[8]/S2[25] 'zeroing' was a moved operand.)
@@ -675,7 +675,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # aset0b A write (862): only while [19] = 0 (324 called [19] inert); [14:13] also changes the word read (address mode, OPEN).
 # x02 (863): the R slot's Y side (w5[27:26] = 00, w5[31:30] = 00) with w5[17] also writes the raw word to e<w1[6:3]>; w4[2] adds 0x100 to that copy (refused).
 # x02 (866, 868): under w4 mode 001 the w2 slot also runs: s<w2[12:9]> <- X:[A<w4[21:17]>] with w5[19], else 0 (no product: four operand pairs gave 0); w5[15] = 1 reads a Y word there (OPEN).
-# ystm (868): store on with h[26] = h[27] = 0: e<h[12:9]> <- op h[20:17] of i = {S[11:0], h[31:28]} (1000/1010 i, 1011 -i, 0010 0, 1110 x + 1; others OPEN); h[27] = 1 and the R / A / e side slots OPEN there.
+# ystm (2010, kits 657, 672, 687, 688; replaces 868): store on with h[27:26] = 0: e<h[12:9]> <- fn h[20:17] of x, R<h[16:13]>, i = {S[11:0], h[31:28]}: AGU10 with S[20], else AGU10B; 8, 10, 11 name i in both.  h[27] = 1 and the R / A / e side slots OPEN there.
 # st.x 0x0F (869): head[29] = 0 also writes A<head[28:25]> <- #head[20:5]; head[29] = 1 stops it.
 # alu.m (870): code 0x2B with m = 1, # = 0 is the unsigned 24-bit min of a and b; code 0x28 with m = 5 is the signed max of #[22:19] and b (871; 779's move where b >= #).
 # ealu (875): w[10:7] is an s index, not one-hot: s<w[10:7]> <- #sx16(head[26:11]) with w[24:22] = 001 (flips of w[22..24] stopped it).
@@ -762,3 +762,11 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # [20:5] = 0 gives 0), the st pair and a pc14 pair loading an immediate (s<h[24:21]> != s0) set it to their [20:5]; an x19alu
 # and an lde e<k != 0> (k = 7 measured) or lde.arm (480) leave it, and an explicit e0 write does not pin it.  No general rule: x17 sets it per
 # measured form and refuses a Y address read through e0 after anything else.  own-sty0imm, own-sty0nop, own-sty0x19
+# Class 011's branch form (1997) runs every slot whatever R it writes; with w3[2] its p is the AGU's compare whatever the code (1998).
+# 0x17 class 110 steps an A above 15 too (2002).  0x16 class 101 takes stream bits once (2001).
+# The A AGU's fn 21 reverses the sum's low R<k> bits (2003, INFERRED: every R measured was over 10, where nothing reverses): 0x18 class 010, k = w2[27:24]; 0x17 class 110, k = S2[5:2]; 0x14, k = S[22:19].
+# 0x00's D is the X word when X is read and Y is not, a Y store (w5[5:4] = 3) being no read (2004, kits 672, 687).  0x01's D with sel 2 beside a Y store is the ALU's value alone (2006, kit 687).
+# ALU code 0x21 (2005): the next a stream bits while # adds, else 0 and none taken; 0 with the stream off.
+# 0x18 class 110 jumps q + sx11(w1[28:18]) on p<w2[31:28]> when the offset is not 0 (2007, kits 688, 695); w3[8] has no part in it.
+# 0x19 class 000's s<w2[15:12]> takes the read word, X with w3[1], else Y (2008, kit 687).
+# AGU10Q's fns 12 to 15 wrap y once by q (2013): y - q when y >= q, else y; the compare INFERRED.

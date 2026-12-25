@@ -328,7 +328,8 @@ Other rounding modes: unknown.
 ## 8. Address generation
 
 **Units.** AGU10, AGU10B, AGU10Q, AGU3 and AGUA are 16-entry tables. AGU10Q adds a third input
-q = e<k>: q, q+1, y-q, q-y, y-q±1 (§636); AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
+q = e<k>: q, q+1, and in entries 12 to 15 y, -y, y+1, y-1 wrapped once by q: y-q where y >= q, else y (§636, §2013; the
+compare is inferred). AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
 negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §149). agu_xr is the
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
 (§100, §157). ystm's store-on e slot computes R<h[16:13]> + i (op 1010) and R<h[16:13]> - i
@@ -366,7 +367,8 @@ whose fn never wraps.
 
 **Bit-reversed addressing (§1758, §1892).** With fn 12 or 17, x02's second A write, A<w3[14:10]>, is A<w3[9:5]> plus the
 sum with its low n bits reversed, n = R<w3[18:15]>. The first write keeps the plain sum, so one bundle steps a counter and
-forms the reversed address from it. Fns 13 to 15 are inferred to do the same. n seems to be the register's low 4 bits: 0x40 reversed nothing (§963).
+forms the reversed address from it. Fns 13 to 15 are inferred to do the same. In 0x14, 0x17
+class 110 and 0x18 class 010 the second write reverses with fn 21 too, the plain A (§2003, inferred). n seems to be the register's low 4 bits: 0x40 reversed nothing (§963).
 
 **x10 class-101 AGU10 (§1559).** y is R<h[28:25]>. Fn 6 with S[20] = 0 is a post-modify:
 e<S[28:25]> += y and R<S[24:21]> <- #h[20:5], one bundle stepping a pointer and reloading its
@@ -525,6 +527,7 @@ unknown.
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
   parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
   arm bit, as in x02, is INFERRED.
+- **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x16 lifts it (§2012, inferred).**
 - **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
@@ -569,7 +572,7 @@ index 0 means always, except where noted.
 | br | q + sx11(h[21:11]) (§1310) | p<h[29:26]> | set |
 | bcc | q + 4 sx9(S[8:0]) + h[31:30] (§1833) | p<S[18:15]> | set |
 | 0x10 class 100 | q + 4 S[12:0], forward only (§948) | p<S[20:17]>, 0 open | set |
-| jr2 | q + 2 sx14(w1[18:5]) (§617) | none | always |
+| jr2 | q + sx15(w1[18:4]) (§617, §2011) | none | always |
 | 0x00, 0x01 | q + sx15({w2[0], w1[31:18]}) (§575) | 0x00 p<w4[31:28]> (§772), 0x01 p<w1[6:3]> (§946) | control w3[4:0]: 1 always, 2 clear, 3 set |
 | 0x03 | q + sx11(w1[28:18]) (§394) | p<w5[17:14]> | w2[28:27]: 1 always, 2 clear, 3 set |
 | 0x04 | q + sx11(w1[28:18]) (§940) | p<w1[6:3]> | w2[31:27]: 1 always, 2 and 12 clear, 3 and 15 set |
@@ -647,7 +650,7 @@ its count (§1853).
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28:27] = 11 (§1877) |
-| 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854); with a compare code in h[30:25] the p compares two s registers instead (§1991) |
+| 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854); with a compare code in h[30:25] the p compares two s registers instead, m w1[14:12] and # w2[12:9] (§1991, §2009) |
 | 0x18 class 100 | e<w2[11:8]> <- e<w2[7:4]> - 1, with w2[20] = 1 | p<w2[30:27]> (§1888) |
 
 - **Back-jump on 0x17.** The class-011 row of the jump table, beside the bundle's other slots, runs on under p1 with no
@@ -714,14 +717,15 @@ its count (§1853).
 - **Step beside an immediate (§1898).** 0x14 with S class 101 writes R<S[3:0]> and e<S[12:9]> <- fn S[20:17] of e<S[24:21]>
   and R<S[16:13]> while s<h[24:21]> takes #h[20:5].
 - **0x16 class 101 (§1896)** also steps an address: R<S2[16:13]> and e<S1[25:22]> take AGU10[S1[29:26]] of e<S2[24:21]> and
-  R<S1[21:18]>. In the same word p<S2[20:17]> takes 0x00's flag function h[24:19] of p<S2[12:9]> and p<S1[8:5]>: 3 and,
+  R<S1[21:18]>. Its ALU slot is steered by the same two p (§2000). In that word p<S2[20:17]> takes 0x00's flag function h[24:19] of p<S2[12:9]> and p<S1[8:5]>: 3 and,
   4 or, 7 not both, 9 clear (§1923).
 - **0x16 class 100's e (§1896)** follows the same choice as its R: #h[20:5] with S1[24], else the ALU value.
 - **0x16 class 100's step (§1964):** s<h[24:21]> takes fn S1[10:7] of x = e<S1[18:15]>: x, 0, x + 1, 1, x - 1, -1, x, x
   for 0 to 7, and x for 13.
 - **0x16 class 011 (§1895)** sends one address-unit value to s<S2[6:3]>, sign-extended, and to e<{S1[2:0], h[31]}>. Beside it
   s<S1[27:24]> takes a 0x05 ALU result: code h[10:5], a = s<S1[19:16]>, b = s<S2[28:25]>, modifier S1[13:11] and # S1[23:20].
-  Code 0x20 without a modifier reads the next # + 1 stream bits instead. Code 0x33 with modifier 7 shifts b right by #
+  Code 0x20 without a modifier reads the next # + 1 stream bits instead. Code 0x21 reads the next a bits where # would add,
+  else it gives 0 and reads nothing (§2005): an escape's extra bits in one word. Code 0x33 with modifier 7 shifts b right by #
   only while p<S1[6:3]> is set.
   S1[30:28] = 0 clears s<S2[6:3]> instead; 3 with S2[12] loads it with Y:[x] << 8 (§1964). p<S2[10:7]> takes the
   flag of that ALU slot.
@@ -749,7 +753,7 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 | 100 | v = function S2[28:25] of e<S2[7:4]>, R<{S2[1:0], S1[31:30]}>, into e<S2[11:8]>; w = function S2[24:20] of A<S1[29:25]> and the same R, into A<h[29:25]> | none | #h[20:5] into e<S2[11:8]> with S1[18]; s<h[24:21]> takes the immediate, w or v by S2[3:2]; a count; a jump |
 | 101 | none | a flag only: code h[30:25], m S1[14:12], # S1[11:8], b s<S2[28:25]>, into p<S1[7:4]> (§1967) | the halt; Y load and store at e<S1[18:15]>; #h[20:5] into R<S2[8:5]>, e<{S2[0], S1[31:29]}> and A<{S1[3:0], h[31]}> |
 | 110 | w = function S2[24:20] of A<h[30:26]>, R<S1[21:18]>, into A<{S1[3:0], h[31]}>; w + A<S1[12:8]> into A<S1[26:22]> | the one-syllable word: code h[10:5], m h[25:23], # h[22:19], a s<h[14:11]>, b s<S2[28:25]>, into s<h[18:15]>, flag p<S1[7:4]> | an X load into s<S2[13:10]>; a count, whose flag then takes the p |
-| 111 | none | code h[10:5], m S1[13:11], # S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>, p<S2[12:9]> and p<S2[8:5]>, into s<S1[27:24]>, e<S1[6:3]>, R<S2[16:13]>, flag p<S2[20:17]> | S2[4:3] = 01 loads Y:[e<S2[24:21]>], 11 stores s<{S2[2:0], S1[31]}> there; s<S1[10:7]> <- #h[26:11] |
+| 111 | none | code h[10:5], m S1[13:11], # S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>, p<S2[12:9]> and p<S2[8:5]>, into s<S1[27:24]>, e<S1[6:3]>, R<S2[16:13]>, flag p<S2[20:17]> | S2[4:3] = 01 loads Y:[e<S2[24:21]>], 11 stores s<{S2[2:0], S1[31]}> there; s<S1[10:7]> by mux S1[30:28] (§1999) |
 
 - **What steers an ALU slot (§1966).** The codes that add or subtract by a predicate add while plog(#, pa, pb) is 0, plog
   being code 0x0E's function. Class 111 names both predicates; the other classes name pb, and pa reads 1.
@@ -768,7 +772,7 @@ nothing.
 | 011 | code h[30:25], m w1[17:15], # w2[9:6], a s<w1[7:4]>, b s<w2[5:2]>, p<w2[26:23]> and p<w2[31:28]>, into s<w1[11:8]>, R<w3[10:7]> and A<{w1[3:0], h[31]}>, flag p<w2[17:14]> | s<h[24:21]> by mux w1[14:12]: 0 the flag's complement, 1 Y signed, 2 and 5 Y, 6 #h[20:5]; Y is at e<w3[28:25]> | w3[5:4] = 11 with w2[22] = 0 stores s<w2[13:10]> at X:[A<w2[21:18]>]; a jump |
 | 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]> |
 | 101 | code h[30:25], m w1[17:15], # w2[7:4], a s<w1[7:4]>, b s<w3[6:3]>, p<{w3[2:0], w2[31]}>, into s<w1[11:8]> | s<h[24:21]> by mux w1[14:12]: 1 the R value signed, 2 the R value, 6 #h[20:5]; A<{w1[3:0], h[31]}> <- Y with w2[24], else the sum | e<{w2[0], w1[31:29]}> <- w2[27:25]: 0 i, 1 0, 2 R + i, 3 R - i, 4 to 7 R, with i = w2[23:8] and R = R<w3[14:11]>; a jump |
-| 110 | code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, flag p<w2[16:13]> | s<h[24:21]> by mux w1[14:12]: 5 the X word, 1, 2 and 6 #h[20:5] | a multiply with both halves (w3[20:18] its mode); w2[23:22] = 11 stores s<{w2[0], w1[31:29]}> at X:[A<w2[21:17]>]; a jump |
+| 110 | code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, flag p<w2[16:13]> | s<h[24:21]> by mux w1[14:12]: 5 the X word, 1, 2 and 6 #h[20:5] | a multiply with both halves (w3[20:18] its mode); w2[23:22] = 11 stores s<{w2[0], w1[31:29]}> at X:[A<w2[21:17]>]; a jump, q + sx11(w1[28:18]) on p<w2[31:28]> (§2007) |
 | 111 | code h[30:25], m w1[17:15], # w3[14:11], a s<w1[7:4]>, b s<w2[19:16]>, into s<w1[11:8]> | the Y word at e<w3[28:25]> into s<h[24:21]>, by lane; e<w2[11:8]> <- e<w2[7:4]> - 1 | the MAC, mode w3[6:4], on s<w2[27:24]>, s<w2[31:28]> and s<w1[31:28]>, into s<w3[3:0]> |
 
 - **What x17 refuses.** Classes 100 and 111 name no steering predicate that is known, so a code that reads one is refused
