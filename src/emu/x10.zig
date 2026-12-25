@@ -261,7 +261,7 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const src_e: u32 = (s1 >> 25) & 0xF;
     const addr: u32 = state.e[src_e];
     const v = (state.getY(addr) orelse 0) & M24;
-    if (dest_s != 0) state.s[dest_s] = v;
+    if (dest_s != 0) state.s[dest_s] = if ((s1 >> 22) & 3 == 1) sx16To24(v) else v; // 2105 (kit 731)
     // 844, 845: e<2*S[2:0] + head[31]> <- #head[20:5] beside the load (137's index rule;
     // e8 <- 0xFD83 seen).  Measured landing in e5 and e8.
     const dest_e: u32 = ((s1 & 7) << 1) | (head >> 31);

@@ -73,7 +73,7 @@ pub fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if ((head >> 9) & 1 == 0) return;
     if (k < 16) return RunError.UnknownForm;
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
-    state.s[k - 16] = yv;
+    state.s[k - 16] = sx16To24(yv); // 2105 (kit 731)
     if (dest_r != 0) state.r[dest_r] = yv;
 }
 

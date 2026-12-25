@@ -39,6 +39,11 @@ fn setS(state: *State, k: u32, v: u32) void {
     if (k != 0) state.s[k] = v & M24;
 }
 
+/// e<k> as the count reads it: e0 is 0, not the word the bundle before latched (2104, kit 732).
+fn eReg(state: *const State, k: u32) u32 {
+    return if (k == 0) 0 else state.e[k];
+}
+
 fn setE(state: *State, k: u32, v: u32) void {
     if (k != 0) state.e[k] = v & 0xFFFF;
 }
@@ -60,7 +65,7 @@ fn yWord(state: *const State, a: u32) u32 {
 /// S2 class 000:
 ///   v = fn S1[10:7] of x = e<S2[24:21]>, y = R<h[30:27]>, i = #h[26:11], into e<{S1[2:0], h[31]}> and R<S1[14:11]>:
 ///     AGU10 with S1[29], else AGU10Q with q the count's source (2098, kits 726 to 728)
-///   s<S2[13:10]> by S2[9:6]: 0 and 2 v, 1 v sign-extended, 6 and 7 Y:[x]
+///   s<S2[13:10]> by S2[9:7], signed 16 bits: 0, 1, 4 and 5 v, 3 Y:[x], 2, 6 and 7 zero (2103, kits 730 to 732)
 ///   s<S1[22:19]> <- the ALU: code h[10:5], m S2[16:14], # S1[26:23], s<S1[18:15]>, s<S2[28:25]>, steered by p<S1[6:3]>
 ///   e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 with S1[29], else v; v + i under fn 12 to 15 (2098)
 ///   p<S2[20:17]> <- that count > 0 with S2[6], else the ALU's flag
@@ -72,7 +77,7 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
     const fn_op = bits(s1, 10, 7);
     const y = state.r[bits(h, 30, 27)];
     const i = bits(h, 26, 11);
-    const src = state.e[bits(s2, 1, 0) << 2 | s1 >> 30];
+    const src = eReg(state, bits(s2, 1, 0) << 2 | s1 >> 30);
     const counts = (s1 >> 29) & 1 == 1;
     const v = if (counts) try agu10IEval(fn_op, x, y, i) else agu10qIEval(fn_op, x, y, src, i);
     const slot: Slot = .{
@@ -83,11 +88,10 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
         .p = .{ true, pOn(state, bits(s1, 6, 3)) },
     };
     const s_dest = bits(s2, 13, 10);
-    const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s2, 9, 6)) {
-        0, 2 => v,
-        1 => sx16To24(v),
-        6, 7 => yWord(state, x),
-        else => return RunError.UnknownForm,
+    const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s2, 9, 7)) {
+        0, 1, 4, 5 => sx16To24(v),
+        3 => sx16To24(yWord(state, x)),
+        else => 0,
     };
     const count = (src -% 1) & 0xFFFF;
     const e_dest = bits(s2, 5, 2);
@@ -315,6 +319,18 @@ fn class7Flag(slot: Slot, alu: ?u32) ?bool {
     if (slot.streams()) return alu.? == 0;
     if (slot.code == 0x3B and slot.m == 6) return sx24(slot.s[0]) >= 0;
     return slot.wholeFlag();
+}
+
+test "class 000's s takes the 16-bit step signed, and its count reads e0 as 0 (2103, 2104, kit 732)" {
+    for (0..2) |mux| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.r[12] = 0xFFFF;
+        state.e[0] = 0x167E;
+        state.p[15] = @intCast(1 - mux);
+        try class0(&state, &.{ 0xE74C11D7, 0x28002D03, 0x001E1000 | @as(u32, @intCast(mux)) << 6 });
+        try testing.expectEqual([4]u32{ 0xFFE981, 0xE981, 0xE981, @intCast(1 - mux) }, [4]u32{ state.s[4], state.e[7], state.r[5], state.p[15] });
+    }
 }
 
 test "class 111 with S1[30:28] = 0 loads s with the flag's complement (1999, kit 695)" {

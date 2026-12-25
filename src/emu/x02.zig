@@ -577,8 +577,9 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         },
         // 1978 (kit 688; 953's asrc): the A slot's sum.
         1 => x02Sum(state, bundle),
-        // 863: a fresh Y read (w5[12]) lands sign-extended (mode 001); 734's stale yd does not.
-        else => if ((w5 >> 12) & 1 == 1) sx16To24(x02YSide(state, bundle)) else x02YSide(state, bundle),
+        // 863: a fresh Y read (w5[12]) lands sign-extended under mode 001, not under 010 (2105, kit 731); 734's stale
+        // yd does not.
+        else => if (mode == 1 and (w5 >> 12) & 1 == 1) sx16To24(x02YSide(state, bundle)) else x02YSide(state, bundle),
     };
     // Read into s0, the word reaches no other slot of the bundle: s0 stays 0 (fact 652).
     const dest_s: u32 = (w4 >> 3) & 0xF;

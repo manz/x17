@@ -63,7 +63,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 }
 
 /// S1[14:12]: 0 and 7 give 0, 1 the Y word signed, 2 the Y word, 3 the Y word << 8, 5 the X word with S2[19] (at A<S2[12:8]>, latched
-/// with S2[13]) or the Y word with S2[18], 6 #h[20:5].  A Y word loaded in a word of S1 class 000 sets yd and stays 16 bits (521, 571).
+/// with S2[13]) or the Y word with S2[18], 6 #h[20:5].  A Y word loaded in a word of S1 class 000 sets yd (521, 571); mux 1 signs it there too (2105, kit 731).
 fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
     const s1 = bundle[1];
     const s2 = bundle[2];
@@ -76,7 +76,7 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
             if (!plain) return sx16To24(y);
             if ((s2 >> 18) & 3 != 1) return RunError.UnknownForm;
             state.yd = y;
-            return y;
+            return sx16To24(y);
         },
         2 => return y,
         3 => return if (plain) RunError.UnknownForm else (y << 8) & M24,
