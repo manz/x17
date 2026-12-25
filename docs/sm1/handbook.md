@@ -298,7 +298,7 @@ exceptions are listed below.
     in place of the low part, so a mac can also step a pointer (§1561).
 - **Third-slot ops on x02 (§627, §628).** Besides the adder codes, the third slot runs code 6
   (asr b by a, no rounding, no saturation), code 7 (asrrs: rounds right, saturates left), codes
-  22/31 (a logic table: xor, xnor, or, and, not a, not b (§2036, inferred), a, a; code 22 then shifts left by w5[5:2]) and
+  22/31 (a logic table: xor, xnor, or, and, not a, the count of b's bits that repeat its sign for code 1F (§2051), a, a; code 22 then shifts left by w5[5:2]) and
   codes 32/34 (clear). w5[5] negates the shift count. Code 0x10 is a - b, as the alu's
   (§1165, m = 0 and #0). The third slot and the low product (plo) on one register both land,
   ORed (§1165); the assembler refuses that pairing. Against the w2 product, the third slot's
@@ -649,7 +649,7 @@ its count (§1853).
 | 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[20:19] = 01 | p<S[28:25]> (§1883) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
-| 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28:27] = 11 (§1877) |
+| 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28]; the p takes it with S1[27], else the ALU slot's flag (§1877, §2063) |
 | 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> (§1854); with a compare code in h[30:25] the p compares two s registers instead, m w1[14:12] and # w2[12:9] (§1991, §2009) |
 | 0x18 class 100 | e<w2[11:8]> <- e<w2[7:4]> - 1, with w2[20] = 1 | p<w2[30:27]> (§1888) |
 
@@ -740,9 +740,9 @@ its count (§1853).
 - **yld10's ALU slot (§2014)** is the common one: code h[30:25], m S[11:9], a s<S[15:12]>, b s<S[21:18]>, into s<S[6:3]>.
 - **A 0x0F store's p (§2030).** With a class-001 second, p<w1[28:25]> takes the address unit's compare w1[14:10] of
   R<h[28:25]>: 24 <= 0, 26 != 0, 27 == 0 (section 8 has the whole table).
-- **Flags of the value itself (§2021, §2031, §2038).** Code 7's flag is its result being 0, and so is code 0x1F's under # 0.
-  Code 0x0F's compares, by #, what its sum loses when held to 16 bits: # 7 is 0 on a sum past 0x7FFF (§2038 is inferred from
-  five words).
+- **Flags of the value itself (§2021, §2031).** Code 7's flag is its result being 0, and so is code 0x1F's under # 0.
+  Code 0x0F's is plog of its predicates, as code 0x0E's (§2056).
+- **Compares wrap from # 6 on (§2044).** # 0 to 5 judge the exact sum, # 6 to 11 the sum wrapped to 24 bits.
 - **0x16's X loads are 24 bits wide (§1884)**, S1 mux 5, S2 classes 000 and 111.
 - **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when
@@ -762,7 +762,7 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 | 011 | v = AGU10[S1[10:7]] of e<S1[18:15]>, R<h[30:27]>, #h[26:11] | code h[10:5], m S2[10:8], # S1[26:23], a s<S2[7:4]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]> | S2[12:11] = 10 loads Y:[e<S1[18:15]>], 11 stores s<{S2[0], S1[31:29]}> there; S2[3:1] picks v, the ALU or the Y word for e<{S1[2:0], h[31]}> and R<S1[14:11]>; a jump |
 | 100 | v = function S2[28:25] of e<S2[7:4]>, R<{S2[1:0], S1[31:30]}>, into e<S2[11:8]>; w = function S2[24:20] of A<S1[29:25]> and the same R, into A<h[29:25]> | none | #h[20:5] into e<S2[11:8]> with S1[18]; s<h[24:21]> takes the immediate, w or v by S2[3:2]; a count; a jump |
 | 101 | none | a flag only: code h[30:25], m S1[14:12], # S1[11:8], b s<S2[28:25]>, into p<S1[7:4]> (§1967) | the halt; Y load and store at e<S1[18:15]>; #h[20:5] into R<S2[8:5]>, e<{S2[0], S1[31:29]}> and A<{S1[3:0], h[31]}> |
-| 110 | w = function S2[24:20] of A<h[30:26]>, R<S1[21:18]>, into A<{S1[3:0], h[31]}>; w + A<S1[12:8]> into A<S1[26:22]> | the one-syllable word: code h[10:5], m h[25:23], # h[22:19], a s<h[14:11]>, b s<S2[28:25]>, into s<h[18:15]>, flag p<S1[7:4]> | an X load into s<S2[13:10]>; a count, whose flag then takes the p |
+| 110 | w = function S2[24:20] of A<h[30:26]>, R<S1[21:18]>, into A<{S1[3:0], h[31]}>; w + A<S1[12:8]> into A<S1[26:22]> | the one-syllable word: code h[10:5], m h[25:23], # h[22:19], a s<h[14:11]>, b s<S2[28:25]>, into s<h[18:15]>, flag p<S1[7:4]> | s<S2[13:10]> by S1[17:15]: 5 the X word, 2 w (§2058); a count with S1[28], whose flag takes the p with S1[27] |
 | 111 | none | code h[10:5], m S1[13:11], # S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>, p<S2[12:9]> and p<S2[8:5]>, into s<S1[27:24]>, e<S1[6:3]>, R<S2[16:13]>, flag p<S2[20:17]> | S2[4:3] = 01 loads Y:[e<S2[24:21]>], 11 stores s<{S2[2:0], S1[31]}> there; s<S1[10:7]> by mux S1[30:28] (§1999) |
 
 - **What steers an ALU slot (§1966).** The codes that add or subtract by a predicate add while plog(#, pa, pb) is 0, plog
@@ -780,7 +780,7 @@ nothing.
 | 001 | code w1[25:20], m w2[10:8], # w1[10:7], a s<{w1[2:0], h[31]}>, b s<w3[6:3]>, p<w1[18:15]>, into s<w1[6:3]>, flag p<w1[14:11]> | #h[20:5] into e<h[29:26]>; R<w3[10:7]> wraps by R<w2[27:24]> | a multiply; a Y store |
 | 010 | codes 0x0E and 0x0F only | R<w3[10:7]> <- function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, wrapped by R<w2[27:24]>; A<w2[9:5]> <- A<w2[4:0]> + that | a multiply, s<w2[19:16]> by s<w2[23:20]> |
 | 011 | code h[30:25], m w1[17:15], # w2[9:6], a s<w1[7:4]>, b s<w2[5:2]>, p<w2[26:23]> and p<w2[31:28]>, into s<w1[11:8]>, R<w3[10:7]> and A<{w1[3:0], h[31]}>, flag p<w2[17:14]> | s<h[24:21]> by mux w1[14:12]: 0 the flag's complement, 1 Y signed, 2 and 5 Y, 6 #h[20:5]; Y is at e<w3[28:25]> | w3[5:4] = 11 with w2[22] = 0 stores s<w2[13:10]> at X:[A<w2[21:18]>]; a jump |
-| 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]> |
+| 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]>, in mode 2 its operands are a pair themselves and that pair is subtracted (§2054) |
 | 101 | code h[30:25], m w1[17:15], # w2[7:4], a s<w1[7:4]>, b s<w3[6:3]>, p<{w3[2:0], w2[31]}>, into s<w1[11:8]> | s<h[24:21]> by mux w1[14:12]: 1 the R value signed, 2 the R value, 6 #h[20:5]; A<{w1[3:0], h[31]}> <- Y with w2[24], else the sum | e<{w2[0], w1[31:29]}> <- w2[27:25]: 0 i, 1 0, 2 R + i, 3 R - i, 4 to 7 R, with i = w2[23:8] and R = R<w3[14:11]>; a jump |
 | 110 | code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, flag p<w2[16:13]> | s<h[24:21]> by mux w1[14:12]: 5 the X word, 1, 2 and 6 #h[20:5] | a multiply with both halves (w3[20:18] its mode); w2[23:22] = 11 stores s<{w2[0], w1[31:29]}> at X:[A<w2[21:17]>]; a jump, q + sx11(w1[28:18]) on p<w2[31:28]> (§2007) |
 | 111 | code h[30:25], m w1[17:15], # w3[14:11], a s<w1[7:4]>, b s<w2[19:16]>, into s<w1[11:8]> | the Y word at e<w3[28:25]> into s<h[24:21]>, by lane; e<w2[11:8]> <- e<w2[7:4]> - 1 | the MAC, mode w3[6:4], on s<w2[27:24]>, s<w2[31:28]> and s<w1[31:28]>, into s<w3[3:0]> |
@@ -807,6 +807,9 @@ writes nothing. Class 000 is not written out here: x17 has its forms one by one.
   17 x > 0, 18 r + 1 > 0, 19 r - 1 > 0, 20 -r > 0, 21 x - i > 0, 22 r > 0, 23 x > r and 24 x <= r unsigned, 25 i > 0, and
   26 to 31 x >=, <, >, <=, !=, == i signed. On A0, 23 and 24 are r >= 0 and r <= 0 (§1979).
 - **A jump of 0 is no jump (§1973).**
+- **Class 110's p (§2065).** With w3[9:8] = 2 it is whether the pair s<w2[4:1]> : s<w2[8:5]>, 48 bits unsigned, is at least
+  the pair s<{w2[0], w1[31:29]}> : s<w3[13:10]>. With w3[23:21] = 001 and mode 0 the multiply's two outputs are one of those
+  two pairs, picked by p<w3[17:14]> (§2064).
 - **What x17 refuses.** Class 111's steered codes, whose predicate is not known, and class 101's multiply but for one word (§1909).
 
 ### 0x0E and 0x14 hold the same ALU slot (§1972)
@@ -1405,7 +1408,8 @@ taken, not the jump bundle.
 - **Gaps are real.** Mode 3 has no Y between 0x2280 and 0x23FF. A program built for one mode and
   run in another fails silently: its state reads back as 0, not as a fault. Fact 959's branch was
   this: a loop bound kept at Y:0x2DA3 read 0 under mode 3.
-- **The window is 32-bit cells.** A store into it keeps s[23:0]; the host sees one 32-bit word per
+- **The window is 32-bit cells.** A store into it keeps s[23:0], and a read into an s gives all 24 bits back, so a negative
+  value keeps its sign there where the 16-bit cells lose it (§2062, inferred from a program that needs it); the host sees one 32-bit word per
   address (§656, mode 0). Through the DSP, mode 1's window round-trips 16-bit values like mode 0's
   (fact 961). How the host sees modes 1, 3 and 5's windows is unmeasured.
 - **The parameter block and mailbox** (Y:0xFD80..0xFDFF) exist in every mode, so the host contract
