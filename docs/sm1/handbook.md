@@ -579,7 +579,7 @@ index 0 means always, except where noted.
 | 0x00, 0x01 | q + sx15({w2[0], w1[31:18]}) (§575) | 0x00 p<w4[31:28]> (§772), 0x01 p<w1[6:3]> (§946) | control w3[4:0]: 1 always, 2 clear, 3 set |
 | 0x03 | q + sx11(w1[28:18]) (§394) | p<w5[17:14]> | w2[28:27]: 1 always, 2 clear, 3 set |
 | 0x04 | q + sx11(w1[28:18]) (§940) | p<w1[6:3]> | w2[31:27]: 1 always, 2 and 12 clear, 3 and 15 set |
-| 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set |
+| 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set; with offset 0 it jumps to itself, only on a named p and with S1[18] clear (§1573, §2084) |
 | 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869); 6 with offset 0 is the END (§1996) |
 | 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set; on 0x17 only with S1[27] = 0 (§1965) |
 | 0x17 S1 class 000 or 011, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879, §1921) |
@@ -652,6 +652,7 @@ its count (§1853).
 | 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[19] = 1; 0 without it | p<S[28:25]> (§1883, §2083) |
 | 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
+| 0x17 S2 class 010 | e<S1[15:12]> <- e<S1[4:1]> - 1, or the sum where S1[4:1] is 0 | p<h[14:11]>, with h[21] = 0 (§2085) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28]; the p takes it with S1[27], else the ALU slot's flag (§1877, §2063) |
 | 0x18 class 000 | e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 | p<w1[7:4]> with w2[6] (§1854); without it the p takes the ALU slot's flag: code h[30:25], m w1[14:12], # w1[11:8], a s<w2[23:20]>, b s<w3[6:3]>, steered by p<w3[10:7]> (§2073). With w2[15] = 0 the e takes the e AGU's value instead (§2076) |
 | 0x18 class 100 | e<w2[11:8]> <- e<w2[7:4]> - 1, with w2[20] = 1 | p<w2[30:27]> (§1888) |
