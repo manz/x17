@@ -7,6 +7,7 @@ const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
+const bits = num_zig.bits;
 const M24 = num_zig.M24;
 const quarter1802 = num_zig.quarter1802;
 const sx16 = num_zig.sx16;
@@ -55,11 +56,9 @@ const execX18C3 = x18_zig.execX18C3;
 const execX18C4 = x18_zig.execX18C4;
 const execX18C5 = x18_zig.execX18C5;
 const execX18C7 = x18_zig.execX18C7;
-const execX18Imm = x18_zig.execX18Imm;
 const execX18Mpy = x18_zig.execX18Mpy;
 const execX18Xrd = x18_zig.execX18Xrd;
-const x18Alu110 = x18_zig.x18Alu110;
-const x18PWrite = x18_zig.x18PWrite;
+const class6Slot = x18_zig.class6Slot;
 
 /// The x16 bundles, by the second slot word's class.
 pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -109,7 +108,6 @@ pub fn runX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 /// The x18 bundles, by the last word's class.
 pub fn runX18(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 4) return byForm(gpa, state, bundle);
-    if (try x18ScaleWords(state, bundle)) return;
     return switch (bundle[3] >> 29) {
         0b000 => execX18C0(gpa, state, bundle),
         0b001 => execX18C1(gpa, state, bundle),
@@ -122,91 +120,36 @@ pub fn runX18(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     };
 }
 
-/// The last word of class 110: the p write, the multiply, the X read or store and the ALU slot.
+/// Class 110 (1968): the ALU slot and its flag, the multiply, s<h[24:21]> by w1[14:12] (5 X:[A<w2[21:17]>], 1, 2 and 6
+/// #h[20:5]) or X:[A<w2[21:17]>] <- s<{w2[0], w1[31:29]}> (599), and A<{w1[3:0], h[31]}> <- #h[20:5] (345).  With w3[8] it
+/// jumps on p<w2[31:28]> as it was (470, 1684).
 fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const w1_mode: u32 = (bundle[1] >> 12) & 0x7;
-    // Class 110's X store (599) is measured beside the p / multiply slots only.
-    const st110 = (bundle[2] >> 22) & 3 == 3;
-    if (st110 and (((bundle[3] >> 8) & 1) == 1 or w1_mode == 5)) return RunError.UnknownForm;
-    if ((bundle[3] >> 8) & 1 == 1) {
-        // The class-110 p write and multiply slots run beside the branch (fact 470: own-x18p1 carries
-        // w3[8] with branch predicate p0). 1684 (kit 558): the branch reads its p before that write
-        // (00000018 002c0000 30006000 c0000100, p3 for both: clear runs on and ends 1, set jumps).
-        try execX18Br(gpa, state, bundle);
-        try x18PWrite(state, bundle);
-        return execX18Mpy(state, bundle);
+    const h = bundle[0];
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    const slot = class6Slot(state, bundle);
+    const alu_dest = bits(w1, 11, 8);
+    const p_dest = bits(w2, 16, 13);
+    const dest_a = bits(w1, 3, 0) << 1 | h >> 31;
+    const dest_s = bits(h, 24, 21);
+    const mux = bits(w1, 14, 12);
+    if (dest_a == 31) return RunError.UnknownForm;
+    const alu: u32 = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
+    // 470: 1 with w3[9:8] set (one word).  Not understood.
+    const flag: ?bool = if (p_dest == 0) null else if (bits(bundle[3], 9, 8) != 0) true else try slot.anyFlag(state, if (alu_dest != 0) alu else null) orelse return;
+    const at = state.readA(bits(w2, 21, 17));
+    if ((bundle[3] >> 8) & 1 == 1) try execX18Br(gpa, state, bundle);
+    const stored = state.s[(w2 & 1) << 3 | w1 >> 29] & M24;
+    // The multiply beside the X read reads xd before the read sets it (689).
+    if (bits(w2, 12, 9) != 0 or bits(w2, 27, 24) != 0) try execX18Mpy(state, bundle);
+    if (bits(w2, 23, 22) == 3) state.putX(gpa, at, stored) catch return RunError.OutOfMemory;
+    if (mux == 5) try execX18Xrd(gpa, state, bundle) else if (dest_s != 0) {
+        if (mux != 1 and mux != 2 and mux != 6) return RunError.UnknownForm;
+        state.s[dest_s] = bits(h, 20, 5);
     }
-    // The ALU2 slot reads before the bundle writes, and writes last (527).
-    const alu2 = try x18Alu110(state, bundle);
-    const st_s: u32 = ((bundle[2] & 1) << 3) | (bundle[1] >> 29);
-    const st_old: u32 = state.s[st_s];
-    if (w1_mode == 5) {
-        // The p write runs beside the X read too (706's word has w1 mode 5).
-        try x18PWrite(state, bundle);
-        // The multiply beside the X read reads xd before the read sets it (689).
-        if ((bundle[2] >> 9) & 0xF != 0 or (bundle[2] >> 24) & 0xF != 0) try execX18Mpy(state, bundle);
-        try execX18Xrd(gpa, state, bundle);
-    } else if (bundle[2] != 0) {
-        try x18PWrite(state, bundle);
-        try execX18Mpy(state, bundle);
-    } else try execX18Imm(gpa, state, bundle);
-    if (alu2) |w| state.s[w.dest] = w.value;
-    if (st110) {
-        // X:[A<w2[21:17]>] <- sx24 s<{w2[0], w1[31:29]}> (599); the old s, and only
-        // measured where nothing else in the bundle writes that s.
-        if (state.s[st_s] != st_old) return RunError.UnknownForm;
-        try state.putX(gpa, state.readA((bundle[2] >> 17) & 0x1F), st_old & M24);
-    }
-    // 345: A<2*w1[3:0] + head[31]> <- #head[20:5]; A31 is not a plain register (649).
-    const a110: u32 = 2 * (bundle[1] & 0xF) + (bundle[0] >> 31);
-    if (a110 == 31) return RunError.UnknownForm;
-    if (a110 != 0) state.setA(a110, (bundle[0] >> 5) & 0xFFFF);
-}
-
-/// The scaled pass's and the transform's words, each whole; true when the bundle was one.
-fn x18ScaleWords(state: *State, bundle: []const u32) RunError!bool {
-    // 1802 (kit 601): 08200018 80005790 .., 1075's of the scaled pass: s9 <- s12:s11 + 2 * s1 * s4, s7 <-
-    // (s7 + s9) / 4.
-    if (wordsEq(bundle, &.{ 0x08200018, 0x80005790, 0x00501229, 0xC4742C39 })) {
-        const acc: u32 = hi1748(pair1748(state, 12, 11) + mul1748(state.s[1], state.s[4]));
-        state.s[7] = quarter1802(sx24(state.s[7]) + sx24(state.s[9]));
-        state.s[9] = acc;
-        state.s[1] = (state.readX(state.readA(8)) orelse 0) & M24;
-        return true;
-    }
-    // 1075: 1e200018 80005aa0 00500e2b c0742c39, any p: s7 <- s12:s11 + 2 * s1 * s5 (1752), s10 <- s7 + s10 (1750),
-    // s1 <- X:[A8] (A8 kept), operands read first.  Only that word.
-    if (wordsEq(bundle[0..4], &.{ 0x1E200018, 0x80005AA0, 0x00500E2B, 0xC0742C39 })) {
-        const x: u32 = (state.readX(state.readA(8)) orelse 0) & M24;
-        const acc: u32 = hi1748(pair1748(state, 12, 11) + mul1748(state.s[1], state.s[5]));
-        const sum: u32 = add1613(state.s[7], state.s[10]);
-        state.s[7] = acc;
-        state.s[10] = sum;
-        state.s[1] = x;
-        return true;
-    }
-    // 1059: 0e000018 6804e800 00040001 81044118, any p: s2 <- s6:s1 + 2 * s2 * s8 (1758),
-    // s8 <- s4 >> s3 (1757).  Only that word.
-    if (wordsEq(bundle[0..4], &.{ 0x0E000018, 0x6804E800, 0x00040001, 0x81044118 })) {
-        state.s[2] = hi1748(pair1748(state, 6, 1) + mul1748(state.s[2], state.s[8]));
-        state.s[8] = shift1757(state.s[4], state.s[3]);
-        return true;
-    }
-    // 1054: 8e000018 42250831 28110635 ec0781d2, any p: s2 <- s4:s5 + 2 * s2 * s8 (1759), s8 <- s1 >> s3 (1757),
-    // e2 <- e6 + 1, e6 <- e3 - 1, A3 <- A15 + 1, operands read first.  Only that word.
-    if (wordsEq(bundle[0..4], &.{ 0x8E000018, 0x42250831, 0x28110635, 0xEC0781D2 })) {
-        const s2: u32 = hi1748(pair1748(state, 4, 5) + mul1748(state.s[2], state.s[8]));
-        const e2: u32 = (state.e[6] +% 1) & 0xFFFF;
-        const e6: u32 = (state.e[3] -% 1) & 0xFFFF;
-        const a3: u32 = (state.readA(15) +% 1) & 0xFFFF;
-        state.s[2] = s2;
-        state.s[8] = shift1757(state.s[1], state.s[3]);
-        state.e[2] = e2;
-        state.e[6] = e6;
-        state.setA(3, a3);
-        return true;
-    }
-    return false;
+    if (alu_dest != 0) state.s[alu_dest] = alu;
+    if (flag) |on| state.p[p_dest] = @intFromBool(on);
+    if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));
 }
 
 /// The x19 words measured whole, then the x19 form.

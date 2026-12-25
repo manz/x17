@@ -25,20 +25,6 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// 1400 to 1403: a jump on p4 or p9 and the crossed e3 / e4 steps.
-pub fn crossedCounts(state: *State, bundle: []const u32) RunError!bool {
-    // 1401, 1682 (mk180, kit 557): 00e02ff8 48010004 41900001 00000200 writes s7 <- e5 and A8 <- 0x17F
-    // (head[13:5]), every other s / e / R / A / p kept, and jumps to q + 0x32 after two slots when p4 is set;
-    // no other p enters.
-    if (wordsEq(bundle, &.{ 0x00E02FF8, 0x48010004, 0x41900001, 0x00000200 })) {
-        state.s[7] = state.e[5];
-        state.setA(8, (bundle[0] >> 5) & 0x1FF);
-        if (state.p[4] != 0) state.pending_jmp_offset = 0x32;
-        return true;
-    }
-    return false;
-}
-
 /// 1406 and 1433 to 1443: the band's limits.
 pub fn bandLimits(state: *State, bundle: []const u32) RunError!bool {
     // 1434 (mk222, mk223): x00 00000d40 001c0140 28010018 80800183 40000231 4f800018 00707062 writes e1 <- e8

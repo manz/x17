@@ -7,6 +7,8 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
+const aguWraps = agu_zig.aguWraps;
+const wrapOnce = agu_zig.wrapOnce;
 const agu10Eval = agu_zig.agu10Eval;
 const agu10bEval = agu_zig.agu10bEval;
 const agu3Eval = agu_zig.agu3Eval;
@@ -14,14 +16,21 @@ const agu3Eval = agu_zig.agu3Eval;
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
 
+const alu_slot_zig = @import("alu_slot.zig");
+const slotAluOn = alu_slot_zig.slotAluOn;
+const Slot = alu_slot_zig.Slot;
+const sReg = alu_slot_zig.sReg;
+
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const flags_zig = @import("flags.zig");
-const plog = flags_zig.plog;
+const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
+const rev1758 = @import("transform.zig").rev1758;
+const bits = num_zig.bits;
 const roundShr = num_zig.roundShr;
 const shl7 = num_zig.shl7;
 const sx16 = num_zig.sx16;
@@ -51,24 +60,44 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w2 = bundle[2];
     const w3 = bundle[3];
     // 745, 1882 (kit 658): w1[26] = 0 arms the halt deadline, as class 000's w2[18].
-    // Such a word also writes e<w1[30:27]> <- #h[20:5] (1901, kit 664; the e's field INFERRED from one word).
     const arms = (w1 >> 26) & 1 == 0;
     if (arms) state.arm_now = true;
     const xe_val: u32 = state.e[(w3 >> 25) & 0xF];
     const y: u32 = state.r[(w3 >> 11) & 0xF];
     const dest_r: u32 = (w3 >> 7) & 0xF;
+    const fn3: u32 = bits(w3, 24, 20);
+    // 1968: the sum wraps by R<w2[27:24]>, as class 010's.
     const r_val: u32 = if ((h >> 30) & 1 == 1)
-        agu3Eval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), y, 0)
+        wrapped(state, fn3, agu3Eval(fn3, state.readA(bits(w3, 19, 15)), y, 0), bits(w2, 27, 24))
     else
         agu10bEval((w1 >> 28) & 0xF, xe_val, y);
+    // 1968 (kits 672, 687): the ALU slot, a flag, and e<h[29:26]> <- #h[20:5] (1901 read this e as w1[30:27]).
+    const slot: Slot = .{
+        .code = bits(w1, 25, 20),
+        .m = bits(w2, 10, 8),
+        .n = bits(w1, 10, 7),
+        .s = .{ sReg(state, bits(w1, 2, 0) << 1 | h >> 31), sReg(state, bits(w3, 6, 3)) },
+        .p = .{ true, pReads(state, bits(w1, 18, 15)) },
+    };
+    const alu_dest = bits(w1, 6, 3);
+    const p_dest = bits(w1, 14, 11);
+    const e_dest = bits(h, 29, 26);
+    const alu: u32 = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else try slot.anyFlag(state, if (alu_dest != 0) alu else null) orelse return;
     const st_val: u32 = state.s[(h >> 22) & 0xF] & 0xFFFF;
     try execX18Q23(gpa, state, bundle); // may refuse, so before the store
     if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
         state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
     }
     if (dest_r != 0) state.r[dest_r] = r_val;
-    const e = (w1 >> 27) & 0xF;
-    if (arms and e != 0) state.e[e] = (h >> 5) & 0xFFFF;
+    if (alu_dest != 0) state.s[alu_dest] = alu;
+    if (e_dest != 0) state.e[e_dest] = bits(h, 20, 5);
+    if (flag) |on| state.p[p_dest] = @intFromBool(on);
+}
+
+/// An AGU sum, wrapped by R<by> where the function is one that wraps.
+fn wrapped(state: *const State, fn_op: u32, sum: u32, by: u32) u32 {
+    return if (by != 0 and aguWraps(fn_op)) wrapOnce(state, sum, by) else sum;
 }
 
 fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -96,56 +125,18 @@ fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     state.s[dest_s] = v;
 }
 
-/// The x18 class-110 p write (fact 469, 470, 471, 476): p<w2[16:13]> <- fn of
-/// p<w3[17:14]>, picked by code h[28:25], op w1[17:15], f w3[28:25] and w3[9:8].  Measured:
-/// w3[9:8] != 0 under op 0/2, and codes 0-10 under op 0, give 1; code 14 under op 0/2 maps f
-/// 0, 4, 10-15 to 1, 1, 3, 8 to p, 2, 5 to !p, 6, 7, 9 to 0; code 11 under op 0/2 maps f 0, 1,
-/// 5, 6, 12 to 1 and 2, 3, 9, 10 to 0; code 11 under op 1 a signed relation of two s (706).
-/// Every other cell is refused.
-pub fn x18PWrite(state: *State, bundle: []const u32) RunError!void {
-    const dest: u32 = (bundle[2] >> 13) & 0xF;
-    if (dest == 0) return;
-    // 837: without the branch (w3[8] = 0) the write only lands while p<w2[31:28]> is set
-    // (p0 reads 1: always).  With the branch that field is its predicate, and the write
-    // lands with it clear (measured on p7 = 0).
-    if ((bundle[3] >> 8) & 1 == 0 and state.p[bundle[2] >> 28] == 0) return;
+/// Class 110's ALU slot (1968): code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, steered by
+/// p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, its flag into p<w2[16:13]>.
+pub fn class6Slot(state: *const State, bundle: []const u32) Slot {
+    const w1 = bundle[1];
     const w3 = bundle[3];
-    const code: u32 = (bundle[0] >> 25) & 0xF;
-    const op: u32 = (bundle[1] >> 15) & 7;
-    const f: u32 = (w3 >> 25) & 0xF;
-    const p: u8 = state.p[(w3 >> 14) & 0xF];
-    const op02 = op == 0 or op == 2;
-    const v: u8 = blk: {
-        if (op02 and (w3 >> 8) & 3 != 0) break :blk 1;
-        if (op == 0 and code <= 10) break :blk 1;
-        if (op02 and code == 14) break :blk switch (f) {
-            0, 4, 10...15 => 1,
-            1, 3, 8 => p,
-            2, 5 => @intFromBool(p == 0),
-            else => 0,
-        };
-        // 706: op 1 (the subtract compare) under code 11 relates a = s<w3[6:3]> and
-        // b = s<w1[7:4]>, signed, by w3[26:25]: 00 !=, 01 ==, 10 <=, 11 >=.  Measured with
-        // w3[28:27] = 01 and w3[9:8] = 0 only.
-        if (op == 1 and code == 11) {
-            if ((w3 >> 27) & 3 != 1 or (w3 >> 8) & 3 != 0) return RunError.UnknownForm;
-            const a = sx24(state.s[(w3 >> 3) & 0xF]);
-            const b = sx24(state.s[(bundle[1] >> 4) & 0xF]);
-            break :blk @intFromBool(switch ((w3 >> 25) & 3) {
-                0 => a != b,
-                1 => a == b,
-                2 => a <= b,
-                else => a >= b,
-            });
-        }
-        if (op02 and code == 11) break :blk switch (f) {
-            0, 1, 5, 6, 12 => 1,
-            2, 3, 9, 10 => 0,
-            else => return RunError.UnknownForm,
-        };
-        return RunError.UnknownForm;
+    return .{
+        .code = bits(bundle[0], 30, 25),
+        .m = bits(w1, 17, 15),
+        .n = bits(w3, 28, 25),
+        .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) },
+        .p = .{ pReads(state, bits(w3, 17, 14)), pReads(state, bits(bundle[2], 31, 28)) },
     };
-    state.p[dest] = v;
 }
 
 pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
@@ -196,7 +187,7 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
         .field = x_reg != 0,
     };
     const lo: u32 = if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
-    const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & 0xFFFF;
+    const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & M24;
     if (lo_dest != 0) state.s[lo_dest] = lo;
     if (hi_dest != 0) state.s[hi_dest] = hi;
 }
@@ -215,8 +206,10 @@ fn execX18Rimm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const r_val: u32 = if (r_src == 0) 0 else state.r[r_src];
     const v: u32 = switch (op) {
         0 => imm,
-        2 => (r_val +% imm) & 0xFFFF, // R + i
-        else => return RunError.UnknownForm,
+        1 => 0,
+        2 => (r_val +% imm) & 0xFFFF,
+        3 => (r_val -% imm) & 0xFFFF,
+        else => r_val & 0xFFFF,
     };
     if (dest_e != 0) state.e[dest_e] = v;
 }
@@ -231,306 +224,6 @@ pub fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // The X read returns all 24 bits (693, revising 692's 16-bit reading).
     const v: u32 = state.readX(a_val) orelse 0;
     if (dest_s != 0) state.s[dest_s] = v;
-}
-
-/// The x18 class 011/111 ALU slot (fact 168, 206): op w1[17:15] over
-/// a = s<w2[5:2]>, b = s<w1[7:4]>.  Op 0 is only measured as pass (179).
-pub const SWrite = struct { dest: u32, value: u32 };
-
-/// The class-110 ALU2 slot (fact 527): s<w1[11:8]> <- op w1[17:15] of a = s<w3[6:3]>,
-/// b = s<w1[7:4]>.  Op 0 under head[30:25] = 0x04 is the rounded shift (a + b + 2^(n-1)) >> n,
-/// n = w3[28:25] (n = 0 a plain add); 0x09 and 0x0F the plain add.  Other codes, other ops
-/// and a sum outside 24 bits are refused.
-pub fn x18Alu110(state: *const State, bundle: []const u32) RunError!?SWrite {
-    const w1 = bundle[1];
-    const w3 = bundle[3];
-    const dest: u32 = (w1 >> 8) & 0xF;
-    if (dest == 0) return null;
-    if ((w1 >> 15) & 7 != 0) return RunError.UnknownForm;
-    const n: u6 = switch ((bundle[0] >> 25) & 0x3F) {
-        0x04 => @intCast((w3 >> 25) & 0xF),
-        0x09, 0x0F => 0,
-        else => return RunError.UnknownForm,
-    };
-    const sum: i64 = @as(i64, sx24(state.s[(w3 >> 3) & 0xF])) + sx24(state.s[(w1 >> 4) & 0xF]);
-    if (sum >= 1 << 23 or sum < -(1 << 23)) return RunError.UnknownForm;
-    return .{ .dest = dest, .value = @as(u32, @truncate(@as(u64, @bitCast(roundShr(sum, n))))) & M24 };
-}
-
-fn x18SlotAlu(op: u32, a: u32, b: u32) RunError!u32 {
-    return switch (op) {
-        // 491: op 0 adds b (168's "pass" had b = s0).
-        0 => (a +% b) & M24,
-        2 => a & M24,
-        1 => (a -% b) & M24,
-        3 => (a +% 1) & M24,
-        5 => (b -% a) & M24,
-        7 => @intCast(@abs(sx16(a)) & M24),
-        else => RunError.UnknownForm,
-    };
-}
-
-/// x18 class 011 table B (641): head code 0x10 with n = w2[9:6] outside X18C3_ALU_N.
-fn x18C3TableB(op: u32, a: u32, b: u32) RunError!u32 {
-    return switch (op) {
-        0 => (b -% a) & M24,
-        1 => ~(a +% b) & M24,
-        2, 3 => (0 -% a) & M24,
-        4 => ~a & M24,
-        5 => (a +% b +% 1) & M24,
-        6 => (a +% 1) & M24,
-        // a < 0 at 16 or 24 bits is not separated: refuse where the two disagree.
-        7 => if ((sx16(a) < 0) != (sx24(a) < 0)) RunError.UnknownForm else if (sx24(a) < 0) (a +% 1) & M24 else (0 -% a) & M24,
-        else => unreachable,
-    };
-}
-
-/// The slot ALU as class 011 runs it: ops 4 (a - 1) and 6 (-a, from a's low 16 bits, like op 7's
-/// abs) are measured there (643 follow-up, fact 641 rows); class 111 still refuses them.
-fn x18C3SlotAlu(op: u32, a: u32, b: u32) RunError!u32 {
-    return switch (op) {
-        4 => (a -% 1) & M24,
-        6 => @as(u32, @truncate(@as(u64, @bitCast(-sx16(a))))) & M24,
-        // |a| over 24 bits, wrapping at -2^23: abs(0x800000) = 0x800000 (708).
-        7 => @intCast(@abs(sx24(a)) & M24),
-        else => x18SlotAlu(op, a, b),
-    };
-}
-
-/// shr / rshr / lsr by a register count (644): b >= 0 shifts right (arithmetic, rounded, or
-/// logical over 24 bits), b < 0 shifts left by -b.  Counts are measured over |b| <= 12 (644,
-/// 645); any other b is refused, as is a left shift past 24 bits.
-const X18C3ShiftKind = enum { shr, rshr, lsr };
-fn x18C3ShiftBy(kind: X18C3ShiftKind, v: u32, b: u32) RunError!u32 {
-    const k = sx24(b);
-    if (k < -12 or k > 12) return RunError.UnknownForm;
-    if (k < 0) return x18C3Shl(v, @intCast(-k));
-    return switch (kind) {
-        .shr => x18C3Shr(v, @intCast(k)),
-        .rshr => x18C3Rnd(v, @intCast(k)),
-        .lsr => (v & M24) >> @intCast(k),
-    };
-}
-
-/// 0x36 / 0x37 / 0x38's register-count shift kinds (645).
-const X18C3_SHIFT_36 = [3]X18C3ShiftKind{ .shr, .rshr, .lsr };
-
-/// rot24(v, b): rotate the 24-bit value left by b, right for b < 0 (645, |b| <= 12).
-fn x18C3Rot(v: u32, b: u32) RunError!u32 {
-    const k = sx24(b);
-    if (k < -12 or k > 12) return RunError.UnknownForm;
-    const l: u5 = @intCast(@mod(k, 24));
-    const x = v & M24;
-    if (l == 0) return x;
-    return ((x << l) | (x >> @intCast(24 - @as(u6, l)))) & M24;
-}
-
-/// Ops 2/3/4 min, op 6 max, signed 24-bit (644).
-fn x18C3MinMax(op: u32, x: u32, y: u32) u32 {
-    const lo = sx24(x) < sx24(y);
-    return (if ((op == 6) != lo) x else y) & M24;
-}
-
-/// Code 0x26's "min" (op 2) gives a when a < 0 and "max" (op 6) gives a when a > 0, otherwise b
-/// (951: b never moves the choice).  The comparand, 0 or a register that held 0, is OPEN.
-fn x18C3SignSel(op: u32, a: u32, b: u32) u32 {
-    const sa = sx24(a);
-    return (if (if (op == 6) sa > 0 else sa < 0) a else b) & M24;
-}
-
-/// x18 class 011 unary ops 2/3/4/6 under the 45 codes 641-643 left (644).  Null for codes this
-/// table does not cover.  #n is the immediate n; S = {2, 5, 6, 7, 9}.  The fit covers n = 0..2,
-/// so n > 2 is refused except where a code selects on S.  Op 7 runs only under 0x09-0x0F.
-fn x18C3Unary644(code: u32, op: u32, n: u32, a: u32, b: u32, p3: bool) RunError!?u32 {
-    const covered = switch (code) {
-        0x06...0x0F, 0x12...0x15, 0x1A...0x22, 0x24...0x2F, 0x36...0x39, 0x3B...0x3F => true,
-        else => false,
-    };
-    if (!covered) return null;
-    if (op == 7 and !(code >= 0x09 and code <= 0x0F)) return RunError.UnknownForm;
-    const uses_s = switch (code) {
-        0x12...0x15, 0x24, 0x25 => true,
-        else => false,
-    };
-    // 1880 (kits 625, 658): code 0x1C takes the whole #n; op 3 at n = 3 measured, a & 3.
-    if (n > 2 and !uses_s and code != 0x1C) return RunError.UnknownForm;
-    const in_s = cond646(n, p3);
-    const logic_imm = x18C3Logic(op, a, n);
-    const logic_b = x18C3Logic(op, a, b);
-    const pick_imm = if (op == 6) a & M24 else n; // 0x29 / 0x2F: #n for ops 2/3/4, a for 6
-    return switch (code) {
-        0x06 => try x18C3ShiftBy(.shr, try x18C3SlotAlu(op, a, b), b),
-        0x07 => try x18C3ShiftBy(.rshr, try x18C3SlotAlu(op, a, b), b),
-        0x08 => if (op == 6) RunError.UnknownForm else try x18C3ShiftBy(.lsr, try x18C3SlotAlu(op, a, b), b),
-        0x09...0x0F => try x18C3SlotAlu(op, a, b),
-        0x12, 0x13 => if (in_s) try x18C3SlotAlu(op, a, b) else (switch (op) {
-            2 => a,
-            3 => a -% 1,
-            4 => a +% 1,
-            else => ~a,
-        }) & M24,
-        0x14, 0x15 => if (in_s) try x18C3SlotAlu(op, a, b) else (switch (op) {
-            2 => ~(a +% 1),
-            3, 4 => ~a,
-            else => a,
-        }) & M24,
-        0x1A => try x18C3ShiftBy(.shr, logic_imm, b),
-        0x1B => try x18C3ShiftBy(.lsr, logic_imm, b),
-        0x1C => logic_imm,
-        0x1D...0x1F => logic_b,
-        0x20, 0x22 => 0,
-        0x21 => if (op == 4) RunError.UnknownForm else 0,
-        0x24 => if (in_s) try x18C3SlotAlu(op, a, b) else b & M24,
-        0x25 => if (in_s) a & M24 else logic_b,
-        // 951: code 0x26 ops 2 / 6 select on a's sign, not a compare with b.
-        0x26 => if (op == 2 or op == 6) x18C3SignSel(op, a, b) else x18C3MinMax(op, a, b),
-        0x2A => x18C3MinMax(op, a, b),
-        0x27, 0x2B => if (op == 6) a & M24 else b & M24,
-        0x28 => x18C3MinMax(op, a, n),
-        0x29 => pick_imm,
-        0x2C => try x18C3Shl(x18C3MinMax(op, a, b), n),
-        0x2D => if (n == 0) x18C3MinMax(op, a, b) else try x18C3Rnd(x18C3MinMax(op, a, b), n),
-        0x2E => try x18C3ShiftBy(.shr, x18C3MinMax(op, a, n), b),
-        0x2F => try x18C3ShiftBy(.lsr, pick_imm, b),
-        0x3B => if (op == 4) b & M24 else 0,
-        0x3C => if (n <= 1) try x18C3SlotAlu(op, a, b) else if (n == 2) b & M24 else RunError.UnknownForm,
-        0x3D, 0x3F => if (n <= 1) try x18C3SlotAlu(op, a, b) else RunError.UnknownForm,
-        0x3E => if (op == 4) try x18C3Shr(a, n) else RunError.UnknownForm,
-        // 0x36...0x39.
-        else => try x18C3ByB(code, op, n, a, b),
-    };
-}
-
-/// a | b, a & b, ~b, or b for the other ops.
-fn x18C3Logic(op: u32, a: u32, b: u32) u32 {
-    return switch (op) {
-        2 => a | b,
-        3 => a & b,
-        4 => ~b,
-        else => b,
-    } & M24;
-}
-
-/// Codes 0x36-0x39: a shifted or rotated by b, or by its negative.
-fn x18C3ByB(code: u32, op: u32, n: u32, a: u32, b: u32) RunError!u32 {
-    if (code == 0x39) {
-        // 645: 0x39, n < 2 shlz for every op; n = 2 asrz for op 3, lsrz for the others.
-        const k = sx24(b);
-        if (k < -12 or k > 12) return RunError.UnknownForm;
-        if (n < 2) return if (k < 0) 0 else try x18C3Shl(a, @intCast(k));
-        if (op == 3) return if (k < 0) (if (sx24(a) < 0) M24 else 0) else try x18C3Shr(a, @intCast(k));
-        return if (k < 0) 0 else (a & M24) >> @intCast(k);
-    }
-    return switch (op) {
-        2 => try x18C3ShiftBy(X18C3_SHIFT_36[code - 0x36], a, b),
-        // 645: op 3 at n = 2 shifts left by b (0x37 rounding the reverse shift); n < 2 gives a.
-        3 => if (n < 2) a & M24 else try x18C3ShiftBy(if (code == 0x37) .rshr else .shr, a, (0 -% b) & M24),
-        4 => if (n < 2) a & M24 else try x18C3ShiftBy(X18C3_SHIFT_36[code - 0x36], a, b),
-        // 645: op 6 rotates the 24-bit value by b; 0x36 / 0x37 rotate a | (a < 0).
-        else => try x18C3Rot(if (code != 0x38 and sx24(a) < 0) a | 1 else a, b),
-    };
-}
-
-/// v << n at 24 bits; a result past 24 bits is unmeasured and refused.
-fn x18C3Shl(v: u32, n: u32) RunError!u32 {
-    const r = @as(i64, sx24(v)) << @intCast(n);
-    if (r >= 1 << 23 or r < -(1 << 23)) return RunError.UnknownForm;
-    return @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24;
-}
-
-/// v >> n, arithmetic (floor), at 24 bits.
-fn x18C3Shr(v: u32, n: u32) RunError!u32 {
-    return @as(u32, @truncate(@as(u64, @bitCast(@as(i64, sx24(v)) >> @intCast(n))))) & M24;
-}
-
-/// (a + 2^(n-1)) >> n, n >= 1 (643, code 0x34); a sum past 24 bits is unmeasured and refused.
-fn x18C3Rnd(a: u32, n: u32) RunError!u32 {
-    const sum = @as(i64, sx24(a)) + (@as(i64, 1) << @intCast(n - 1));
-    if (sum >= 1 << 23) return RunError.UnknownForm;
-    return @as(u32, @truncate(@as(u64, @bitCast(sum >> @intCast(n))))) & M24;
-}
-
-/// The n values (w2[9:6]) under which head codes 0x10 and 0x23 run the slot ALU (641).
-/// The class-011 slot value (641, correcting 361; 752): head code head[30:25] 0x10 and 0x23 run the
-/// slot ALU when n = w2[9:6]'s 646 condition holds on p3 (641's {2, 5, 6, 7, 9} was p3 = 1);
-/// otherwise table B (0x10) or b (0x23).  Unary ops (w1[17:15] 2, 3, 4, 6, 7) under codes 0x00-0x02 shift the result left
-/// by n, under 0x03-0x05 right, arithmetic (642, correcting 361's pre-shift of a).  Under
-/// 0x16-0x19, 0x30-0x35 and 0x3A (643) unary ops give LOGIC {2: a|b, 3: a&b, 4: ~b, 6/7: b}
-/// << n (0x16/0x17) or >> n (0x18/0x19); a << n / a (0x30-0x32), a >> n / a (0x33, 0x35),
-/// rounded a >> n / a (0x34) for ops 2/6/7 / 3/4; 0x3A a << n for ops 2/3, a >> n for 4/6/7.
-/// Any other n != 0 is refused (370 measures it only as a shift on binary ops).
-fn x18C3Value(h: u32, w1: u32, w2: u32, a: u32, b: u32, p3: bool) RunError!u32 {
-    const op = (w1 >> 15) & 7;
-    const n = (w2 >> 6) & 0xF;
-    const code = (h >> 25) & 0x3F;
-    if (op == 7 and b & M24 == 0) {
-        if (try x18C3Abs(code, n, a)) |v| return v;
-    }
-    return switch (code) {
-        // 777: 0x0E op 0 is a + b at every n; n only picks 776's p write.
-        0x0E => if (op == 0) x18C3SlotAlu(op, a, b) else if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b),
-        // 644: 0x11 runs as 0x10.
-        0x10, 0x11 => if (cond646(n, p3)) x18C3SlotAlu(op, a, b) else x18C3TableB(op, a, b),
-        // 1897 (kit 657): op 2 gave b, 0x123 against a = 0x223, with the condition set too; b or the lower is OPEN.
-        0x23 => if (cond646(n, p3) and op != 2) x18C3SlotAlu(op, a, b) else b & M24,
-        // 710: 0 for every op (measured at n = 0 and 2).
-        0x22 => if (n <= 2) 0 else RunError.UnknownForm,
-        else => {
-            const unary = op == 2 or op == 3 or op == 4 or op == 6 or op == 7;
-            if (unary) if (try x18C3Unary(code, op, n, a, b, p3)) |v| return v;
-            return if (n != 0) RunError.UnknownForm else x18C3SlotAlu(op, a, b);
-        },
-    };
-}
-
-/// 1227: op 7 with b = 0, whatever n (0, 1, 3, 7 measured): |a|, 0 or a by code.
-/// 1231: by sign and n (0, 1, 4, 9): |a| shifted, saturated |a|, min(a, 0), #n and the
-/// right shifts, measured at a = +-0x123456, 0x800000, 0x7FFFFF, +-1.
-fn x18C3Abs(code: u32, n: u32, a: u32) RunError!?u32 {
-    const sa: i64 = sx24(a);
-    const mag: i64 = @intCast(@abs(sa));
-    const sat_mag: i64 = @min(mag, (1 << 23) - 1);
-    const nn: u6 = @intCast(n);
-    const half: i64 = if (n == 0) 0 else @as(i64, 1) << @intCast(n - 1);
-    const v: ?i64 = switch (code) {
-        0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F => mag,
-        0x17, 0x19, 0x1E, 0x20, 0x21, 0x22, 0x26, 0x2A, 0x2C, 0x2D, 0x3B => 0,
-        0x36...0x39 => sa,
-        0x00, 0x02 => mag << nn,
-        0x01 => @min(mag << nn, (1 << 23) - 1),
-        0x03 => mag >> nn,
-        0x04 => (sat_mag + half) >> nn,
-        0x07, 0x0A, 0x0C, 0x0F, 0x3C => sat_mag,
-        0x1D, 0x1F, 0x27, 0x2B => @min(sa, 0),
-        0x28 => n,
-        0x33, 0x3A => sa >> nn,
-        0x34 => (sa + half) >> nn,
-        0x35 => @as(i64, a & M24) >> nn,
-        // 1228 / 1231: with a < 0 these disagree with 641-644 (0x10 at a = 0x800000, n = 9
-        // gave 0x7FFFFF) and fit no rule yet: refused.
-        0x05, 0x10, 0x11, 0x16, 0x18 => if (sa < 0) return RunError.UnknownForm else null,
-        else => null,
-    };
-    const x = v orelse return null;
-    return @truncate(@as(u64, @bitCast(x)) & M24);
-}
-
-/// The unary ops by head code; null where no table covers the code.
-fn x18C3Unary(code: u32, op: u32, n: u32, a: u32, b: u32, p3: bool) RunError!?u32 {
-    const shifting = op == 2 or op == 6 or op == 7; // 0x30-0x35: ops 3 / 4 give a
-    return switch (code) {
-        // 642: codes 0x00-0x02 shift the result left by n, 0x03-0x05 right (floor).
-        0x00...0x02 => try x18C3Shl(try x18C3SlotAlu(op, a, b), n),
-        0x03...0x05 => try x18C3Shr(try x18C3SlotAlu(op, a, b), n),
-        // 643: the logic ops, shifted.
-        0x16, 0x17 => try x18C3Shl(x18C3Logic(op, a, b), n),
-        0x18, 0x19 => try x18C3Shr(x18C3Logic(op, a, b), n),
-        0x30...0x32 => if (shifting) try x18C3Shl(a, n) else a & M24,
-        0x33, 0x35 => if (shifting) try x18C3Shr(a, n) else a & M24,
-        0x34 => if (!shifting or n == 0) a & M24 else try x18C3Rnd(a, n),
-        0x3A => if (op == 2 or op == 3) try x18C3Shl(a, n) else try x18C3Shr(a, n),
-        else => try x18C3Unary644(code, op, n, a, b, p3),
-    };
 }
 
 /// Class 011 (fact 168, 179, 200, 206, 683): the slot result goes to
@@ -557,127 +250,81 @@ pub fn execX18C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     return x18C3Slots(gpa, state, bundle);
 }
 
+/// Its ALU slot (1968): code h[30:25], m w1[17:15], # w2[9:6], a s<w1[7:4]>, b s<w2[5:2]>, steered by p<w2[26:23]> and
+/// p<w2[31:28]>.
+fn class3Slot(state: *const State, bundle: []const u32) Slot {
+    const w1 = bundle[1];
+    const w2 = bundle[2];
+    return .{
+        .code = bits(bundle[0], 30, 25),
+        .m = bits(w1, 17, 15),
+        .n = bits(w2, 9, 6),
+        .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w2, 5, 2)) },
+        .p = .{ pReads(state, bits(w2, 26, 23)), pReads(state, bits(w2, 31, 28)) },
+    };
+}
+
+/// Beside it: s<h[24:21]> by w1[14:12] (0 the complement of the flag, 1 and 2 the Y word signed and not, 5 the Y word, 6
+/// #h[20:5]); R<w3[10:7]> and A<{w1[3:0], h[31]}> take the ALU value, or #h[20:5] with w3[3] (688, 849).
 fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
-    const a: u32 = state.s[(w2 >> 2) & 0xF];
-    const b: u32 = state.s[(w1 >> 4) & 0xF];
-    // 1897: the condition's p is w2[31:28], 3 in 752's word (INFERRED; 776's and reads the same field).
-    const sel: u32 = w2 >> 28;
-    const v = try x18C3Value(h, w1, w2, a, b, sel == 0 or state.p[sel] != 0);
-    const dest_s: u32 = (w1 >> 8) & 0xF;
-    // The head's load slot (own-x18b and siblings, 645 note): s<head[24:21]> <- Y:[e<w3[28:25]>].
-    // Only words below 0x8000 were loaded (sign unmeasured), and a dest shared with the slot's
-    // dest or operands has no measured order: refuse those.
-    // The source mux w1[14:12] (683, 369): 000 delivers 0, 001/010/101 the Y read, 110 the
-    // immediate head[20:5]; 011, 100, 111 are OPEN, and so is e1 under 010/101.
-    const ld_dest: u32 = (h >> 21) & 0xF;
-    const cond = if ((h >> 25) & 0x3F == 0x0E) flagFn(state, w2, w3) else try x18C3Cond(h, w1, w2, v, b, if (state.unset_reads) |u| &u.open_p else null);
-    var ld_val: u32 = 0;
-    if (ld_dest != 0) {
-        switch ((w1 >> 12) & 7) {
-            // 850: mux 000 delivers the complement of the slot's p condition (683's 0 had it
-            // true); where the condition is unmeasured, 683's 0.
-            0 => ld_val = if (cond) |bit| @intFromBool(!bit) else 0,
-            1, 2, 5 => |m| {
-                if (m != 1 and (w3 >> 25) & 0xF == 1) return RunError.UnknownForm;
-                ld_val = state.getY(state.e[(w3 >> 25) & 0xF]) orelse 0;
-                if (ld_val & 0x8000 != 0) return RunError.UnknownForm;
-            },
-            6 => ld_val = (h >> 5) & 0xFFFF,
-            else => return RunError.UnknownForm,
-        }
-        if (ld_dest == dest_s or ld_dest == (w2 >> 2) & 0xF or ld_dest == (w1 >> 4) & 0xF) return RunError.UnknownForm;
-    }
-    // w3[3] = 1 writes #head[20:5] to the R dest instead of the result (688, revising 683),
-    // and to the A dest (849).
+    const slot = class3Slot(state, bundle);
+    const imm = bits(h, 20, 5);
     const w3_imm = (w3 >> 3) & 1 == 1;
-    const r_val: u32 = if (w3_imm) (h >> 5) & 0xFFFF else v & 0xFFFF;
-    const dest_r: u32 = (w3 >> 7) & 0xF;
-    // The result also lands in A<2 * w1[3:0] + head[31]> (fact 345): measured with the and
-    // (A2 <- s12 & s11). A31 is not a plain register (649): refused.
-    const dest_a: u32 = ((w1 & 0xF) << 1) | (h >> 31);
+    const dest_s = bits(w1, 11, 8);
+    const dest_r = bits(w3, 10, 7);
+    const dest_a = bits(w1, 3, 0) << 1 | h >> 31;
     if (dest_a == 31) return RunError.UnknownForm;
-    // 885: with w3[5:4] = 11 and w2[22] = 0, X:[A<w2[21:18]>] <- s<w2[13:10]>, both read
-    // before this bundle's writes; w2[23] is inert.  The A field is 4 bits: w2[22] is the enable.
-    if ((w3 >> 4) & 3 == 3 and (w2 >> 22) & 1 == 0) {
-        const st_a: u32 = (w2 >> 18) & 0xF;
-        state.putX(gpa, state.readA(st_a), state.s[(w2 >> 10) & 0xF] & M24) catch return RunError.OutOfMemory;
-    }
-    if (dest_s != 0) state.s[dest_s] = v;
-    if (ld_dest != 0) state.s[ld_dest] = ld_val;
-    if (dest_r != 0) state.r[dest_r] = r_val;
-    if (dest_a != 0) state.setA(dest_a, if (w3_imm) (h >> 5) & 0xFFFF else v);
-    if (cond) |bit| {
-        const pd: u32 = (w2 >> 14) & 0xF;
-        // p0 reads 1 (682): cond 0's true into p0 changes nothing; other p0 writes are unmeasured.
-        if (pd != 0) state.p[pd] = @intFromBool(bit) else if ((h >> 25) & 0xF != 0) return RunError.UnknownForm;
-    }
-}
-
-/// Code 0x0E's p<w2[17:14]> (1915, kits 565, 657, 674): plog's functions, n = w2[9:6].  n 0 is the AGU's
-/// compare, aguFlag[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>); the others take a = p<w2[26:23]> and b = p<w2[31:28]>, where
-/// p0 reads 1 (1953).
-fn flagFn(state: *const State, w2: u32, w3: u32) bool {
-    const n: u32 = (w2 >> 6) & 0xF;
-    const a = pSet(state, (w2 >> 23) & 0xF);
-    const b = pSet(state, w2 >> 28);
-    const x = state.readA((w3 >> 15) & 0x1F);
-    const r = state.r[(w3 >> 11) & 0xF];
-    const fn_op: u32 = (w3 >> 20) & 0x1F;
-    if (n == 0) return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
-    return plog(n, a, b);
-}
-
-fn pSet(state: *const State, k: u32) bool {
-    return k == 0 or state.p[k] != 0;
-}
-
-/// The class-011 p<w2[17:14]> write, cond = head[28:25] (the code's low bits).  Codes below
-/// 0x10 always write (776), 0x0E by flagFn; the others,
-/// at n = 0 with b = s0, 2 / 5 / 8 v >= 0, 11 / 12 v <= 0, 13 v == 0, the rest 1.  With n != 0
-/// or b != s0 b enters the compare (OPEN): p is left alone, as 743 left the unmeasured conds,
-/// so the measured value rows (641-644) keep running.  Codes 0x10 up keep 743: cond 0 true,
-/// 11 v <= 0, 13 v == 0, others leave p alone; 13 with b != s0 writes 1 while b != 0, whatever
-/// v (1221: and / or, code 0x1D); b = 0 there is OPEN.  null: no write.
-fn x18C3Cond(h: u32, w1: u32, w2: u32, v: u32, b: u32, open_p: ?*u64) RunError!?bool {
-    const code: u32 = (h >> 25) & 0x3F;
-    const cond: u32 = code & 0xF;
-    const n: u32 = (w2 >> 6) & 0xF;
-    const sv = sx16(v);
-    if (code < 0x10) {
-        if (n != 0 or (w1 >> 4) & 0xF != 0) {
-            if (open_p) |c| c.* += 1;
-            return null;
-        }
-        return switch (cond) {
-            2, 5, 8 => sv >= 0,
-            11, 12 => sv <= 0,
-            13 => sv == 0,
-            else => true,
-        };
-    }
-    if (cond == 13 and (w1 >> 4) & 0xF != 0) {
-        if (b & M24 != 0) return true;
-        if (open_p) |c| c.* += 1;
-        return null;
-    }
-    return switch (cond) {
-        0 => true,
-        11 => sv <= 0,
-        13 => sv == 0,
-        else => null,
+    const used = dest_s != 0 or (!w3_imm and (dest_r | dest_a) != 0);
+    const v: u32 = if (used) try slot.value(state) orelse return else 0;
+    const dest_p = bits(w2, 17, 14);
+    const dest_l = bits(h, 24, 21);
+    const mux = bits(w1, 14, 12);
+    const flag: ?bool = if (dest_p == 0 and (dest_l == 0 or mux != 0)) null else try class3Flag(state, slot, w3, if (used) v else null) orelse return;
+    const loaded: u32 = if (dest_l == 0) 0 else switch (mux) {
+        0 => if (flag) |on| @intFromBool(!on) else 0,
+        1, 2, 5 => try yLoad(state, state.e[bits(w3, 28, 25)], mux),
+        6 => imm,
+        else => return RunError.UnknownForm,
     };
+    // 885: with w3[5:4] = 11 and w2[22] = 0, X:[A<w2[21:18]>] <- s<w2[13:10]>, both read before this bundle's writes.
+    if (bits(w3, 5, 4) == 3 and (w2 >> 22) & 1 == 0)
+        state.putX(gpa, state.readA(bits(w2, 21, 18)), state.s[bits(w2, 13, 10)] & M24) catch return RunError.OutOfMemory;
+    if (dest_s != 0) state.s[dest_s] = v;
+    if (dest_l != 0) state.s[dest_l] = loaded;
+    if (dest_r != 0) state.r[dest_r] = if (w3_imm) imm else v & 0xFFFF;
+    if (dest_a != 0) state.setA(dest_a, if (w3_imm) imm else v & 0xFFFF);
+    if (flag) |on| if (dest_p != 0) {
+        state.p[dest_p] = @intFromBool(on);
+    };
+}
+
+/// The Y word at a: signed under mux 1, bare under 2.  Which of the two mux 5 is, is not measured.
+fn yLoad(state: *const State, a: u32, mux: u32) RunError!u32 {
+    const y = (state.getY(a) orelse 0) & 0xFFFF;
+    if (mux == 5 and y & 0x8000 != 0) return RunError.UnknownForm;
+    return if (mux == 1) sx16To24(y) else y;
+}
+
+/// The slot's flag, with # 0 of code 0x0E the AGU's compare, aguFlag[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>) (1915).
+fn class3Flag(state: *State, slot: Slot, w3: u32, known: ?u32) RunError!?bool {
+    if (slot.code == 0x0E and slot.n == 0) {
+        const fn_op = bits(w3, 24, 20);
+        const x = state.readA(bits(w3, 19, 15));
+        const r = state.r[bits(w3, 14, 11)];
+        return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
+    }
+    return slot.anyFlag(state, known);
 }
 
 /// Class 111 (fact 174, 202, 203, 206).  40-bit MAC: P =
 /// s<w2[27:24]> * s<w2[31:28]> << 1 (16-bit signed), X = s<w1[31:28]> in
 /// bits 39:24 plus sx16 s<w2[3:0]> as bits 23:0; mode w3[6:4] combines them,
 /// hi acc[39:24] -> s<w3[3:0]>, lo acc[15:0] -> s<w2[15:12]>.  ALU slot:
-/// s<w1[11:8]> <- op w1[17:15] of a = s<w2[19:16]>, b = s<w1[7:4]>, then
-/// shifted by w3[14:11] (head[27] = 1: right, rounding; 0: left).  Y store
+/// s<w1[11:8]> <- code h[30:25], m w1[17:15], # w3[14:11] of a = s<w1[7:4]>, b = s<w2[19:16]> (1968).  Y store
 /// (w2[22:21] = 11) of s<w2[3:0]> at Y:[e<w3[28:25]>].  Inputs latch first.
 pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -697,33 +344,43 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const xs_val: u32 = if (xs_dest == 0) 0 else try x18C7X(state, h, w1, w2, w3, &yd_new);
     const mac_on = hi_dest != 0 or lo_dest != 0;
     const mode: u32 = (w3 >> 4) & 7;
-    const mac48_on = mode == 5;
     const acc: i64 = if (mac_on) try x18C7Acc(state, w1, w2, mode) else 0;
     // w3[8] rounds the high write half toward +inf on the final sum, every mode (601 and
     // after); the low write is the unrounded acc (665).
     // 1217: on the 48-bit acc the rounding saturates rather than wraps (7FFFFF FFFFFF stays).
-    const acc_hi: i64 = if ((w3 >> 8) & 1 == 0) acc else if (mac48_on) @min(acc + (1 << 23), (@as(i64, 1) << 47) - 1) else acc + (1 << 23);
+    const acc_hi: i64 = if ((w3 >> 8) & 1 == 0) acc else @min(acc + (1 << 23), (@as(i64, 1) << 47) - 1);
     var alu_v: u32 = 0;
     if (alu_dest != 0) {
-        const r = try x18SlotAlu((w1 >> 15) & 7, state.s[(w2 >> 16) & 0xF], state.s[(w1 >> 4) & 0xF]);
-        const n: u5 = @intCast((w3 >> 11) & 0xF);
-        alu_v = if ((h >> 27) & 1 == 1) blk: {
-            break :blk @truncate(@as(u64, @bitCast(roundShr(sx24(r), n))) & 0xFFFF);
-        } else (r << n) & 0xFFFF;
+        const slot: Slot = .{
+            .code = bits(h, 30, 25),
+            .m = bits(w1, 17, 15),
+            .n = bits(w3, 14, 11),
+            .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w2, 19, 16)) },
+            .p = .{ true, true },
+        };
+        // Which predicate steers it is not known.
+        if (slot.readsP()) return RunError.UnknownForm;
+        alu_v = try slot.value(state) orelse return;
     }
     const acc_u: u64 = @bitCast(acc);
     const hi_u: u64 = @bitCast(acc_hi);
     // The e slot (703): e<w1[23:20]> <- AGU10[w1[27:24]](e<w3[28:25]>); fn 2 (+1) measured.
     const dest_e: u32 = (w1 >> 20) & 0xF;
     if (dest_e != 0 and (w1 >> 24) & 0xF != 2) return RunError.UnknownForm;
+    const stepped = (state.e[(w3 >> 25) & 0xF] +% 1) & 0xFFFF;
+    // 1968: the other e slot is class 100's, e<w2[11:8]> <- e<w2[7:4]> - 1 with w2[20].  Clear, it is not measured here.
+    const dest_e2 = bits(w2, 11, 8);
+    if (dest_e2 != 0 and (w2 >> 20) & 1 == 0) return RunError.UnknownForm;
+    const other = (state.e[bits(w2, 7, 4)] -% 1) & 0xFFFF;
     if ((w2 >> 21) & 3 == 3) {
         state.putY(gpa, state.e[(w3 >> 25) & 0xF], st_val) catch return RunError.OutOfMemory;
     }
     if (xs_dest != 0) state.s[xs_dest] = xs_val;
     if (yd_new) |v| state.yd = v;
-    if (dest_e != 0) state.e[dest_e] = (state.e[(w3 >> 25) & 0xF] +% 1) & 0xFFFF;
-    if (hi_dest != 0) state.s[hi_dest] = @truncate((hi_u >> 24) & (if (mac48_on) M24 else 0xFFFF));
-    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & (if (mac48_on) M24 else 0xFFFF));
+    if (dest_e != 0) state.e[dest_e] = stepped;
+    if (dest_e2 != 0) state.e[dest_e2] = other;
+    if (hi_dest != 0) state.s[hi_dest] = @truncate((hi_u >> 24) & M24);
+    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & M24);
     if (alu_dest != 0) state.s[alu_dest] = alu_v;
     // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
     if (dest_a != 0) state.setA(dest_a, a_val);
@@ -756,25 +413,13 @@ fn x18C7Acc(state: *const State, w1: u32, w2: u32, mode: u32) RunError!i64 {
     // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
     // and 1211's offsets were this).
     if (mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
-    // Mode 5: the 701 running MAC, 24-bit operands and a 48-bit acc, floored (w3[8] = 0) or
-    // rounded (w3[8] = 1, 1217: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands).
-    if (mode == 5) return mac48(5, state.s[(w1 >> 28) & 0xF], state.s[w2 & 0xF], state.s[(w2 >> 24) & 0xF], state.s[(w2 >> 28) & 0xF]);
-    // a and b are measured at 16-bit magnitudes only (665): wider values refused.
-    const a_v: i64 = sx24(state.s[(w2 >> 24) & 0xF]);
-    const b_v: i64 = sx24(state.s[(w2 >> 28) & 0xF]);
-    if (a_v < -0x8000 or a_v > 0x7FFF or b_v < -0x8000 or b_v > 0x7FFF) return RunError.UnknownForm;
-    const p: i64 = a_v * b_v * 2;
-    // Mode 5's X_lo is the 24-bit register unsigned, and its low output acc mod 2^24, so
-    // (hi, lo) fed back chain exactly with w3[8] = 0 (665, 668). The other modes keep 203's
-    // 16-bit readings: X_lo sign-extended from 16, taken unsigned at 24.
-    const x_lo: i64 = sx16To24(state.s[w2 & 0xF] & 0xFFFF);
-    const x: i64 = (@as(i64, state.s[(w1 >> 28) & 0xF] & 0xFFFF) << 24) + x_lo;
+    // 701, 1217, 1968: 24-bit operands and the 48-bit pair, under every mode.
+    const x = [2]u32{ state.s[bits(w1, 31, 28)], state.s[bits(w2, 3, 0)] };
     return switch (mode) {
-        3 => x,
-        4 => p,
-        6 => p - x,
-        7 => x - p,
-        else => return RunError.UnknownForm,
+        // 1968: X alone, as 203 has it.
+        3 => mac48(5, x[0], x[1], 0, 0),
+        4, 5, 6, 7 => mac48(mode, x[0], x[1], state.s[bits(w2, 27, 24)], state.s[bits(w2, 31, 28)]),
+        else => RunError.UnknownForm,
     };
 }
 
@@ -801,8 +446,14 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // yd.  Either way the slot gets [7:0] << 8, class 111's mux-3 rule (597).
     const fresh3 = (w1 >> 12) & 7 == 3 and (w1 >> 28) & 1 == 1;
     const y3: u32 = if (fresh3) (state.getY(x_e_val) orelse 0) & 0xFFFF else state.yd & 0xFFFF;
-    const xs_val: u32 = if (dest_s == 0) 0 else switch ((w1 >> 12) & 7) {
-        1 => x_e_val,
+    const y_r_val: u32 = state.r[(w3 >> 11) & 0xF];
+    const by_sum = (w2 >> 10) & 1 == 1;
+    const mux: u32 = (w1 >> 12) & 7;
+    const uses_v = (dest_s != 0 and mux == 1) or (dest_r != 0 and !by_sum);
+    const v: u32 = if (uses_v) try agu10Eval((w1 >> 24) & 0xF, x_e_val, y_r_val) else 0;
+    const xs_val: u32 = if (dest_s == 0) 0 else switch (mux) {
+        1 => sx16To24(v),
+        2 => v & 0xFFFF,
         3 => (y3 << 8) & M24,
         6 => (h >> 5) & 0xFFFF,
         else => return RunError.UnknownForm,
@@ -814,18 +465,30 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // 1887 (kits 586, 658): without w1[30] the AGU takes the same R<w3[14:11]>.  R<w3[10:7]> takes its result with
     // w1[18:16] = 4, the A slot's sum with 0 or 5.
     const imm_e = (w1 >> 30) & 1 == 1;
-    const y_r_val: u32 = state.r[(w3 >> 11) & 0xF];
     const e_val: u32 = if (dest_e == 0) 0 else if (imm_e) (h >> 5) & 0xFFFF else blk: {
         if ((w1 >> 29) & 1 == 0) return RunError.UnknownForm;
         break :blk try agu10Eval((w1 >> 24) & 0xF, x_e_val, y_r_val);
     };
-    // w2[27:24] != 0 can offset the R write (598: 1, 6 and F measured, no rule yet): OPEN.
-    if (dest_r != 0 and (w2 >> 24) & 0xF != 0) return RunError.UnknownForm;
-    const sum3: u32 = x18RSlot(state, w3);
-    const r_val: u32 = if ((w1 >> 16) & 7 == 4 and dest_r != 0) try agu10Eval((w1 >> 24) & 0xF, x_e_val, y_r_val) else sum3;
-    const dest_a2: u32 = if (imm_e) (w2 >> 5) & 0x1F else 0;
-    const a2_val: u32 = (state.readA(w2 & 0x1F) +% sum3) & 0xFFFF;
+    // 1968: the sum wraps by R<w2[27:24]> (598 saw it as an offset).
+    const fn3: u32 = (w3 >> 20) & 0x1F;
+    const sum3: u32 = wrapped(state, fn3, x18RSlot(state, w3), (w2 >> 24) & 0xF);
+    const r_val: u32 = if (by_sum) sum3 else v;
+    const dest_a2: u32 = (w2 >> 5) & 0x1F;
+    // 1758, 1968: fns 12 to 15 and 17 add it bit-reversed over R<w2[27:24]> bits, as 0x02's.
+    const step: u32 = switch (fn3) {
+        12...15, 17 => rev1758(sum3, state.r[bits(w2, 27, 24)]),
+        else => sum3,
+    };
+    const a2_val: u32 = (state.readA(w2 & 0x1F) +% step) & 0xFFFF;
+    // 1968 (kits 687, 688): the ALU slot, whose # is not known: codes that read it are refused.
+    const alu_dest: u32 = (w1 >> 8) & 0xF;
+    const alu: u32 = if (alu_dest == 0) 0 else blk: {
+        const code: u32 = (h >> 25) & 0x3F;
+        if (code != 0x0E and code != 0x0F) return RunError.UnknownForm;
+        break :blk try slotAluOn(code, bits(w1, 17, 15), 0, true, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
+    };
     if (((w2 >> 28) & 7) == 4) try execX18Q23(gpa, state, bundle);
+    if (alu_dest != 0) state.s[alu_dest] = alu;
     if (dest_s != 0) state.s[dest_s] = xs_val;
     if (fresh3 and dest_s != 0) state.yd = y3;
     if (dest_e != 0) state.e[dest_e] = e_val;
@@ -852,23 +515,31 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w3 = bundle[3];
     const r_val: u32 = x18RSlot(state, w3);
     const dest_s: u32 = (h >> 21) & 0xF;
-    // 1897: w1[14:12] = 6 is #h[20:5].
+    // 1897, 1968: w1[14:12] = 6 is #h[20:5], 2 the bare value.
     const s_val: u32 = switch ((w1 >> 12) & 7) {
-        1 => r_val,
+        1 => sx16To24(r_val),
+        2 => r_val & 0xFFFF,
         6 => (h >> 5) & 0xFFFF,
         else => if (dest_s != 0) return RunError.UnknownForm else 0,
     };
     const alu_dest: u32 = (w1 >> 8) & 0xF;
     const alu_val: ?u32 = if (alu_dest == 0) null else blk: {
-        const word: u32 = (((h >> 25) & 0x3F) << 5) | (((w1 >> 15) & 7) << 23) | (((w2 >> 4) & 0xF) << 19);
-        break :blk try aluWord(word, sx24(state.s[(w1 >> 4) & 0xF]), sx24(state.s[(w3 >> 3) & 0xF]));
+        const slot: Slot = .{
+            .code = bits(h, 30, 25),
+            .m = bits(w1, 17, 15),
+            .n = bits(w2, 7, 4),
+            .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) },
+            .p = .{ true, pReads(state, bits(w3, 2, 0) << 1 | w2 >> 31) },
+        };
+        break :blk try slot.value(state) orelse return;
     };
+    // 955: A<{w1[3:0], h[31]}> also gets the R slot's sum, or 1562, 1968 the Y word at e<w3[28:25]> with w2[24].
+    const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
+    const a_val: u32 = if ((w2 >> 24) & 1 == 1) (state.getY(state.e[bits(w3, 28, 25)]) orelse 0) & 0xFFFF else r_val;
     try execX18Rimm(gpa, state, bundle);
     const dest_r: u32 = (w3 >> 7) & 0xF;
     if (dest_r != 0) state.r[dest_r] = r_val;
-    // 955: A<2*w1[3:0] + head[31]> also gets the R slot's sum; index 0 unmeasured.
-    const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    if (dest_a != 0) state.setA(dest_a, r_val);
+    if (dest_a != 0) state.setA(dest_a, a_val);
     if (dest_s != 0) state.s[dest_s] = s_val;
     if (alu_dest != 0) state.s[alu_dest] = alu_val orelse return RunError.UnknownForm;
     if ((w2 >> 29) & 3 == 0 and state.p[(((w3 & 7) << 1) | (w2 >> 31)) & 0xF] == 1) {
@@ -918,24 +589,28 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         15 => y -% 1,
         else => 0,
     }) & 0xFFFF;
+    // 1853 (kits 638 to 640), 1968: the count; with w2[15] = 0 it writes 0, and the flag is
+    // !p<w3[10:7]> with w2[7], else p<w3[10:7]> with w2[9], else 0; p0 reads 0 there.
+    const counts = (w2 >> 15) & 1 == 1;
+    const count: u32 = if (counts) (y -% 1) & 0xFFFF else 0;
+    const named = bits(w3, 10, 7) != 0 and pReads(state, bits(w3, 10, 7));
+    const flag = if (counts) sx16(count) > 0 else if ((w2 >> 7) & 1 == 1) !named else (w2 >> 9) & 1 == 1 and named;
     const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
-    const src: u32 = if (dest_s == 0 and dest_s2 == 0) 0 else switch ((w1 >> 15) & 7) {
-        0, 1, 7 => 0,
+    // 1968: s<w1[21:18]> takes the X word whatever the mux gives s<h[24:21]>.
+    const x_word: u32 = if (bits(w2, 14, 13) == 1) state.readX(state.readA(bits(w2, 12, 8))) orelse 0 else state.xd_pre;
+    const src: u32 = if (dest_s == 0) 0 else switch ((w1 >> 15) & 7) {
+        0 => @intFromBool(!flag),
+        1, 7 => 0,
         2 => eop,
-        // 1853 (kit 638): the immediate, not sign-extended; what the second s slot takes beside it is OPEN.
-        6 => if (dest_s2 == 0) (h >> 5) & 0xFFFF else return RunError.UnknownForm,
-        5 => if ((w2 >> 13) & 3 == 1) state.readX(state.readA((w2 >> 8) & 0x1F)) orelse 0 else state.xd_pre,
+        6 => (h >> 5) & 0xFFFF, // 1853 (kit 638): not sign-extended
+        5 => x_word,
         else => return RunError.UnknownForm,
     };
     const st_val: u32 = state.s[((w3 & 7) << 1) | (w2 >> 31)] & 0xFFFF;
     const dest_e2: u32 = (w2 >> 2) & 0xF;
-    // 1853 (kits 638 - 640): the count; with w2[15] = 0 it writes 0, and the flag is then !w2[6].
-    const counts = (w2 >> 15) & 1 == 1;
-    const count: u32 = if (counts) (y -% 1) & 0xFFFF else 0;
     const dest_p: u32 = (w1 >> 4) & 0xF;
-    const flag = if (counts) sx16(count) > 0 else (w2 >> 6) & 1 == 0;
     if ((w2 >> 17) & 1 == 0) try x18Branch(state, bundle);
     if ((w2 >> 7) & 1 == 1 and (w2 >> 16) & 1 == 1) {
         state.putY(gpa, x, st_val) catch return RunError.OutOfMemory;
@@ -946,7 +621,7 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const a_val: u32 = if ((w2 >> 30) & 1 == 1) (h >> 5) & 0xFFFF else x18RSlot(state, w3) & 0xFFFF;
     if (dest_e != 0) state.e[dest_e] = eop;
     if (dest_s != 0) state.s[dest_s] = src;
-    if (dest_s2 != 0) state.s[dest_s2] = src;
+    if (dest_s2 != 0) state.s[dest_s2] = x_word;
     if (dest_e2 != 0) state.e[dest_e2] = count;
     if (dest_p != 0) state.p[dest_p] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
@@ -981,9 +656,8 @@ fn x18Branch(state: *State, bundle: []const u32) RunError!void {
 /// (w2[22:21] = 11) of s<w2[3:0]> at Y:[e<w3[28:25]>]; R slot
 /// R<{w3[2:0], w2[31]}> <- AGU10[w1[10:7]](e<w3[28:25]>, R<w2[26:23]>) with
 /// w2[20] = 1 (the other table is unmeasured); multiply s<w3[16:13]> and s<w2[15:12]> <- the
-/// halves of s<w3[20:17]> * s<w3[24:21]>, mode w1[13:11] = 4 (0x02's); shift
-/// s<w1[27:24]> <- s<w2[19:16]> by w1[23:20] (head[27] = 1: right,
-/// rounding); X slot s<head[24:21]> <- Y:[e<w3[28:25]>] << 8 when
+/// halves of s<w3[20:17]> * s<w3[24:21]>, mode w1[13:11] = 4 (0x02's); ALU slot
+/// s<w1[27:24]> <- code h[30:25], m w3[9:7], # w1[23:20] of a = s<w3[6:3]>, b = s<w2[19:16]> (1968); X slot s<head[24:21]> <- Y:[e<w3[28:25]>] << 8 when
 /// w2[22:21] = 01 and w3[12:10] = 011.
 pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -1008,17 +682,28 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_lo: u32 = (w2 >> 12) & 0xF;
     // 197, 1904 (kit 593): 0x02's multiplier, both halves.
     const pair: x02_zig.Pair = if (dest_m == 0 and dest_lo == 0) .{ .hi = 0, .lo = 0 } else blk: {
-        if (((w1 >> 11) & 7) != 4) return RunError.UnknownForm;
+        const mode = bits(w1, 13, 11);
+        // 1059, 1759: modes 5 to 7 on the pair {s<w1[31:28]>, s<w2[3:0]>}, rounded with w1[15] (mode 5 measured).
+        if (mode >= 5 and bits(w1, 31, 28) != 0) {
+            const acc = mac48(mode, state.s[bits(w1, 31, 28)], sReg(state, bits(w2, 3, 0)), state.s[bits(w3, 20, 17)], state.s[bits(w3, 24, 21)]);
+            const half: i64 = if ((w1 >> 15) & 1 == 1) 1 << 23 else 0;
+            const held: u64 = @bitCast(@min(acc + half, (@as(i64, 1) << 47) - 1));
+            break :blk .{ .hi = @truncate((held >> 24) & M24), .lo = @truncate(@as(u64, @bitCast(acc)) & M24) };
+        }
+        if (mode != 4) return RunError.UnknownForm;
         break :blk try x02_zig.multiply(state, w1, (w3 >> 17) & 0xF, (w3 >> 21) & 0xF);
     };
     const dest_sh: u32 = (w1 >> 24) & 0xF;
     const sh_val: u32 = if (dest_sh == 0) 0 else blk: {
-        const src: u32 = state.s[(w2 >> 16) & 0xF];
-        const n: u5 = @intCast((w1 >> 20) & 0xF);
-        if ((h >> 27) & 1 == 1) {
-            break :blk @truncate(@as(u64, @bitCast(roundShr(sx24(src), n))) & 0xFFFF);
-        }
-        break :blk (src << n) & 0xFFFF;
+        const slot: Slot = .{
+            .code = bits(h, 30, 25),
+            .m = bits(w3, 9, 7),
+            .n = bits(w1, 23, 20),
+            .s = .{ sReg(state, bits(w3, 6, 3)), sReg(state, bits(w2, 19, 16)) },
+            .p = .{ true, true },
+        };
+        if (slot.readsP()) return RunError.UnknownForm;
+        break :blk try slot.value(state) orelse return;
     };
     const dest_x: u32 = (h >> 21) & 0xF;
     const x_val: u32 = if (dest_x == 0) 0 else blk: {
@@ -1052,15 +737,6 @@ pub fn execX18Br(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (pred_idx != 0 and state.p[pred_idx] == 1) {
         state.pending_jmp_offset = sx;
     }
-}
-
-pub fn execX18Imm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 4) return RunError.UnknownForm;
-    const head = bundle[0];
-    const dest_s: u32 = (head >> 21) & 0xF;
-    const imm: u32 = (head >> 5) & 0xFFFF;
-    if (dest_s != 0) state.s[dest_s] = imm;
 }
 
 test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact 178, 179)" {

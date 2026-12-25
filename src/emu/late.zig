@@ -65,7 +65,6 @@ pub fn Late(comptime full: bool) type {
                 state.loop1379 = sx16(state.e[6]) > 0;
                 state.loop1379_seen = true;
             }
-            if (full) besideForms(l, state);
             if (l.has(.x17_jump) and !state.stop_now) class3Jump(state, bundle);
             if (full) {
                 products(l, state);
@@ -77,7 +76,7 @@ pub fn Late(comptime full: bool) type {
             if (l.has(.s0)) state.s[0] = 0;
             if (full) shortWindows(l, state);
             if (full) {
-                routineWords(l, state, bundle);
+                routineWords(l, state);
                 blockWords(l, state);
                 try ringAndEscape(l, gpa, state);
             }
@@ -112,17 +111,10 @@ fn class3Jump(state: *State, bundle: []const u32) void {
     state.pending_jmp_offset = @as(i32, @bitCast(f << 21)) >> 21;
 }
 
-/// The counts, flags and products over a form's own writes.
-fn besideForms(l: *const Late(true), state: *State) void {
-    if (l.has(.sets_p1)) state.p[1] = 1;
-}
-
 /// 1595 to 1636: products, loads and counts.
 fn products(l: *const Late(true), state: *State) void {
     if (l.get(.p1614)) |v| v.apply(state);
-    if (l.get(.w80600018_1612)) |v| state.s[3] = v;
     if (l.get(.s1_1606)) |v| state.s[1] = v;
-    if (l.get(.s4_1606)) |v| state.s[4] = v;
 }
 
 /// 1552 to 1587 and 1756: the band loops' loads and flags.
@@ -166,7 +158,7 @@ fn stepsAndLoads(l: *const Late(true), state: *State) void {
 }
 
 /// 1580, 1589 and 1673.
-fn routineWords(l: *const Late(true), state: *State, bundle: []const u32) void {
+fn routineWords(l: *const Late(true), state: *State) void {
     if (l.get(.r444)) |v| {
         switch (v.k) {
             1 => {
@@ -178,18 +170,7 @@ fn routineWords(l: *const Late(true), state: *State, bundle: []const u32) void {
             2 => {
                 state.s[15] = v.r5 & M24;
             },
-            // 1590 (kit 445): 9c600018 00001007 ..'s x18 also clears s3 (both seeds, both p). 1593 (ck56, kit
-            // 452), 1797 (kit 612): and writes p2 <- p2 AND p4 (p4 unchanged).
-            3 => {
-                state.s[3] = 0;
-                state.p[2] = v.p[2] & v.p[4];
-            },
             else => {},
-        }
-    }
-    if (l.has(.d8)) {
-        if (state.p[7] != 0) {
-            state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
         }
     }
     if (l.has(.p8_1673)) state.p[8] = 1;
@@ -225,7 +206,7 @@ fn ringAndEscape(l: *const Late(true), gpa: std.mem.Allocator, state: *State) er
     if (l.get(.y1650)) |v| try state.putY(gpa, 0x2EC5, state.getY(v) orelse 0);
 }
 
-const LateRule = enum { flag_1831, band_1837, y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, d8, r444, s0, w10000019_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, s1_r1p3, not_p, w50, w08856819, w0a000019, s4_1606, s1_1606, w80600018_1612, p1614, x17_jump, sets_p1, cnt1379, arm1379 };
+const LateRule = enum { flag_1831, band_1837, y1650, a1662, s6_1666, e1_1667, e5_1669, a11_1671, pre1708, bit_1720, pre1715, pre1719, pre1722, pre1730, p8_1673, r444, s0, w10000019_y, a8_1397, a0, cnt1374, rd1356, rd1355, wc40289d6, s1_r1p3, not_p, w50, w08856819, w0a000019, s1_1606, p1614, x17_jump, cnt1379, arm1379 };
 
 /// What the word-exact rules read before the bundle ran, by rule.
 const LateValues = struct {
@@ -251,13 +232,11 @@ const LateValues = struct {
     rd1356: u32,
     s1_1606: u32,
     s1_r1p3: u32,
-    s4_1606: u32,
     s6_1666: u32,
     w00000017_y: u32,
     w08856819: struct { p7: u8, y: u32, e4: u32 },
     w0a000019: u32,
     w10000019_y: u32,
-    w80600018_1612: u32,
     y1650: u32,
 };
 

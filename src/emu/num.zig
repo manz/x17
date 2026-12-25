@@ -16,6 +16,11 @@ pub inline fn wordsEq(a: []const u32, comptime b: []const u32) bool {
     return true;
 }
 
+/// w[hi:lo].
+pub fn bits(w: u32, hi: u5, lo: u5) u32 {
+    return (w >> lo) & ((@as(u32, 2) << (hi - lo)) - 1);
+}
+
 pub fn sx16(v: u32) i64 {
     const w: u32 = v & 0xFFFF;
     return if (w & 0x8000 != 0) @as(i64, w) - 0x10000 else @as(i64, w);

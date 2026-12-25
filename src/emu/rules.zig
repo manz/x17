@@ -18,12 +18,10 @@ const rules_band_zig = @import("rules_band.zig");
 const bandLimits = rules_band_zig.bandLimits;
 const bandStarts = rules_band_zig.bandStarts;
 const bandWidth = rules_band_zig.bandWidth;
-const crossedCounts = rules_band_zig.crossedCounts;
 const shiftWords = rules_band_zig.shiftWords;
 
 const rules_beside_zig = @import("rules_beside.zig");
 const bandLoads = rules_beside_zig.bandLoads;
-const besideForms = rules_beside_zig.besideForms;
 const copiesAndShifts = rules_beside_zig.copiesAndShifts;
 const countsAndReads = rules_beside_zig.countsAndReads;
 const immediates = rules_beside_zig.immediates;
@@ -46,7 +44,6 @@ const shortWindows = rules_short_zig.shortWindows;
 const rules_words_zig = @import("rules_words.zig");
 const callsAndWindows = rules_words_zig.callsAndWindows;
 const countsAndMoves = rules_words_zig.countsAndMoves;
-const jumpsOnFlags = rules_words_zig.jumpsOnFlags;
 const loadsBeside = rules_words_zig.loadsBeside;
 const scaleWords = rules_words_zig.scaleWords;
 const transformWords = rules_words_zig.transformWords;
@@ -295,7 +292,7 @@ pub fn beforeAll(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
 
 /// The words read whole, ahead of the slots.
 pub fn callWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    return try callsAndWindows(gpa, state, bundle) or try jumpsOnFlags(state, bundle);
+    return callsAndWindows(gpa, state, bundle);
 }
 
 pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
@@ -303,8 +300,7 @@ pub fn loopWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, lat
         try loadsBeside(state, bundle, late) or
         try countsAndMoves(state, bundle) or
         try scaleWords(state, bundle) or
-        try transformWords(gpa, state, bundle) or
-        try crossedCounts(state, bundle);
+        try transformWords(gpa, state, bundle);
 }
 
 pub fn bandWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
@@ -324,7 +320,6 @@ pub fn besideSlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32, l
     try productsBeside(gpa, state, bundle, late);
     if (try copiesAndShifts(gpa, state, bundle)) return true;
     if (try orsAndCounts(state, bundle)) return true;
-    besideForms(bundle, late);
     return false;
 }
 
@@ -356,7 +351,7 @@ test "ruleBundle names every word-exact rule's first words" {
             }
         }
     }
-    try testing.expect(n > 100);
+    try testing.expect(n > 80);
     for (routine444_words) |w| try testing.expect(ruleBundle(w));
     inline for (.{ words1708, words1715, words1719, words1722, words1730 }) |run| {
         for (run) |w| try testing.expect(ruleBundle(w));

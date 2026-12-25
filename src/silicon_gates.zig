@@ -2605,7 +2605,7 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x18mac",
-        // mode 6: s3 <- P - X = 0x30 - 0x100 = 0xFF30; mode 7: s5 <- 0xD0.
+        // mode 6: s3 <- P - X = 0x30 - 0x100 = 0xFFFF30; mode 7: s5 <- 0xD0.
         .pre = &.{
             .{ .bank = .s, .index = 1, .value = 0x4000 },
             .{ .bank = .s, .index = 2, .value = 0x6000 },
@@ -2617,7 +2617,7 @@ const GATES = [_]Gate{
         \\x17.halt
         ,
         .post = &.{
-            .{ .s_reg = .{ .index = 3, .value = 0xFF30 } },
+            .{ .s_reg = .{ .index = 3, .value = 0xFFFF30 } },
             .{ .s_reg = .{ .index = 5, .value = 0xD0 } },
         },
     },
@@ -2672,7 +2672,7 @@ const GATES = [_]Gate{
         ,
         .post = &.{
             .{ .s_reg = .{ .index = 5, .value = 0x10 } },
-            .{ .s_reg = .{ .index = 3, .value = 0xFF30 } },
+            .{ .s_reg = .{ .index = 3, .value = 0xFFFF30 } },
         },
     },
     .{

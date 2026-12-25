@@ -6,6 +6,8 @@ const testing = std.testing;
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
 
+const aluRest = @import("alu_rest.zig").aluRest;
+
 const flags_zig = @import("flags.zig");
 const aluFlag = flags_zig.aluFlag;
 const plog = flags_zig.plog;
@@ -21,6 +23,11 @@ const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
 const condAluOn = x00_zig.condAluOn;
 const x01Xori = x00_zig.x01Xori;
+
+const stream_zig = @import("stream.zig");
+const streamBits = stream_zig.streamBits;
+const readsStream = stream_zig.readsStream;
+const streamCode22 = stream_zig.streamCode22;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -45,7 +52,11 @@ pub fn slotAluOn(code: u32, m: u32, n: u32, on: bool, s: [2]u32) RunError!u32 {
     if (condAluOn(code, m, on, a, b)) |v| return v;
     // The condition is spent: what is left is the plain word.
     const spent = code == 0x10 or code == 0x11;
-    return (try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b)) orelse RunError.UnknownForm;
+    const plain = aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b) catch |e| switch (e) {
+        RunError.UnknownForm => null,
+        else => return e,
+    };
+    return plain orelse (try aluRest(code, m, n, a, b)) orelse RunError.UnknownForm;
 }
 
 /// p<k> as a condition: p0 reads 1.
@@ -64,9 +75,68 @@ pub fn headAluB(state: *const State, h: u32, b_reg: u32, k: u32) RunError!u32 {
 
 /// aluFlag on the difference wrapped to 24 bits, as kit 687's overflowing words read it on 0x16 and 0x17 (1964, 1965).
 pub fn slotFlag(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
-    if (ptstValue(code, m, sx24(s[0]), sx24(s[1]))) |v| return ptstRel(n, sx24(@as(u32, @bitCast(v)) & M24));
+    // 743: 0x0D's value is unsigned, and is not wrapped.
+    if (code != 0x0D) if (ptstValue(code, m, sx24(s[0]), sx24(s[1]))) |v| return ptstRel(n, sx24(@as(u32, @bitCast(v)) & M24));
     return aluFlag(code, m, n, s, p);
 }
+
+/// s<k>, s0 reading 0 (fact 70).
+pub fn sReg(state: *const State, k: u32) u32 {
+    return if (k == 0) 0 else state.s[k];
+}
+
+/// An ALU slot's fields: code, m and #, the two operands, and the predicates that steer it.
+pub const Slot = struct {
+    code: u32,
+    m: u32,
+    n: u32,
+    s: [2]u32,
+    p: [2]bool,
+
+    /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear; code 0x22
+    /// reads it by a; the rest is the ALU's.  null while the stream has too few bits.
+    pub fn value(k: Slot, state: *State) RunError!?u32 {
+        if (k.code == 0x22 and state.stream_on and readsStream(k.m, k.n)) return streamCode22(state, k.n, k.s[0]);
+        if (k.code != 0x20 or !state.stream_on) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+        if (k.m == 1 and k.p[1]) return 0;
+        return streamBits(state, k.n + 1);
+    }
+
+    /// The flag of the wrapped difference; class 111 reads the whole one (one overflowing word each).
+    pub fn flag(k: Slot) ?bool {
+        return slotFlag(k.code, k.m, k.n, k.s, k.p);
+    }
+
+    pub fn wholeFlag(k: Slot) ?bool {
+        return aluFlag(k.code, k.m, k.n, k.s, k.p);
+    }
+
+    /// 0x18's flag: every code writes one (1953).  Code 0x20's is 1 when the bits it reads are 0.  `known` is the slot's
+    /// value where it was taken already: the stream is read once.  null for a stream without bits.
+    pub fn anyFlag(k: Slot, state: *State, known: ?u32) RunError!?bool {
+        const a = k.s[0] & M24;
+        if (k.code == 0x20) return (known orelse try k.value(state) orelse return null) == 0;
+        // 1221: the and is not compared with 0 here while a is not 0 (three rows).  Not understood.
+        if (k.code == 0x1D and k.m == 3 and k.n == 0 and a != 0) return true;
+        if (k.flag()) |on| return on;
+        if (k.n != 0 or a != 0) return true;
+        // 743, 776: the codes below 0x10 under # 0 on b alone.  Not understood: 1953 has them at 1.
+        return switch (k.code) {
+            0x02, 0x05, 0x08 => sx24(known orelse try k.value(state) orelse return null) >= 0,
+            0x0C => sx24(known orelse try k.value(state) orelse return null) <= 0,
+            else => true,
+        };
+    }
+
+    /// Whether the code's value depends on the predicates.
+    pub fn readsP(k: Slot) bool {
+        return switch (k.code) {
+            0x10...0x15, 0x23...0x25 => true,
+            0x20 => k.m == 1,
+            else => false,
+        };
+    }
+};
 
 test "cond646 is plog with its first predicate set, negated (1966)" {
     for (0..16) |n| for ([_]bool{ false, true }) |p| {

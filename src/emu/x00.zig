@@ -259,7 +259,8 @@ pub fn condAlu(state: *const State, code: u32, m: u32, n: u32, k: u32, a: i32, b
 pub fn condAluOn(code: u32, m: u32, on: bool, a: i32, b: i32) ?u32 {
     const t = adderM(@intCast(m), a, b, 0);
     const v: i64 = if (on) switch (code) {
-        0x10, 0x11, 0x14, 0x15, 0x23, 0x24 => t.x + t.y + t.c,
+        0x10...0x15, 0x23, 0x24 => t.x + t.y + t.c,
+        0x25 => b,
         else => return null,
     } else switch (code) {
         0x14, 0x15 => ~t.x + ~t.y + t.c,
@@ -267,7 +268,7 @@ pub fn condAluOn(code: u32, m: u32, on: bool, a: i32, b: i32) ?u32 {
         else => return null,
     };
     // 1241, 1954: 0x10 and 0x14 saturate, the others wrap.
-    const held = if (code == 0x10 or code == 0x14) std.math.clamp(v, -0x800000, 0x7FFFFF) else v;
+    const held = if (code == 0x10 or code == 0x12 or code == 0x14) std.math.clamp(v, -0x800000, 0x7FFFFF) else v;
     return @as(u32, @truncate(@as(u64, @bitCast(held)))) & M24;
 }
 

@@ -48,8 +48,7 @@ const condAlu = x00_zig.condAlu;
 const x02_zig = @import("x02.zig");
 const mpyOperand = x02_zig.mpyOperand;
 
-const x18_zig = @import("x18.zig");
-const SWrite = x18_zig.SWrite;
+pub const SWrite = struct { dest: u32, value: u32 };
 
 /// 1860 (kit 648, one field at a time), every slot reading before any writes, two slots on one register writing
 /// their OR:

@@ -30,7 +30,6 @@ const streamBits = stream_zig.streamBits;
 
 const transform_zig = @import("transform.zig");
 const aac1631 = transform_zig.aac1631;
-const aac1643 = transform_zig.aac1643;
 const aacLoops = transform_zig.aacLoops;
 const copyLoop1676 = transform_zig.copyLoop1676;
 const shift1749 = transform_zig.shift1749;
@@ -58,22 +57,6 @@ pub fn callsAndWindows(gpa: std.mem.Allocator, state: *State, bundle: []const u3
     return false;
 }
 
-/// 1498, 1562 and 1563: jumps on one flag with a sum or a load.
-pub fn jumpsOnFlags(state: *State, bundle: []const u32) RunError!bool {
-    // 1562 (kits 411, 412): x18 00000018 46a40004 17000a0c a4001004 loads A8 <- Y:[e2] (old e2; 0x520 from
-    // Y:[0x200]), writes e2 <- R2 - 0xA (16 bits; R2 0 / 0x100 / 0x3002 / 0x1122) and jumps on p8 (p_k = bit
-    // 3 of k alone jumped) to q + w1[29:18] = q + 0x1A9 (the partial frame lands in R2's store), x19's jump
-    // field.  Fields of the loads and the - 0xA OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00000018, 0x46A40004, 0x17000A0C, 0xA4001004 })) {
-        const y = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
-        state.e[2] = (state.r[2] -% 0xA) & 0xFFFF;
-        state.setA(8, y);
-        if (state.p[8] != 0) state.pending_jmp_offset = @intCast((bundle[1] >> 18) & 0xFFF);
-        return true;
-    }
-    return false;
-}
-
 /// 1485 and 1567 to 1572: loads and counts beside the generic decode, and 1500's load.
 pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
     // 1567 (kits 411, 412): x19 10000019 082c0010 00000200 64240000 also loads e2 <- Y:[e2] (0x520 from
@@ -92,15 +75,6 @@ pub fn loadsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunErr
 
 /// 1501 to 1553 and 1766: moves, counted loads and the band tails' steps.
 pub fn countsAndMoves(state: *State, bundle: []const u32) RunError!bool {
-    // 1501 (mk345): x18 1ca00018 0013e306 80000000 a006002b writes s3 <- |s5| (1930, kit 685), s5 <- 0 and A12 <- A12 + 1,
-    // whatever p, and never jumps.  A memory access through A12 (its post-increment suggests one) is OPEN:
-    // none is modelled.
-    if (wordsEq(bundle, &.{ 0x1CA00018, 0x0013E306, 0x80000000, 0xA006002B })) {
-        state.s[3] = @abs(sx24(state.s[5])) & M24;
-        state.s[5] = 0;
-        state.setA(12, (state.readA(12) +% 1) & 0xFFFF);
-        return true;
-    }
     // 1503 (mk349, mk350): 10946890 4016010b writes A4 <- Y:[e4] (e4 read first; only e4 of e1..e15 addressed
     // it) and e4 <- R3 + 0x10B1, whatever p, no jump.  Only that word.
     if (wordsEq(bundle, &.{ 0x10946890, 0x4016010B })) {
@@ -161,7 +135,6 @@ pub fn transformWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32
     if (wordsEq(bundle, &.{ 0x02E00016, 0x02145560, 0xEE2DAC65 })) return true;
     if (try aacLoops(gpa, state, bundle)) return true;
     if (try aac1631(gpa, state, bundle)) return true;
-    if (try aac1643(gpa, state, bundle)) return true;
     if (wordsEq(bundle, &.{ 0x80000136, 0x82140000, 0x40004080 })) {
         state.setA(1, (state.readA(1) +% state.r[2]) & 0xFFFF);
         state.r[2] = 9;
