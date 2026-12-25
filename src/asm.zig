@@ -1224,6 +1224,8 @@ fn aIndex(lex: *Lexer, tok: Token, env: ?*const Env) FieldResult {
 fn operandConflict(ops: []const isa.Operand, words: []const u32, span: Span) ?Result {
     if (wrapWithoutModulo(ops, words))
         return diagAt(.e0029_form_collision, span, "#k wraps only with fn 6..11; this fn never wraps (fact 963)", "use the fn's wrapping twin (fn + 6, e.g. #8 for x+r) or drop #k");
+    if (macIsCall(words))
+        return diagAt(.e0029_form_collision, span, "x16.mac into s2 or s3 low is a call unless xhi_lo is 1 (fact 1899)", "use another low destination, or xhi_lo #1");
     if (mpyReadsLoad(ops, words)) |k| {
         var d = diagFmt(.e0029_form_collision, span, "the multiply reads s{d} before this bundle's X read writes it (fact 1167)", .{k});
         d.setHint("load it a bundle earlier, or read the old value from another register");
@@ -1235,6 +1237,11 @@ fn operandConflict(ops: []const isa.Operand, words: []const u32, span: Span) ?Re
         return .{ .err = d };
     }
     return null;
+}
+
+/// 0x16 S2 class 110 with S1[23:21] = 1 calls unless S1's class is 1.
+fn macIsCall(words: []const u32) bool {
+    return words.len == 3 and words[0] & 0x1F == 0x16 and words[2] >> 29 == 6 and words[1] >> 21 & 7 == 1 and words[1] >> 29 != 1;
 }
 
 const Collision = struct {
@@ -1265,11 +1272,9 @@ const class_rules = [_]ClassRule{
     .{ .forms = &.{ "x17.sty", "x17.styi", "x17.stys" }, .operand = "src_lo", .min = 1, .max = 7, .msg = "x17.sty from s0 or s8 makes S1 class 000: x17 decodes that as x17.ld, and silicon has never run it", .hint = "copy to a register not a multiple of 8 first (s1, s3, s5, s9 are measured)" },
     // x16 picks its form from (S1 class, S2 class); these fields overlap S1[31:29].
     .{ .forms = &.{"x16.xld"}, .operand = "dest_s", .min = 6, .max = 7, .msg = "x16.xld's destination is also its S1 class: only s6 and s7 keep class 011, others decode as another x16 form", .hint = "load into s6 or s7, then copy" },
-    .{ .forms = &.{"x16.st2"}, .operand = "x_src", .min = 6, .max = 7, .msg = "x16.st2's X source is also its S1 class: only s6 and s7 keep class 011, others decode as another x16 form", .hint = "store from s6 or s7" },
     .{ .forms = &.{"x16.b16"}, .operand = "st_src", .min = 2, .max = 15, .msg = "x16.b16 from s0 or s1 makes S1 class 000: x16 decodes that as its ALU or the stream read", .hint = "store from s2..s15" },
     .{ .forms = &.{"x16.agu2"}, .operand = "fn", .min = 0, .max = 7, .msg = "x16.agu2 fn 8-15 sets S1[29]: class 001 decodes as x16.agumul", .hint = "fn 0..7 only in this form" },
     .{ .forms = &.{"x16.agumul"}, .operand = "dest_lo", .min = 1, .max = 3, .msg = "x16.agumul with dest_lo 0 makes S1 class 000: x16 decodes that as x16.agu2", .hint = "pick a destination whose index is not a multiple of 4" },
-    .{ .forms = &.{"x16.mac"}, .operand = "xhi_lo", .min = 1, .max = 1, .msg = "x16.mac's xhi_lo is its S1 class: only 1 runs the MAC, other values decode as another x16 form", .hint = "xhi_lo must be #1" },
 };
 
 comptime {
@@ -2817,15 +2822,14 @@ test "file: an error inside a macro names the body line and the call" {
     try testing.expectEqual(@as(usize, 5), fe.call_line);
 }
 
-test "x16 forms refuse operands that flip their S1 class" {
+test "x16 forms refuse operands that make another form" {
     const Case = struct { bad: []const u8, good: []const u8 };
     for ([_]Case{
         .{ .bad = "x16.xld s5, #10", .good = "x16.xld s6, #10" },
-        .{ .bad = "x16.st2 s8, #6, e4, s6", .good = "x16.st2 s7, #6, e4, s6" },
+        .{ .bad = "x16.mac s7, s2, #0, #0, s2, s3, s5, #1", .good = "x16.mac s7, s6, #0, #0, s2, s3, s5, #1" },
         .{ .bad = "x16.b16 s10, #0x300, s1, e5", .good = "x16.b16 s10, #0x300, s2, e5" },
         .{ .bad = "x16.agu2 s3, e2, R3, #8, #1, #1", .good = "x16.agu2 s3, e2, R3, #7, #1, #1" },
         .{ .bad = "x16.agumul #0, #0, s3, s5", .good = "x16.agumul #1, #0, s3, s5" },
-        .{ .bad = "x16.mac s7, s6, #0, #0, s2, s3, s5, #1", .good = "x16.mac s7, s6, #1, #0, s2, s3, s5, #1" },
     }) |c| {
         switch (assembleOneResult(c.bad)) {
             .err => |d| try std.testing.expectEqual(ErrorCode.e0029_form_collision, d.code),

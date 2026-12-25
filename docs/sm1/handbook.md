@@ -755,12 +755,12 @@ its count (§1853).
 
 ### Writing a wide word as its parts
 
-A 0x17 word can be written as a list of the parts it runs at once:
+A 0x16 or 0x17 word can be written as a list of the parts it runs at once:
 
     loop:
       x17.3 { agu e1, R0, e1, R4, #10 | jmp #1, loop }
 
-`x17.3` is the word's S2 class. The parts of each class, with their operands and bits, are at the end of `reference.md`.
+The digit in `x17.3` is the word's S2 class. The parts of each class, with their operands and bits, are at the end of `reference.md`.
 Parts come in any order; a part or a trailing operand left out is 0. Bits whose meaning is not known show up as a part
 named `bits`. The assembler does not check that the machine, or this emulator, runs the combination.
 
