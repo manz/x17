@@ -66,6 +66,18 @@ pub fn streamMove(state: *State, head: u32) bool {
     return true;
 }
 
+/// Code 0x22 under m 2 #2 writes b to the stream's control register a, and m 3 #2 reads it (1969).  Bit 2 of register 1
+/// switches the stream on (783: with bits 1:0 clear; 01 and 11 leave it off, and 10 starts elsewhere: refused).
+/// What the other registers do is OPEN: a write to them changes nothing here.
+pub fn streamControl(state: *State, m: u32, n: u32, a: u32, b: u32) RunError!void {
+    if (m != 2 or n != 2 or a & M24 != 1 or b & 4 == 0) return;
+    switch (b & 3) {
+        0 => state.stream_on = true,
+        2 => return RunError.UnknownForm,
+        else => {},
+    }
+}
+
 /// Whether the ALU's code 0x22 reads the stream (1710, 1727, 1736, 1967): m 0 #1 and m 1 #3.
 pub fn readsStream(m: u32, n: u32) bool {
     return (m == 0 and n == 1) or (m == 1 and n == 3);
@@ -172,4 +184,23 @@ test "stream underrun (784): the run stops at the read and resumes when bytes ar
     try testing.expectEqual(@as(u32, 0x1FF0), state.a[15]); // 11111111 10000
     try testing.expectEqual(@as(u32, 0), state.a[13]);
     try testing.expectEqual(@as(usize, 16), state.stream_bit);
+}
+
+test "code 0x22 m 2 #2 switches the stream on through register 1, in either word (783, 1969)" {
+    const gpa = testing.allocator;
+    // s0 <- code 0x22 m 2 #2 of a = s1, b = s3; and 0x0E's, with s1 <- #1 beside it.
+    for ([_][]const u32{ &.{0x4D100C45}, &.{ 0x4420002E, 0x30256010 } }) |w| {
+        for ([_]struct { a: u32, b: u32, on: bool }{
+            .{ .a = 1, .b = 4, .on = true },
+            .{ .a = 1, .b = 0, .on = false },
+            .{ .a = 2, .b = 4, .on = false },
+        }) |c| {
+            var state = State{};
+            defer state.deinit(gpa);
+            state.s[1] = c.a;
+            state.s[3] = c.b;
+            try executeBundle(gpa, &state, w);
+            try testing.expectEqual(c.on, state.stream_on);
+        }
+    }
 }

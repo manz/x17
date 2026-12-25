@@ -26,6 +26,8 @@ const x00_zig = @import("x00.zig");
 const condAlu = x00_zig.condAlu;
 const x01Xori = x00_zig.x01Xori;
 
+const streamControl = @import("stream.zig").streamControl;
+
 const x16_zig = @import("x16.zig");
 const x16AluOp = x16_zig.x16AluOp;
 
@@ -82,6 +84,10 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
         5 => d,
         else => alu_val,
     };
+    if ((h >> 25) & 0x3F == 0x22 and (sw >> 15) & 7 == 2) {
+        if (alu_dest != 0) return RunError.UnknownForm;
+        try streamControl(state, 2, (sw >> 20) & 0xF, state.s[(sw >> 4) & 0xF], state.s[sw >> 28]);
+    }
     if (alu_dest != 0) state.s[alu_dest] = alu_val;
     if (hd != 0) state.s[hd] = hv;
     // 1309: ld0e's A load runs here too, A<2 * S[3:0] + head[31]> = A<2 * S[3:0]> <- #head[20:5]
@@ -115,27 +121,12 @@ pub fn execPsel(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (a_idx != 0) state.setA(a_idx, (h >> 5) & 0xFFFF);
 }
 
-/// 783: code 0x22 at m 2 over a = s12, b = s14 enables the stream when s12 = 1 and s14 has bit 2 set and
-/// bits 1:0 clear; other values leave it off.  s14 with bits 2:1 = 11 starts elsewhere, other operand
-/// registers and the ALU result are unmeasured: refused.
-fn streamEnable(state: *State, sw: u32) RunError!void {
-    if ((sw >> 4) & 0xF != 12 or sw >> 28 != 14 or (sw >> 8) & 0xF != 0) return RunError.UnknownForm;
-    const b: u32 = state.s[14] & M24;
-    if (state.s[12] & M24 != 1 or b & 4 == 0) return;
-    switch (b & 3) {
-        0 => state.stream_on = true,
-        2 => return RunError.UnknownForm,
-        else => {},
-    }
-}
-
 /// ld0e, head[31] = 1: psel and execX0E with an odd A destination.
 pub fn execLd0e(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
     const code = (bundle[0] >> 25) & 0x3F;
     if (code == 0x23) return execPsel(gpa, state, bundle);
     const m = (bundle[1] >> 15) & 7;
-    if (code == 0x22 and m == 2) try streamEnable(state, bundle[1]);
     // 607: at m 0 these read a + b, by an unknown override (569).
     if (m == 0 and (code >= 0x10 and code <= 0x15 or code == 0x24)) return RunError.UnknownForm;
     return execX0E(state, bundle);
