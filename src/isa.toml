@@ -380,6 +380,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2081 (kits 707, 717): 0x12's A step is the A / R AGU (28 to 31 are A - R).  Its p<S[28:25]> is that AGU's flag with S[9] = 1 on class 101, and with S[19] = 0 on class 001 (S[9] inert); 23 and 24 test R alone.
 # 2082 (kits 707, 717): 0x01's A<w3[19:15]> with w5[8] = 1 adds R<h[30:27]>: fn 2 x + R + i, 3, 23 and 24 x - R + i, 10 i - x, 16 (x >> 1) + i on an even x.
 # 2083 (kits 707, 717): 0x15 class 101, 111 alike: s<S[10:7]> by S[24:22]: 0 to 2 zero, 3 X << 8, 4 X << 7, 5 X, 6 #h[20:5], 7 the ALU's (none under code 0x22 m 1).  e<S[18:15]> <- e<S[14:11]> - 1 with S[19], else 0; the p is e > 0.
+# 2084 (kits 688, 719, 720): 0x16 classes 000 / 000 with offset 0 jump to themselves on p<S1[27:24]> only while S1[18] is clear; every other single bit was tried.  S1[18] with another offset is OPEN.  The word slot and the ALU into one s are ORed.
+# 2085: 0x17 S2 class 010's p<h[14:11]> with h[21] clear is what goes to e<S1[15:12]> > 0: the count, or v where S1[4:1] names e0.  h[20] only picks the R's value.  Fits both measured words (kits 672, 687), and MPEG-2 audio decoded with it equals the iPod's sample for sample.
 # 1988 (kit 688): 0x03's w5[7] puts the X word in s<w4[10:7]>, as w5[6] and w5[3] do in the other two slots.
 # 1989 INFERRED: 0x10's jump offset {S1[12:0], h[31:30]} is signed.
 # 1990 (kit 688): 0x00's multiply under mode 4 is the product alone, whatever w1[14] says.

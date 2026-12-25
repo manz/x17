@@ -178,6 +178,8 @@ fn putBack(state: *State, count: usize) RunError!void {
     }
     if (size > state.stream_history.len or state.stream_bit % 8 != 0) return RunError.UnknownForm;
     dropBack(state);
+    // The bytes read so far make room, however often a packet puts bytes back.
+    state.dropRead();
     const at = state.stream_bit / 8;
     if (at + count > state.stream.capacity or at > state.stream.items.len) return RunError.UnknownForm;
     const room = state.stream.addManyAtAssumeCapacity(at, count);
@@ -263,6 +265,17 @@ test "more bytes back than the history holds set flag 8 and move nothing (2077, 
     _ = try streamCode22(&state, 6, 1, .{ 0x11, 0 });
     try testing.expectEqual(@as(?u32, 8), try streamCode22(&state, 1, 0, .{ 0, 0 }));
     try testing.expectEqual(@as(?u32, 0x12), streamBits(&state, 8));
+}
+
+test "a packet can put bytes back many times (2077)" {
+    var state = try streamState(0x200, &.{ 0x12, 0x34, 0x56 });
+    defer state.deinit(testing.allocator);
+    _ = try streamCode22(&state, 0, 2, .{ 2, 0 });
+    for (0..1000) |_| {
+        _ = try streamCode22(&state, 6, 1, .{ 2, 0 });
+        try testing.expectEqual(@as(?u32, 0x1234), streamBits(&state, 16));
+    }
+    try testing.expectEqual(@as(?u32, 0x56), streamBits(&state, 8));
 }
 
 test "code 0x20 under m 4 looks 16 bits ahead, 8 bits wide at most (2074, kit 703)" {

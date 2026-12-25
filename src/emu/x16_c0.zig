@@ -46,12 +46,14 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = try aDest(h, s1);
     const off = (s2 >> 9) & 0x7FFF;
-    // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump.
-    const named = (s1 >> 24) & 0xF != 0 and (s1 >> 25) & 3 != 3;
+    // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump, nor with S1[18] set (2084, kits 719,
+    // 720).  What S1[18] does to another offset is unmeasured.
+    const named = (s1 >> 24) & 0xF != 0 and (s1 >> 25) & 3 != 3 and (s1 >> 18) & 1 == 0;
     if (p_on and (off != 0 or named)) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
     if (load_dest != 0) state.s[load_dest] = load;
     if (word_dest != 0) state.s[word_dest] = word_val;
-    if (alu_dest != 0) state.s[alu_dest] = alu;
+    // 2084 (kit 720): both into one s are ORed.
+    if (alu_dest != 0) state.s[alu_dest] = if (alu_dest == word_dest) alu | word_val else alu;
     if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
 }
 
@@ -84,4 +86,23 @@ test "class 000 loads, adds, writes an A and jumps by separate fields (1962, kit
     state.p[4] = 1;
     try execX16C0(&state, &.{ 0x1E400016, 0x04005880, 0x05FFCE28 });
     try testing.expectEqual(@as(?i32, -25), state.pending_jmp_offset);
+}
+
+test "class 000 with offset 0 jumps to itself unless S1[18] is set (2084, kits 719, 720)" {
+    for ([_]u32{ 0x01005000, 0x01045000 }, [_]?i32{ 0, null }) |s1, want| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[1] = 1;
+        try execX16C0(&state, &.{ 0x00200016, s1, 0x00000078 });
+        try testing.expectEqual(want, state.pending_jmp_offset);
+    }
+}
+
+test "class 000's X word and ALU value into one s are ORed (2084, kit 720)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(7, 0x270);
+    try state.putX(testing.allocator, 0x270, 0xE0007);
+    try execX16C0(&state, &.{ 0x00200016, 0x01005100, 0x00000078 });
+    try testing.expectEqual(@as(u32, 0xE0007), state.s[1]);
 }

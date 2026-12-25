@@ -130,7 +130,7 @@ pub fn class1(state: *State, bundle: []const u32) RunError!void {
 ///   s<S1[23:20]> <- v, sign-extended; R<S2[8:5]> <- w with h[20], else v
 ///   e<S1[19:16]> <- v, or with h[27] the ALU's code h[10:5] of s<S2[28:25]> under m S1[11:9] (0, 1 and 5 read an operand not found)
 ///   e<S1[15:12]> <- e<S1[4:1]> - 1, or v where that names e0
-///   p<h[14:11]> <- by h[21:20]: 0 that count > 0, 1 v > 0 (1722), 2 and 3 the compare beside w
+///   p<h[14:11]> <- the compare beside w with h[21], else what e<S1[15:12]> takes > 0 (1722, 2085)
 /// Its jump is class2Jumps (1873).
 pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -143,20 +143,19 @@ pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const fn_w = bits(h, 26, 22);
     const a = state.readA(h >> 28);
     const w = aguXrEval(fn_w, a, y);
-    const count = (state.e[bits(s1, 4, 1)] -% 1) & 0xFFFF;
+    const counted = if (bits(s1, 4, 1) == 0) v else (state.e[bits(s1, 4, 1)] -% 1) & 0xFFFF;
     const e_dest = bits(s1, 19, 16);
     const m = bits(s1, 11, 9);
     const takes_alu = (h >> 27) & 1 == 1;
     if (takes_alu and (m < 2 or m == 5)) return RunError.UnknownForm;
     const e_val = if (takes_alu) try slotAluOn(bits(h, 10, 5), m, 0, true, .{ 0, sReg(state, bits(s2, 28, 25)) }) else v;
     const flag = switch (bits(h, 21, 20)) {
-        0 => sx16(count) > 0,
-        1 => sx16(v) > 0,
+        0, 1 => sx16(counted) > 0,
         else => aguFlag(state, fn_w, h >> 28, y),
     };
     setS(state, bits(s1, 23, 20), sx16To24(v));
     setE(state, e_dest, e_val);
-    setE(state, bits(s1, 15, 12), if (bits(s1, 4, 1) == 0) v else count);
+    setE(state, bits(s1, 15, 12), counted);
     setR(state, bits(s2, 8, 5), if ((h >> 20) & 1 == 1) w else v);
     if (bits(h, 19, 15) != 0) state.setA(bits(h, 19, 15), w);
     setP(state, bits(h, 14, 11), flag);
@@ -319,4 +318,17 @@ test "class 111 with S1[30:28] = 0 loads s with the flag's complement (1999, kit
         try class7(testing.allocator, &state, &.{ 0x000001D7, 0x80005738, 0xFCE000BF });
         try testing.expectEqual([3]?u32{ 1 - p, 0x711, 0x791 }, [3]?u32{ state.s[14], state.e[7], state.getY(0xD07) });
     }
+}
+
+test "class 010's flag follows the count's own register, whatever h[20] (2085)" {
+    for ([_]u32{ 0xE0901017, 0xE0801017 }) |h| for ([_]u32{ 2, 1, 0 }, [_]u8{ 1, 0, 0 }) |e, want| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[3] = e;
+        state.e[10] = 0x1301;
+        state.p[2] = 1 - want;
+        try class2(&state, &.{ h, 0x160E3146, 0x400000A2 });
+        try testing.expectEqual(want, state.p[2]);
+        try testing.expectEqual((e -% 1) & 0xFFFF, state.e[3]);
+    };
 }
