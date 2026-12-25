@@ -312,3 +312,116 @@ x04	6	0x04
 	y	#on=s5.25	#store=s5.13
 	word	#from=s5.31-30
 	jmp	#mode=s2.31-27	@to=s1.28-18	pif=s1.6-3
+
+# The two-syllable words, 0x0E to 0x15.  The digit is S1[31:29], the class of the second syllable, or the lowest of those
+# that share a shape: src/emu/x0e.zig to x15.zig.
+x0e	2	0x0e	s1.18:1
+	alu	sdest=s1.11-8	sa=s1.7-4	sb=s1.31-28	#code=h.30-25	#m=s1.17-15	#n=s1.23-20	psteer=s1.27-24
+	put	sdest=h.24-21	#mode=s1.14-12
+	lda	Adest=s1.3-0,h.31	#i=h.20-5
+x0f.1	2	0x0f	s1.31=0	s1.30-29:1
+	lde	edest=s1.0,h.31-29	#i=h.20-5
+	y	eat=s1.20-17	sfrom=s1.24-21	#port=s1.16-15
+	put	sdest=h.24-21	#from=s1.2-1	ex=s1.8-5
+	cmp	pdest=s1.28-25	Rx=h.28-25	#cond=s1.14-10
+x0f.5	2	0x0f	s1.31=1	s1.30-29:1
+	lda	Adest=h.29-25	#i=h.20-5
+	ldr	Rdest=s1.14-11
+	agu	edest=s1.6-3	ex=s1.18-15	#fn=s1.10-7	#imm=s1.21
+	put	sdest=h.24-21	#mode=s1.24-23
+	x	Aat=s1.2-0,h.31-30	sfrom=s1.28-25	#port=s1.22,s1.20
+x10.0	2	0x10	s1.31-29=0
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19
+	jmp	@to=s1.8-0,h.31-30	pif=s1.18-15	#mode=s1.14
+x10.1	2	0x10	s1.31-29=1
+	lda	Adest=h.29-25	#i=h.20-5
+	lds	sdest=h.24-21
+	y	eat=s1.28-25	sfrom=s1.24-21	#port=s1.20-19
+	jmp	#mode=s1.18-14	@to=s1.13-0,h.31-30
+x10.2	2	0x10	s1.31-29=2
+	agu	edest=h.12-9	ex=h.8-5	Ry=h.16-13	#fn=h.20-17	#i=s1.11-0,h.31-28	#on=h.26	#ten=s1.20
+	lda	Adest=h.25-21
+	ldr	Rdest=s1.28-25
+	lde	edest=s1.24-21
+	y	sfrom=s1.15-12	#port=s1.17-16
+	halt	#off=s1.19-18
+x10.3	2	0x10	s1.31-29=3
+	lda	Adest=h.29-25	#i=h.20-5
+	put	sdest=h.24-21	#mode=s1.24-22
+	lde	edest=s1.6-3
+	ldr	Rdest=s1.14-11
+	word	#from=s1.19-15	eat=s1.28-25
+	x	Aat=s1.2-0,h.31-30	sdest=s1.10-7	#port=s1.21-20
+x10.4	2	0x10	s1.31-29=4
+	alu	Rdest=s1.24-21	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19
+	flag	pdest=s1.28-25
+	jmp	#mode=s1.15-14	@to=s1.12-0,h.31-30	pif=s1.20-17
+x10.5	2	0x10	s1.31-29=5	s1.18:1
+	agu	edest=s1.0,h.31-29	ex=s1.28-25	Ry=h.28-25	#fn=s1.4-1
+	ldr	Rdest=s1.24-21	#from=s1.20
+	dec	edest=s1.16-13	efrom=s1.8-5
+	flag	pdest=s1.12-9	#how=s1.17
+	lds	sdest=h.24-21	#i=h.20-5
+x10.6	2	0x10	s1.31-29=6
+	alu	edest=s1.6-3	sa=s1.21-18	#code=h.10-5	#m=s1.14-12	#n=s1.11
+	put	sdest=s1.10-7	#mode=s1.24-22	#i=h.26-11
+x10.7	2	0x10	s1.31-29=7	s1.7:1
+	y	eat=s1.28-25	sdest=h.24-21
+	lde	edest=s1.2-0,h.31	#i=h.20-5
+	alu	sdest=s1.6-3	sa=s1.15-12	sb=s1.21-18	#code=h.30-25	#m=s1.11-9	#n=s1.8
+x11.1	2	0x11	s1.31=0	s1.30-29:1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19	psteer=s1.7-4
+	agu	edest=s1.12-9	Rdest=s1.28-25	ex=s1.24-21	Ry=s1.16-13	#fn=s1.20-17
+	y	sfrom=s1.3-0	#port=h.31-30
+x11.4	2	0x11	s1.31-30=2	s1.19:1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19
+	x	Aat=s1.2-0,h.31-30	sdest=s1.29-26
+	jmp	#mode=s1.23-21	@to=s1.18-4
+x12.1	2	0x12	s1.31=0	s1.30-29:1
+	agu	edest=h.12-9	Rdest=s1.24-21	sdest=s1.2-0,h.31	ex=h.8-5	Ry=h.16-13	#fn=h.20-17
+	cmp	pdest=s1.28-25	Ax=h.30-26	#cond=h.25-21	#i=s1.18-3	#imm=s1.19
+x12.5	2	0x12	s1.31=1	s1.30-29:1
+	agu	edest=h.12-9	ex=h.8-5	Ry=h.16-13	#fn=h.20-17
+	agua	Adest=s1.3-0,h.31	Ax=h.30-26	#fn=h.25-21
+	dec	edest=s1.24-21	efrom=s1.14-11	#on=s1.20
+	flag	pdest=s1.28-25	#how=s1.9
+	x	Aat=s1.19-15	sfrom=s1.7-4	#port=s1.10,s1.8
+x13.1	2	0x13	s1.31=0	s1.30-29:1
+	lde	edest=s1.12-9	#i=h.20-5
+	agu	Rdest=s1.28-25	ex=s1.24-21	Ry=s1.16-13	#fn=s1.20-17
+	agua	Adest=s1.3-0,h.31	Ax=h.30-26	#fn=h.25-21	Rwrap=s1.7-4
+x13.5	2	0x13	s1.31-29=5	s1.21:1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.22-19	#code=h.10-5	#m=h.25-23
+	mul	shigh=s1.14-11	slow=s1.10-7	sa=s1.6-3	sb=s1.2-0,h.31	#on=s1.19	#how=s1.23
+	x	Aat=h.30-26	sfrom=s1.28-25	#port=s1.16-15
+x14.0	2	0x14	s1.31-30=0	s1.25:1
+	lda	Adest=h.29-25	#i=h.20-5
+	put	sdest=h.24-21	#mode=s1.28-27
+	agu	ex=s1.24-21	#fn=s1.20-17
+	flag	pdest=s1.14-11
+	x	Aat=s1.2-0,h.31-30	sfrom=s1.7-4	#port=s1.8,s1.3
+x14.2	2	0x14	s1.31-30=1	s1.25:1
+	alu	pdest=s1.7-4	sb=s1.22-19	#code=h.30-25	#m=s1.14-12	#n=s1.11-8
+	put	sdest=h.24-21	#mode=s1.28-27
+	lda	Adest=s1.3-0,h.31	#i=h.20-5
+x14.4	2	0x14	s1.31-30=2	s1.25:1
+	lda	Adest=h.29-25	#i=h.20-5
+	put	sdest=h.24-21	#mode=s1.28-27
+	agu	edest=s1.12-9	Rdest=s1.3-0	ex=s1.24-21	Ry=s1.16-13	#fn=s1.20-17	#toe=s1.8
+	y	sdest=s1.7-4	#on=h.30
+x14.6	2	0x14	s1.31-29=6	s1.25:1
+	agu	edest=h.12-9	ex=h.8-5	Ry=h.16-13	#fn=h.20-17	#imm=s1.17
+	agua	Rdest=s1.16-13	Ax=h.30-26	#fn=h.25-21	Rwrap=s1.22-19
+	adda	Adest=s1.7-3	Ay=s1.12-8
+	put	sdest=s1.2-0,h.31	#mode=s1.28-27	#from=s1.24-23
+	y	#toe=s1.18
+x15.1	2	0x15	s1.31=0	s1.30-29:1	h.28-26:7
+	plog	pdest=s1.28-25	pa=s1.14-11	pb=s1.6-3	#fn=s1.10-7	sdest=h.24-21
+	lde	edest=s1.2-0,h.31	#i=h.20-5
+	y	eat=s1.20-17	sfrom=s1.24-21	#port=s1.16-15
+x15.5	2	0x15	s1.31=1	s1.30-29:1	s1.21:1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19	psteer=s1.6-3
+	put	sdest=s1.10-7	#mode=s1.24-22
+	x	Aat=s1.2-0,h.31-30
+	dec	edest=s1.18-15	efrom=s1.14-11	#on=s1.19
+	flag	pdest=s1.28-25

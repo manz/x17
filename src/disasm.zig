@@ -24,7 +24,24 @@ pub const LINE_MAX = 512;
 
 /// Disassemble one bundle into `out`; returns bytes written.  The written
 /// text does NOT include a trailing newline so callers can decide.
+///
+/// A word that has a shape in wide.txt goes as its parts when no name says all of its bits.
 pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
+    const shape = isa.wide.match(bundle) orelse return disasmNamed(out, bundle);
+    if (disasmNamed(out, bundle)) |n| {
+        if (comesBack(out[0..n], bundle)) return n;
+    } else |_| {}
+    return writeParts(out, shape, bundle);
+}
+
+fn comesBack(line: []const u8, bundle: []const u32) bool {
+    return switch (asm_mod.assembleOneResult(line)) {
+        .ok => |b| std.mem.eql(u32, b.slice(), bundle),
+        else => false,
+    };
+}
+
+fn disasmNamed(out: []u8, bundle: []const u32) DisasmError!usize {
     if (bundle.len == 0) return DisasmError.BundleTooShort;
 
     // Try a multi-syllable sub-form first: matchSubForm is strict enough
@@ -33,12 +50,7 @@ pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
     // when no sub-form claims the bundle AND the low5 is known to carry a
     // single-syllable form.
     if (bundle.len >= 2) {
-        if (isa.matchSubForm(bundle)) |sf| {
-            const ops = isa.operandsFor(sf.name);
-            // The assembler refuses these by name, so they go as parts.
-            const refused = isa.mpyReadsLoad(ops, bundle) != null or isa.x3PloShared(ops, bundle) != null;
-            if (!refused or isa.wide.match(bundle) == null) return writeFormLine(out, sf.name, ops, bundle);
-        }
+        if (isa.matchSubForm(bundle)) |sf| return writeFormLine(out, sf.name, isa.operandsFor(sf.name), bundle);
         // S1[22:20] = 010 on a continue-shape x17: the 000 form plus `.stop`.
         if (bundle.len >= 3 and bundle[0] & 0x1F == 0x17 and bundle[1] & (7 << 20) == isa.STOP_ROW) {
             var b3 = [3]u32{ bundle[0], bundle[1] & ~isa.STOP_ROW, bundle[2] };
@@ -49,8 +61,6 @@ pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
             };
         }
     }
-
-    if (isa.wide.match(bundle)) |shape| return writeParts(out, shape, bundle);
 
     // Any low5 we know is multi-syllable must have matched a sub-form above;
     // if it did not, the bundle is unknown.  Keeps us from printing a 1-syll
