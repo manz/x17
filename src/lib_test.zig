@@ -4440,22 +4440,28 @@ test "an x17 stop-row word calls the base + S2[21:9] and stores s<S1[27:24]> (15
     }
 }
 
-test "00000003 00000080 .. to 017519c0 00000088 .. s15 and p writes (1589)" {
+test "0x03 loads s15 from an R and sets its p (1589)" {
     var st = emu.State{};
     defer st.deinit(testing.allocator);
     st.r[3] = 0x3003;
-    st.r[5] = 0x3005;
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 });
+    try testing.expectEqual(@as(u8, 1), st.p[2]);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000080, 0x07806000, 0x00000001, 0x0008D078, 0x20D00100 });
     try testing.expectEqual(@as(u32, 0x3003), st.s[15]);
     try testing.expectEqual(@as(u8, 1), st.p[3]);
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x00000003, 0x00000100, 0x07804000, 0x02800001, 0x000AD078, 0x20000100 });
-    try testing.expectEqual(@as(u8, 1), st.p[2]);
+}
+
+test "0x00 loads s15 from an R or an A (1589)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.r[5] = 0x3005;
     st.setA(17, 0x388);
+    try emu.executeBundle(testing.allocator, &st, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
+    try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
+    st.e[1] = 0;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x017469C0, 0x00000008, 0x288140C0, 0x00000220, 0x5011E020, 0x06800030, 0x0000F004 });
     try testing.expectEqual(@as(u32, 0x388), st.s[15]);
     try testing.expectEqual(@as(u32, 0xFFE8), st.e[1]);
-    try emu.executeBundle(testing.allocator, &st, &.{ 0x017519C0, 0x00000088, 0x0180C0C0, 0x00000000, 0x5511E020, 0x07000038, 0x0000F004 });
-    try testing.expectEqual(@as(u32, 0x3005), st.s[15]);
 }
 
 test "9c600018 00001007 .. clears s3 and 50144830 4416022c keeps p1 to p3 (1590)" {
@@ -10620,10 +10626,20 @@ test "the low-0x10 class: a sum, an immediate and a count-down (1734)" {
     try testing.expectEqual(@as(u32, 0x4032), state.r[4]);
 }
 
-test "the dequantiser: 00bf5802 00000080 .., 00400018 00042080 .., fffc01e0 0000e837 .., cc82a9d5 a1600180 (1730, kit 593)" {
+test "cc82a9d5 a1600180, 00400018 00042080 .., 00bf5802 00000080 .. and fffc01e0 0000e837 .. (1730, kit 593)" {
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
+    state.s[3] = 0x323;
+    state.s[5] = 0x523;
+    try emu.executeBundle(gpa, &state, &.{ 0xCC82A9D5, 0xA1600180 });
+    try testing.expectEqual(@as(u32, 0xFFFE00), state.s[5]);
+    state.s[1] = 0x123;
+    state.s[3] = 0x323;
+    state.e[6] = 0x1060;
+    try emu.executeBundle(gpa, &state, &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 });
+    try testing.expectEqual(@as(u32, 2 * 0x123 * 0x323), state.s[3]);
+    try testing.expectEqual(@as(u32, 0), state.s[1]);
     state.e[6] = 0x1060;
     try state.putY(gpa, 0x1060, 0xA06);
     state.setA(9, 0x290);
@@ -10632,20 +10648,10 @@ test "the dequantiser: 00bf5802 00000080 .., 00400018 00042080 .., fffc01e0 0000
     try testing.expectEqual(@as(u32, 0x0A0600), state.s[1]);
     try testing.expectEqual(@as(u32, 0x0E0009), state.s[3]);
     try testing.expectEqual(@as(u32, 0x17EB), state.readA(3));
-    state.s[1] = 0x123;
-    state.s[3] = 0x323;
-    state.e[6] = 0x1060;
-    try emu.executeBundle(gpa, &state, &.{ 0x00400018, 0x00042080, 0x01303000, 0x8C622C01 });
-    try testing.expectEqual(@as(u32, 2 * 0x123 * 0x323), state.s[3]);
-    try testing.expectEqual(@as(u32, 0), state.s[1]);
     state.r[2] = 0x3002;
     state.setA(5, 0x250);
     try emu.executeBundle(gpa, &state, &.{ 0xFFFC01E0, 0x0000E837, 0x100C0418, 0x003000A0, 0x02126000, 0x16000002, 0x5203506A });
     try testing.expectEqual(@as(u32, 0x3252), state.readA(3));
-    state.s[3] = 0x323;
-    state.s[5] = 0x523;
-    try emu.executeBundle(gpa, &state, &.{ 0xCC82A9D5, 0xA1600180 });
-    try testing.expectEqual(@as(u32, 0xFFFE00), state.s[5]);
 }
 
 test "14a29412 a5906001 and 00000003 00000170 .. (1730, kit 593)" {
@@ -13334,7 +13340,7 @@ test "c0400668 loops the copy body while e6 > 0, one delay slot (1379, mk153)" {
     const gpa = testing.allocator;
     for ([_][4]u32{ .{ 0, 0x401, 0xFFFF, 8 }, .{ 1, 0x401, 0, 8 }, .{ 3, 0x403, 0, 10 } }) |c| {
         var prog: [0x20]u32 = undefined;
-        const body = [_]u32{ 0x00000019, 0x00100129, 0x00000400, 0xE4000403, 0x00000018, 0x88C00050, 0x800380D9, 0x06000000, 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403, 0xC0400668 };
+        const body = [_]u32{ 0x00000018, 0x88C00050, 0x800380D9, 0x06000000, 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403, 0x00000019, 0x00100129, 0x00000400, 0xE4000403, 0xC0400668 };
         @memcpy(prog[0..13], &body);
         for (13..21) |k| prog[k] = 0x540199C5; // alu s3, s3, s5, #14
         for (21..0x20) |k| prog[k] = 0x40000005;
@@ -13367,7 +13373,7 @@ test "c0400668 writes p5 <- taken after a count, and nothing alone (1380, mk156,
 test "1379's loop drops its delay slot's e writes and stores once more on exit (1381)" {
     const gpa = testing.allocator;
     var prog: [0x20]u32 = undefined;
-    const body = [_]u32{ 0x00000019, 0x00100129, 0x00000400, 0xE4000403, 0x00000018, 0x88C00050, 0x800380D9, 0x06000000, 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403, 0xC0400668, 0xA014A610, 0x4014026F };
+    const body = [_]u32{ 0x00000018, 0x88C00050, 0x800380D9, 0x06000000, 0x00000019, 0xFFF00129, 0x00000403, 0xE4000403, 0x00000019, 0x00100129, 0x00000400, 0xE4000403, 0xC0400668, 0xA014A610, 0x4014026F };
     @memcpy(prog[0..15], &body);
     for (15..0x20) |k| prog[k] = 0x40000005;
     var st = emu.State{};
@@ -13378,7 +13384,9 @@ test "1379's loop drops its delay slot's e writes and stores once more on exit (
     st.r[5] = 4;
     for (0..16) |k| try st.putY(gpa, @intCast(0x300 + k), @intCast(0x100 + k));
     _ = try emu.runFrom(gpa, &st, &prog, 0, 200);
-    for (0..4) |k| try testing.expectEqual(@as(?u32, @intCast(0x100 + k)), st.getY(@intCast(0x400 + k)));
+    // Three passes store, and the slot's bundle once more on the way out.
+    for ([_]u32{ 0, 0x103, 0x105, 0x105 }, 0..) |want, k| try testing.expectEqual(@as(?u32, want), st.getY(@intCast(0x400 + k)));
+    try testing.expectEqual(@as(?u32, null), st.getY(0x404));
     try testing.expectEqual(@as(u32, 0x26FE), st.e[3]); // the fall-through run of the slot bundle
 }
 
