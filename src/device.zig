@@ -117,10 +117,9 @@ pub const Device = struct {
     }
 
     /// The bytes a descriptor chain at +0x100 names, before the arm or after it.  A waiting read goes on, from the new
-    /// bytes' start (784, 1173).
+    /// bytes' start (784).
     pub fn queue(self: *Device, packet: []const u8) error{OutOfMemory}!void {
-        if (self.phase == .waiting or (self.phase == .idle and !self.fresh)) self.dropStream();
-        if (self.phase == .idle) self.fresh = true;
+        if (self.phase == .waiting) self.dropStream();
         try self.state.queueStream(self.gpa, packet);
         if (self.phase == .waiting) self.enter(self.q);
     }
@@ -129,6 +128,7 @@ pub const Device = struct {
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
         self.state.stream_skipped = 0;
+        self.state.stream_back_end = 0;
     }
 
     /// Run at most `max_bundles` more; returns how many ran.
@@ -169,9 +169,6 @@ pub const Device = struct {
     /// An arm; a running engine takes none (1254).
     fn arm(self: *Device, kind: emu.Arm) void {
         if (self.phase != .idle) return;
-        // 1173: what the last packet left unread goes, whether the new one is here yet or not.
-        if (!self.fresh) self.dropStream();
-        self.fresh = false;
         const q = emu.armEntry(&self.state, &.{}, kind) catch |e| return self.fail(e);
         self.enter(@intCast(q));
     }
@@ -270,7 +267,7 @@ test "a store over P just ahead runs old within fetch-ahead, new past it (1191c)
     }
 }
 
-test "an arm drops the last packet's unread bits, before the new packet comes or after (1173)" {
+test "an arm keeps the last packet's unread bits, before the new packet comes or after (2079, kits 708, 709)" {
     // Turn the stream on, A15 <- 4 bits, halt.
     const prog = [_]u32{ 0xCB80002B, 0xCBC0008B, 0xC400000E, 0xE02500C0, 0xC0000016, 0x00040007, 0xE0000030, 0x00000017, 0x31308000, 0xA0000000 };
     for ([_]bool{ false, true }) |arm_first| {
@@ -278,18 +275,14 @@ test "an arm drops the last packet's unread bits, before the new packet comes or
         var d: Device = undefined;
         testDevice(&d, &sram, &prog);
         defer d.deinit();
-        for ([_][]const u8{ &.{ 0xDE, 0xAD }, &.{ 0x5A, 0x77 } }, [_]u32{ 0xD, 0x5 }) |packet, want| {
+        for ([_][]const u8{ &.{ 0xDE, 0xAD }, &.{ 0x5A, 0x77 } }, [_]u32{ 0xD, 0xE }) |packet, want| {
             if (!arm_first) try d.queue(packet);
             _ = d.write(Reg.arm_packet, 0); // the value doesn't matter
-            if (arm_first) {
-                _ = d.go(100);
-                try testing.expectEqual(Phase.waiting, d.phase);
-                try d.queue(packet);
-            }
+            if (arm_first) try d.queue(packet);
             _ = d.go(100);
             try testing.expectEqual(Phase.idle, d.phase);
             try testing.expectEqual(want, d.state.a[15]);
-            try testing.expectEqual(@as(u32, 0), d.read(Reg.stream_status)); // 12 bits unread
+            try testing.expectEqual(@as(u32, 0), d.read(Reg.stream_status)); // bits unread
         }
     }
 }

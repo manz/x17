@@ -1133,9 +1133,10 @@ Offsets are from the sm1 block's MMIO base.
     clear). Until then reads give 0 and consume nothing (§783). It is a write to control register 1: ALU code 0x22 under
     m 2, # 2 writes s<b> to control register s<a>, and under m 3, # 2 reads it (§1969).
   - `x16.getb #k, #n` loads A<2k+1> with the next n+1 bits (1 to 13), MSB first, right-aligned.
-    Each read continues where the last stopped within a packet (§783). Arming a packet makes the
-    reader serve it from its byte 0 and drops the last packet's unread bits (§1173), except
-    for a read already waiting past the end, which takes the new bytes (§784).
+    Each read continues where the last stopped within a packet (§783). The input is one
+    queue: what a packet leaves unread comes before the next one's bytes, and a byte skip can run into them (§2079;
+    an engine reset empties it, which is what §1173 measured). A read already waiting past the end takes the new bytes
+    (§784). So a program that wants each packet from its byte 0 skips the last one's rest.
   - The x16 pair 10a6a416 02504501 60002000 and 18952416 03304501 60002000 reads S1[23:20] + 1 bits,
     6 into s2 and 4 into s3, beside its e load (§1355, §1813).
   - The channel takes descriptors ahead of the program's reads (§1864, 7G): with a list of 100 and 300 bytes, +0x100
@@ -1152,7 +1153,7 @@ Offsets are from the sm1 block's MMIO base.
     With both slots owned, the program writes Y:0xFD95 = 0x21 and stops in the bit-12 feed
     wait (+0xA98 = 0x04801202), the descriptor still queued (+0x114 = 4) (§797). Whether
     releasing a slot and arming then resumes that program is unmeasured; a feed into that wait
-    is not a §784 read wait, and x17 applies §1173 there (drops the unread bits; unmeasured).
+    is not a §784 read wait, and x17 keeps the unread bits there (unmeasured).
   - A slot's length is that frame's samples times its own channel count: a mono frame stays
     mono, and an MPEG-2 frame is half an MPEG-1 one (§797).
 - **Status, +0xA98:**
@@ -1175,20 +1176,35 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m sD, s0, s0, #0x20, #0x0, #n` | sD <- the next n + 1 bits, right-aligned | §1729 |
 | `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x1` | skips sA bits, 0 to 16 | §1829 |
-| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned; past the end the next read waits | §1829, §1987 |
-| `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte | §1829 |
+| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned, and keeps them in the history buffer; past the end the next read waits | §1829, §1987, §2077 |
+| `alu.m s0, sA, s0, #0x22, #0x6, #0x1` | puts the history buffer's last sA bytes back in front of the stream | §2077 |
+| `alu.m sD, s0, s0, #0x22, #0x1, #0x0` | sD <- the error flags: 8 = more bytes back than the buffer holds | §2077 |
+| `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte, and counts the position from there | §1829, §2080 |
 | `alu.m s0, sA, sB, #0x22, #0x2, #0x2` | control register sA <- sB | §1969 |
 | `alu.m sD, sA, s0, #0x22, #0x3, #0x2` | sD <- control register sA | §1984 |
 | `alu.m sD, sA, sB, #0x22, #0x3, #0x3` | unary code: takes bits up to and with the first one equal to sB's bit 0, at most sA, and gives how many | §2072 |
 | `alu.m sD, s0, s0, #0x20, #0x2, #n` | the next n + 1 bits, left in the stream | §2060 |
 | `alu.m sD, s0, s0, #0x20, #0x4, #n` | the n + 1 bits 16 further on, left in the stream; n up to 7 | §2074 |
-| `alu.m sD, s0, s0, #0x22, #0x6, #0x0` | sD <- the bits taken so far, without the bytes skipped | §1829 |
+| `alu.m sD, s0, s0, #0x22, #0x6, #0x0` | sD <- the bits taken so far, 16 bits wide, without the bytes skipped | §1829, §2080 |
 
 For the decode, sD and sT are any of s1 to s15 and sD is ready for the next bundle. Decodes can
 follow each other with no gap, and sT keeps its value unless it is sD too (§1828).
 
 **Counting bits (§1985).** Control register 4 counts down every bit read or skipped, 16 bits wide and on through 0: write a
 block's length there, and the register reads what is left of it. Byte skips and going back to the byte's first bit do not count.
+
+**Bytes from an earlier packet (§2077, §2078).** The engine has a history buffer for formats whose frames reach back into
+the ones before, like MP3's bit reservoir. Write its size in bytes to control register 3 (0x200 for MP3) and an X address to
+register 2, before or after the enable. Then:
+
+- At a packet's end, skip its unread bytes with a byte skip: they go into the buffer. Bytes a read takes don't.
+- In the next packet, where the older bytes belong, put the last n back with 0x22 under m 6, # 1. Reads give those n bytes
+  first, then the rest of the packet, and the position goes back by 8n (below 0 it wraps at 16 bits).
+- A byte skip of 1 or more, or a second put back, drops what was put back and not read yet. Only the skip's own bytes, from
+  the packet, go into the buffer. So a frame that ends inside the older bytes skips its whole main part.
+- n over the size sets error flag 8 and changes nothing. n over what was skipped so far reads whatever the X words held.
+
+How the bytes pack into X words is open; x17 keeps them outside X, 512 at most.
 
 The ALU slot of a wide word works the stream the same way (§1986): 0x00 to 0x03, 0x0E, 0x11, 0x15 to 0x19. With no
 destination it skips the bits it would have read.

@@ -373,6 +373,10 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 1985 (kit 691): control register 4 is a 16-bit count of the bits read or skipped, down from the value written and on through 0 to 0xFFFF.  Byte skips and going back to the byte's first bit leave it alone.
 # 1986 (kits 572, 611, 672, 687, 691): codes 0x20 and 0x22 work the stream in the ALU slot of 0x00, 0x01, 0x02, 0x03, 0x05, 0x0E, 0x11, 0x15, 0x16, 0x17, 0x18 and 0x19 alike, once a bundle, and with no destination too: the bits are skipped.  0x02's third slot runs under mode 2 as well.  Its flag is 1 when the bits are 0.
 # 1987 (kit 687): 0x22's byte skips take a as unsigned: past the end of the packet it is the next read that waits.
+# 2077 (kits 712, 713): the skipped bytes go into a history buffer in X, control register 3 bytes long from register 2 (packing OPEN; the pointer wraps at the size).  Code 0x22 m 6 #1 puts its last a bytes in front of the stream and takes 8a off the position; a over the size sets flag 8 and does nothing.  m 1 #0 gives the flags; what clears them is OPEN.
+# 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
+# 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
+# 2080 (kit 708): the position (m 6 #0) is 16 bits wide and m 7 #1 sets it to 0.
 # 1988 (kit 688): 0x03's w5[7] puts the X word in s<w4[10:7]>, as w5[6] and w5[3] do in the other two slots.
 # 1989 INFERRED: 0x10's jump offset {S1[12:0], h[31:30]} is signed.
 # 1990 (kit 688): 0x00's multiply under mode 4 is the product alone, whatever w1[14] says.

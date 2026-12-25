@@ -100,7 +100,7 @@ pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
 /// Whether code 0x22 under m and # works the stream (streamCode22); under the others it is the ALU's.
 pub fn code22Streams(m: u32, n: u32) bool {
     return switch (m << 4 | n) {
-        0x01, 0x02, 0x12, 0x13, 0x22, 0x32, 0x33, 0x60, 0x71, 0x7D => true,
+        0x01, 0x02, 0x10, 0x12, 0x13, 0x22, 0x32, 0x33, 0x60, 0x61, 0x71, 0x7D => true,
         else => false,
     };
 }
@@ -108,28 +108,82 @@ pub fn code22Streams(m: u32, n: u32) bool {
 /// What code 0x22 does to the stream, and the value it leaves (565, 1710, 1727, 1736, 1829, 1967, 1969):
 ///   m 0 #1   the next a bits, 0 and no move for a width of 0 or over 16
 ///   m 0 #2, m 1 #2   skips a bytes, a unsigned: past the end the next read waits (1987, kit 687)
+///   both put the skipped bytes in the history buffer
+///   m 1 #0   the error flags
 ///   m 1 #3   a symbol by the table at X:a
 ///   m 2 #2   control register a <- b;  m 3 #2 reads it
 ///   m 3 #3   a unary code: streamUnary(a, b)
-///   m 6 #0   the bits taken so far, skipped bytes left out
-///   m 7 #1, #13   back to the byte's first bit
+///   m 6 #0   the bits taken so far, 16 bits of them, skipped bytes left out
+///   m 6 #1   the history buffer's last a bytes again, before the rest of the stream (putBack)
+///   m 7 #1, #13   back to the byte's first bit; #1 also counts the position from there (2080, kit 708)
 /// null while the stream has too few bits.
 pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
     const a = s[0] & M24;
     switch (m << 4 | n) {
         0x01 => return if (a == 0 or a > 16) 0 else streamBits(state, a),
+        0x10 => return state.stream_flags,
         0x13 => return streamVlc(state, a),
         0x22 => try streamControl(state, a, s[1]),
         0x32 => return try streamStatus(state, a),
         0x33 => return streamUnary(state, a, @intCast(s[1] & 1)),
-        0x60 => return @intCast((state.stream_bit -| state.stream_skipped) & M24),
-        0x71, 0x7D => state.stream_bit &= ~@as(usize, 7),
-        else => {
+        0x60 => return @intCast((state.stream_bit -% state.stream_skipped) & 0xFFFF),
+        0x7D => state.stream_bit &= ~@as(usize, 7),
+        0x71 => {
+            state.stream_bit &= ~@as(usize, 7);
+            state.stream_skipped = state.stream_bit;
+        },
+        0x61 => try putBack(state, a),
+        else => if (a != 0) {
+            dropBack(state);
+            keep(state, a);
             state.stream_bit += 8 * a;
-            state.stream_skipped += 8 * a;
+            state.stream_skipped +%= 8 * a;
         },
     }
     return 0;
+}
+
+const flag_history: u32 = 8;
+
+/// 2077 (kit 713): the next `count` bytes go into the history buffer, control register 3 bytes long, on past its end from
+/// its start.  Bytes a read takes don't.
+fn keep(state: *State, count: usize) void {
+    const size = state.stream_regs[1];
+    if (size == 0 or size > state.stream_history.len) return;
+    const from = state.stream_bit / 8;
+    const queued = state.stream.items;
+    for (queued[@min(from, queued.len)..@min(from + count, queued.len)]) |byte| {
+        state.stream_history[state.stream_history_at] = byte;
+        state.stream_history_at = (state.stream_history_at + 1) % size;
+    }
+}
+
+/// 2078 (kit 714): the bytes put back and not read yet go; the position stays.  A byte skip does it before it skips, a
+/// second putBack before it inserts.
+fn dropBack(state: *State) void {
+    const end = 8 * state.stream_back_end;
+    if (state.stream_bit >= end) return;
+    state.stream_skipped +%= end - state.stream_bit;
+    state.stream_bit = end;
+}
+
+/// 2077 (kits 712, 713): the history buffer's last `count` bytes come before the rest of the stream, and the position goes
+/// back by them.  More than the buffer holds sets a flag and changes nothing.
+fn putBack(state: *State, count: usize) RunError!void {
+    const size = state.stream_regs[1];
+    if (count == 0) return;
+    if (count > size) {
+        state.stream_flags |= flag_history;
+        return;
+    }
+    if (size > state.stream_history.len or state.stream_bit % 8 != 0) return RunError.UnknownForm;
+    dropBack(state);
+    const at = state.stream_bit / 8;
+    if (at + count > state.stream.capacity or at > state.stream.items.len) return RunError.UnknownForm;
+    const room = state.stream.addManyAtAssumeCapacity(at, count);
+    for (room, 0..) |*byte, i| byte.* = state.stream_history[(state.stream_history_at + size - count + i) % size];
+    state.stream_skipped +%= 8 * count;
+    state.stream_back_end = at + count;
 }
 
 /// 2072 (kits 702, 703): takes bits up to and with the first one equal to `stop`, at most `limit` (unsigned), and gives how
@@ -161,6 +215,54 @@ test "code 0x22 m 3 #3 counts a unary code's bits (2072, kits 702, 703)" {
         try testing.expectEqual(@as(?u32, c.want), try streamCode22(&state, 3, 3, .{ c.limit, c.b }));
         try testing.expectEqual(c.at + c.want, state.stream_bit);
     }
+}
+
+/// A state with the stream on, a history of `size` bytes and `bytes` queued.
+fn streamState(size: u16, bytes: []const u8) !State {
+    var state = State{ .stream_on = true };
+    errdefer state.deinit(testing.allocator);
+    state.stream_regs[1] = size;
+    try state.queueStream(testing.allocator, bytes);
+    return state;
+}
+
+test "skipped bytes come back in front of the next packet's, and the position with them (2077, kit 713)" {
+    var state = try streamState(0x200, &.{ 0x12, 0x34, 0x56, 0x78 });
+    defer state.deinit(testing.allocator);
+    _ = streamBits(&state, 8);
+    _ = try streamCode22(&state, 0, 2, .{ 3, 0 });
+    try state.queueStream(testing.allocator, &.{ 0xFF, 0xAB, 0xCD });
+    _ = streamBits(&state, 8);
+    _ = try streamCode22(&state, 7, 1, .{ 0, 0 });
+    _ = try streamCode22(&state, 6, 1, .{ 2, 0 });
+    try testing.expectEqual(@as(?u32, 0xFFF0), try streamCode22(&state, 6, 0, .{ 0, 0 }));
+    try testing.expectEqual(@as(?u32, 0x5678), streamBits(&state, 16));
+    try testing.expectEqual(@as(?u32, 0xABCD), streamBits(&state, 16));
+    try testing.expectEqual(@as(?u32, 16), try streamCode22(&state, 6, 0, .{ 0, 0 }));
+}
+
+test "a byte skip drops the bytes put back and not read yet, and keeps the ones it skips (2078, kit 714)" {
+    for ([_]u32{ 0, 1 }, [_]u32{ 0x3456, 0xBC }) |skip, want| {
+        var state = try streamState(0x200, &.{ 0x12, 0x34, 0x56, 0xAB, 0xBC, 0xCD });
+        defer state.deinit(testing.allocator);
+        _ = try streamCode22(&state, 0, 2, .{ 3, 0 });
+        _ = try streamCode22(&state, 6, 1, .{ 3, 0 });
+        _ = streamBits(&state, 8);
+        _ = try streamCode22(&state, 0, 2, .{ skip, 0 });
+        try testing.expectEqual(@as(?u32, want), streamBits(&state, if (skip == 0) 16 else 8));
+        if (skip == 0) continue;
+        _ = try streamCode22(&state, 6, 1, .{ 2, 0 });
+        try testing.expectEqual(@as(?u32, 0x56AB), streamBits(&state, 16));
+        try testing.expectEqual(@as(?u32, 0xCD), streamBits(&state, 8));
+    }
+}
+
+test "more bytes back than the history holds set flag 8 and move nothing (2077, kits 712, 713)" {
+    var state = try streamState(0x10, &.{ 0x12, 0x34 });
+    defer state.deinit(testing.allocator);
+    _ = try streamCode22(&state, 6, 1, .{ 0x11, 0 });
+    try testing.expectEqual(@as(?u32, 8), try streamCode22(&state, 1, 0, .{ 0, 0 }));
+    try testing.expectEqual(@as(?u32, 0x12), streamBits(&state, 8));
 }
 
 test "code 0x20 under m 4 looks 16 bits ahead, 8 bits wide at most (2074, kit 703)" {

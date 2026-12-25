@@ -58,8 +58,8 @@ int x17_write(x17_device *d, uint32_t off, uint32_t value);
 
 /* Bytes for the input stream, copied.  The caller follows the descriptor chain at +0x100 through its own memory and
  * passes the bytes it names, before the arm or after it; a chain of several may take several calls before the arm, one
- * call after it.  x17 takes them all at once, so the chain is done when this returns: +0x114 reads 0.  An arm drops what
- * the last packet left unread.  Returns 0 without memory. */
+ * call after it.  x17 takes them all at once, so the chain is done when this returns: +0x114 reads 0.  An arm drops
+ * nothing: what the last packet left unread is read first.  Returns 0 without memory. */
 int x17_queue(x17_device *d, const void *packet, size_t len);
 
 /* Run at most max_bundles more.  The engine keeps its place between calls, inside delay slots too.  out may be NULL. */
