@@ -574,12 +574,12 @@ index 0 means always, except where noted.
 | 0x03 | q + sx11(w1[28:18]) (§394) | p<w5[17:14]> | w2[28:27]: 1 always, 2 clear, 3 set |
 | 0x04 | q + sx11(w1[28:18]) (§940) | p<w1[6:3]> | w2[31:27]: 1 always, 2 and 12 clear, 3 and 15 set |
 | 0x16 S2 class 000 | q + sx15(S2[23:9]) | p<S1[27:24]>, or p<S1[6:3]> when that is 0 (§1279, §1294) | set |
-| 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869) |
+| 0x16 S2 class 100 | q + sx15(S2[23:9]) (§1007) | p<S1[6:3]> (§1551) | S1[21:19]: 0 never, 1 always, 2 clear (inferred), 3, 6, 7 set (§1869); 6 with offset 0 is the END (§1996) |
 | 0x16, 0x17 S2 class 011 | q + sx11(S2[24:14]) (§1007, §1844) | p<S1[6:3]> | set; on 0x17 only with S1[27] = 0 (§1965) |
 | 0x17 S1 class 000 or 011, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879, §1921) |
 | 0x17 S2 class 010 | q + sx11(S2[24:14]) | p<{S2[0], S1[31:29]}> | by S2[13:9], jmp's modes (§1873) |
 | 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
-| 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868) | p<w1[6:3]>, 0 open | set |
+| 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868); class 110 q + sx11(w1[28:18]) (§1992) | p<w1[6:3]>, 0 open; class 110 p<{w3[2:0], w2[31]}> | set |
 
 An offset field of 0 means no jump in 0x16's S2 classes 011 and 100 and 0x17's 100. In bcc, 0x18 and 0x17's S2 classes 010
 and 011 it is a jump to itself:

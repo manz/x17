@@ -14195,3 +14195,52 @@ test "0x00's multiply under mode 4 leaves X out (1990, kit 688)" {
     try emu.executeBundle(testing.allocator, &state, &.{ 0x00020280, 0x0000A000, 0x0034001C, 0xA0000000, 0x30020000, 0x0E000002, 0x8D97B09A });
     try testing.expectEqual(@as(u32, 1), state.s[7]);
 }
+
+test "0x19 class 110 jumps by 11 signed bits, beside its store's register number (1992)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    const off: u32 = 0x7F0; // -16
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x00000019, 5 << 29 | off << 18, 0x00000000, 0xC0000000 });
+    try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+    state.p[1] = 1;
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x00000019, 5 << 29 | off << 18, 0x80000000, 0xC0000000 });
+    try testing.expectEqual(@as(?i32, -16), state.pending_jmp_offset);
+}
+
+test "0x11 stores an s register at Y with h[31:30] = 11 (1993, kit 693)" {
+    for ([_]u32{ 0, 1, 2, 3 }) |top| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        state.e[5] = 0x700;
+        state.s[7] = 0x12345;
+        try emu.executeBundle(testing.allocator, &state, &.{ top << 30 | 0x11, 1 << 29 | 5 << 21 | 7 });
+        try testing.expectEqual(@as(?u32, if (top == 3) 0x2345 else null), state.getY(0x700));
+    }
+}
+
+test "0x19 class 100 stores an s register through its X port (1994, kit 693)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    state.s[4] = 0x200;
+    state.setA(1, 0x211);
+    try emu.executeBundle(testing.allocator, &state, &.{ 0x880071D9, 0x41006585, 0x18513602, 0x96000000 });
+    try testing.expectEqual(@as(?u32, 0x200), state.readX(0x211));
+}
+
+test "0x19 class 011 loads its e register beside any store (1995, kit 694)" {
+    for ([_]u32{ 2, 4, 7 }) |s| {
+        var state = emu.State{};
+        defer state.deinit(testing.allocator);
+        try emu.executeBundle(testing.allocator, &state, &.{ 0x0082F2D9, s << 29 | 0x08010008, 0x00004202, 0x62508000 });
+        try testing.expectEqual(@as(u32, 0x1796), state.e[1]);
+    }
+}
+
+test "0x16 class 100 ends the run after two more bundles (1996, kit 687)" {
+    var state = emu.State{};
+    defer state.deinit(testing.allocator);
+    const ldi = [_]u32{ 0xF240006B, 0xF220004B, 0xF280002B }; // s2 <- 3, s1 <- 2, s4 <- 1
+    _ = try emu.runFrom(testing.allocator, &state, &([_]u32{ 0x80025036, 0x01300000, 0x80000000 } ++ ldi), 0, 16);
+    try testing.expect(state.halted);
+    try testing.expectEqual([3]u32{ 3, 2, 0 }, [3]u32{ state.s[2], state.s[1], state.s[4] });
+}

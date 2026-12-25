@@ -72,7 +72,7 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         1 => execX19Imm(state, bundle),
         2 => execX19Aagu(gpa, state, bundle),
         3 => execX19C3(gpa, state, bundle),
-        4 => execX19Alu(state, bundle),
+        4 => execX19Alu(gpa, state, bundle),
         5 => execX19Store(gpa, state, bundle),
         6 => execX19Mac(gpa, state, bundle),
         else => execX19C7(state, bundle),
@@ -198,11 +198,10 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const r_dest = bits(w1, 14, 11);
     // The R slot's constant is class 001's; w2[10] gives it the A AGU's value instead.
     const r_val = if (r_dest == 0) 0 else if (bits(w2, 10, 10) == 1) agu else try agu10IEval(bits(w1, 10, 7), e_addr, y, bits(w2, 30, 15));
-    // 148: with w1[31:29] = 7 beside a store the e slot takes the immediate.
-    const imm_e = stores and w1 >> 29 == 7;
+    // 1995 (148, kit 694): beside a store the e slot takes the immediate h[20:5].
     const a_dest = bits(h, 29, 25);
     const step_dest = bits(w1, 26, 22);
-    if (step_dest != 0 and (imm_e or fn3 == 21)) return RunError.UnknownForm;
+    if (step_dest != 0 and (stores or fn3 == 21)) return RunError.UnknownForm;
     if (a_dest == 31) return RunError.UnknownForm;
     const x_store: ?u32 = if (bits(w2, 13, 9) == 0b01101) state.s[bits(w2, 8, 5)] & M24 else null;
     const x_addr = state.readA(x_index);
@@ -213,9 +212,9 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (s_dest != 0) state.s[s_dest] = s_val;
     const e_dest = bits(w1, 6, 3);
     if (e_dest != 0) {
-        if (imm_e) state.e[e_dest] = bits(h, 20, 5) else if (bits(w2, 9, 9) == 1 and !stores) state.e[e_dest] = y_word;
+        if (stores) state.e[e_dest] = bits(h, 20, 5) else if (bits(w2, 9, 9) == 1) state.e[e_dest] = y_word;
     }
-    if (r_dest != 0 and !imm_e) state.r[r_dest] = r_val;
+    if (r_dest != 0) state.r[r_dest] = r_val;
 }
 
 /// s<h[24:21]>'s mux w1[17:15]: 0 and 7 zero, 1 and 2 `value`, 4 and 5 the X word << 7 (16 bits) and as it is.
@@ -237,7 +236,7 @@ fn class3Mux(state: *State, bundle: []const u32, value: u32, x_index: u32) RunEr
 /// Class 100 (1970; replaces 147, 454, 533, 646, 699, 851, 852, 857, 883, 1226, 1229): the ALU slot, code h[10:5], m w1[13:11],
 /// # w1[23:20], a = s<w1[19:16]>, b = s<w2[21:18]>, steered by p<w1[6:3]>, into s<w1[27:24]>; the loads of x19Loads; an
 /// AGU10 value into e<{w1[2:0], h[31]}>; and a flag into p<w2[17:14]>.  Every operand is read before the writes.
-fn execX19Alu(state: *State, bundle: []const u32) RunError!void {
+fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -256,6 +255,8 @@ fn execX19Alu(state: *State, bundle: []const u32) RunError!void {
     const loads = try x19Loads(state, bundle, dest);
     const flag = x19Compared(state, bundle) orelse try x19YBit(state, bundle);
     const v = try slot.once(state, dest != 0) orelse return orelse 0;
+    // 1994 (kit 693): the X port w2[10:9] = 11 stores s<w1[31:28]> at X:[A<w2[26:22]>].
+    if (bits(w2, 10, 9) == 3) state.putX(gpa, state.readA(bits(w2, 26, 22)), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
     state.s[bits(w2, 7, 4)] = loads.x;
     state.s[bits(w2, 30, 27)] = loads.muxed;
     if (dest != 0) state.s[dest] = v;
@@ -399,8 +400,8 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (r_dest != 0) state.r[r_dest] = r_val;
     if (bits(w2, 21, 17) != 0) state.setA(bits(w2, 21, 17), a_val);
     if (p_dest != 0) state.p[p_dest] = @intFromBool(on);
-    // The store's register takes the offset's high bits.
-    const off = if (stores) @as(i32, @bitCast(w1 << 3)) >> 21 else @as(i32, @bitCast((w2 & 1) << 31 | w1 >> 18 << 17)) >> 17;
+    // 1992: w1[28:18], signed; the bits above it name the store's register.
+    const off = @as(i32, @bitCast(w1 << 3)) >> 21;
     // An offset of 0 is no jump (kit 687).
     if (taken and off != 0) state.pending_jmp_offset = off;
 }
