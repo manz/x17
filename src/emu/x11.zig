@@ -17,7 +17,6 @@ const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s1 = bundle[1];
@@ -30,7 +29,11 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         state.s[(s1 >> 26) & 0xF] = loaded;
         return;
     }
+    const store_at = state.e[(s1 >> 21) & 0xF];
+    const store_val = state.s[s1 & 0xF] & 0xFFFF;
     if (!try headSlot(state, head, s1)) return;
+    // 1993: h[31:30] = 11 stores s<S[3:0]> at Y:[e<S[24:21]>], both as the bundle found them.
+    if (head >> 30 == 3) state.putY(gpa, store_at, store_val) catch return RunError.OutOfMemory;
 
     // AGU half.  dest_R == 0 AND dest_e == 0 means noop.
     const agu_dest_r: u32 = (s1 >> 25) & 0xF;

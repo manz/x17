@@ -376,12 +376,14 @@ fn x16Taken(state: *const State, s1: u32) RunError!bool {
 ///   s<S1[28:25]> <- the ALU (x16Agu100Slot)
 ///   R<S1[14:11]> and e<{S1[2:0], h[31]}> <- #h[20:5] with S1[24], else the ALU's low 16 bits
 ///   s<h[24:21]> <- fn S1[10:7] of e<S1[18:15]>: x, 0, x + 1, 1, x - 1, -1, x, x, 0 x5, x, 0, 0
-///   a jump to q + sx15(S2[23:9]) after two delay bundles, by x16Taken
+///   a jump to q + sx15(S2[23:9]) after two delay bundles, by x16Taken; S1[21:19] = 6 with offset 0 is the END, as
+///   0x00's control 6 (1996: 80025036 01300000 80000000 never came back in kit 687, p set or clear)
 pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
     const taken = off != 0 and try x16Taken(state, s1);
+    if (off == 0 and (s1 >> 19) & 7 == 6) state.end_pending = true;
     const alu_dest: u32 = (s1 >> 25) & 0xF;
     const r_dest: u32 = (s1 >> 11) & 0xF;
     const e_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
