@@ -85,7 +85,7 @@ pub fn pReads(state: *const State, k: u32) bool {
 pub fn aluFlag(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
     // 2056, 2099 (kits 696, 727): 0x0F's and 0x1F's are plog too.
     if (code == 0x0E or code == 0x0F or code == 0x1F) return plog(n, p[0], p[1]);
-    const v = ptstValue(code, m, sx24(s[0]), sx24(s[1])) orelse return fits(code, m, n, s);
+    const v = ptstValue(code, m, sx24(s[0]), sx24(s[1])) orelse return fits(code, m, n, s, p);
     // 2097 (kits 726, 727): relation 13 is the second operand's sign.
     if (n == 13) return sx24(s[1]) >= 0;
     return compare(code, n, v);
@@ -93,7 +93,7 @@ pub fn aluFlag(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
 
 /// 2096 (kit 727, every # under m 0 and 2): 1 where the result, before it is cut to 24 bits, lies in the signed 24-bit
 /// range.  Codes 0x02, 0x05, 0x08, 0x17, 0x19 and 0x1B work on unsigned operands.
-fn fits(code: u32, m: u32, n: u32, s: [2]u32) ?bool {
+fn fits(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
     const a = s[0] & M24;
     const b = s[1] & M24;
     return switch (code) {
@@ -102,12 +102,17 @@ fn fits(code: u32, m: u32, n: u32, s: [2]u32) ?bool {
         0x05 => inRange(shiftBy(adds(m, @intCast(a), @intCast(b)), -@as(i32, @intCast(n)))),
         0x06, 0x07 => inRange(shiftBy(adds(m, @intCast(n & 7), sx24(b)), amount(n, a))),
         0x08 => inRange(shiftBy(adds(m, @intCast(n & 7), @intCast(b)), amount(n, a))),
-        0x10...0x13 => if (n == 0) inRange(adds(if (m == 0) 5 else m, sx24(a), sx24(b))) else null,
+        // 2101 (kit 729): steered (1966), so the sum's where the condition is 0.
+        0x10...0x13 => inRange(adds(if (m == 0 and plog(n, p[0], p[1])) 5 else m, sx24(a), sx24(b))),
         0x16 => inRange(shiftBy(sx24(xorM(@intCast(m), a, b) orelse return null), n)),
         0x17 => inRange(shiftBy(xorM(@intCast(m), a, b) orelse return null, n)),
         0x19 => inRange(shiftBy(xorM(@intCast(m), a, b) orelse return null, -@as(i32, @intCast(n)))),
         0x1A => inRange(shiftBy(sx24(xorM(@intCast(m), b, n & 7) orelse return null), amount(n, a))),
         0x1B => inRange(shiftBy(xorM(@intCast(m), b, n & 7) orelse return null, amount(n, a))),
+        // 2101: # and b's sign, or # alone, shifted by a.  0x38's is b >= 0 at m 0.
+        0x2E => inRange(shiftBy(@as(i64, sx24(b) >> 31) ^ (n & 7), amount(n, a))),
+        0x2F => inRange(shiftBy(n & 7, amount(n, a))),
+        0x38 => if (m == 0) sx24(b) >= 0 else if (m == 2) true else null,
         0x03, 0x04, 0x09, 0x0A, 0x14, 0x15, 0x18, 0x1C, 0x23, 0x28, 0x29, 0x39...0x3C => true,
         else => null,
     };
@@ -140,7 +145,7 @@ test "an ALU slot's flag is plog's on code 0x0E, ptst's on 0x0B and 0x0D" {
     try testing.expectEqual(@as(?bool, true), aluFlag(0x0E, 0, 8, .{ 0, 0 }, .{ true, false }));
     try testing.expectEqual(@as(?bool, false), aluFlag(0x0B, 2, 11, .{ 0, 0x423 }, .{ true, true }));
     try testing.expectEqual(@as(?bool, true), aluFlag(0x0D, 1, 3, .{ 1, 0x800000 }, .{ true, true }));
-    try testing.expectEqual(@as(?bool, null), aluFlag(0x2E, 0, 0, .{ 0, 0 }, .{ true, true }));
+    try testing.expectEqual(@as(?bool, null), aluFlag(0x24, 0, 0, .{ 0, 0 }, .{ true, true }));
 }
 
 test "an ALU slot's flag tells whether the result fits 24 bits signed (2096, kit 727)" {
@@ -159,7 +164,17 @@ test "an ALU slot's flag tells whether the result fits 24 bits signed (2096, kit
         try testing.expectEqual(@as(?bool, want), aluFlag(c.code, c.m, @intCast(n), big, none));
     };
     try testing.expectEqual(@as(?bool, false), aluFlag(0x02, 0, 0, big, none));
-    try testing.expectEqual(@as(?bool, false), aluFlag(0x10, 0, 0, big, none));
+    // The steered codes add where their condition is 0, and that sum fits (2101, kit 729).
+    for (0..16) |n| try testing.expectEqual(@as(?bool, !plog(@intCast(n), true, true)), aluFlag(0x10, 0, @intCast(n), big, none));
+    for ([_]struct { code: u32, a: u32, b: u32, n: u32, want: bool }{
+        .{ .code = 0x2E, .a = 0x1234, .b = 0x223, .n = 8, .want = true },
+        .{ .code = 0x2E, .a = 0x1234, .b = 0x223, .n = 9, .want = false },
+        .{ .code = 0x2E, .a = 0x700000, .b = 0x900000, .n = 8, .want = false },
+        .{ .code = 0x2E, .a = 0x923456, .b = 0xA00001, .n = 1, .want = false },
+        .{ .code = 0x2F, .a = 0x700000, .b = 0x900000, .n = 8, .want = true },
+        .{ .code = 0x2F, .a = 0xFFEDCC, .b = 0x223, .n = 1, .want = false },
+        .{ .code = 0x38, .a = 0x1234, .b = 0x900000, .n = 3, .want = false },
+    }) |c| try testing.expectEqual(@as(?bool, c.want), aluFlag(c.code, 0, c.n, .{ c.a, c.b }, none));
 }
 
 test "relation 13 is b's sign, and 0x1E compares the logic of 0x1D as unsigned (2097, 2099, kit 727)" {

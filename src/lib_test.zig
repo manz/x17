@@ -460,6 +460,42 @@ test "S1[22:20] = 010 stops S2 class 101 only: elsewhere the ALU's destination o
     }
 }
 
+test "0x12, 0x2E and 0x38 under a nonzero # (2101, kit 729)" {
+    const gpa = testing.allocator;
+    for ([_]struct { code: u32, n: u32, a: u32 = 0x700000, b: u32 = 0x900000, want: u32 }{
+        .{ .code = 0x12, .n = 1, .want = 0x800000 },
+        .{ .code = 0x12, .n = 2, .want = 0 },
+        .{ .code = 0x2E, .n = 1, .want = 0xFFFFFF },
+        .{ .code = 0x2E, .n = 9, .want = 0 },
+        .{ .code = 0x2E, .n = 9, .a = 0x923456, .want = 0xFFFFFF },
+        .{ .code = 0x2E, .n = 1, .b = 0x223, .want = 0 },
+        .{ .code = 0x38, .n = 5, .want = 0x900000 },
+    }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.s[1] = c.a;
+        state.s[2] = c.b;
+        const src = try std.fmt.allocPrint(gpa, "x17.7 {{ alu s8, e0, R0, s1, s2, #{d}, #0, #{d} }}\n", .{ c.code, c.n });
+        defer gpa.free(src);
+        const word = try assemble(gpa, src);
+        defer gpa.free(word);
+        try emu.executeBundle(gpa, &state, word);
+        try testing.expectEqual(c.want, state.s[8]);
+    }
+}
+
+test "0x17 class 000 with S1[27] = 0 runs on while its p is clear (2102, kit 729)" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        state.p[1] = p;
+        const ran = emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x2000010B, 0x0000C000 });
+        if (p == 1) try testing.expectError(error.UnknownForm, ran) else try ran;
+        try testing.expectEqual(@as(u32, 1 - p), state.e[6]);
+    }
+}
+
 test "x03 with w2[31:29] = 010 arms the halt deadline" {
     // fact 479; the word is x03.agu's template with w2[30] set. The 7/8 boundary is
     // x02's and x18's (484), not measured on this armer.
