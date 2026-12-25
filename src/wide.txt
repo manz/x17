@@ -236,6 +236,36 @@ x19.7	4	0x19	s3.31-29=7	s3.0:1
 	mul	sdest=s3.16-13	sa=s3.24-21	sb=s3.20-17	#how=s1.17-11
 	jmp	@to=s2.0,s1.31-18	pif=s1.6-3
 
+# 0x00 and 0x01, one shape each: src/emu/x00.zig and src/emu/x01.zig.
+x00	7	0x00
+	agu	edest=s1.6-3	ex=s4.8-5	Ry=s4.27-24	#fn=s1.10-7	#i=h.26-11	#copy=s4.20	#imm=s5.3
+	dec	edest=s4.12-9	efrom=s4.4-1
+	flag	pdest=s2.17-14	#how=s5.31-30
+	agua	Adest=s3.24-20	Ax=s3.9-5	#fn=s2.31-27	Rwrap=s3.28-25	#copy=s4.21
+	adda	Adest=s3.19-15	Ay=s3.14-10
+	ldr	Rdest=s4.0,s3.31-29	#from=s5.22-21
+	mac	shigh=s6.19-16	slow=s6.11-8	sa=s6.27-24	sb=s6.31-28	#mode=s1.13-11	#how=s1.17-14	sx=s2.13-10	sxlow=s4.16-13	#x=s4.23-22	#from=s4.18-17
+	put	sdest=s6.15-12	#mode=s6.3-1	#from=s5.24-23
+	alu	sdest=s6.7-4	sa=s6.23-20	sb=s2.5-2	#code=h.10-5	#m=s5.29-27	#n=s2.9-6	psteer=s2.26-23	#x=s4.19
+	x	Aat=s2.22-18	#port=s5.2-1
+	y	#port=s5.5-4
+	word	#from=s5.26-25
+	jmp	#mode=s3.4-0	@to=s2.0,s1.31-18	pif=s4.31-28
+x01	7	0x01
+	agu	edest=s1.2-0,h.31	ex=s4.8-5	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11	#copy=s5.4	#imm=s5.11
+	dec	edest=s4.12-9	efrom=s4.4-1
+	flag	pdest=s2.17-14	#how=s5.31-30
+	agua	Adest=s3.24-20	Ax=s3.9-5	#fn=s2.31-27	#copy=s5.5
+	adda	Adest=s3.19-15	Ay=s3.14-10	#i=s5.0,s4.31-17	#imm=s5.8
+	ldr	Rdest=s4.0,s3.31-29	#from=s5.22-21
+	mac	shigh=s6.19-16	slow=s6.11-8	sa=s6.27-24	sb=s6.31-28	#mode=s1.13-11	#how=s1.17-14	sx=s2.13-10	sxlow=s4.16-13	#x=s5.7-6
+	put	sdest=s6.15-12	#mode=s6.3-1	#from=s5.24-23
+	alu	sdest=s6.7-4	sa=s6.23-20	sb=s2.5-2	#code=h.10-5	#m=s5.29-27	#n=s2.9-6	psteer=s2.26-23	#x=s5.3-2
+	x	Aat=s2.22-18	#port=s5.10-9
+	y	#port=s5.13-12
+	word	#from=s5.26-25
+	jmp	#mode=s3.4-0	@to=s2.0,s1.31-18	pif=s1.6-3
+
 # 0x02 and 0x03, six syllables: src/emu/x02.zig, x03.zig.  agu's x is the address of the Y word and its R the step of
 # agua; word is what the copies take: 0 the Y word, 1 the product's low half, 2 the alu, 3 (0x02 only) the constant.
 x02	6	0x02
@@ -266,3 +296,19 @@ x03	6	0x03
 	y	#on=s5.21	#store=s5.13
 	word	#from=s5.31-30
 	jmp	#mode=s2.29-27	@to=s1.28-18	pif=s5.17-14
+
+# 0x04, 0x03's parts beside an immediate in the head: src/emu/x04.zig.
+x04	6	0x04
+	agu	edest=s1.2-0,h.31	ex=s3.30-27	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11	#copy=s5.17	#imm=s5.24
+	dec	edest=s4.2-0,s3.31	efrom=s3.26-23
+	flag	pdest=s2.16-13	#how=s4.15-14
+	agua	Adest=s2.21-17	Ax=s3.4-0	#fn=s2.26-22	Rwrap=s3.18-15	#copy=s5.18
+	adda	Adest=s3.14-10	Ay=s3.9-5
+	ldr	Rdest=s3.22-19	#from=s5.27-26
+	mac	shigh=s2.12-9	slow=s4.10-7	sa=s2.4-1	sb=s2.8-5	#mode=s1.13-11	#how=s1.17-14	sx=s2.0,s1.31-29	sxlow=s5.12-9
+	put	sdest=s4.6-3	#mode=s4.13-11	#from=s5.29-28	#x=s5.14
+	alu	sdest=s5.1-0,s4.31-30	sa=s4.25-22	sb=s4.29-26	#code=h.10-5	#m=s5.8-6	#n=s5.5-2
+	x	Aat=s4.21-17	#port=s5.23-22	#low=s5.20
+	y	#on=s5.25	#store=s5.13
+	word	#from=s5.31-30
+	jmp	#mode=s2.31-27	@to=s1.28-18	pif=s1.6-3

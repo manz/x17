@@ -247,7 +247,7 @@ pub const Tracer = struct {
         if (self.packet) |i| try w.print("pkt {d}", .{i}) else try w.print("pass {d}", .{self.pass});
         try w.print(" q 0x{x}:", .{pc});
         for (bundle) |x| try w.print(" {x:0>8}", .{x});
-        var buf: [256]u8 = undefined;
+        var buf: [disasm.LINE_MAX]u8 = undefined;
         const n = disasm.disasmBundle(&buf, bundle) catch 0;
         try w.print("  {s}\n", .{if (n == 0) "?" else buf[0..n]});
         var detail: std.Io.Writer.Allocating = .init(self.gpa);
@@ -827,7 +827,7 @@ pub fn writeProfile(gpa: std.mem.Allocator, w: *std.Io.Writer, pf: *const Profil
             try w.print("{s}:{d}  {s}", .{ std.fs.path.basename(st.file), st.line, st.text });
             if (st.macro.len != 0) try w.print("  [{s}]", .{st.macro});
         } else {
-            var buf: [256]u8 = undefined;
+            var buf: [disasm.LINE_MAX]u8 = undefined;
             const len = @min(emu.bundleLen(prog[q]) orelse 1, prog.len - q);
             const n = disasm.disasmBundle(&buf, prog[q..][0..len]) catch 0;
             try w.writeAll(if (n == 0) "?" else buf[0..n]);
@@ -1028,7 +1028,7 @@ fn writeWhere(w: *std.Io.Writer, q: usize, prog: []const u32, sites: *const std.
         }
         try w.print("  {s}", .{std.mem.trim(u8, t, " \t")});
     } else {
-        var buf: [256]u8 = undefined;
+        var buf: [disasm.LINE_MAX]u8 = undefined;
         const len = @min(emu.bundleLen(prog[q]) orelse 1, prog.len - q);
         const n = disasm.disasmBundle(&buf, prog[q..][0..len]) catch 0;
         try w.print("  {s}", .{if (n == 0) "?" else buf[0..n]});
