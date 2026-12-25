@@ -121,9 +121,9 @@ pub fn match(words: []const u32) ?*const Shape {
 }
 
 pub const shapes: []const Shape = blk: {
-    @setEvalBranchQuota(1_000_000);
+    @setEvalBranchQuota(4_000_000);
     const text = @embedFile("wide.txt");
-    var out: [32]Shape = undefined;
+    var out: [64]Shape = undefined;
     var n: usize = 0;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
@@ -169,6 +169,7 @@ fn parsePart(comptime cols: *Columns) Part {
             'p' => .p,
             '#' => .imm,
             '@' => .rel,
+            '+' => .relu,
             else => @compileError("wide.txt: unknown kind in " ++ c),
         } };
         var ranges = std.mem.splitScalar(u8, c[eq + 1 ..], ',');
