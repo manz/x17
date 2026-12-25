@@ -17,10 +17,10 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// The next `count` stream bits, MSB first, right-aligned (783); 0 with the stream off, and
+/// The next `count` stream bits, MSB first, right-aligned (783); 0 with the stream off or stopped by a flag, and
 /// null with too few bits queued (784: the read waits, stream_starved set).
 pub fn streamBits(state: *State, count: usize) ?u32 {
-    if (!state.stream_on) return 0;
+    if (!state.stream_on or state.stream_flags & flags_stop != 0) return 0;
     if (state.stream_bit + count > state.stream.items.len * 8) {
         state.stream_starved = true;
         return null;
@@ -69,7 +69,8 @@ fn peekAll(state: *State, count: usize) ?u32 {
 /// register 1 switches the stream on (783: with bits 1:0 clear; 01 and 11 leave it off, and 10 starts elsewhere:
 /// refused).  Register 4 counts down the bits read or skipped, 16 bits and through 0; byte skips and aligning leave it
 /// alone (1985).  Register 0 makes the next read give 0: refused.  2, 3 and 5 hold what is written, 5 its low byte: what they
-/// do is OPEN.  The rest take no write.
+/// do is OPEN.  The rest take no write and set flag 0x80
+/// (2087: 9 measured, the others INFERRED).
 pub fn streamControl(state: *State, a: u32, b: u32) RunError!void {
     switch (a) {
         0 => if (state.stream_on) return RunError.UnknownForm,
@@ -80,7 +81,7 @@ pub fn streamControl(state: *State, a: u32, b: u32) RunError!void {
         },
         2...4 => state.stream_regs[a - 2] = @truncate(b),
         5 => state.stream_regs[3] = @truncate(b & 0xFF),
-        else => {},
+        else => state.stream_flags |= flag_register,
     }
 }
 
@@ -97,37 +98,52 @@ pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
     };
 }
 
-/// Whether code 0x22 under m and # works the stream (streamCode22); under the others it is the ALU's.
+/// Whether code 0x22 under m and # works the stream (streamCode22); under the others it gives 0.  Only #[1:0] counts (2086, kit 721).
 pub fn code22Streams(m: u32, n: u32) bool {
-    return switch (m << 4 | n) {
-        0x01, 0x02, 0x10, 0x12, 0x13, 0x22, 0x32, 0x33, 0x60, 0x61, 0x71, 0x7D => true,
+    return switch (m << 4 | (n & 3)) {
+        0x01, 0x02, 0x10, 0x12, 0x13, 0x20, 0x21, 0x22, 0x32, 0x33, 0x40, 0x41, 0x60, 0x61, 0x71, 0x72 => true,
         else => false,
     };
 }
 
-/// What code 0x22 does to the stream, and the value it leaves (565, 1710, 1727, 1736, 1829, 1967, 1969):
+/// Whether a width a reads nothing: 0, or over the most there is, which sets flag 4 (2086, kits 721, 722; INFERRED for m 0 #1).
+fn tooWide(state: *State, a: u32, most: u32) bool {
+    if (a > most and state.stream_on) state.stream_flags |= flag_width;
+    return a == 0 or a > most;
+}
+
+/// What code 0x22 does to the stream, and the value it leaves (565, 1710, 1727, 1736, 1829, 1967, 1969, 2086, 2087):
 ///   m 0 #1   the next a bits, 0 and no move for a width of 0 or over 16
 ///   m 0 #2, m 1 #2   skips a bytes, a unsigned: past the end the next read waits (1987, kit 687)
 ///   both put the skipped bytes in the history buffer
-///   m 1 #0   the error flags
+///   m 1 #0   the error flags;  m 2 #0 sets those of a[11:0]
 ///   m 1 #3   a symbol by the table at X:a
+///   m 2 #1   the next a bits, left in the stream;  m 4 #1 the a bits 16 further on, a up to 8
 ///   m 2 #2   control register a <- b;  m 3 #2 reads it
 ///   m 3 #3   a unary code: streamUnary(a, b)
+///   m 4 #0   nothing for an even a; an odd one stops the stream (flag 0x40): refused
 ///   m 6 #0   the bits taken so far, 16 bits of them, skipped bytes left out
 ///   m 6 #1   the history buffer's last a bytes again, before the rest of the stream (putBack)
-///   m 7 #1, #13   back to the byte's first bit; #1 also counts the position from there (2080, kit 708)
+///   m 7 #1   back to the byte's first bit, and the position counts from there (2080, kits 708, 722)
+///   m 7 #2   flag 0x80 or 0x200 for some a and b (kit 722): refused
 /// null while the stream has too few bits.
 pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
     const a = s[0] & M24;
-    switch (m << 4 | n) {
-        0x01 => return if (a == 0 or a > 16) 0 else streamBits(state, a),
+    switch (m << 4 | (n & 3)) {
+        0x01 => return if (tooWide(state, a, 16)) 0 else streamBits(state, a),
         0x10 => return state.stream_flags,
         0x13 => return streamVlc(state, a),
+        0x20 => if (state.stream_on) {
+            state.stream_flags |= a & 0xFFF;
+        },
+        0x21 => return if (tooWide(state, a, 16)) 0 else peekBits(state, a),
         0x22 => try streamControl(state, a, s[1]),
         0x32 => return try streamStatus(state, a),
         0x33 => return streamUnary(state, a, @intCast(s[1] & 1)),
         0x60 => return @intCast((state.stream_bit -% state.stream_skipped) & 0xFFFF),
-        0x7D => state.stream_bit &= ~@as(usize, 7),
+        0x40 => if (a & 1 != 0) return RunError.UnknownForm,
+        0x41 => return if (tooWide(state, a, 8)) 0 else code20(state, 4, a),
+        0x72 => return RunError.UnknownForm,
         0x71 => {
             state.stream_bit &= ~@as(usize, 7);
             state.stream_skipped = state.stream_bit;
@@ -143,7 +159,12 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
     return 0;
 }
 
+/// The error flags (2077, 2087): too wide a read, more bytes back than the history holds, no such control register.
+const flag_width: u32 = 4;
 const flag_history: u32 = 8;
+const flag_register: u32 = 0x80;
+/// Every read gives 0 and moves nothing while one of these is set (2087, kit 722).
+const flags_stop: u32 = 0x11;
 
 /// 2077 (kit 713): the next `count` bytes go into the history buffer, control register 3 bytes long, on past its end from
 /// its start.  Bytes a read takes don't.
@@ -415,5 +436,42 @@ test "code 0x20 m 2 looks at bits and leaves them, 0 past the last (2060)" {
         try testing.expectEqual(c.want, state.s[1]);
         try testing.expectEqual(c.at, state.stream_bit);
         try testing.expect(!state.stream_starved);
+    }
+}
+
+fn liveStream(state: *State) !void {
+    state.stream_on = true;
+    try state.stream.appendSlice(testing.allocator, &.{ 0x4E, 0xD3, 0x5E, 0xB0, 0xF7, 0xD6 });
+    _ = streamBits(state, 5);
+}
+
+test "0x22's peeks leave the bits, and only #[1:0] counts (2086)" {
+    const Case = struct { m: u32, n: u32, a: u32, want: u32, flags: u32 = 0 };
+    for ([_]Case{
+        .{ .m = 2, .n = 1, .a = 5, .want = 0x1B },
+        .{ .m = 2, .n = 13, .a = 9, .want = 0x1B4 },
+        .{ .m = 2, .n = 5, .a = 16, .want = 0xDA6B },
+        .{ .m = 2, .n = 1, .a = 17, .want = 0, .flags = 4 },
+        .{ .m = 4, .n = 9, .a = 8, .want = 0xD6 },
+        .{ .m = 4, .n = 1, .a = 9, .want = 0, .flags = 4 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try liveStream(&state);
+        try testing.expectEqual(@as(?u32, c.want), try streamCode22(&state, c.m, c.n, .{ c.a, 3 }));
+        try testing.expectEqual(@as(?u32, 5), try streamCode22(&state, 6, 12, .{ 0, 0 }));
+        try testing.expectEqual(@as(?u32, c.flags), try streamCode22(&state, 1, 0, .{ 0, 0 }));
+    }
+}
+
+test "flags add up, and 1 and 0x10 stop every read (2087)" {
+    for ([_]u32{ 0x01, 0x10, 0xEE }, [_]u32{ 0, 0, 0xDA6B }) |flag, want| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try liveStream(&state);
+        _ = try streamCode22(&state, 2, 0, .{ flag, 0 });
+        _ = try streamCode22(&state, 2, 0, .{ 0, 0 });
+        try testing.expectEqual(@as(?u32, flag), try streamCode22(&state, 1, 0, .{ 0, 0 }));
+        try testing.expectEqual(@as(?u32, want), streamBits(&state, 16));
     }
 }
