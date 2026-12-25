@@ -315,7 +315,8 @@ exceptions are listed below.
 - **Product accumulate (§603-§605, §600, §601).** x03's high product adds 2ab to the 48-bit
   accumulator built from two s registers and takes [47:24], rounding half up on request. x18's
   class-110 multiply gives (2ab)>>24 doubled or integer, signed or unsigned. x18's MAC can add
-  2^23 for round-to-nearest.
+  2^23 for round-to-nearest. 0x16's S2 class 110 has the same accumulator, X = s<{S2[0], S1[31:29]}> : s<S1[27:24]> and
+  P = 2ab: S2[15:14] = 0 gives P, 1 X + P, 2 P - X, 3 X - P, its high part rounded with S2[18] (§2043).
 - **x16alu post-op (§563, §564).** On the 3-syllable x16alu form with S2 class 111,
   head[30:25] selects a post-operation and S2[7:4] a shift count n. The operation is a shift
   (left, arithmetic right, or rounded right) of the native ALU result, of a logic result, of a or
@@ -398,91 +399,63 @@ e<w1[6:3]> (w5[17] = 1) and A<w2[21:17]> (w5[18] = 1), each picked on its own.
 | e<S1[23:20]> | #h[20:5] |
 | p<S2[20:17]> | the sum tested with the condition of the same number as the fn |
 
-**0x00's address units (§1855).** Two run in every word, y = R<w4[27:24]> in both, and every slot reads
-before any writes:
+**The address units of 0x00, 0x01, 0x03, 0x04 and 0x19 class 000 (§1855, §1856, §1860, §1863, §1870).** These words
+carry the same units, which run in every one of them and read everything before any write:
 
-- *ten*: fn w1[10:7] of x = e<w4[8:5]> and y. With w5[3] = 1 it is AGU10; with 0, the table with q =
-  e<w4[4:1]>: x, y, q, -x, -y, q + 1, x + y, x - y, 0, 0, y, y, y - q, q - y, y - q + 1, y - q - 1.
-- *three*: fn w2[31:27] of x = A<w3[9:5]> and y: 0 x + 1, 1 x - 1, 2 x + y, 3 x - y, 4 -x, 5 x, 22 y.
+- *ten*: a function of an e register x, an R register y and, where the word has one, a constant i. With the count bit set it is
+  AGU10 (8 is i, 10 y + i, 11 y - i); clear, it is the table with q: x, y, q, -x, -y, q + 1, x + y, x - y, 0, 0, y, y, y - q,
+  q - y, y - q + 1, y - q - 1.
+- *three*: agu_xr's function of an A register x and y: 0 x + 1, 1 x - 1, 2 x + y, 3 x - y, 4 -x, 5 x, 22 y. Fns 6 to 11 repeat
+  the first six and wrap once by the wrap register.
+- *count*: q - 1 with the count bit set, else ten.
+- *D*: a word the slots share. 0 is the Y word at x of ten, fresh with the Y bit and else the last one read; 1 the multiply's low
+  half; 2 the ALU slot; 3, on 0x00 only, #h[26:11]. On 0x01 the Y read is always fresh, and 2 is the ALU slot ORed with it.
 
-A shared word D is, by w5[26:25], the last or a fresh Y read (0), the multiply's low half (1), the ALU slot
-(2) or #head[26:11] (3).
+| | 0x00 | 0x01 | 0x03 | 0x04 | 0x19 class 000 |
+|---|---|---|---|---|---|
+| fn of ten | w1[10:7] | w1[10:7] | w1[10:7] | w1[10:7] | w1[27:24] |
+| x of ten | e<w4[8:5]> | e<w4[8:5]> | e<w3[30:27]> | e<w3[30:27]> | e<w3[28:25]> |
+| q | e<w4[4:1]> | e<w4[4:1]> | e<w3[26:23]> | e<w3[26:23]> | e<w2[7:4]> |
+| y, of both | R<w4[27:24]> | R<h[30:27]> | R<w5[25:22]> | R<h[30:27]> | R<w3[14:11]> |
+| i of ten | #h[26:11] | #h[26:11] | none | #h[26:11] | none |
+| count bit | w5[3] | w5[11] | w5[20] | w5[24] | w2[25] |
+| fn of three | w2[31:27] | w2[31:27] | w2[26:22] | w2[26:22] | w3[24:20] |
+| x of three | A<w3[9:5]> | A<w3[9:5]> | A<w3[4:0]> | A<w3[4:0]> | A<w3[19:15]> |
+| wrap register | R<w3[28:25]> | none | R<w3[18:15]> | R<w3[18:15]> | none |
+| D | w5[26:25] | w5[26:25] | w5[31:30] | w5[31:30] | none |
+| Y bit | w5[4] | none | w5[21] | w5[25] | w2[26] |
+| ten goes to | e<w1[6:3]> | e<{w1[2:0], h[31]}> | e<w1[6:3]> | e<{w1[2:0], h[31]}> | e<w1[23:20]> |
+| D there instead, with | w4[20] | w5[4] | w5[4] | w5[17] | w2[24]: #h[20:5] |
+| count goes to | e<w4[12:9]> | e<w4[12:9]> | e<{w4[2:0], w3[31]}> | e<{w4[2:0], w3[31]}> | e<w2[11:8]> |
+| three goes to | A<w3[24:20]> | A<w3[24:20]> | A<w2[21:17]> | A<w2[21:17]> | A<{w1[3:0], h[31]}> |
+| D there instead, with | w4[21] | w5[5] | w5[5] | w5[18] | w3[2]: #h[20:5] |
+| three + this A | A<w3[14:10]> | A<w3[14:10]> | A<w3[9:5]> | A<w3[9:5]> | none |
+| goes to | A<w3[19:15]> | A<w3[19:15]> | A<w3[14:10]> | A<w3[14:10]> | none |
+| an R register | R<{w4[0], w3[31:29]}> | R<{w4[0], w3[31:29]}> | R<w3[22:19]> | R<w3[22:19]> | R<w3[10:7]> |
+| takes, by | w5[22:21] | w5[22:21] | w5[27:26] | w5[27:26] | w2[31]: 0 ten, 1 three |
+| a p | p<w2[17:14]> | p<w2[17:14]> | p<w2[16:13]> | p<w2[16:13]> | p<w2[30:27]> |
+| takes, by | w5[31:30] | w5[31:30] | w4[15:14] | w4[15:14] | w3[0]: 0 count > 0, 1 the compare |
 
-| dest | value |
-|---|---|
-| e<w1[6:3]> | D with w4[20], else ten |
-| e<w4[12:9]> | e<w4[4:1]> - 1 with w5[3], else ten |
-| R<{w4[0], w3[31:29]}> | w5[22:21]: 0 D, 1 ten, 2 three |
-| A<w3[24:20]> | D with w4[21], else three |
-| A<w3[19:15]> | three + A<w3[14:10]> |
-| p<w2[17:14]> | w5[31:30]: 0 sets it (ALU code 0), 1 count > 0, 2 D = 0, 3 0x03's compare |
+The R takes 0 D, 1 ten, 2 three, 3 ten OR three (open on 0x00). The p takes 0 the ALU slot's flag, 1 count > 0 (signed), 2 D is
+even (open on 0x01), 3 the compare.
 
-**0x01's address units (§1870).** *ten* is fn w1[10:7] of e<w4[8:5]>, R<h[30:27]> and i = #h[26:11]. *three* is fn
-w2[31:27] of x = A<w3[9:5]> and i = {w5[0], w4[31:17]}. D is the shared word, as in 0x00.
-
-| dest | value |
-|---|---|
-| e<{w1[2:0], h[31]}> | D with w5[4], else ten |
-| e<w4[12:9]> | e<w4[4:1]> - 1 with w5[11], else ten |
-| R<{w4[0], w3[31:29]}> | w5[22:21]: 0 D, 1 ten, 2 three, 3 ten OR three |
-| A<w3[24:20]> | D with w5[5], else three |
-| A<w3[19:15]> | 0x19's A sum of x and i, with w5[8] |
-| s<w6[19:16]> | X:[A<w2[22:18]>] with w5[6]; Y << 8 with w6[3:1] = 3 |
-| p<w2[17:14]> | w5[31:30]: 0 sets it (as 0x00), 1 count > 0, 2 open, 3 x compared with i |
-
-**0x03's address units (§1860).** The layout 0x04 shifts. y = R<w5[25:22]>, i = #{w5[0], w4[31:17]}. *ten* is fn
-w1[10:7] of e<w3[30:27]> and y, AGU10 with w5[20] = 1 and 0x00's other table with 0, q = e<w3[26:23]>; *three* is fn
-w2[26:22] of A<w3[4:0]> and y, wrapped modulo R<w3[18:15]> in fns 6 to 11 and taking i for y in fns 21 to 31 with
-w5[8]. D is by w5[31:30] a Y read (0: fresh with w5[21], else the last), the multiply's low half (1) or the ALU slot (2).
-
-| dest | value |
-|---|---|
-| e<w1[6:3]> | D with w5[4], else ten |
-| e<{w4[2:0], w3[31]}> | e<w3[26:23]> - 1 with w5[20], else ten |
-| R<w3[22:19]> | w5[27:26]: 0 D, 1 ten, 2 three, 3 ten OR three |
-| A<w2[21:17]> | D with w5[5], else three |
-| A<w3[14:10]> | three + A<w3[9:5]>, or + i with w5[8] |
-| s<w4[6:3]> | w4[13:11]: 1 (signed) or 2 the word of w5[29:28] (1 three, 2 ten, 3 Y); 3 Y << 8; 4 Y << 7; 5 Y or X |
-| p<w2[16:13]> | w4[15:14]: 0 sets it, 1 count > 0, 2 D = 0, 3 the compare |
-
-The compare looks at the inputs of *three*: fns 22 to 27 are y >, >=, <=, <, !=, == 0 and 28 to 31 y <, >=, !=, == x;
-with i, fns 26 to 31 are x >=, <, >, <=, !=, == i; the others test three > 0. 0x00, 0x04 and 0x0C share it.
-
-**0x19's address units (§1863).** With w3[31:29] = 0. y = R<w3[14:11]>. *ten* is fn w1[27:24] of e<w3[28:25]> and y,
-AGU10 with w2[25] = 1 and 0x00's other table with 0, q = e<w2[7:4]>; *three* is fn w3[24:20] of A<w3[19:15]> and y.
-The word read is X:[A<w2[21:17]>] with w3[1] (loaded with w2[23:22] = 1), else Y:[e<w3[28:25]>] (loaded with
-w2[26] = 1, w2[16] = 0); without its load it is the last one read.
-
-| dest | value |
-|---|---|
-| e<w1[23:20]> | #h[20:5] with w2[24], else ten |
-| e<w2[11:8]> | e<w2[7:4]> - 1 with w2[25], else ten |
-| R<w3[10:7]> | three with w2[31], else ten |
-| A<{w1[3:0], h[31]}> | #h[20:5] with w3[2], else three |
-| s<h[24:21]> | w1[14:12]: 0, 7 zero, 1 (signed) or 2 ten, 3 the word << 8, 4 << 7, 5 as it is |
-| s<w1[11:8]> | the ALU slot, code h[30:25], m w1[17:15], of s<w1[7:4]> and s<w3[6:3]> |
-| s<w2[15:12]> | the Y word |
-| p<w2[30:27]> | 0x03's compare with w3[0], else count > 0 |
-| X:[A<w2[21:17]>] | s<w1[31:28]> with w2[23:22] = 3 |
-| Y:[e<w3[28:25]>] | s<w2[3:0]> with w2[26] = w2[16] = 1 |
-
-**0x04's address units (§1856).** The same two, with y = R<h[30:27]>, i = #h[26:11] and an 0x03 layout whose
-w5 sits four bits higher. *ten* is fn w1[10:7] of e<w3[30:27]>, y and i (8 is i, 10 y + i, 11 y - i), AGU10 with w5[24] = 1 and 0x00's
-other table with 0, q = e<w3[26:23]>; *three* is
-fn w2[26:22] of A<w3[4:0]> and y, wrapped modulo R<w3[18:15]> in fns 6 to 11. D is by w5[31:30] a Y read (0),
-the multiply's low half (1) or the ALU slot (2). The multiply adds a pair whose low half is s<w5[12:9]>, the same
-bits as on 0x03 (§1928).
-
-| dest | value |
-|---|---|
-| e<{w1[2:0], h[31]}> | D with w5[17], else ten |
-| e<{w4[2:0], w3[31]}> | e<w3[26:23]> - 1 with w5[24], else ten |
-| R<w3[22:19]> | w5[27:26]: 0 D, 1 ten, 2 three |
-| A<w2[21:17]> | D with w5[18], else three |
-| A<w3[14:10]> | three + A<w3[9:5]> |
-| s<w4[6:3]> | w4[13:11] = 1 (signed) or 2: w5[29:28] 1 three, 2 ten, 3 D; 5: X:[A<w4[21:17]>] |
-| s<{w5[1:0], w4[31:30]}> | the ALU slot, h[10:5] of s<w4[29:26]> |
-| p<w2[16:13]> | w4[16:14]: 0 sets it, 1 count > 0 |
+- **The compare** looks at the inputs of three. Fns 0 to 21 are three > 0, but 16, x is even. 22 is y > 0, 25 to 27 y <, !=, == 0 and
+  28 to 31 y <, >=, !=, == x, all signed; 23 and 24 are x > y and x <= y, unsigned (y >= 0 and y <= 0 when x is A0). With a
+  constant, 21 is x - i > 0, 25 i > 0 and 26 to 31 x >=, <, >, <=, !=, == i. 0x0C has the same compare.
+- **The second A write of 0x00 and 0x03** takes x >> 1 for three in fn 16, and in fn 21 three alone.
+- **The constant of 0x01 and 0x03** is i = #{w5[0], w4[31:17]}. On 0x01 three always has it: fns 21 and 26 to 31 are x - i, 4 is
+  i - x and 25 is i. On 0x03 only w5[8] brings it in: fns 21 and 26 to 31 are then x - i, 25 is 0. With w5[8] the second A
+  write adds i, not an A, but in the fns that already took it.
+- **s slots of 0x03 and 0x04.** s<w4[6:3]> is by w4[13:11]: 1 (signed) or 2 the word of w5[29:28], which is 1 three, 2 ten, 3 the Y
+  word. 3 is a word << 8 and 4 the same << 7: the Y word on 0x03, D on 0x04. 5 is the X word with w5[1] on 0x03, else the Y word,
+  and on 0x04 with w5[14], else the last X word read. On 0x04 the ALU slot goes to s<{w5[1:0], w4[31:30]}>. Both multiplies add a pair
+  whose low half is s<w5[12:9]> (§1928).
+- **s slots of 0x01.** s<w6[19:16]> takes X:[A<w2[22:18]>] with w5[6], and s<w6[15:12]> the Y word << 8 with w6[3:1] = 3.
+- **The word 0x19 reads** is X:[A<w2[21:17]>] with w3[1] (loaded with w2[23:22] = 1), else Y:[e<w3[28:25]>] (loaded with w2[26] = 1,
+  w2[16] = 0); without its load it is the last one read. It goes to s<w2[15:12]>. s<h[24:21]> is by w1[14:12]: 0 and 7 zero,
+  1 (signed) or 2 ten, 3 the word << 8, 4 << 7, 5 as it is. s<w1[11:8]> takes the ALU slot, code h[30:25], m w1[17:15], of
+  s<w1[7:4]> and s<w3[6:3]>. Stores: X:[A<w2[21:17]>] <- s<w1[31:28]> with w2[23:22] = 3, and Y:[e<w3[28:25]>] <- s<w2[3:0]>
+  with w2[26] = w2[16] = 1.
 
 **0x14 with a class-110 second (§1859).** Two syllables, S[25] = 1, both address units and up to four writes, all
 reads first. *ten* is fn h[20:17] of e<h[8:5]> and R<h[16:13]> (AGU10 with S[18:17] = 1); *three* is fn h[25:21] of
@@ -534,18 +507,14 @@ unknown.
 - **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
-- **Yield.** A halt inside an armed deadline is a yield, not an end (§1196): measured after a
-  continuing x17 (bare and alu), an x02 with w2[30] and an x18 class 000 with w2[18]; the same x02
-  or x18 with the arm cleared or cancelled ends plainly. lde.arm (A0000026), rop with h[31] = 1
-  (882000E7) and an x03 with w2[30] yield too, and the x03 with w2[30] cleared ends plainly: every
-  armer yields. After a rop with h[31:30] = 00 (00280A87) the later stores land nowhere in
-  Y:0x600..0x7FF: dropped or elsewhere (OPEN); with h[30] = 1 (40280A87) they land (kit 617). The
-  next per-packet arm (+0x98C) ignores +0x988's entry and resumes at the syllable after that halt; a
-  halt with no armer before it sends the next arm to the entry, and an engine reset clears a yield.
-  A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores nothing and never
-  completes (fact 98's "next run wedges"). So a program that must restart at its entry each packet
-  ends with a plain halt; one that yields continues where it stopped. x17 models the resume, and
-  refuses a +0x984 arm after a yield (ArmAfterYield).
+- **Yield.** A halt inside an armed deadline is a yield, not an end (§1196), whichever word armed it. The next per-packet arm
+  (+0x98C) then ignores +0x988's entry and resumes at the syllable after that halt; after a plain halt it starts at the
+  entry. An engine reset clears a yield. So a program that must restart at its entry each packet ends with a plain halt, and
+  one that yields continues where it stopped.
+  - A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores nothing and never completes. x17 refuses it
+    (ArmAfterYield).
+  - After a rop with h[31:30] = 00 the later stores land nowhere in Y:0x600..0x7FF: dropped or elsewhere (OPEN). With h[30] = 1
+    they land.
 - **A store that jumps to itself (§1965).** 0x17 with S2 class 011 and S1[27] = 0 is a jump (below). With offset 0 it runs
   again with its two slots while p<S1[6:3]> is set, so a count in a slot makes it a fill loop: 0x10's `00000010 a0062220`
   counts e1 into p1 (§1259). When nothing clears the p the engine stays there: no completion, and neither a queued packet nor
@@ -793,7 +762,7 @@ nothing.
 | w3 class | ALU slot | Load and steps | Beside them |
 |---|---|---|---|
 | 000 | none | X:[A<w2[12:8]>] into s<w1[21:18]>, with w2[14:13] = 01; s<h[24:21]> by mux w1[17:15]: 5 the X word, 6 #h[20:5], 0 the flag's complement | with w2[15], e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and p<w1[7:4]> <- (that > 0) |
-| 001 | code w1[25:20], m w2[10:8], # w1[10:7], a s<{w1[2:0], h[31]}>, b s<w3[6:3]>, p<w1[18:15]>, into s<w1[6:3]>, flag p<w1[14:11]> | #h[20:5] into e<h[29:26]>; R<w3[10:7]> wraps by R<w2[27:24]> | a multiply; a Y store |
+| 001 | code w1[25:20], m w2[10:8], # w1[10:7], a s<{w1[2:0], h[31]}>, b s<w3[6:3]>, p<w1[18:15]>, into s<w1[6:3]>, flag p<w1[14:11]> | #h[20:5] into e<h[29:26]>; R<w3[10:7]> wraps by R<w2[27:24]> | a multiply; a Y store; e<w2[3:0]> <- e<w2[7:4]> - 1 (§2042, inferred from one word) |
 | 010 | codes 0x0E and 0x0F only | R<w3[10:7]> <- function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, wrapped by R<w2[27:24]>; A<w2[9:5]> <- A<w2[4:0]> + that | a multiply, s<w2[19:16]> by s<w2[23:20]> |
 | 011 | code h[30:25], m w1[17:15], # w2[9:6], a s<w1[7:4]>, b s<w2[5:2]>, p<w2[26:23]> and p<w2[31:28]>, into s<w1[11:8]>, R<w3[10:7]> and A<{w1[3:0], h[31]}>, flag p<w2[17:14]> | s<h[24:21]> by mux w1[14:12]: 0 the flag's complement, 1 Y signed, 2 and 5 Y, 6 #h[20:5]; Y is at e<w3[28:25]> | w3[5:4] = 11 with w2[22] = 0 stores s<w2[13:10]> at X:[A<w2[21:18]>]; a jump |
 | 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]>, in mode 2 its operands are a pair themselves and that pair is subtracted (§2054) |
@@ -807,7 +776,8 @@ nothing.
 ### 0x19, slot by slot
 
 w3[31:29] is the class (§1970 to §1976). As in 0x17, every slot reads the registers as they were, and a destination of 0
-writes nothing. Class 000 is not written out here: x17 has its forms one by one.
+writes nothing. Class 000 is in chapter 8's
+table of address units.
 
 | w3 class | ALU slot | Address step and loads | Beside them |
 |---|---|---|---|
