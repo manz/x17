@@ -444,7 +444,7 @@ test "S1[22:20] = 010 stops S2 class 101 only: elsewhere the ALU's destination o
     for ([_]Case{
         .{ .line = "x17.3 { agu e6, R0, e5, R0, #0x2 | alu s4, s1, s2, #0x1 | y #0x3, s3 }", .dest = 4 },
         .{ .line = "x17.3 { agu e6, R0, e5, R0, #0x2 | alu s5, s1, s2, #0x1 }", .dest = 5 },
-        .{ .line = "x17.0 { agu e6, R0, e5, R0, #0x2 | alu s4, s2, s1, #0x1 }", .dest = 4 },
+        .{ .line = "x17.0 { agu e6, R0, e5, R0, #0x2 | alu s4, s2, s1, #0x1 | flag p0, #0x1 }", .dest = 4 },
         .{ .line = "x17.7 { alu s8, e8, R8, s1, s2, #0x1, #0x0, #0x2 }", .dest = 8, .want = 3 << 2 },
     }) |c| {
         const src = try std.fmt.allocPrint(gpa, "ldi s1, #1\nldi s2, #2\n{s}\nldi s9, #1\nldi s9, #2\nldi s9, #3\nx17.halt\n", .{c.line});
@@ -6336,7 +6336,7 @@ test "ptst op 0x1E tests a & b at c 14 (s10) and 15 (s12) (fact 632, 633)" {
         .{ .head = 0x45d533cd, .a_i = 6, .b_i = 10, .b = 2, .want = 0 },
         .{ .head = 0x45e55bcd, .a_i = 11, .b_i = 12, .b = 4, .want = 1 }, // own-ptst-and12
         .{ .head = 0x45e55bcd, .a_i = 11, .b_i = 12, .b = 2, .want = 0 },
-        .{ .head = 0x44d533cd, .a_i = 6, .b_i = 10, .b = 4, .want = null }, // h[25:23] = 1
+        .{ .head = 0x46d533cd, .a_i = 6, .b_i = 10, .b = 4, .want = null }, // h[25:23] = 5
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -9808,10 +9808,11 @@ test "alu code 0x28 moves s<b> or # by m, a inert (fact 779)" {
 
 test "x17agu2 fn 11 is y - i into e<2*S1[2:0] + h[31]> (fact 780)" {
     const gpa = testing.allocator;
-    for ([_]struct { s1: u32, want: u32 }{
+    for ([_]struct { s1: u32, want: u32, e9: u32 = 0x48F }{
         .{ .s1 = 0x68000581, .want = 0x57D }, // the measured bundle: fn 11
         .{ .s1 = 0x68000501, .want = 0x683 }, // fn 10: y + i
-        .{ .s1 = 0x68000601, .want = 0x600 }, // fn 12: y
+        .{ .s1 = 0x68000601, .want = 0x600, .e9 = 0x683 }, // fn 12: y, and y + i in place of the count (2098)
+        .{ .s1 = 0x48000101, .want = 0x490, .e9 = 0x490 }, // S1[29] = 0, fn 2: the count's source (2098)
     }) |row| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -9819,7 +9820,7 @@ test "x17agu2 fn 11 is y - i into e<2*S1[2:0] + h[31]> (fact 780)" {
         state.e[9] = 0x490;
         try emu.executeBundle(gpa, &state, &.{ 0x40041817, row.s1, 0x00140066 });
         try testing.expectEqual(row.want, state.e[2]);
-        try testing.expectEqual(@as(u32, 0x48F), state.e[9]);
+        try testing.expectEqual(row.e9, state.e[9]);
     }
     // h[31] = 1 moves the dest to e3.
     var hi = emu.State{};

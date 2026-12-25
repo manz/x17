@@ -241,7 +241,7 @@ fn signRun(b: i32) i64 {
 
 /// XOR_M: for xor at code 0x16 with s = 0, [25:23] = m picks the combiner.
 /// Entry 5 is OPEN in the Python model.  Returns null for OPEN.
-fn xorM(m: u8, a: u32, b: u32) ?u32 {
+pub fn xorM(m: u8, a: u32, b: u32) ?u32 {
     return switch (m & 7) {
         0 => (a ^ b) & M24,
         1 => (~(a ^ b)) & M24,

@@ -137,6 +137,7 @@ a violated distance gives a lost or wrong value, never a trap.
 | x16ld's A write, then a load through it | 2 instructions (§122) |
 | x16ld's own A write and its own X read through that A | none: the read uses the old A (§1303) |
 | x02, then an x02 reading its result; a shift, then an alu reading it; a store, then two `ldi` | none (§666). The old §46, §91 and §188 windows were a sticky wedge left by earlier runs, not hazards |
+| an A written by 0x18 class 011, or an e or R written by 0x17 class 111, then a load through it or a step of it | none: the next bundle sees it (kits 726, 727) |
 | `x17.styr`'s R write, then a bundle reading that R | none: the next bundle sees it (§1168) |
 
 **Delay slots.** Every jump and branch executes the next 2 bundles (§83, §94, §302), of any class
@@ -495,8 +496,8 @@ unknown.
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18] or class 001 with w1[26] = 0 (§1882; it also writes e<w1[30:27]> <- #h[20:5], §1901), 0x16 class 111 with
   S1[18] = 0 (its ALU op is S1[17:15] all the same, §1902), jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
-  with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). A class-000 0x17 whose count writes a p
-  (S2[20:17] nonzero) does not arm (§1874). After one, the halt
+  with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). Of the 0x17 words of
+  S2 class 000 only `x17.cont` arms (§2098). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
@@ -619,7 +620,7 @@ its count (§1853).
 | 0x02 | e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1, in every row of w4[15:14] | p<w2[16:13]>, with w4[15:14] = 01 (§1889) |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
 | 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[19] = 1; 0 without it | p<S[28:25]> (§1883, §2083) |
-| 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874) |
+| 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874); without it the p takes the ALU slot's flag. Needs S1[27] = 1; with S1[29] = 0 the e takes the e AGU's value instead (§2098) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 010 | e<S1[15:12]> <- e<S1[4:1]> - 1, or the sum where S1[4:1] is 0 | p<h[14:11]>, with h[21] = 0 (§2085) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28]; the p takes it with S1[27], else the ALU slot's flag (§1877, §2063) |
@@ -654,8 +655,11 @@ its count (§1853).
   w5[12], or the third slot (§1927); 11, the A slot's compare (§930, §1564): its fn 26
   is R<w5[25:22]> != 0, fn 27 the inverse.
 - **The ALU slot's own flag (§1953).** Every unit that writes a p from its ALU slot uses one rule: code 0x0E gives logic
-  on two predicates picked by #, codes 0x0B, 0x0D, 0x1D and 0x1E compare the slot's value with 0 by ptst's relation #,
-  and any other code sets the p.
+  on two predicates picked by #, and codes 0x0B, 0x0D, 0x1D and 0x1E compare the slot's value with 0 by ptst's relation #
+  (13 is b >= 0 here, §2097).
+- **Does it fit? (§2096)** Under the other codes the p says whether the result, before it is cut to 24 bits, fits in 24 bits
+  signed. A shifting add (code 0x00 or 0x01, # its left shift) on 0x17 class 111 so gives a scaled value and its
+  overflow test in one bundle. Codes that shift right set the p always, but for the unsigned 0x05 and 0x19.
 - **Logic on flags (§1899).** ALU code 0x0E on 0x00 and 0x01 with w5[31:30] = 0 writes p<w2[17:14]> <- f(a, b), f by w2[9:6]:
   3 and, 4 or, 7 not (a and b) (seen with a set), 9 clears, 10 sets. a = p<w2[26:23]>; b = p<w4[31:28]> on 0x00,
   p<w1[6:3]> on 0x01; index 0 reads as set. x15pt has the same functions in {S[10:8], S[7]}.

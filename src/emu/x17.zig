@@ -253,7 +253,8 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slots.class6Flag(state, bundle) orelse return;
 
     if (sums and ld_dest != 0) state.s[ld_dest] = sum & 0xFFFF;
-    if (loads) state.s[ld_dest] = (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24;
+    // 2100 (kit 726): with S2[14] = 0 the load gives 0.
+    if (loads) state.s[ld_dest] = if ((s2 >> 14) & 1 == 0) 0 else (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24;
     if (alu_v) |v| if (alu_dest != 0) {
         state.s[alu_dest] = v;
     };
