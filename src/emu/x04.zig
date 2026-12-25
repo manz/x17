@@ -230,13 +230,13 @@ fn aluSlot(state: *State, bundle: []const u32) RunError!?u32 {
 }
 
 /// w2[31:27] with 0x00's codes: 1 jumps, 2 and 12 jump with p<w1[6:3]> clear, 3 and 15 with it set (1534); q +
-/// sx11(w1[28:18]), two delay slots.
+/// sx11(w1[28:18]), two delay slots.  2012 (kit 688): 8 stops the kit's row where 0x03's armer does; the arm is the runner's.
 fn control(state: *State, bundle: []const u32) RunError!void {
     const w1 = bundle[1];
     const k: u32 = (w1 >> 3) & 0xF;
     const set = k == 0 or state.p[k] != 0;
     const taken = switch (bundle[2] >> 27) {
-        0, 16 => false,
+        0, 8, 16 => false,
         1 => true,
         2, 12 => !set,
         3, 15 => set,
