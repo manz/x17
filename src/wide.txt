@@ -425,3 +425,26 @@ x15.5	2	0x15	s1.31=1	s1.30-29:1	s1.21:1
 	x	Aat=s1.2-0,h.31-30
 	dec	edest=s1.18-15	efrom=s1.14-11	#on=s1.19
 	flag	pdest=s1.28-25
+
+# The one-syllable words whose names leave bits out: src/emu/scalar.zig and slots_head.zig.
+x05	1	0x05	h.30=1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19
+x06	1	0x06	h.31-30:1
+	lde	edest=h.29-26	Adest=h.25-21	#i=h.20-5
+x07	1	0x07	h.31-30:1
+	agu	sdest=h.29-26	Rdest=h.25-22	edest=h.12-9	ex=h.8-5	Ry=h.16-13	#fn=h.20-17	#ten=h.21
+x08	1	0x08	h.30=1
+	y	eat=h.8-5	sfrom=h.25-22	#port=h.10-9
+x09	1	0x09	h.30=1
+	x	Aat=h.19-15	sdest=h.25-22	#on=h.20
+	y	eat=h.8-5	sdest=h.29-26	edest=h.12-9	#on=h.13
+x0a	1	0x0a	h.30=1
+	x	Aat=h.15-11	sfrom=h.19-16	#port=h.21-20
+	y	eat=h.8-5	sdest=h.29-26	Rdest=h.25-22	#on=h.9
+x0c.0	1	0x0c	h.31=0	h.26-25:1
+	rli	Rdest=h.30-27	sdest=h.24-21	#i=h.20-5
+x0c.4	1	0x0c	h.31=1	h.5:1
+	agua	Rdest=h.30-27	Ax=h.16-12	Ry=h.20-17	#fn=h.11-7
+	flag	pdest=h.24-21
+x0d	1	0x0d	h.30=1
+	alu	pdest=h.29-26	sa=h.14-11	sb=h.22-19	#code=h.10-5	#m=h.25-23	#cond=h.18-15

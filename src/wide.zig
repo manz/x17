@@ -121,9 +121,9 @@ pub fn match(words: []const u32) ?*const Shape {
 }
 
 pub const shapes: []const Shape = blk: {
-    @setEvalBranchQuota(4_000_000);
+    @setEvalBranchQuota(8_000_000);
     const text = @embedFile("wide.txt");
-    var out: [64]Shape = undefined;
+    var out: [128]Shape = undefined;
     var n: usize = 0;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {

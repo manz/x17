@@ -123,15 +123,15 @@ fn renderSubForm(out: *Writer, sf: isa.SubForm) !void {
 /// The wide words' shapes, each part with its operands and their bits.
 fn renderWide(out: *Writer) !void {
     try out.writeAll(
-        \\## Wide words by their parts
+        \\## Words by their parts
         \\
-        \\A wide word can be written as the parts it runs at once, all reading before any writes:
+        \\A word can be written as the parts it runs at once, all reading before any writes:
         \\
         \\    x17.0 { agu e5, R3, e2, R4, #6 | dec e6, e7, #1 }
         \\
         \\The name picks the encoding. Parts come in any order, and a part left out is all zeros, as are trailing operands left out.
         \\`bits #head, #s1, ...` sets bits whose meaning is not known: those that differ from the encoding's usual value.
-        \\Disassembly uses this form for a wide word that no form above names.
+        \\Disassembly uses this form for a word that no form above names bit for bit.
         \\
         \\
     );
