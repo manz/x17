@@ -152,7 +152,7 @@ pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const flag = switch (bits(h, 21, 20)) {
         0 => sx16(count) > 0,
         1 => sx16(v) > 0,
-        else => aguFlag(fn_w, a, y, w),
+        else => aguFlag(state, fn_w, h >> 28, y),
     };
     setS(state, bits(s1, 23, 20), sx16To24(v));
     setE(state, e_dest, e_val);

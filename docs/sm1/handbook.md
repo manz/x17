@@ -791,7 +791,7 @@ writes nothing. Class 000 is not written out here: x17 has its forms one by one.
 
 - **The compares on an A register (§1974).** i is the word's constant and r the step's R (in tst, R<h[16:13]>), at 16 bits: 16 x even,
   17 x > 0, 18 r + 1 > 0, 19 r - 1 > 0, 20 -r > 0, 21 x - i > 0, 22 r > 0, 23 x > r and 24 x <= r unsigned, 25 i > 0, and
-  26 to 31 x >=, <, >, <=, !=, == i signed.
+  26 to 31 x >=, <, >, <=, !=, == i signed. On A0, 23 and 24 are r >= 0 and r <= 0 (§1979).
 - **A jump of 0 is no jump (§1973).**
 - **What x17 refuses.** Class 111's steered codes, whose predicate is not known, and class 101's multiply but for one word (§1909).
 

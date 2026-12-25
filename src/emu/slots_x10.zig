@@ -118,9 +118,7 @@ fn x10Words(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
 /// The AGU's compare: fn h[25:21] of A<h[29:26]> and R<h[16:13]>.
 fn aguCompare(state: *const State, h: u32) bool {
     const fn_op: u32 = (h >> 21) & 0x1F;
-    const x = state.readA((h >> 26) & 0xF);
-    const r = state.r[(h >> 13) & 0xF];
-    return aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r));
+    return aguFlag(state, fn_op, (h >> 26) & 0xF, state.r[(h >> 13) & 0xF]);
 }
 
 /// The x12 bundles.

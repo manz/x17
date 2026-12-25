@@ -74,7 +74,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         0 => try slotFlag(state, bundle),
         1 => sx16(count) > 0,
         2 => (try v.d) & 1 == 0,
-        else => aguFlag((w2 >> 22) & 0x1F, state.readA(w3 & 0x1F), y, v.three),
+        else => aguFlag(state, (w2 >> 22) & 0x1F, w3 & 0x1F, y),
     };
 
     const e_dest: u32 = ((w1 & 7) << 1) | (h >> 31);

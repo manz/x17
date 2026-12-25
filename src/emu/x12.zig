@@ -32,10 +32,8 @@ pub fn execTst(state: *State, bundle: []const u32) RunError!void {
 pub fn tstCondOf(state: *const State, bundle: []const u32) bool {
     const h = bundle[0];
     const hk: u32 = (h >> 26) & 0x1F; // five bits: 43a00012 tests A16 (1934, kit 686)
-    // 1326: A0 here is 649's latch of the previous bundle's result (0 unless a measured word set it).
-    const a: u32 = if (hk == 0) state.a0_prev else state.readA(hk);
     // 1724: the constant is 16 bits: 22084000 compares with 0x800, and 24080060 with 12.
-    return aguFlagImm(h >> 21, a, state.r[(h >> 13) & 0xF], (bundle[1] >> 3) & 0xFFFF);
+    return aguFlagImm(state, h >> 21, hk, state.r[(h >> 13) & 0xF], (bundle[1] >> 3) & 0xFFFF);
 }
 
 pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -113,8 +111,10 @@ test "tst rows match fact 375's measured rows over all 32 conditions" {
         .{ 0xFFFF, 0x68840410 }, .{ 0x8002, 0x68850410 }, .{ 0xC000, 0x68850410 }, .{ 0xFFFE, 0x68850410 },
     };
     for (rows) |r| {
+        var state = State{};
+        state.setA(4, r[0]);
         var got: u32 = 0;
-        for (0..32) |sel| got |= @as(u32, @intFromBool(aguFlagImm(@intCast(sel), r[0], 0, 0))) << @intCast(sel);
+        for (0..32) |sel| got |= @as(u32, @intFromBool(aguFlagImm(&state, @intCast(sel), 4, 0, 0))) << @intCast(sel);
         try testing.expectEqual(r[1], got);
     }
 }

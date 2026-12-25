@@ -588,8 +588,15 @@ const DeadlineGap = struct {
 /// within this many syllables of the arming word's start: 27 ran on, 28 parked.  0x10's bcc does not lift it.
 const loop_branch_reach = 27;
 
+/// 0x00's jump, control 3, lifts it too (1981, INFERRED: the words of 1981 stand before such loops and run on).
 fn isLoopBranch(bundle: []const u32) bool {
-    return bundle[0] & 0x1F == 0x01 and bundle.len == 7 and bundle[3] & 0x1F == 0x16;
+    if (bundle.len != 7) return false;
+    const control = bundle[3] & 0x1F;
+    return switch (bundle[0] & 0x1F) {
+        0x00 => control == 3,
+        0x01 => control == 0x16,
+        else => false,
+    };
 }
 
 /// Bundles that arm the halt deadline, with their limit: an x17 with S1[15] = 1 that does not
@@ -618,6 +625,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     // 483: x18 class 000 with w2[18] = 1 arms, and w2[17] = 1 cancels it.
     if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 0) return bundle[2] & 0x60000 == 0x40000;
     if (low5 == 0x03 and bundle.len >= 6) return bundle[2] >> 29 == 0b010; // 479
+    // 1981 (kit 688): 9ce04813 40000a34's row stops where 0x02's armer's does.
+    if (low5 == 0x13 and bundle.len >= 2) return bundle[1] >> 29 == 0b010;
     // 479: lde with h[30] = 0 (lde.arm, A0000026) and rop with h[31] = 1 (882000E7, which x17
     // does not execute yet).
     if (bundle.len == 1 and low5 == 0x06 and (bundle[0] >> 30) & 1 == 0) return true;

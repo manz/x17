@@ -370,8 +370,7 @@ pub fn execRagu0c(state: *State, head: u32) RunError!void {
         state.r[dest] = aguXrEval(fn_op, x, r);
         return;
     }
-    if (slot == 0) return;
-    state.p[slot] = @intFromBool(aguFlag(fn_op, x, r, aguXrEval(fn_op, x, r)));
+    if (slot != 0) state.p[slot] = @intFromBool(aguFlag(state, fn_op, (head >> 12) & 0x1F, r));
 }
 
 pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {

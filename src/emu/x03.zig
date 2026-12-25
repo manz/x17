@@ -89,7 +89,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         0 => try headFlag(state, bundle[0], bundle[5] >> 14) orelse true,
         1 => sx16(count) > 0,
         2 => (try v.d(state, bundle)) & 1 == 0,
-        else => try threeFlag(state, bundle, v.three),
+        else => try threeFlag(state, bundle),
     };
     const e_val = if (dst.e != 0 and (w5 >> 4) & 1 == 1) try v.d(state, bundle) else v.ten;
     const r_val = if (dst.r == 0) 0 else switch ((w5 >> 26) & 3) {
@@ -212,12 +212,12 @@ fn three(state: *const State, bundle: []const u32, r: u32) u32 {
     return if (aguWraps(fn_op)) wrapOnce(state, sum, (w3 >> 15) & 0xF) else sum;
 }
 
-fn threeFlag(state: *const State, bundle: []const u32, step: u32) RunError!bool {
+fn threeFlag(state: *const State, bundle: []const u32) RunError!bool {
     const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
-    const x = state.readA(bundle[3] & 0x1F);
+    const k = bundle[3] & 0x1F;
     const r = state.r[(bundle[5] >> 22) & 0xF];
-    if ((bundle[5] >> 8) & 1 == 1) return aguFlagImm(fn_op, x, r, immediate(bundle));
-    return aguFlag(fn_op, x, r, step);
+    if ((bundle[5] >> 8) & 1 == 1) return aguFlagImm(state, fn_op, k, r, immediate(bundle));
+    return aguFlag(state, fn_op, k, r);
 }
 
 fn immediate(bundle: []const u32) u32 {

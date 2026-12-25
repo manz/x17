@@ -104,7 +104,7 @@ pub const X01Beside = struct {
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
                 0 => setsP(state, bundle),
                 1 => sx16(try units.count) > 0,
-                3 => aguFlagImm(fn_a, x, state.r[(bundle[0] >> 27) & 0xF], i),
+                3 => aguFlagImm(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(bundle[0] >> 27) & 0xF], i),
                 else => null,
             },
         };
