@@ -19,13 +19,6 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
-/// 1710's words: the s register that takes the next s4 stream bits.
-pub fn sectionRead(bundle: []const u32) ?usize {
-    // 1710 (kit 572): the section data's reads.
-    if (wordsEq(bundle, &.{ 0x000A2451, 0x34C41B00 })) return 4;
-    return null;
-}
-
 /// 1708's words.
 pub const words1708 = [_][]const u32{
     // 1708 (kits 568, 570): each word whole.

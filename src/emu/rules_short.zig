@@ -27,10 +27,6 @@ const streamBits = stream_zig.streamBits;
 
 /// True when a rule has run the whole bundle.
 pub fn shortWindows(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    // 1831 (INFERRED from 1818's head): 00018411 802efd20 reads 1 stream bit into s3 too, beside its jump
-    // back to a3ee60b2 36780000.
-    if (state.stream_on and wordsEq(bundle, &.{ 0x00018411, 0x802EFD20 }))
-        late.put(.flag_1831, streamBits(state, 1) orelse return true);
     if (band1837(state, bundle)) |b| {
         if (b.whole) {
             b.apply(state);

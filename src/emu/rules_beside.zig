@@ -39,10 +39,6 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
     if (bundle.len == 6 and wordsEq(bundle[0..3], &.{ 0x00000002, 0x00000000, 0x0000A000 }) and
         bundle[3] & ~@as(u32, 0x07800000) == 0x90080000 and wordsEq(bundle[4..], &.{ 0x00004001, 0x00001800 }))
         late.put(.cnt1374, (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF);
-    // 1848 (kit 635): 00000400 c0a003c8 .. reads 3 bits into s2 beside its jump (1 from 1234 5678 .. after a
-    // read of 4).
-    if (state.stream_on and wordsEq(bundle, &.{ 0x00000400, 0xC0A003C8, 0x00000083, 0x00000001, 0x08000120, 0x01000008, 0x00003022 }))
-        late.put(.rd1355, streamBits(state, 3) orelse return true);
     return false;
 }
 

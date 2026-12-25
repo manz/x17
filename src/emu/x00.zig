@@ -36,6 +36,13 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
+const alu_slot_zig = @import("alu_slot.zig");
+const Slot = alu_slot_zig.Slot;
+const slotAluOn = alu_slot_zig.slotAluOn;
+const takeStream = alu_slot_zig.takeStream;
+const sReg = alu_slot_zig.sReg;
+const steers = alu_slot_zig.steers;
+
 const x01_zig = @import("x01.zig");
 const X01Beside = x01_zig.X01Beside;
 const X01Units = x01_zig.X01Units;
@@ -138,10 +145,10 @@ const X00Beside = struct {
 /// The p write with w5[31:30] = 0: the ALU slot's flag, p<w2[26:23]> and the p the word's jump tests, p<w4[31:28]> on
 /// 0x00 and p<w1[6:3]> on 0x01, its p operands (1899, 1953); set by the codes that make no flag (code 0 measured).
 pub fn setsP(state: *const State, bundle: []const u32) bool {
+    if (state.wide_read) |v| return v == 0;
     const w2 = bundle[2];
-    const k = if (bundle[0] & 0x1F == 0x01) bundle[1] >> 3 else bundle[4] >> 28;
     const s = [2]u32{ state.s[(bundle[6] >> 20) & 0xF], state.s[(w2 >> 2) & 0xF] };
-    return aluFlag((bundle[0] >> 5) & 0x3F, (bundle[5] >> 27) & 7, (w2 >> 6) & 0xF, s, .{ pReads(state, w2 >> 23), pReads(state, k) }) orelse true;
+    return aluFlag((bundle[0] >> 5) & 0x3F, (bundle[5] >> 27) & 7, (w2 >> 6) & 0xF, s, .{ pReads(state, w2 >> 23), pReads(state, jumpP(bundle)) }) orelse true;
 }
 
 /// 0x00's D (595, 550's rule): w5[4] = 1 a fresh Y:[e<w4[8:5]>] (setting yd), 0 yd.
@@ -166,34 +173,6 @@ fn x00D(state: *const State, w4: u32, w5: u32, yd_new: *?u32) u32 {
 /// multiply s<w6[19:16]> <- mode w1[13:11](X = s<w2[13:10]>, P = s*s >> 23 (24 if w1[17])
 ///   rounded when w1[15] = 1);
 /// control w3[4:0]: jr +w1[25:18], ja w1[25:18], two delay slots.
-/// The 0x01 ALU slot s<w6[7:4]> (fact 498-500): w5[3:2] = 0x is the class-05 adder,
-/// alu_word with a = s<w6[23:20]>, b = s<w2[5:2]>, m = w5[29:27], shift w2[9:6]; w4[19] inert.
-/// w5[3:2] = 10 (source OPEN) and 11 (yd, not modelled) are refused, as are non-add codes with
-/// a or m set.
-fn x01Alu(state: *const State, h: u32, w2: u32, w5: u32, w6: u32) RunError!u32 {
-    if ((w5 >> 3) & 1 == 1) return RunError.UnknownForm;
-    const code: u32 = (h >> 5) & 0x3F;
-    const a_idx: u32 = (w6 >> 20) & 0xF;
-    const m: u32 = (w5 >> 27) & 7;
-    const b: i64 = sx24(state.s[(w2 >> 2) & 0xF]);
-    const i: i64 = (w2 >> 6) & 0xF;
-    if (code == 0x1C) return x01Xori(m, b, i);
-    if (code == 0x06) return x01Asr(m, b, i, sx24(state.s[a_idx]));
-    return adderSlot(state, code, w2, a_idx, m);
-}
-
-/// The 0x00 / 0x01 class-05 slot over a = s<a_idx>, b = s<w2[5:2]>, shift w2[9:6], m (499, 725):
-/// adder codes take a and m; other codes with a or m set are OPEN, refused.
-fn adderSlot(state: *const State, code: u32, w2: u32, a_idx: u32, m: u32) RunError!u32 {
-    const adder = switch (ALU05[code]) {
-        .add, .addi, .sub => true,
-        else => false,
-    };
-    if (!adder and (a_idx != 0 or m != 0)) return RunError.UnknownForm;
-    const word: u32 = (code << 5) | (((w2 >> 6) & 0xF) << 19) | (m << 23);
-    return (try aluWord(word, sx24(state.s[a_idx]), sx24(state.s[(w2 >> 2) & 0xF]))) orelse RunError.UnknownForm;
-}
-
 /// 0x01 slot xori (fact 502): m over b and i = w2[9:6], a ignored.  m5 counts the
 /// redundant sign bits at 24 bits (24 for 0, 23 for -1).
 pub fn x01Xori(m: u32, b: i64, i: i64) RunError!u32 {
@@ -214,37 +193,6 @@ pub fn x01Xori(m: u32, b: i64, i: i64) RunError!u32 {
         else => unreachable,
     };
     return @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24;
-}
-
-/// 0x01 slot asr (fact 503-504, 506): ADDER_M[m](x = i, y = b) >> s<a>, arithmetic,
-/// a < 0 shifting left; m7 is |b| (i ignored).  Counts >= 24 shift everything out; a left
-/// shift past 24 bits wraps (measured on a positive value; negative overflow and counts below
-/// -23 are refused, as are sums past 24 bits and |-2^23|).
-fn x01Asr(m: u32, b: i64, i: i64, a: i32) RunError!u32 {
-    if (a < -23) return RunError.UnknownForm;
-    const v: i64 = if (m == 7) blk: {
-        if (b == -0x800000) return RunError.UnknownForm;
-        break :blk if (b < 0) -b else b;
-    } else blk: {
-        const t = adderM(@intCast(m), i, b, 0);
-        break :blk t.x + t.y + t.c;
-    };
-    if (v < -0x800000 or v > 0x7FFFFF) return RunError.UnknownForm;
-    if (a >= 0) return @as(u32, @truncate(@as(u64, @bitCast(v >> @intCast(@min(a, 24)))))) & M24;
-    const r: i64 = v << @intCast(-a);
-    if (v < 0 and r < -0x800000) return RunError.UnknownForm;
-    return @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24;
-}
-
-/// 0x00's asr (727, 731, 732): ADDER_M[m](x = w2[8:6], y = b) >> s<a>, 696's class-05 asr
-/// (left shifts truncated, right arithmetic); w2[9] negates the count, as w5[5] does on x02.
-/// Every m measured (732, 754).
-fn x00Asr(count: u32, b: i64, m: u32, n: u32) RunError!u32 {
-    const t = adderM(@intCast(m), n & 7, b, 0);
-    const v: i64 = t.x + t.y + t.c;
-    if (v < -0x800000 or v > 0x7FFFFF) return RunError.UnknownForm;
-    const c: u32 = if (n & 8 != 0) (0 -% count) & M24 else count & M24;
-    return alu05Shift(c, @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24, .asr);
 }
 
 /// 1942 (kits 575, 688): the ALU codes that a condition cond646[n] on p<k> steers.  While it holds they add under
@@ -284,36 +232,35 @@ pub fn cond646(n: u32, p: bool) bool {
     };
 }
 
-/// The 0x00 class-05 slot (725, 727-729, 732): 0x01's a = s<w6[23:20]> and m = w5[29:27], n = w2[9:6].
-/// 0x06 is x00Asr; 0x26 selects b when ADDER_M[m](a, b) < 0, else a.
-/// Unmeasured corners refused.
-fn x00Alu(state: *const State, bundle: []const u32) RunError!u32 {
-    const h = bundle[0];
+/// The ALU slot of 0x00 and 0x01 (725, 1982): code h[10:5], m w5[29:27], # w2[9:6], a s<w6[23:20]>, b s<w2[5:2]>, steered by
+/// p<w2[26:23]> and the p the word's jump tests (jumpP), or p<w2[17:14]> on a 0x00 that names none there (749, 1951).
+fn wideSlot(state: *const State, bundle: []const u32) Slot {
     const w2 = bundle[2];
-    const w5 = bundle[5];
-    const w6 = bundle[6];
-    const k: u32 = if (bundle[4] >> 28 != 0) bundle[4] >> 28 else (w2 >> 14) & 0xF;
-    const code: u32 = (h >> 5) & 0x3F;
-    const a_idx: u32 = (w6 >> 20) & 0xF;
-    const m: u32 = (w5 >> 27) & 7;
-    const n: u32 = (w2 >> 6) & 0xF;
-    const a: i64 = sx24(state.s[a_idx]);
-    const b: i64 = sx24(state.s[(w2 >> 2) & 0xF]);
-    return switch (code) {
-        0x06 => x00Asr(state.s[a_idx], b, m, n),
-        // 1787: A5 <- s3 & 3 through D (00000380 ccc80000 ..), 0x01's table.
-        0x1C => x01Xori(m, b, n),
-        // 727-732, 749, 750, 1951: steered by p<w4[31:28]>, or p<w2[17:14]> with that 0; with both set INFERRED.
-        0x10, 0x11, 0x14, 0x15, 0x23, 0x24 => condAluOn(code, m, cond646(n, k != 0 and state.p[k] != 0), @intCast(a), @intCast(b)) orelse RunError.UnknownForm,
-        // 728, 753: select on the adder's sign, every m; n and p4 ignored.
-        0x26 => blk: {
-            const t = adderM(@intCast(m), a, b, 0);
-            const sum: i64 = t.x + t.y + t.c;
-            if (sum < -0x800000 or sum > 0x7FFFFF) break :blk RunError.UnknownForm;
-            break :blk @as(u32, @truncate(@as(u64, @bitCast(if (sum < 0) b else a)))) & M24;
-        },
-        else => adderSlot(state, code, w2, a_idx, m),
+    const k = jumpP(bundle);
+    return .{
+        .code = (bundle[0] >> 5) & 0x3F,
+        .m = (bundle[5] >> 27) & 7,
+        .n = (w2 >> 6) & 0xF,
+        .s = .{ sReg(state, (bundle[6] >> 20) & 0xF), sReg(state, (w2 >> 2) & 0xF) },
+        .p = .{ pReads(state, w2 >> 23), pReads(state, if (k == 0 and bundle[0] & 0x1F == 0) w2 >> 14 else k) },
     };
+}
+
+/// The slot's result; where it read the stream, what wideStream took.
+fn wideAlu(state: *const State, bundle: []const u32) RunError!u32 {
+    if (state.wide_read) |v| return v;
+    const k = wideSlot(state, bundle);
+    return slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+}
+
+/// takeStream on it.
+fn wideStream(state: *State, bundle: []const u32) RunError!bool {
+    return takeStream(state, wideSlot(state, bundle));
+}
+
+/// The p of the word's jump: p<w4[31:28]> on 0x00, p<w1[6:3]> on 0x01.
+fn jumpP(bundle: []const u32) u32 {
+    return (if (bundle[0] & 0x1F == 0x01) bundle[1] >> 3 else bundle[4] >> 28) & 0xF;
 }
 
 pub fn x01Table(state: *const State, h: u32, w4: u32, w5: u32, op: u32, imm: u32) RunError!u32 {
@@ -372,6 +319,8 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const w6 = bundle[6];
     const x01 = (h & 0x1F) == 0x01;
     if (h == 0 and std.mem.allEqual(u32, bundle[1..7], 0xB5B5B5B5)) return execX00Painted(gpa, state, bundle);
+    if (!try wideStream(state, bundle)) return;
+    defer state.wide_read = null;
     const units: ?X00Units = if (x01) null else .of(state, bundle);
     const beside: ?X00Beside = if (units) |u| try .of(state, bundle, u) else null;
     const units01: X01Units = .of(state, bundle);
@@ -392,9 +341,10 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const x_val: u32 = if (x01 and x_src == 0) (state.xd << 8) & M24 else state.s[x_src] & M24;
 
     const alu_dest: u32 = (w6 >> 4) & 0xF;
-    const alu_val: u32 = if (alu_dest == 0) 0 else if (x01) try x01Alu(state, h, w2, w5, w6) else blk: {
-        if ((w4 >> 19) & 1 == 1) return RunError.UnknownForm;
-        break :blk try x00Alu(state, bundle);
+    const alu_val: u32 = if (alu_dest == 0) 0 else blk: {
+        // The slot's other source: 0x01 w5[3:2] = 10 and 11 (yd), 0x00 w4[19].
+        if (if (x01) (w5 >> 3) & 1 == 1 else (w4 >> 19) & 1 == 1) return RunError.UnknownForm;
+        break :blk try wideAlu(state, bundle);
     };
 
     const mac_dest: u32 = (w6 >> 8) & 0xF;
@@ -703,7 +653,7 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     const sel: u32 = (w5 >> 25) & 3;
     if (sel == 3 and !x01) return (h >> 11) & 0xFFFF;
     // 1240, 1667, 1855: the ALU slot's result, whatever its dest; 0 with every ALU field 0.
-    if (sel == 2 and !x01) return try x00Alu(state, bundle) & 0xFFFF;
+    if (sel == 2 and !x01) return try wideAlu(state, bundle) & 0xFFFF;
     if (sel == 1 and (w1 >> 11) & 7 == 4) return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
     // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
     if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & 0xFFFF;
@@ -711,7 +661,7 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & 0xFFFF;
     // 1926: on 0x01 both are on the bus.  505 read the Y word beside a result of 0, kit 657 the result beside a Y word
     // of 0; that they are ORed is INFERRED.
-    return if (sel == 2 and x01) y | (try x00Alu(state, bundle) & 0xFFFF) else y;
+    return if (sel == 2 and x01) y | (try wideAlu(state, bundle) & 0xFFFF) else y;
 }
 
 test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {

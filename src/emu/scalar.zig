@@ -34,11 +34,10 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
+const Slot = @import("alu_slot.zig").Slot;
+
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
-const streamMove = stream_zig.streamMove;
-const streamControl = stream_zig.streamControl;
-const streamVlc = stream_zig.streamVlc;
 
 /// class-0A z move (fact 889): R<[25:22]> <- z and s<[29:26]> <- sx16(z); [21:5] and [31]
 /// inert in the one word flipped (par's [21:20] = 11 and ldy's [9] keep their forms); reads
@@ -168,27 +167,11 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         return;
     }
 
-    // 1729 (kit 585): op 0x20 at m 0 is a stream read: s<dest> <- the next #[22:19] + 1 bits, right- aligned
-    // (40098405 2, 400a8405 2, 402a8405 6, 40198405 4 bits).  With the stream off it is the alu's 0.
-    if (dest != 0 and head & 0x7F807FFF == 0x40000405 and state.stream_on) {
-        state.s[dest] = streamBits(state, ((head >> 19) & 0xF) + 1) orelse return;
-        return;
-    }
-
-    if (state.stream_on and streamMove(state, head)) return;
-    if ((head >> 5) & 0x3F == 0x22 and (head >> 19) & 0xF == 2) {
-        const m = (head >> 23) & 7;
-        // 1969: a control register reads 0 while the stream is off, and past the registers (kits 657, 687: a from 0x91 up);
-        // the first ones are unmeasured with it on.
-        if (m == 3 and state.stream_on and state.s[a_f] & M24 < 16) return RunError.UnknownForm;
-        if (dest == 0) return streamControl(state, m, 2, state.s[a_f], state.s[b_f]);
-    }
-
-    // 1727, 1828 (kit 622): op 0x22 at m 1, # 3 is the variable-length decode, s<dest> <- one symbol by
-    // the table at X:[s<a>].  With s0 on either side it is unmeasured.
-    if (head & 0x7FF807FF == 0x40980445 and state.stream_on) {
-        if (dest == 0 or a_f == 0) return RunError.UnknownForm;
-        state.s[dest] = streamVlc(state, state.s[a_f]) orelse return;
+    // 1729, 1986: codes 0x20 and 0x22 work the stream.
+    const slot = Slot.ofHead(state, head, 0);
+    if (slot.streams(state)) {
+        const v = try slot.value(state) orelse return;
+        if (dest != 0) state.s[dest] = v;
         return;
     }
 

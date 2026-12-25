@@ -4,7 +4,9 @@
 const std = @import("std");
 const testing = std.testing;
 
-const selects = @import("alu.zig").selects;
+const alu_zig = @import("alu.zig");
+const adderM = alu_zig.adderM;
+const selects = alu_zig.selects;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -17,7 +19,8 @@ const RunError = state_zig.RunError;
 /// Code under m and # of a and b, with its condition; null where nothing is measured.
 pub fn aluRest(code: u32, m: u32, n: u32, on: bool, a: i32, b: i32) RunError!?u32 {
     const v: i64 = switch (code) {
-        0x06, 0x07, 0x08 => if (n > 2 and a != 0) return null else try shiftBy(KINDS[code - 0x06], adder(m, b) orelse return null, a),
+        0x06 => try shiftBy(.asr, try summed(m, @intCast(n & 7), b), if (n & 8 != 0) -a else a),
+        0x07, 0x08 => if (n > 2 and a != 0) return null else try shiftBy(KINDS[code - 0x06], adder(m, b) orelse return null, a),
         0x16, 0x17 => try shl(logic(m, a, b) orelse return null, n),
         0x18, 0x19 => (logic(m, a, b) orelse return null) >> @intCast(n),
         // The logic of # and b, by a.
@@ -64,6 +67,13 @@ fn adder(m: u32, b: i32) ?i32 {
         7 => @intCast(@abs(b)),
         else => null,
     };
+}
+
+/// 502, 732, 754: code 0x06 shifts the adder's sum of #[2:0] and b; #[3] negates its count.
+fn summed(m: u32, i: i32, b: i32) RunError!i32 {
+    const t = adderM(@intCast(m), i, b, 0);
+    const v: i64 = t.x + t.y + t.c;
+    return if (v < -0x800000 or v > 0x7FFFFF) RunError.UnknownForm else @intCast(v);
 }
 
 /// 643: a | b, a & b, ~a, and a for m 6 and 7.

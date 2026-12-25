@@ -134,9 +134,9 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const dest_s = bits(h, 24, 21);
     const mux = bits(w1, 14, 12);
     if (dest_a == 31) return RunError.UnknownForm;
-    const alu: u32 = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
     // 470: 1 with w3[9:8] set (one word).  Not understood.
-    const flag: ?bool = if (p_dest == 0) null else if (bits(bundle[3], 9, 8) != 0) true else try slot.anyFlag(state, if (alu_dest != 0) alu else null) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else if (bits(bundle[3], 9, 8) != 0) true else try slot.anyFlag(state, alu) orelse return;
     const at = state.readA(bits(w2, 21, 17));
     if ((bundle[3] >> 8) & 1 == 1) try execX18Br(gpa, state, bundle);
     const stored = state.s[(w2 & 1) << 3 | w1 >> 29] & M24;
@@ -147,7 +147,7 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         if (mux != 1 and mux != 2 and mux != 6) return RunError.UnknownForm;
         state.s[dest_s] = bits(h, 20, 5);
     }
-    if (alu_dest != 0) state.s[alu_dest] = alu;
+    if (alu_dest != 0) state.s[alu_dest] = alu.?;
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));
 }

@@ -6,6 +6,8 @@ const testing = std.testing;
 
 const slot_zig = @import("alu_slot.zig");
 const headAlu = slot_zig.headAlu;
+const Slot = slot_zig.Slot;
+const takeStream = slot_zig.takeStream;
 const headFlag = slot_zig.headFlag;
 
 const agu_zig = @import("agu.zig");
@@ -64,7 +66,7 @@ pub const SWrite = struct { dest: u32, value: u32 };
 ///   s<w4[6:3]> <- by w4[13:11]: 0 and 7 zero, 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 Y) signed / not, 3
 ///     Y << 8, 4 Y << 7, 5 Y or X with w5[1]
 ///   s<h[18:15]> <- the ALU slot, or X with w5[3]; s<w2[12:9]> <- the product's high half, or X with w5[6];
-///     s<w4[10:7]> <- its low half
+///     s<w4[10:7]> <- its low half, or X with w5[7]
 ///   X:[A<{w1[2:0], h[31:30]}>] <- s<{w2[0], w1[31:29]}> with w5[19:18] = 3; Y:[e<w3[30:27]>] <- s<w5[12:9]> with
 ///     w5[21] and w5[13] (902)
 /// One source is not understood: s mode 6, w5[29:28] = 0 and w5[31:30] = 3 all read 0x1D00 in the kit; refused.
@@ -80,13 +82,15 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const y_addr: u32 = state.e[(w3 >> 27) & 0xF];
     const y_store = (w5 >> 21) & 1 == 1 and (w5 >> 13) & 1 == 1;
     const x_addr: u32 = state.readA(((w1 & 7) << 2) | (bundle[0] >> 30));
+    if (!try takeStream(state, Slot.ofHead(state, bundle[0], w5 >> 14))) return;
+    defer state.wide_read = null;
     var v = try Values.of(state, bundle, y_addr, y_store);
     if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
-    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = try headAlu(state, bundle[0], (bundle[5] >> 14) & 0xF);
+    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
 
     const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
     const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
-        0 => try headFlag(state, bundle[0], bundle[5] >> 14) orelse true,
+        0 => if (state.wide_read) |taken| taken == 0 else try headFlag(state, bundle[0], w5 >> 14) orelse true,
         1 => sx16(count) > 0,
         2 => (try v.d(state, bundle)) & 1 == 0,
         else => try threeFlag(state, bundle),
@@ -104,9 +108,8 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const alu_val = if ((w5 >> 3) & 1 == 1) v.x else v.alu;
     const xf: u32 = (w5 >> 9) & 0xF;
     const hi: ?SWrite = if ((w5 >> 6) & 1 == 1) .{ .dest = (w2 >> 9) & 0xF, .value = v.x } else try productHigh(state, bundle, xf);
-    // w5[7] cleared the low half beside yd = 0: what it selects is OPEN.
-    if ((w5 >> 7) & 1 == 1 and (w4 >> 7) & 0xF != 0) return RunError.UnknownForm;
-    const lo = try productLowSlot(state, bundle, xf);
+    // 1988 (kit 688): w5[7] gives it the X word, as w5[6] and w5[3] do the other two.
+    const lo: ?SWrite = if ((w5 >> 7) & 1 == 1) .{ .dest = (w4 >> 7) & 0xF, .value = v.x } else try productLowSlot(state, bundle, xf);
     const x_word = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
     const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
 

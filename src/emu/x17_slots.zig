@@ -88,8 +88,8 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
     if (p_dest != 0 and (s1 >> 27) & 1 == 0) return RunError.UnknownForm;
     const flag: ?bool = if (p_dest == 0) null else if ((s2 >> 6) & 1 == 1) sx16(count) > 0 else slot.flag();
     const alu_dest = bits(s1, 22, 19);
-    const alu: u32 = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
-    setS(state, alu_dest, alu);
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
+    setS(state, alu_dest, alu orelse 0);
     setS(state, s_dest, s_val);
     setE(state, bits(s1, 2, 0) << 1 | h >> 31, v);
     setR(state, bits(s1, 14, 11), v);
@@ -115,10 +115,10 @@ pub fn class1(state: *State, bundle: []const u32) RunError!void {
         .p = .{ true, pOn(state, (s2 & 1) << 3 | s1 >> 29) },
     };
     const alu_dest = bits(s1, 22, 19);
-    const alu: u32 = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
     const a_dest = try aDest(h, s1);
     const p_val = rCond(bits(h, 24, 21), (state.r[bits(s2, 4, 1)] -% state.readA(bits(h, 30, 26))) & 0xFFFF);
-    setS(state, alu_dest, alu);
+    setS(state, alu_dest, alu orelse 0);
     if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
     setR(state, bits(s2, 8, 5), bits(h, 20, 5));
     setP(state, bits(s1, 7, 4), p_val);
@@ -190,7 +190,7 @@ pub fn class3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const r_alu = mode & 3 == 1;
     const v = try agu10IEval(bits(s1, 10, 7), x, state.r[bits(h, 30, 27)], bits(h, 26, 11));
     const used = alu_dest != 0 or (e_alu and e_dest != 0) or (r_alu and r_dest != 0);
-    const t: u32 = if (used) try slot.value(state) orelse return else 0;
+    const t = try slot.once(state, used) orelse return orelse 0;
     const port = bits(s2, 12, 11);
     if (port == 2) state.yd = yWord(state, x);
     if (port == 3) state.putY(gpa, x, state.s[(s2 & 1) << 3 | s1 >> 29] & 0xFFFF) catch return RunError.OutOfMemory;
@@ -279,8 +279,9 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0 => if (port & 1 == 1) yWord(state, state.e[bits(s2, 24, 21)]) else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
     };
-    const flag: ?bool = if (p_dest == 0) null else try class7Flag(state, slot) orelse return;
-    const t: u32 = if (t_dest | e_dest | r_dest == 0) 0 else try slot.value(state) orelse return;
+    const alu = try slot.once(state, t_dest | e_dest | r_dest != 0) orelse return;
+    const t = alu orelse 0;
+    const flag: ?bool = if (p_dest == 0) null else class7Flag(state, slot, alu);
     if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], state.s[bits(s2, 2, 0) << 1 | s1 >> 31] & 0xFFFF) catch return RunError.OutOfMemory;
     if (port == 1) state.yd = yWord(state, state.e[bits(s2, 24, 21)]);
     setS(state, t_dest, t);
@@ -291,9 +292,8 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 }
 
 /// The slot's own; code 0x20's is 1 when the bits it reads are 0; 1897's code 0x3B under m 6 is a >= 0.
-/// The outer null is a stream without bits.
-fn class7Flag(state: *State, slot: Slot) RunError!??bool {
-    if (slot.code == 0x20) return @as(?bool, (try slot.value(state) orelse return null) == 0);
+fn class7Flag(state: *const State, slot: Slot, alu: ?u32) ?bool {
+    if (slot.streams(state)) return alu.? == 0;
     if (slot.code == 0x3B and slot.m == 6) return sx24(slot.s[0]) >= 0;
     return slot.wholeFlag();
 }

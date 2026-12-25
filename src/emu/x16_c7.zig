@@ -17,8 +17,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-const stream_zig = @import("stream.zig");
-const streamBits = stream_zig.streamBits;
+const slot_zig = @import("alu_slot.zig");
+const Slot = slot_zig.Slot;
+const sReg = slot_zig.sReg;
 
 const x16_zig = @import("x16.zig");
 
@@ -44,10 +45,10 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if ((s1 >> 18) & 1 == 0) state.arm_now = true;
     const load_dest: u32 = (h >> 21) & 0xF;
     const load = if (load_dest != 0) try loadValue(state, bundle) else 0;
-    // 1483: a stream read takes its bits even when nothing keeps them.
-    const reads = (h >> 25) & 0x3F == 0x20 and (s1 >> 15) & 0xF == 8;
-    const uses_alu = reads or s_dest != 0 or (!picks_imm and (a_dest != 0 or (e_dest != 0 and !e_steps)));
-    const v: u32 = if (uses_alu) (try aluValue(state, bundle)) orelse return else 0;
+    // 1483, 1986: the slot works the stream even when nothing keeps the value.
+    const taken: ?u32 = try commonSlot(state, bundle).once(state, false) orelse return;
+    const uses_alu = s_dest != 0 or (!picks_imm and (a_dest != 0 or (e_dest != 0 and !e_steps)));
+    const v: u32 = if (uses_alu) taken orelse try aluValue(state, bundle) else 0;
     const word: u32 = if (picks_imm) imm else v & 0xFFFF;
     const at_e: u32 = state.e[(s2 >> 21) & 0xF];
     const e_val: u32 = if (e_dest == 0) 0 else if (!e_steps) word else if ((s2 >> 17) & 7 == 3) 0 else try agu10Eval((s1 >> 24) & 0xF, at_e, 0);
@@ -95,21 +96,27 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
     }
 }
 
-/// The class-111 ALU word, code h[30:25], # S2[7:4]; codes 0x20 to 0x22 read the stream (783): 0x20 its next n + 1 bits, 0x21 and
-/// 0x22 nothing, 0.  Null while the stream has too few bits.
+/// The ALU slot's fields: code h[30:25], m S1[17:15], # S2[7:4], a s<S1[7:4]>, b s<S2[28:25]>.  What steers it is not known.
+fn commonSlot(state: *const State, bundle: []const u32) Slot {
+    const s2 = bundle[2];
+    return .{
+        .code = (bundle[0] >> 25) & 0x3F,
+        .m = (bundle[1] >> 15) & 7,
+        .n = (s2 >> 4) & 0xF,
+        .s = .{ sReg(state, (bundle[1] >> 4) & 0xF), sReg(state, (s2 >> 25) & 0xF) },
+        .p = .{ true, true },
+    };
+}
+
+/// The class-111 ALU word where it leaves the stream alone; codes 0x20 to 0x22 give 0 under m 0 then.
 /// S1[18] = 0 arms the halt deadline (116's "ops 0 to 3 wedge"; 1902, kits 658, 664): the op is S1[17:15] either way.
-fn aluValue(state: *State, bundle: []const u32) RunError!?u32 {
+fn aluValue(state: *State, bundle: []const u32) RunError!u32 {
     const s1 = bundle[1] | 1 << 18;
     const s2 = bundle[2];
     const code: u32 = (bundle[0] >> 25) & 0x3F;
     const n: u32 = (s2 >> 4) & 0xF;
     const a = state.s[(s2 >> 25) & 0xF];
-    if (code >= 0x20 and code <= 0x22 and (s1 >> 15) & 0xF == 8) {
-        // With the enable off (783, 958) the read is unmeasured: 0.
-        if (code != 0x20 or !state.stream_on) return 0;
-        if (n > 12) return RunError.UnknownForm;
-        return streamBits(state, n + 1);
-    }
+    if (code >= 0x20 and code <= 0x22 and (s1 >> 15) & 0xF == 8) return 0;
     // 431, 1743: code 0x1C with op 5 and S1[15] = 1 masks a with n.
     if (code == 0x1C and (s1 >> 15) & 0xF == 0xB) return a & n;
     return try x16_zig.x16PostValue(state, code, s1, s2);

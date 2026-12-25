@@ -14,6 +14,8 @@ const wordsEq = num_zig.wordsEq;
 const slots_zig = @import("slots.zig");
 const byForm = slots_zig.byForm;
 
+const takeStream = @import("alu_slot.zig").takeStream;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -27,6 +29,7 @@ const x00_zig = @import("x00.zig");
 const execX00 = x00_zig.execX00;
 
 const x02_zig = @import("x02.zig");
+const thirdSlot = x02_zig.thirdSlot;
 const execX02Mode = x02_zig.execX02Mode;
 const x02Common = x02_zig.x02Common;
 const x02YSide = x02_zig.x02YSide;
@@ -93,6 +96,8 @@ pub fn runX02(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 fn x02Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     // The X store and the immediate/yd R source (fact 513) latch before the mode's
     // slots write and land after them.
+    if (!try takeStream(state, thirdSlot(state, bundle))) return true;
+    defer state.wide_read = null;
     const common = try x02Common(state, bundle);
     // 1893: w2[27] jumps, q + sx11(w1[28:18]) (1808's word; kit 638: of w2's bits only that one, with offset 0, kept
     // the program from ending).  Which p it goes by is OPEN.
@@ -100,9 +105,6 @@ fn x02Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if ((bundle[2] >> 27) & 1 == 1) state.pending_jmp_offset = @as(i32, @bitCast(jump << 21)) >> 21;
     const handled = try execX02Mode(gpa, state, bundle);
     try common.apply(gpa, state);
-    // 1318: 01764c02 00000118 00002000 01800000 00001028 e0020000 also sets p1 <- 1 whatever R2 / R12 hold (four rows from p all 0); s5 <- e3 is x17's own.
-    // Only that word.
-    if (wordsEq(bundle[0..6], &.{ 0x01764C02, 0x00000118, 0x00002000, 0x01800000, 0x00001028, 0xE0020000 })) state.p[1] = 1;
     return handled;
 }
 

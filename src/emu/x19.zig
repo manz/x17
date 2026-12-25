@@ -133,7 +133,7 @@ fn execX19C7(state: *State, bundle: []const u32) RunError!void {
     const load = if (load_dest == 0) 0 else try class7Load(state, bundle);
     const v = try aguOfHead(state, bundle);
     const mul = try x19Product(state, w1, .{ bits(w3, 24, 21), bits(w3, 20, 17) }, bits(w3, 16, 13) != 0);
-    const alu = if (alu_dest == 0) 0 else try slot.value(state) orelse return;
+    const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     jumpBy(state, bits(w1, 6, 3), bits(w2, 0, 0) << 14 | w1 >> 18, 15);
     setE(state, bits(w1, 2, 0) << 1 | h >> 31, v);
     if (bits(w2, 19, 16) != 0) state.r[bits(w2, 19, 16)] = v & 0xFFFF;
@@ -255,7 +255,7 @@ fn execX19Alu(state: *State, bundle: []const u32) RunError!void {
     const e_val = if (e_dest == 0) 0 else try agu10IEval(bits(w1, 10, 7), state.e[bits(bundle[3], 28, 25)], state.r[bits(h, 30, 27)], bits(h, 26, 11));
     const loads = try x19Loads(state, bundle, dest);
     const flag = x19Compared(state, bundle) orelse try x19YBit(state, bundle);
-    const v: u32 = if (dest == 0) 0 else try slot.value(state) orelse return;
+    const v = try slot.once(state, dest != 0) orelse return orelse 0;
     state.s[bits(w2, 7, 4)] = loads.x;
     state.s[bits(w2, 30, 27)] = loads.muxed;
     if (dest != 0) state.s[dest] = v;
@@ -378,8 +378,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const slot = Slot.ofHead(state, h, p_reg);
     const alu_dest = bits(h, 18, 15);
     const p_dest = bits(w2, 16, 13);
-    const reads = slot.code == 0x20 and h >> 5 != 0;
-    const alu: ?u32 = if (alu_dest != 0 or reads) try slot.value(state) orelse return else null;
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
     const on = if (p_dest == 0) false else try slot.anyFlag(state, alu) orelse return;
     const mul = try x19Product(state, w1, .{ bits(w2, 8, 5), bits(w2, 4, 1) }, bits(w2, 12, 9) != 0);
     const x = state.e[bits(w3, 28, 25)];

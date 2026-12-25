@@ -5,7 +5,7 @@ const std = @import("std");
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 
-const headAlu = @import("alu_slot.zig").headAlu;
+const Slot = @import("alu_slot.zig").Slot;
 
 const scalar_zig = @import("scalar.zig");
 const execAlu = scalar_zig.execAlu;
@@ -15,8 +15,6 @@ const M24 = @import("num.zig").M24;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
-
-const streamBits = @import("stream.zig").streamBits;
 
 pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     _ = gpa;
@@ -49,13 +47,14 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     }
 }
 
-/// The ALU half.  1959 (kits 592 to 687; 1733's p2 was a row of it): p<S1[7:4]> steers it, and code 0x20 at m 0 reads
-/// # + 1 stream bits.  False while it waits for them.
+/// The ALU half, steered by p<S1[7:4]> (1959, kits 592 to 687; 1733's p2 was a row of it).  False while it waits for the
+/// stream.
 fn headSlot(state: *State, head: u32, s1: u32) RunError!bool {
-    const alu_dest: u32 = (head >> 15) & 0xF;
-    if (alu_dest == 0) return true;
-    const reads = head & 0x3F87FFE0 == (alu_dest << 15 | 0x20 << 5);
-    state.s[alu_dest] = if (reads) streamBits(state, ((head >> 19) & 0xF) + 1) orelse return false else try headAlu(state, head, (s1 >> 4) & 0xF);
+    const dest: u32 = (head >> 15) & 0xF;
+    const slot = Slot.ofHead(state, head, s1 >> 4);
+    if (dest == 0 and !slot.streams(state)) return true;
+    const v = try slot.value(state) orelse return false;
+    if (dest != 0) state.s[dest] = v;
     return true;
 }
 

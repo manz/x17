@@ -7,7 +7,7 @@ const flags_zig = @import("flags.zig");
 const plog = flags_zig.plog;
 const pReads = flags_zig.pReads;
 
-const headAlu = @import("alu_slot.zig").headAlu;
+const Slot = @import("alu_slot.zig").Slot;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -65,7 +65,7 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const mux: u32 = (s1 >> 22) & 0x7;
     const dest_s2: u32 = (s1 >> 7) & 0xF;
     // 1883: the whole class-05 word, m h[25:23] and # h[22:19] included.
-    const v = try headAlu(state, head, (s1 >> 3) & 0xF);
+    const v = try Slot.ofHead(state, head, s1 >> 3).value(state) orelse return;
     if (dest_s != 0) state.s[dest_s] = v;
     if (mux == 0b111 and dest_s2 != 0) state.s[dest_s2] = v;
     // 1883 (kits 657, 658): S1[24:21] = 1011 loads s<S1[10:7]> <- X:[A<{S1[2:0], h[31:30]}>], the whole 24 bits.

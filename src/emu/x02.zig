@@ -17,6 +17,10 @@ const ALU05 = alu_zig.ALU05;
 const alu05Shift = alu_zig.alu05Shift;
 const aluWord = alu_zig.aluWord;
 
+const alu_slot_zig = @import("alu_slot.zig");
+const Slot = alu_slot_zig.Slot;
+const sReg = alu_slot_zig.sReg;
+
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
@@ -112,8 +116,10 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     if (w4_mode == 2) {
         // 953, 954: asrc and esrc also run the w2 multiply (156), s<w2[12:9]> <-
         // s<w2[4:1]> * s<w2[8:5]>, reading s before the X read writes; dest s0 drops it.
+        const s_pre = state.s;
         try execX02Mpy(gpa, state, bundle);
         try execX02Xrd(gpa, state, bundle); // esrc path
+        try execX02X3Pre(gpa, state, bundle, s_pre); // 1986, kit 672
         // The A slot runs here too: asrc and esrc name A1 as its destination, so asrc An
         // sets A1 <- An + 1 and esrc steps A1 (157, 795).
         try execX02Ainc(gpa, state, bundle);
@@ -228,11 +234,24 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
     c.count = (if (counts) state.e[from] -% 1 else if (c.count_dest != 0) try x02Agu(state, bundle) else 0) & 0xFFFF;
     if (c.p_dest == 0) return;
     switch (selector) {
-        0 => c.p_val = try x02SlotFlag(state, bundle) orelse true,
+        0 => c.p_val = if (state.wide_read) |v| v == 0 else try x02SlotFlag(state, bundle) orelse true,
         1 => c.p_val = sx16(c.count) > 0,
         2 => c.p_val = try x02Even(state, bundle),
         else => c.p_val = aguFlag(state, (w2 >> 22) & 0x1F, w3 & 0x1F, state.r[(bundle[5] >> 22) & 0xF]),
     }
+}
+
+/// The third slot: code h[10:5], m w5[8:6], # w5[5:2], a s<w4[25:22]>, b s<w4[29:26]>; no field steers it.
+pub fn thirdSlot(state: *const State, bundle: []const u32) Slot {
+    const w4 = bundle[4];
+    const w5 = bundle[5];
+    return .{
+        .code = (bundle[0] >> 5) & 0x3F,
+        .m = (w5 >> 6) & 7,
+        .n = (w5 >> 2) & 0xF,
+        .s = .{ sReg(state, (w4 >> 22) & 0xF), sReg(state, (w4 >> 26) & 0xF) },
+        .p = .{ true, true },
+    };
 }
 
 /// 1953: the third slot's flag; its p operands have no known fields, so of plog's functions only the constant ones run.
@@ -445,6 +464,10 @@ fn execX02X3Pre(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pr
         return;
     }
     const code: u32 = (bundle[0] >> 5) & 0x3F;
+    if (state.wide_read) |v| {
+        state.s[dest_s] = v;
+        return;
+    }
     if (ALU05[code] == .add or ALU05[code] == .addi) {
         state.s[dest_s] = try x02X3Value(bundle, s_pre);
         return;
@@ -507,6 +530,7 @@ fn x02X3Value(bundle: []const u32, s: [16]u32) RunError!u32 {
 fn x02RFromX3(state: *const State, bundle: []const u32) RunError!u32 {
     const w4 = bundle[4];
     const code: u32 = (bundle[0] >> 5) & 0x3F;
+    if (state.wide_read) |v| return v;
     // 1927: code 0x1C is 502's table on b and #, as the alu's.
     if (ALU05[code] == .add or ALU05[code] == .addi or code == 0x1C) return try x02X3Value(bundle, state.s);
     return try x02X3Other(code, bundle[5], state.s[(w4 >> 22) & 0xF] & M24, state.s[(w4 >> 26) & 0xF] & M24);
