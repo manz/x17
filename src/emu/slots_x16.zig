@@ -47,8 +47,8 @@ const execX16Xs = x16_zig.execX16Xs;
 const x16Call = x16_zig.x16Call;
 const x16Jump = x16_zig.x16Jump;
 
+const sx11 = @import("num.zig").sx11;
 const x18_zig = @import("x18.zig");
-const execX18Br = x18_zig.execX18Br;
 const execX18C0 = x18_zig.execX18C0;
 const execX18C1 = x18_zig.execX18C1;
 const execX18C2 = x18_zig.execX18C2;
@@ -112,7 +112,7 @@ pub fn runX18(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0b000 => execX18C0(gpa, state, bundle),
         0b001 => execX18C1(gpa, state, bundle),
         0b010 => execX18C2(gpa, state, bundle),
-        0b011 => if (bundle[3] & 0x101 == 0x100) execX18Br(gpa, state, bundle) else execX18C3(gpa, state, bundle),
+        0b011 => execX18C3(gpa, state, bundle),
         0b100 => execX18C4(gpa, state, bundle),
         0b101 => execX18C5(gpa, state, bundle),
         0b110 => x18Class6(gpa, state, bundle),
@@ -121,8 +121,9 @@ pub fn runX18(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 }
 
 /// Class 110 (1968): the ALU slot and its flag, the multiply, s<h[24:21]> by w1[14:12] (5 X:[A<w2[21:17]>], 1, 2 and 6
-/// #h[20:5]) or X:[A<w2[21:17]>] <- s<{w2[0], w1[31:29]}> (599), and A<{w1[3:0], h[31]}> <- #h[20:5] (345).  With w3[8] it
-/// jumps on p<w2[31:28]> as it was (470, 1684).
+/// #h[20:5]) or X:[A<w2[21:17]>] <- s<{w2[0], w1[31:29]}> (599), and A<{w1[3:0], h[31]}> <- #h[20:5] (345).  With an
+/// offset other than 0 it jumps to q + sx11(w1[28:18]) on p<w2[31:28]> as it was (470, 1684, 2007: the three bits above name
+/// the stored s, and kits 688 and 695 leave the word that has both while p is set).
 fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
@@ -138,7 +139,9 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // 470: 1 with w3[9:8] set (one word).  Not understood.
     const flag: ?bool = if (p_dest == 0) null else if (bits(bundle[3], 9, 8) != 0) true else try slot.anyFlag(state, alu) orelse return;
     const at = state.readA(bits(w2, 21, 17));
-    if ((bundle[3] >> 8) & 1 == 1) try execX18Br(gpa, state, bundle);
+    const off = sx11(bits(w1, 28, 18));
+    const jumps_on = bits(w2, 31, 28);
+    if (off != 0 and jumps_on != 0 and state.p[jumps_on] == 1) state.pending_jmp_offset = off;
     const stored = state.s[(w2 & 1) << 3 | w1 >> 29] & M24;
     // The multiply beside the X read reads xd before the read sets it (689).
     if (bits(w2, 12, 9) != 0 or bits(w2, 27, 24) != 0) try execX18Mpy(state, bundle);
@@ -443,4 +446,15 @@ test "x18 1e200018 accumulates on s12, adds s7 + s10 and loads s1 through A8 (fa
     try testing.expectEqual(@as(u32, 0xC23), state.s[7]);
     try testing.expectEqual(@as(u32, 0x1146), state.s[10]);
     try testing.expectEqual(@as(u32, 0xFDA9), state.s[1]);
+}
+
+test "0x18 class 110 jumps q - 0x4D on p1 beside its X store (2007, kits 688, 695)" {
+    for ([_]?i32{ null, -0x4D }, 0..) |want, p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.a[11] = 0x2B0;
+        state.p[1] = @intCast(p);
+        try executeBundle(testing.allocator, &state, &.{ 0x1E000C18, 0x5ECC8DB1, 0x10D604DA, 0xC0500028 });
+        try testing.expectEqual(want, state.pending_jmp_offset);
+    }
 }

@@ -44,7 +44,7 @@ const State = state_zig.State;
 
 const transform_zig = @import("transform.zig");
 const mul1748 = transform_zig.mul1748;
-const rev1758 = transform_zig.rev1758;
+const rev1758 = @import("agu.zig").rev1758;
 
 const x03_zig = @import("x03.zig");
 const productLow = x03_zig.productLow;

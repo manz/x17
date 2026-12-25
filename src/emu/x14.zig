@@ -132,7 +132,7 @@ pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
     const sum = aguXrEval(fn_a, state.readA((h >> 26) & 0x1F), y);
     const three = if (aguWraps(fn_a)) wrapOnce(state, sum, (sw >> 19) & 0xF) else sum;
     const a_dest: u32 = (sw >> 3) & 0x1F;
-    const a_val = (three +% state.readA((sw >> 8) & 0x1F)) & 0xFFFF;
+    const a_val = (agu_zig.reversedStep(state, fn_a, three, (sw >> 19) & 0xF) +% state.readA((sw >> 8) & 0x1F)) & 0xFFFF;
     const r_dest: u32 = (sw >> 13) & 0xF;
     if (e_dest != 0) state.e[e_dest] = e_val;
     if (s_dest != 0) state.s[s_dest] = s_val;

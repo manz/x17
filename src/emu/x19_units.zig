@@ -53,10 +53,14 @@ fn units(state: *State, bundle: []const u32) RunError!Units {
     return .{ .ten = ten, .count = count, .three = three, .flag = flag, .x = state.xd, .y = state.yd };
 }
 
-/// s<h[24:21]> by w1[14:12]: 0 and 7 zero, 1 ten signed, 2 ten, 3 the read word << 8, 4 << 7, 5 as it is; the word is X
-/// with w3[1], else Y.  6 is OPEN: #h[20:5] in one word, 0 in another (640).
+/// The word the s slots read: X with w3[1], else Y.
+fn readWord(bundle: []const u32, u: Units) u32 {
+    return if ((bundle[3] >> 1) & 1 == 1) u.x else u.y;
+}
+
+/// s<h[24:21]> by w1[14:12]: 0 and 7 zero, 1 ten signed, 2 ten, 3 the read word << 8, 4 << 7, 5 as it is.  6 is OPEN: #h[20:5] in one word, 0 in another (640).
 fn sWord(bundle: []const u32, u: Units) RunError!u32 {
-    const word = if ((bundle[3] >> 1) & 1 == 1) u.x else u.y;
+    const word = readWord(bundle, u);
     return switch ((bundle[1] >> 12) & 7) {
         0, 7 => 0,
         1 => sx16To24(u.ten),
@@ -79,7 +83,7 @@ fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
 /// 0x19 with w3 class 000: reads first, then
 ///   e<w1[23:20]> <- w2[24] ? #h[20:5] : ten; e<w2[11:8]> <- count; R<w3[10:7]> <- w2[31] ? three : ten;
 ///   A<{w1[3:0], h[31]}> <- w3[2] ? #h[20:5] : three; p<w2[30:27]> <- the flag;
-///   s<h[24:21]> by sWord, s<w1[11:8]> <- the ALU slot, s<w2[15:12]> <- the Y word (writes to one s are ORed);
+///   s<h[24:21]> by sWord, s<w1[11:8]> <- the ALU slot, s<w2[15:12]> <- the read word (2008; writes to one s are ORed);
 ///   X:[A<w2[21:17]>] <- s<w1[31:28]> with w2[23:22] = 3; Y:[e<w3[28:25]>] <- s<w2[3:0]> with w2[26] and w2[16].
 /// w1[19:18] = 0 leaves the program (kit 649's three rows), a branch by its look: refused.  2 also arms a stop: alone,
 /// 28 syllables ran after the word and no more, while a longer program went on past it (1336).  x17 runs on.
@@ -102,7 +106,7 @@ pub fn execX19Units(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     var put = SPut{ .state = state };
     put.word((h >> 21) & 0xF, s_word);
     put.word(alu_dest, alu);
-    put.word((w2 >> 12) & 0xF, u.y);
+    put.word((w2 >> 12) & 0xF, readWord(bundle, u));
     const e_dest: u32 = (w1 >> 20) & 0xF;
     const count_dest: u32 = (w2 >> 8) & 0xF;
     const e_word = if ((w2 >> 24) & 1 == 1) imm else u.ten;
@@ -192,4 +196,13 @@ test "x19's ALU slot saturates: s11 <- s3 - s15 (1863, kit 598)" {
         try executeBundle(testing.allocator, &state, &.{ 0x1E000019, 0x00048BF0, 0x00000000, 0x00000018 });
         try testing.expectEqual(c[2], state.s[11]);
     }
+}
+
+test "x19's s<w2[15:12]> takes the X word with w3[1] (2008, kit 687)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.setA(12, 0x2C0);
+    try state.putX(testing.allocator, 0x2C0, 0xE000C);
+    try executeBundle(testing.allocator, &state, &.{ 0x000252D9, 0x00140000, 0x05594008, 0x02000002 });
+    try testing.expectEqual(@as(u32, 0xE000C), state.s[4]);
 }

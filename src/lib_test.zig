@@ -2319,8 +2319,7 @@ test "ystm with the store on and h[26:27] = 0 writes op(imm) to e<h[12:9]> (868)
         .{ .h = 0x60150630, .e = 3, .v = 6 }, // h[10]
         .{ .h = 0x60110230, .v = 6 }, // op 1000
         .{ .h = 0x60170230, .v = 0xFFFA }, // op 1011: -imm
-        .{ .h = 0x60050230, .v = 0 }, // op 0010
-        .{ .h = 0x601D0230, .v = 0x101 }, // op 1110: e1 + 1
+        .{ .h = 0x60050230, .v = 0x101 }, // op 0010: e1 + 1 (2010)
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);

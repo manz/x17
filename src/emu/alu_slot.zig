@@ -115,7 +115,7 @@ pub const Slot = struct {
     /// write does with the stream off.
     pub fn streams(k: Slot, state: *const State) bool {
         if (k.code == 0x22 and code22Streams(k.m, k.n)) return state.stream_on or k.m == 2;
-        return k.code == 0x20 and state.stream_on;
+        return (k.code == 0x20 or k.code == 0x21) and state.stream_on;
     }
 
     /// 0x16's two head forms: ofHead with b = s<S2[28:25]>, steered by p<S1[8:5]>.
@@ -126,10 +126,12 @@ pub const Slot = struct {
     }
 
     /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear; code 0x22
-    /// reads it by a; the rest is the ALU's.  null while the stream has too few bits.
+    /// reads it by a; code 0x21 takes the next a bits while # adds (steers), else 0 and no bit (2005: an escape's extra
+    /// bits need it; the kits ran it with the stream off, where it gives 0); the rest is the ALU's.  null while the stream has too few bits.
     pub fn value(k: Slot, state: *State) RunError!?u32 {
         if (!k.streams(state)) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
         if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
+        if (k.code == 0x21) return if (steers(k.n, k.p)) streamCode22(state, 0, 1, k.s) else 0;
         if (k.m == 1 and k.p[1]) return 0;
         return streamBits(state, k.n + 1);
     }
@@ -170,7 +172,7 @@ pub const Slot = struct {
     /// Whether the code's value depends on the predicates.
     pub fn readsP(k: Slot) bool {
         return switch (k.code) {
-            0x10...0x15, 0x23...0x25 => true,
+            0x10...0x15, 0x21, 0x23...0x25 => true,
             0x20 => k.m == 1,
             else => false,
         };
@@ -204,5 +206,17 @@ test "a steered head keeps a while its condition fails and adds while it holds (
         for (1..16) |i| state.s[i] = 0x100 * @as(u32, @intCast(i)) + 0x23;
         state.p[c.k] = c.p;
         try testing.expectEqual(c.v, try headAlu(&state, c.h, c.k));
+    }
+}
+
+test "code 0x21 takes a stream bits while # adds, else none (2005)" {
+    for ([_]struct { p: u8, v: u32, at: usize }{ .{ .p = 0, .v = 0xA, .at = 4 }, .{ .p = 1, .v = 0, .at = 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try state.queueStream(testing.allocator, &.{ 0xA5, 0x5A });
+        state.stream_on = true;
+        const k = Slot{ .code = 0x21, .m = 0, .n = 3, .s = .{ 4, 0 }, .p = .{ true, c.p != 0 } };
+        try testing.expectEqual(@as(?u32, c.v), try k.value(&state));
+        try testing.expectEqual(c.at, state.stream_bit);
     }
 }

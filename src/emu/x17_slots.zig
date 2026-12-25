@@ -255,7 +255,7 @@ fn flagOfB(state: *State, code: u32, m: u32, n: u32, b: u32) RunError!??bool {
 ///   T = the ALU: code h[10:5], m S1[13:11], # S1[23:20], s<S1[19:16]>, s<S2[28:25]>, steered by p<S2[12:9]> and p<S2[8:5]>
 ///   s<S1[27:24]>, e<S1[6:3]> and R<S2[16:13]> <- T; p<S2[20:17]> <- its flag
 ///   S2[4:3] = 01 loads Y:[e<S2[24:21]>], 11 stores s<{S2[2:0], S1[31]}> there
-///   s<S1[10:7]> <- #h[26:11] with S1[30:29] = 11, the loaded word with 00
+///   s<S1[10:7]> by S1[30:28]: 0 the flag's complement, 1 and 2 the loaded word signed and not, 6 #h[26:11] (1999)
 pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
@@ -273,15 +273,17 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const p_dest = bits(s2, 20, 17);
     const s_dest = bits(s1, 10, 7);
     const port = bits(s2, 4, 3);
-    const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s1, 30, 29)) {
-        3 => bits(h, 26, 11),
-        // Beside a store, the word it replaces: INFERRED.
-        0 => if (port & 1 == 1) yWord(state, state.e[bits(s2, 24, 21)]) else return RunError.UnknownForm,
-        else => return RunError.UnknownForm,
-    };
     const alu = try slot.once(state, t_dest | e_dest | r_dest != 0) orelse return;
     const t = alu orelse 0;
-    const flag: ?bool = if (p_dest == 0) null else class7Flag(state, slot, alu);
+    const mux = bits(s1, 30, 28);
+    const flag: ?bool = if (p_dest == 0 and (s_dest == 0 or mux != 0)) null else class7Flag(state, slot, alu);
+    const s_val: u32 = if (s_dest == 0) 0 else switch (mux) {
+        0 => @intFromBool(!(flag orelse return RunError.UnknownForm)),
+        1 => sx16To24(yWord(state, state.e[bits(s2, 24, 21)])),
+        2 => yWord(state, state.e[bits(s2, 24, 21)]),
+        6 => bits(h, 26, 11),
+        else => return RunError.UnknownForm,
+    };
     if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], state.s[bits(s2, 2, 0) << 1 | s1 >> 31] & 0xFFFF) catch return RunError.OutOfMemory;
     if (port == 1) state.yd = yWord(state, state.e[bits(s2, 24, 21)]);
     setS(state, t_dest, t);
@@ -296,4 +298,17 @@ fn class7Flag(state: *const State, slot: Slot, alu: ?u32) ?bool {
     if (slot.streams(state)) return alu.? == 0;
     if (slot.code == 0x3B and slot.m == 6) return sx24(slot.s[0]) >= 0;
     return slot.wholeFlag();
+}
+
+test "class 111 with S1[30:28] = 0 loads s with the flag's complement (1999, kit 695)" {
+    for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[14] = 0x711;
+        state.s[15] = 0x791;
+        state.e[7] = 0xD07;
+        state.p[5] = p;
+        try class7(testing.allocator, &state, &.{ 0x000001D7, 0x80005738, 0xFCE000BF });
+        try testing.expectEqual([3]?u32{ 1 - p, 0x711, 0x791 }, [3]?u32{ state.s[14], state.e[7], state.getY(0xD07) });
+    }
 }

@@ -588,8 +588,10 @@ const DeadlineGap = struct {
 /// within this many syllables of the arming word's start: 27 ran on, 28 parked.  0x10's bcc does not lift it.
 const loop_branch_reach = 27;
 
-/// 0x00's jump, control 3, lifts it too (1981, INFERRED: the words of 1981 stand before such loops and run on).
+/// 0x00's jump, control 3, lifts it too (1981, INFERRED: the words of 1981 stand before such loops and run on), and
+/// 0x03's with 0x16 (2012, INFERRED from the same field).
 fn isLoopBranch(bundle: []const u32) bool {
+    if (bundle.len == 6) return bundle[0] & 0x1F == 0x03 and bundle[2] >> 27 == 0x16;
     if (bundle.len != 7) return false;
     const control = bundle[3] & 0x1F;
     return switch (bundle[0] & 0x1F) {
@@ -624,7 +626,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     if (low5 == 0x02 and bundle.len >= 6) return (bundle[2] >> 30) & 1 == 1;
     // 483: x18 class 000 with w2[18] = 1 arms, and w2[17] = 1 cancels it.
     if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 0) return bundle[2] & 0x60000 == 0x40000;
-    if (low5 == 0x03 and bundle.len >= 6) return bundle[2] >> 29 == 0b010; // 479
+    // 479; 0x04's by 2012 (kit 688).
+    if ((low5 == 0x03 or low5 == 0x04) and bundle.len >= 6) return bundle[2] >> 29 == 0b010;
     // 1981 (kit 688): 9ce04813 40000a34's row stops where 0x02's armer's does.
     if (low5 == 0x13 and bundle.len >= 2) return bundle[1] >> 29 == 0b010;
     // 1983 (kit 688): so does 0x0E with S[18] = 0; with h[31] = 1 it does not (607).
@@ -1068,6 +1071,7 @@ test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {
         .{ .armer = &.{ 0x00000018, 0x00000004, 0x0006AC00, 0x00040000 }, .yields = false }, // cancelled
         .{ .armer = &.{0xA0000026}, .yields = true }, // lde.arm
         .{ .armer = &.{ 0x00000003, 0x0000A000, 0x454A1116, 0x00000002, 0x00040000, 0x00000100 }, .yields = true }, // x03 w2[30]
+        .{ .armer = &.{ 0x08000804, 0x00000600, 0x40000000, 0x84800000, 0x001C2844, 0x00404000 }, .yields = true }, // x04 w2[30] (2012)
         .{ .armer = &.{ 0x00000003, 0x0000A000, 0x054A1116, 0x00000002, 0x00040000, 0x00000100 }, .yields = false },
     }) |c| {
         var prog: [0x40]u32 = @splat(0x40000005);

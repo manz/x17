@@ -130,7 +130,7 @@ pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
 /// S2 class 101 (120, 212, 638, 1896, 1962), reads first:
 ///   s<S1[12:9]> <- mux S1[17:15] (x16Agu2Slot)
 ///   R<S2[16:13]> and e<S1[25:22]> <- the step of e<S2[24:21]> (x16Agu2Step)
-///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>, steered by p<S1[8:5]>
+///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>, steered by p<S2[12:9]> and p<S1[8:5]>
 ///   s<{S2[1:0], S1[31:30]}> <- s<S1[4:1]> * s<S2[5:2]> >> 23, 24-bit operands, rounded with h[30], 0 without h[28]
 ///   p<S2[20:17]> <- the ALU slot's flag (x16Agu2Flag)
 pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
@@ -142,13 +142,15 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const dest_e: u32 = (s1 >> 22) & 0xF;
     const v = if (dest_r | dest_e != 0) try x16Agu2Step(state, bundle) else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
-    const alu = try Slot.ofHead16(state, bundle).once(state, alu_dest != 0) orelse return orelse 0;
+    var slot = Slot.ofHead16(state, bundle);
+    slot.p[0] = pReads(state, s2 >> 9);
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
     const prod = headMul(h, state.s[(s1 >> 1) & 0xF], state.s[(s2 >> 2) & 0xF]);
-    x16Agu2Flag(state, bundle);
+    x16Agu2Flag(state, slot, (s2 >> 17) & 0xF, alu);
     if (mul_dest != 0) state.s[mul_dest] = prod;
-    if (alu_dest != 0) state.s[alu_dest] = alu;
+    if (alu_dest != 0) state.s[alu_dest] = alu orelse 0;
     if (w.dest != 0) state.s[w.dest] = w.val;
     if (dest_r != 0) state.r[dest_r] = v;
     if (dest_e != 0) state.e[dest_e] = v;
@@ -163,22 +165,11 @@ fn headMul(h: u32, a: u32, b: u32) u32 {
 }
 
 /// 1923, 1962 (kits 680, 687): p<S2[20:17]> <- the ALU slot's flag, plog's a = p<S2[12:9]>, b = p<S1[8:5]>, p0 reading 1.
-fn x16Agu2Flag(state: *State, bundle: []const u32) void {
-    const h = bundle[0];
-    const dest: u32 = (bundle[2] >> 17) & 0xF;
+/// Over the stream it is alu, the bits the slot took, being 0 (2001): they are not taken twice.
+fn x16Agu2Flag(state: *State, slot: Slot, dest: u32, alu: ?u32) void {
     if (dest == 0) return;
-    const b = pReads(state, bundle[1] >> 5);
-    const code: u32 = (h >> 5) & 0x3F;
-    const m: u32 = (h >> 23) & 7;
-    const n: u32 = (h >> 19) & 0xF;
-    // 1962 (one word): code 0x20 at m 1 reads one stream bit while b is clear, the p its negation, as on 0x10 (1713).
-    if (code == 0x20 and m == 1 and n == 0) {
-        if (b) return;
-        state.p[dest] = @intFromBool((streamBits(state, 1) orelse return) == 0);
-        return;
-    }
-    const s = [2]u32{ state.s[(h >> 11) & 0xF], state.s[(bundle[2] >> 25) & 0xF] };
-    if (aluFlag(code, m, n, s, .{ pReads(state, bundle[2] >> 9), b })) |f| state.p[dest] = @intFromBool(f);
+    const flag = if (slot.streams(state)) (alu orelse return) == 0 else slot.wholeFlag() orelse return;
+    state.p[dest] = @intFromBool(flag);
 }
 
 /// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
@@ -621,4 +612,23 @@ test "0x16's MAC keeps a 48-bit sum of 24-bit operands (1925)" {
     const b: i64 = 0xF4919D - 0x1000000;
     const want: u64 = @intCast(x + 2 * b * b);
     try testing.expectEqual([2]u32{ @truncate(want >> 24), @truncate(want & M24) }, [2]u32{ state.s[1], state.s[2] });
+}
+
+test "class 101's ALU slot is steered by p<S2[12:9]> and p<S1[8:5]> (2000)" {
+    for ([_][3]u32{ .{ 0, 0, 8 }, .{ 0, 1, 7 }, .{ 1, 0, 7 }, .{ 1, 1, 7 } }) |c| {
+        var state = State{};
+        state.s[14] = 7;
+        state.p[3] = @intCast(c[0]);
+        state.p[5] = @intCast(c[1]);
+        try execX16Agu2(&state, &.{ 0x01A77476, 0x000020A0, 0xBC000600 });
+        try std.testing.expectEqual(c[2], state.s[14]);
+    }
+}
+
+test "class 101 takes its stream bits once for s and p (2001)" {
+    var state = State{ .stream_on = true };
+    defer state.deinit(std.testing.allocator);
+    try state.stream.appendSlice(std.testing.allocator, &.{ 0x40, 0, 0, 0 });
+    try execX16Agu2(&state, &.{ 0x00800416, 0x04102020, 0xA0068100 });
+    try std.testing.expectEqual([2]usize{ 1, 1 }, [2]usize{ state.stream_bit, state.p[3] });
 }
