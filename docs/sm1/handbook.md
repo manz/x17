@@ -620,7 +620,7 @@ its count (§1853).
 | 0x02 | e<{w4[2:0], w3[31]}> <- e<w3[26:23]> - 1, in every row of w4[15:14] | p<w2[16:13]>, with w4[15:14] = 01 (§1889) |
 | 0x12 class 101 | e<S[24:21]> <- e<S[14:11]> - 1, with S[20] = 1 | p<S[28:25]> (§1850) |
 | 0x15 class 101 | e<S[18:15]> <- e<S[14:11]> - 1, with S[19] = 1; 0 without it | p<S[28:25]> (§1883, §2083) |
-| 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874); without it the p takes the ALU slot's flag. Needs S1[27] = 1; with S1[29] = 0 the e takes the e AGU's value instead (§2098) |
+| 0x17 AGU2 form | e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 | p<S2[20:17]>, with S2[6] = 1, even when S2[5:2] = 0 keeps no count (§1874); without it the p takes the ALU slot's flag. Keep S1[27] = 1: with 0 the run ends when p<S1[6:3]> is set (§2102). With S1[29] = 0 the e takes the e AGU's value instead (§2098) |
 | 0x17 S1 class 000, S2 class 100 | e<S1[16:13]> <- e<S2[19:16]> - 1, with S1[17] | p<S1[12:9]> (§1879) |
 | 0x17 S2 class 010 | e<S1[15:12]> <- e<S1[4:1]> - 1, or the sum where S1[4:1] is 0 | p<h[14:11]>, with h[21] = 0 (§2085) |
 | 0x17 S2 class 110 | e<S2[9:6]> <- e<S2[19:16]> - 1 | p<S1[7:4]>, with S1[28]; the p takes it with S1[27], else the ALU slot's flag (§1877, §2063) |

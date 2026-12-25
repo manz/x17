@@ -281,7 +281,8 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
         },
         // b - a under m, which acts on a's complement (563, 564, 583).
         0x12, 0x13 => switch (m) {
-            0 => if (n == 0) return null else @as(i64, b) - a,
+            // 2101 (kit 729): 0x12 saturates here too.
+            0 => if (n == 0) return null else if (code == 0x12) std.math.clamp(@as(i64, b) - a, -0x800000, 0x7FFFFF) else @as(i64, b) - a,
             1 => @as(i64, a) + b + 1,
             2 => b,
             3 => @as(i64, b) - 1,
@@ -313,6 +314,9 @@ fn aluMod(code: u8, m: u8, n: u8, a: i32, b: i32) RunError!?u32 {
         0x28 => selects(m, n, b),
         0x29 => selectsUnsigned(m, n, bits(b)),
         0x21 => 0,
+        // 2101 (kit 729): b's sign shifted by a, left with #[3], the other way for a negative a.  Measured past the width only.
+        0x2E => if (m != 0 or @abs(a) < 24) return null else if ((a < 0) == high) b >> 31 else 0,
+        0x38 => if (m == 0) b else return null,
         0x2F, 0x3B => if (m > 3 or (code == 0x2F and low != 0 and m > 1)) return null else 0,
         // 644: # 2 gives a.  Not understood.
         0x3C => if (n == 2 and m > 1 and m != 5 and m != 7) a else return null,
