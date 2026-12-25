@@ -16,9 +16,8 @@ const AGU10B_TAB = [16]u8{ 0, 1, 2, 3, 4, 5, 6, 7, 2, 2, 1, 1, 1, 8, 9, 10 };
 /// y, y, y, -y, y+1, y-1.
 const Agu10QOp = enum { x, y, q, neg_x, neg_y, q_inc, add, x_sub_y, zero, y_wrap, neg_y_wrap, y_wrap_inc, y_wrap_dec };
 
-/// AGU10Q (fact 636), 16 of 16 measured; AGU10B (120) is this table with q = 0.  2013: 12 to 15 take y or -y wrapped once by q
-/// (every y measured was over its q, where that is y - q and q - y; the compare is INFERRED from a pointer walk that must stay
-/// inside q).
+/// AGU10Q (fact 636), 16 of 16 measured; AGU10B (120) is this table with q = 0.  2070 (kit 698, y below, at and over q):
+/// 12 to 15 are y, -y, y + 1 and y - 1 brought towards 0..q once (wrapQ).
 const AGU10Q = [16]Agu10QOp{ .x, .y, .q, .neg_x, .neg_y, .q_inc, .add, .x_sub_y, .zero, .zero, .y, .y, .y_wrap, .neg_y_wrap, .y_wrap_inc, .y_wrap_dec };
 
 /// 1903 (kit 662): the A a two- or three-syllable word's second one names beside the head, {S[3:0], h[31]}.  A31 is not a plain
@@ -28,8 +27,11 @@ pub fn aDest(h: u32, s: u32) RunError!u32 {
     return if (a == 31) RunError.UnknownForm else a;
 }
 
-fn wrapQ(y: u32, q: u32) u32 {
-    return if (y >= q) y - q else y;
+/// v as a signed number, brought towards 0..q once: q added below 0, taken off from q on.
+fn wrapQ(v: u32, q: u32) u32 {
+    const signed = sx16(v);
+    if (signed < 0) return v +% q;
+    return if (signed >= q) v -% q else v;
 }
 
 pub fn agu10qEval(fn_op: u32, x: u32, y: u32, q: u32) u32 {
@@ -44,9 +46,9 @@ pub fn agu10qEval(fn_op: u32, x: u32, y: u32, q: u32) u32 {
         .x_sub_y => x -% y,
         .zero => 0,
         .y_wrap => wrapQ(y, q),
-        .neg_y_wrap => q -% y,
-        .y_wrap_inc => wrapQ(y, q) +% 1,
-        .y_wrap_dec => wrapQ(y, q) -% 1,
+        .neg_y_wrap => wrapQ(0 -% y, q),
+        .y_wrap_inc => wrapQ(y +% 1, q),
+        .y_wrap_dec => wrapQ(y -% 1, q),
     };
     return r & 0xFFFF;
 }
@@ -264,11 +266,14 @@ pub fn aguXrEval(fn_op: u32, x: u32, r: u32) u32 {
     return v & 0xFFFF;
 }
 
-test "AGU10Q's fns 12 to 15 wrap y once by q (636, 2013)" {
+test "AGU10Q's fns 12 to 15 wrap y once by q (636, 2013, 2070)" {
     for ([_]struct { y: u32, q: u32, want: [4]u32 }{
         .{ .y = 0x3006, .q = 0x1060, .want = .{ 0x1FA6, 0xE05A, 0x1FA7, 0x1FA5 } },
         .{ .y = 0x1F, .q = 0x23F, .want = .{ 0x1F, 0x220, 0x20, 0x1E } },
-        .{ .y = 0x23F, .q = 0x23F, .want = .{ 0, 0, 1, 0xFFFF } },
+        .{ .y = 0, .q = 0x1090, .want = .{ 0, 0, 1, 0x108F } },
+        .{ .y = 0x108F, .q = 0x1090, .want = .{ 0x108F, 1, 0, 0x108E } },
+        .{ .y = 0x1091, .q = 0x1090, .want = .{ 1, 0xFFFF, 2, 0 } },
+        .{ .y = 0x23F, .q = 0x23F, .want = .{ 0, 0, 1, 0x23E } },
     }) |c| {
         for (c.want, 12..) |v, op| try testing.expectEqual(v, agu10qEval(@intCast(op), 0x1040, c.y, c.q));
     }

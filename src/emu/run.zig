@@ -588,10 +588,13 @@ const DeadlineGap = struct {
 /// within this many syllables of the arming word's start: 27 ran on, 28 parked.  0x10's bcc does not lift it.
 const loop_branch_reach = 27;
 
-/// 0x00's jump, control 3, lifts it too (1981, INFERRED: the words of 1981 stand before such loops and run on), and
-/// 0x03's with 0x16 (2012, INFERRED from the same field).
+/// 0x00's jump, control 3, lifts it too (1981, INFERRED: the words of 1981 stand before such loops and run on).  0x03's
+/// controls 0x10, 0x13 and 0x16 lift it, 2 and 3 do not (2071, kit 698; offset 0).
 fn isLoopBranch(bundle: []const u32) bool {
-    if (bundle.len == 6) return bundle[0] & 0x1F == 0x03 and bundle[2] >> 27 == 0x16;
+    if (bundle.len == 6) return bundle[0] & 0x1F == 0x03 and switch (bundle[2] >> 27) {
+        0x10, 0x13, 0x16 => true,
+        else => false,
+    };
     if (bundle.len != 7) return false;
     const control = bundle[3] & 0x1F;
     return switch (bundle[0] & 0x1F) {
@@ -1084,6 +1087,25 @@ test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {
         defer st.deinit(gpa);
         _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
         try testing.expectEqual(c.yields, st.yield_at != null);
+    }
+}
+
+test "0x03's controls 0x10, 0x13 and 0x16 lift the halt deadline, 2 and 3 do not (2071, kit 698)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    const armer = [_]u32{ 0x00000018, 0x00000004, 0x0004AC00, 0x00040000 };
+    for ([_]struct { control: u32, runs: bool }{
+        .{ .control = 0x10, .runs = true }, .{ .control = 0x13, .runs = true }, .{ .control = 0x16, .runs = true },
+        .{ .control = 2, .runs = false },   .{ .control = 3, .runs = false },
+    }) |c| {
+        var prog: [64]u32 = @splat(0x40000005);
+        @memcpy(prog[0..4], &armer);
+        @memcpy(prog[8..14], &[_]u32{ 0x00000003, 0x00080000, c.control << 27, 0, 0, 0x00004000 });
+        @memcpy(prog[50..53], &halt);
+        var st = State{};
+        defer st.deinit(gpa);
+        const ran = runFrom(gpa, &st, &prog, 0, 100);
+        if (c.runs) _ = try ran else try testing.expectError(RunError.HaltDeadline, ran);
     }
 }
 

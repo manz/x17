@@ -328,8 +328,8 @@ Other rounding modes: unknown.
 ## 8. Address generation
 
 **Units.** AGU10, AGU10B, AGU10Q, AGU3 and AGUA are 16-entry tables. AGU10Q adds a third input
-q = e<k>: q, q+1, and in entries 12 to 15 y, -y, y+1, y-1 wrapped once by q: y-q where y >= q, else y (§636, §2013; the
-compare is inferred). AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
+q = e<k>: q, q+1, and in entries 12 to 15 y, -y, y+1, y-1 brought towards 0..q once: q is
+added below 0 and taken off from q on, signed (§636, §2070). AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
 negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §149). agu_xr is the
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
 (§100, §157). ystm's store-on e slot computes R<h[16:13]> + i (op 1010) and R<h[16:13]> - i
@@ -527,7 +527,8 @@ unknown.
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
   parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
   arm bit, as in x02, is INFERRED. A class-010 x19 with w1[27:26] = 10 arms as well (§2029).
-- **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x16 lifts it (§2012, inferred).**
+- **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x10, 0x13 or 0x16 lifts it, 2 and 3 do
+  not (§2071).**
 - **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
