@@ -842,7 +842,7 @@ The rules, in order of what they save:
   (§524, §854) where an ldy and an X read take two bundles.
 - **No address bundle per access.** An `lde e6, #ADDR` before each fixed-address load or store
   doubles that access. Keep a base in an e register and step it with the access's own side
-  write (Free pointer steps, above), or use a form with a head immediate address (`st`, §21).
+  write (Free pointer steps, below), or use a form with a head immediate address (`st`, §21).
   Separate `lde`/`ldi`/`rimm` bundles were 22% of the 15.9K build's bundles and about 9%
   of the 8.4K one's.
 - **Count macro sites, not macro size.** Before inlining a macro, multiply its syllables by
@@ -851,7 +851,7 @@ The rules, in order of what they save:
   another and still return.
 - **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
   and 838 nops, the 8.4K one about 200 and 523. Fill the slots (§661), merge tests
-  into the jump bundle (Test and jump in one bundle, above), and prefer straight-line code
+  into the jump bundle (Test and jump in one bundle, below), and prefer straight-line code
   with selects (§1966, §497) for short conditionals.
 
 `x17 play --profile N` prints P use (syllables across every pass against 32,768); the x17i's
@@ -921,7 +921,9 @@ plus +0xC10 shares, since the emulator's bundle count can move the wrong way.
 
 ### Idioms
 
-Measured, cheapest first:
+Each is measured unless it says otherwise.
+
+#### Delay slots and order
 
 - **No padding.** Loads, A steps, alu results feeding branches and back-to-back multiplies all
   need no gap (§659-§662, §666). Every nop in a program should be a delay slot nobody could
@@ -929,6 +931,23 @@ Measured, cheapest first:
 - **Fill both delay slots** (§661). Work from the fall-through path goes there when the taken
   path does not read what it writes; a loop's first bundles go there when the back edge jumps
   past them.
+- **Break serial chains.** A run where each bundle reads what the one before wrote costs one
+  bundle per link, however wide the bundles are. Results need no gap (§659-§662, §666) and a
+  bundle's slots read before any writes (§47, §491), so a second chain that is independent of
+  the first (the next pass's address work, the other channel, the other half of a butterfly)
+  can share every bundle: each link then carries one operation of each chain, and an x02's free
+  third slot takes a third. `x17 play --slots` lists the links under "kept apart", with the
+  register that holds each pair apart.
+- **Software pipelining.** Load the operands of pass i + 1 in the bundles that compute pass i:
+  the read latency is zero (§659) but the slot is otherwise idle. The x03 tap (§671) is this
+  pattern built into one form.
+- **Measured forms only.** A fit on small operands can hide a different rule: x18 min/max
+  matched a signed compare on every pair §644 measured, and a sweep over the extremes showed
+  otherwise (§951). Before leaning on a form in a hot loop, sweep it over the extremes of
+  its operands: 0, ±1, the 16-bit and 24-bit limits, and both operand orders.
+
+#### Loops and jumps
+
 - **Counted loop.** x03 with w2[28] = 1 is a jr by sext(w1[28:18]) on p<w5[17:14]>, any k:
   w2[27] = 1 jumps if set, 0 if clear; w2[31:29] is ignored (§394, §679). p0 reads 1, so k = 0
   with w2[27] = 1 always jumps (§682). w2[28:27] = 01 jumps unconditionally (§329, §679). Both delay slots run on every pass (§680). With
@@ -941,16 +960,48 @@ Measured, cheapest first:
   and e <- 0 every pass, so a jump to itself there never ends. A counted tap loop must be a jump
   over a longer body, or unrolled. A halt in
   a taken jump's delay slot still lets the target bundle run once before the stop (§681).
-- **Loops.** The counted loop above is the only zero-overhead loop, three bundles long. For
-  longer bodies, a pcond on A against R plus a jmp whose two slots do work (§662) costs about
-  one bundle. Unroll when the body is short. A MAC row with w2[31:29] = 011 runs once and then
-  hangs (§673): the emulator refuses it.
+- **Longer loops.** For a body of more than three bundles, a pcond on A against R plus a jmp whose two slots do work (§662) costs
+  about one bundle a pass. Unroll when the body is short. A MAC row with w2[31:29] = 011 runs once and then hangs (§673): x17
+  refuses it.
+- **Bottom-tested loops.** Put the test and the back edge at the bottom, one jump per pass,
+  with its slots filled. Guard a loop that may run zero times with one jump before it, not a
+  test inside: x10's class-100 jump (§948) also runs its ALU slot, so the guard can carry
+  the first step of the loop's setup.
+- **Test and jump in one bundle.** x00 and x01 test p<c> in the jump bundle itself, beside
+  their ALU and store slots (§772, §881, §946); x04 has the same codes in w2[31:27] and tests
+  p<w1[6:3]> (§940, §1856).
+  A separate ptst then jmp costs a bundle more per pass.
+- **No computed jumps.** Every measured jump takes an immediate target: x00/x01 control
+  relative and absolute (§230, §575), 0x04 (§304), §301/§302, and jmp/jmp-if (§661). None takes
+  its target from a register or memory. Share code through absolute-jump dispatch, counted
+  repeats and predicated jumps.
+
+#### Memory and pointers
+
 - **Free pointer steps.** Stores (x17.styi, §658) and x17ld loads (§429) post-increment an e; x03
   counts an e down (§349); x02 steps an A (§660). Each replaces an x18.eagu or aset bundle.
-- **Free wraps.** agu_xr's wrap-once modulo (§8, §566-§568) wraps a ring or window pointer
+- **Free wraps.** agu_xr's wrap-once modulo (chapter 8, §566-§568) wraps a ring or window pointer
   inside the step it already takes, instead of an x17.mve or x18.eagu bundle per wrap. Each step
   must move by less than M, and the step must use fn 6..11 (§963, §964). Measured on x02's A
   slot and R slot and x16alu's R slot.
+- **s0 is not a zero source for stores (§709, §1175).** `stx An, s0` and an x02 X store
+  whose data field names s0 both store the xd latch's bits 15:0 << 8 (§1176): the last X word
+  read, shifted. The latch survives from one run to the next until a reset (0 after one), so the
+  stored word can come from an earlier run. With an X read in the bundle right before, the store
+  writes 0; from two bundles on, it writes that read's word. A program that used one went wrong
+  on silicon, and was bit-exact once that store took a register holding 0. x17 models the latch,
+  and `x17 play --slots` lists every such store that runs. To zero memory, store a register
+  cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
+  `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
+  Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
+  0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
+  would give 0x0ABC00) (§1205). x17 refuses both shapes.
+- **Latches at entry.** One X read latch (xd) serves x03 and x18; the latest read sets it,
+  stores do not, and it carries from the previous run (§690). yd starts each run at a value
+  the program did not set. Read before relying on either.
+
+#### Several operations in one bundle
+
 - **Packed bundles that are measured** (§155, §183, §185, §347-§350, §513, §174, §203):
   - x02: X read, multiply, second product, third-slot ALU, A step, and an optional X store
     (x02.vs: the multiply and low product run beside the store, §1166);
@@ -964,49 +1015,39 @@ Measured, cheapest first:
     previous bundle loaded: prime the register first, and the last bundle's load is a dummy.
     Measured with one stepping pointer and a fixed second operand.
   Other combinations are unmeasured.
-- **Count leading bits in one bundle.** The x01 slot's xori code with m = w5[29:27] = 5 gives
-  s <- norm(b), the redundant sign bits at 24 bits: norm(0x100) = 14, norm(-0x100) = 15,
-  norm(0x7FFF) = 8, norm(0) = 24, norm(-1) = 23, norm(-2) = 22 (§502, §666, §669). A run of
-  k >= 1 leading ones gives norm = k - 1; test the sign first for k = 0. The result is ready for
-  the next bundle. Use the clean word with both of §669's side writes cleared; it still steps A5
-  by 2 (§1223):
-  `28001381 00000580 280000e0 000280a0 00040002 28200900 00300090` = s9 <- norm(s8), written
-  `x01.norm s9, s8`. Its m = 7 sibling is `x01.selneg sD, sB, #i` = b < 0 ? b : i.
-- **Running MAC.** Mode 5 computes acc = hi * 2^24 + lo + 2ab with lo taken unsigned 24 bits,
-  and returns lo' = acc mod 2^24. With rounding off, hi' = floor(acc / 2^24), so feeding
-  (hi', lo') back is an exact running sum: one bundle per tap, round once at the end. Two forms
-  are measured: x18 class 111 as `x18.macf` (w3[8] = 0; `x18.mac` adds 2^23 to hi only, §665,
-  §668) and x03 mode 5 with w1[15] = 0 (§670). Both take full 24-bit signed a and b into a
-  48-bit acc (§701): hi and lo are 24 bits each, exact within [-2^47, 2^47 - 1] and saturating
-  at both ends, to {0x7FFFFF, 0xFFFFFF} and {0x800000, 0} (§702).
-  s0 as the hi or lo input is not 0 there: `x18.macf … s0, s0, lo` added W * (2^24 + 1),
-  W = (b << 8) mod 2^24, on silicon (§1213; the bus value's source is open). x17 refuses s0 in
-  either input slot of every x18 MAC mode that reads them. With a register zeroed by `ldi #0`
-  instead, every kit matched x17, external lows included (§1214): 1208's and 1211's offsets
-  were s0 as the hi input. As an alu source s0 reads 0.
-  x18 chains of 4 or more wedged after the program's stores, values intact; x03 did not, so
-  prefer x03 for long sums. The one-bundle tap is written `x03.tap sL, #n, sB, sHi, sLo`:
-  sL <- X:[An] after the multiply reads sL, An += 1, {sHi:sLo} += 2 sL sB. All five are free
-  fields; the word repeats sL, An, sHi and sLo in further fields and the assembler fills them
-  (operand rows named `=x`). Prime sL before the first tap. `x03.tap0`, the same word in mode 4,
-  writes {sHi:sLo} <- 2 sL sB ignoring their old values (§702): use it as the first tap.
-  The Y-side twin is `x18.ytap sL, eN, sB, sHi, sLo`: sL <- Y:[eN] after the multiply, eN += 1
-  (§703); its Y load zero-extends (§705). No bundle reads both an X and a Y operand (x03 has
-  one read mux, §703), so a tap with two stepping pointers takes two bundles (§705):
-  `x19.ld sB, #k, eN, #2` (sB <- Y:[eN] sign-extended, eN += 1) then `x03.tap`, or an x02 X
-  load with an A step then `x18.ytap`. A separate load feeds the very next MAC; the tap's own
-  load lands after its MAC, so run one tap before the loop to prime sL (its MAC is 0 * 0).
-  Keep x19.ld's w1[20] and w1[5] clear: set, they write the tap's A pointer and grow the e
-  step on each later load, so the pair reads past its data (§790, §791, §793). Pure x03.tap
-  chains, one or two X pointers, are exact on silicon (§791, §792).
-  The sum is the named {sHi:sLo} pair, nothing hidden: taps that rotate through several pairs
-  keep each one an exact, independent running sum, and a pair no tap names is untouched
-  (§798). So one loaded operand in sB can feed several sums, one tap each: four sums sharing
-  x[k] cost 1.25 bundles a product with an x02 load into sB every four taps (§798).
-  Both pairs are exact over 32 taps (§705; the x03 pair with the clear word, §794); prefer the x03 pair (signed Y, no x18 chain). `x18.mac` (w3[8] = 1) is macf's 48-bit
-  sum with 2^23 added for hi, then saturated: hi = sat48(acc + 2^23) >> 24 at full 24-bit operands
-  (§1217), so a rounded chain needs no rounding bundle. The x03 rounded row (w1[15] = 1) is still
-  measured at 16-bit operands only.
+- **Free e load.** 0x19 class 100 writes an AGU10 value, #h[26:11] with functions 8 and 10, to e<{w1[2:0], h[31]}> beside
+  its ALU and X load (§1970).
+- **Free R load.** x18 class 011 with w3[3] = 1 writes #head[20:5] to R<w3[10:7]> beside its
+  ALU slot (§688), and to the A dest (§849); an immediate of 0 clears it. Load mux 000 puts
+  the complement of the slot's p condition in s<head[24:21]> (§850).
+- **Constants.** ldi is 16 bits, sign-extended: 0xFFFF costs ldi plus two adds, or a mask. Load loop constants once, before the
+  loop, and from the free 16-bit immediate several forms carry in head[20:5] beside their main work (§130, §930, §933, §935, and the
+  free e and R loads below), not with an ldi or lde of their own.
+
+#### Products and sums
+
+- **Running MAC.** Mode 5 computes acc = hi * 2^24 + lo + 2ab, lo unsigned, and returns lo' = acc mod 2^24. With rounding
+  off, hi' = floor(acc / 2^24), so feeding (hi', lo') back is an exact running sum: one bundle per tap, rounded once at the end.
+  - Two forms are measured: x18 class 111 as `x18.macf` (§665, §668) and x03 mode 5 with w1[15] = 0 (§670). Both take 24-bit signed
+    a and b into a 48-bit acc (§701), saturating at both ends to {0x7FFFFF, 0xFFFFFF} and {0x800000, 0} (§702).
+  - `x18.mac` (w3[8] = 1) is macf's sum with 2^23 added for hi, then saturated (§1217), so a rounded chain needs no rounding
+    bundle. The x03 rounded row (w1[15] = 1) is measured at 16-bit operands only.
+  - Zero hi and lo with a register cleared by `ldi #0`, not with s0: there s0 adds a term of its own (§1213, §1214), and x17 refuses
+    it in every x18 MAC mode that reads them. As an alu source s0 reads 0.
+  - x18 chains of 4 or more wedged after the program's stores, values intact; x03 did not, so prefer x03 for long sums.
+  - The sum is the named pair, nothing hidden: taps that rotate through several pairs keep each one an exact, independent sum
+    (§798). So one loaded operand can feed several sums, one tap each: four sums sharing x[k] cost 1.25 bundles a product, with an
+    x02 load every four taps.
+- **One-bundle taps.** `x03.tap sL, #n, sB, sHi, sLo`: sL <- X:[An] after the multiply reads sL, An += 1, {sHi:sLo} += 2 sL sB.
+  - Each bundle multiplies the value the one before it loaded (§671, §672): prime sL first, or run one tap before the loop, whose
+    MAC is 0 * 0. The last load is a dummy.
+  - `x03.tap0`, the same word in mode 4, writes {sHi:sLo} <- 2 sL sB (§702): use it as the first tap.
+  - The Y-side twin is `x18.ytap sL, eN, sB, sHi, sLo` (§703); its Y load zero-extends (§705).
+  - No bundle reads both an X and a Y operand (§703), so a tap with two stepping pointers takes two (§705): `x19.ld sB, #k, eN, #2`
+    then `x03.tap`, or an x02 X load with an A step then `x18.ytap`. A separate load feeds the very next MAC.
+  - Keep x19.ld's w1[20] and w1[5] clear: set, they write the tap's A pointer and grow the e step on each later load (§790,
+    §791, §793).
+  - Pure x03.tap chains with one or two X pointers are exact (§791, §792), and so are both pairs over 32 taps (§705, §794).
 - **A tap plus an ALU op in one bundle (§1238).** The x03 tap also runs the head's ALU slot:
   OR x03.alu's head fields (dest head[18:15], a head[14:11], b head[29:26], op head[10:5], the
   same op table) into an `x03.tap` word, and s<dest> <- op(a, b) lands beside the tap, both
@@ -1019,14 +1060,25 @@ Measured, cheapest first:
   X + 2ab (5), 2ab - X (6) or X - 2ab (7), and the multiply dest gets s<x_s> + round(ab / 2^23)
   (mode 4: round(ab / 2^23) alone; 6: the product minus s<x_s>; 7: s<x_s> minus it). Mode 3's
   low half is x_lo. Older 16-bit readings of this low half (§755) were a Y store's low 16 bits.
-  Modes 1 and 2 are not fitted. The bundle has no X load or pointer step: feed it from an
+  The bundle has no X load or pointer step: feed it from an
   x02 or x03 load.
-- **No computed jumps.** Every measured jump takes an immediate target: x00/x01 control
-  relative and absolute (§230, §575), 0x04 (§304), §301/§302, and jmp/jmp-if (§661). None takes
-  its target from a register or memory. Share code through absolute-jump dispatch, counted
-  repeats and predicated jumps.
-- **24-bit logic, min/max and abs (§708).** `x18.or` (class 011) and `x18.una sD, sA, #7` =
-  |a| over 24 bits. `x18.min` and `x18.max` do **not** compare a with b (fact 951): min gives
+- **Floor division on the multiply (§145, §185).** With w1[17] = 1 the x02 multiply returns
+  floor(a b / 2^24), so b = 2^(24 - k) gives floor(a / 2^k) in the multiply slot. That leaves
+  the third slot free for another op on the same value (a mask of the low k bits, say), where
+  both would otherwise need it. Keep b below 2^23, or mark it unsigned (w1[15] = 0), so it is
+  not read as negative.
+  x03's X store writes all 24 bits of s, so a counted loop copies 24-bit words.
+- **Masks.** Every low product is 24 bits (§655, §657, §663): x18.and when 16 are wanted.
+  x18.or and x18.and are plain 24-bit bitwise ops over signed operands (§952).
+
+#### Choosing and comparing
+
+- **Selects without branches.** The steered ALU codes choose by a predicate in any unit that names one (§1966); the x01 slot's
+  m = 7 gives b < 0 ? b : i (§502). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
+  the x16 ALU table (add measured) and p's sense set by S[21]; its head write,
+  s<head[24:21]> <- #head[20:5] or 0, runs in the same bundle (§497, §531, §607, §608).
+- **24-bit logic, min/max and abs (§708).** `x18.or` (class 011) and `x18.una sD, sA, #7, R0, s0` =
+  |a| over 24 bits. `x18.min` and `x18.max` do **not** compare a with b (§951): min gives
   a when a < 0 and max gives a when a > 0, otherwise b. With b = s0 that is a one-bundle
   clamp at 0 (max: relu); never use the pair to clamp against another bound, since
   min(0, 0x7FFF) = 0x7FFF. abs wraps at -2^23:
@@ -1034,72 +1086,23 @@ Measured, cheapest first:
   The clamp at 0 also fits one syllable: `alu.m` code 0x28 with m = 5 and #0 is max(0, b),
   and with #n it is max(n, b) (§870, §871). Code 0x2B with m = 1 and #0 is the unsigned
   24-bit min of a and b (§870). Each saves three syllables of P over the x18 form.
-- **Floor division on the multiply (§145, §185).** With w1[17] = 1 the x02 multiply returns
-  floor(a b / 2^24), so b = 2^(24 - k) gives floor(a / 2^k) in the multiply slot. That leaves
-  the third slot free for another op on the same value (a mask of the low k bits, say), where
-  both would otherwise need it. Keep b below 2^23, or mark it unsigned (w1[15] = 0), so it is
-  not read as negative.
-  x03's X store writes all 24 bits of s, so a counted loop copies 24-bit words.
-- **Break serial chains.** A run where each bundle reads what the one before wrote costs one
-  bundle per link, however wide the bundles are. Results need no gap (§659-§662, §666) and a
-  bundle's slots read before any writes (§47, §491), so a second chain that is independent of
-  the first (the next pass's address work, the other channel, the other half of a butterfly)
-  can share every bundle: each link then carries one operation of each chain, and an x02's free
-  third slot takes a third. `x17 play --slots` lists the links under "kept apart", with the
-  register that holds each pair apart.
-- **s0 is not a zero source for stores (§709, §1175).** `stx An, s0` and an x02 X store
-  whose data field names s0 both store the xd latch's bits 15:0 << 8 (§1176): the last X word
-  read, shifted. The latch survives from one run to the next until a reset (0 after one), so the
-  stored word can come from an earlier run. With an X read in the bundle right before, the store
-  writes 0; from two bundles on, it writes that read's word. A program that used one went wrong
-  on silicon, and was bit-exact once that store took a register holding 0. x17 models the latch,
-  and `x17 play --slots` lists every such store that runs. To zero memory, store a register
-  cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
-  `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
-  Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
-  0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
-  would give 0x0ABC00) (§1205). x17 refuses both shapes.
-- **Free e load.** 0x19 class 100 writes an AGU10 value, #h[26:11] with functions 8 and 10, to e<{w1[2:0], h[31]}> beside
-  its ALU and X load (§1970).
-- **Selects without branches.** The steered ALU codes choose by a predicate in any unit that names one (§1966); the x01 slot's
-  m = 7 gives b < 0 ? b : i (§502). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
-  the x16 ALU table (add measured) and p's sense set by S[21]; its head write,
-  s<head[24:21]> <- #head[20:5] or 0, runs in the same bundle (§497, §531, §607, §608).
-- **Free R load.** x18 class 011 with w3[3] = 1 writes #head[20:5] to R<w3[10:7]> beside its
-  ALU slot (§688), and to the A dest (§849); an immediate of 0 clears it. Load mux 000 puts
-  the complement of the slot's p condition in s<head[24:21]> (§850).
-- **Latches at entry.** One X read latch (xd) serves x03 and x18; the latest read sets it,
-  stores do not, and it carries from the previous run (§690). yd starts each run at a value
-  the program did not set. Read before relying on either.
-- **Constants.** ldi is 16 bits, sign-extended: 0xFFFF costs ldi plus two adds, or a mask.
-  Compute constants once per loop, not per pass.
-- **Masks.** Every low product is 24 bits (§655, §657, §663): x18.and when 16 are wanted.
-  x18.or and x18.and are plain 24-bit bitwise ops over signed operands (fact 952).
-- **Test and jump in one bundle.** x00 and x01 test p<c> in the jump bundle itself, beside
-  their ALU and store slots (§772, §881, fact 946); x04 has the same codes in w2[31:27] and tests
-  p<w1[6:3]> (fact 940, §1856).
-  A separate ptst then jmp costs a bundle more per pass.
-- **Bottom-tested loops.** Put the test and the back edge at the bottom, one jump per pass,
-  with its slots filled. Guard a loop that may run zero times with one jump before it, not a
-  test inside: x10's class-100 jump (fact 948) also runs its ALU slot, so the guard can carry
-  the first step of the loop's setup.
-- **Constants from head immediates.** Several forms carry a free 16-bit immediate in
-  head[20:5] beside their main work (§130, facts 930, 933, 935, and the free e and R loads above).
-  Load loop constants into spare s, e, R or A registers before the loop with those, not with a
-  standalone ldi or lde per pass.
-- **Software pipelining.** Load the operands of pass i + 1 in the bundles that compute pass i:
-  the read latency is zero (§659) but the slot is otherwise idle. The x03 tap (§671) is this
-  pattern built into one form.
-- **Fewer, wider stream reads.** Each stream read is a bundle; read a wider field once and
-  split it with shifts rather than reading narrow fields one at a time (*inferred* from the
-  bundle cost; stream read widths are in the reference). Stream-read code costs more time on
-  silicon than its bundle count says (§1117): a software bit reader with refills and padding
-  nops is a first candidate for the one-bundle `x16.getb` (§783), and every padding nop in it
-  should be checked against a measured latency (No padding, above).
-- **Measured forms only.** A fit on small operands can hide a different rule: x18 min/max
-  matched a signed compare on every pair §644 measured, and a sweep over the extremes showed
-  otherwise (fact 951). Before leaning on a form in a hot loop, sweep it over the extremes of
-  its operands: 0, ±1, the 16-bit and 24-bit limits, and both operand orders.
+- **Count leading bits in one bundle.** The x01 slot's xori code with m = w5[29:27] = 5 gives
+  s <- norm(b), the redundant sign bits at 24 bits: norm(0x100) = 14, norm(-0x100) = 15,
+  norm(0x7FFF) = 8, norm(0) = 24, norm(-1) = 23, norm(-2) = 22 (§502, §666, §669). A run of
+  k >= 1 leading ones gives norm = k - 1; test the sign first for k = 0. The result is ready for
+  the next bundle. Use the clean word with both of §669's side writes cleared; it still steps A5
+  by 2 (§1223):
+  `28001381 00000580 280000e0 000280a0 00040002 28200900 00300090` = s9 <- norm(s8), written
+  `x01.norm s9, s8`. Its m = 7 sibling is `x01.selneg sD, sB, #i` = b < 0 ? b : i.
+
+#### Reading the stream
+
+- **Huffman codes and unary prefixes in one instruction.** `alu.m` code 0x22 decodes a whole table-driven symbol (m 1 #3) or counts
+  a unary prefix (m 3 #3): see Bit reads and Huffman codes in the ALU, chapter 11. A symbol costs 3k + 4 bundle times for k table
+  steps (§2088) and a unary read of L bits, up to 7, costs L + 2 (§2089), but either is one syllable of P, and neither needs the
+  test and jump of a bit-by-bit loop. x17 counts each as one bundle, so take these costs from here, not from the profile.
+- **Few, wide reads.** Read a wider field once and split it with shifts, rather than narrow fields one at a time. A plain read or
+  an `x16.getb` (§783) takes one bundle, up to 16 bits. Peek with m 2 #1 (§2086) when the next field's width depends on the bits.
 
 ## 11. Host interface
 
