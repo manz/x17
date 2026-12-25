@@ -14,6 +14,9 @@ const UnknownHook = run_zig.UnknownHook;
 /// The registers as an 0x17 that jumps to itself leaves them.
 pub const SelfLoop = struct { q: usize, s: [16]u32, e: [16]u32, r: [16]u32, a: [32]u32, p: [16]u8, bit: usize };
 
+/// The longest history buffer x17 keeps: MP3's 511 bytes and one.
+const max_history = 512;
+
 pub const State = struct {
     /// When set, profile[i] counts the bundles run that start at syllable i.
     profile: ?[]u64 = null,
@@ -245,6 +248,14 @@ pub const State = struct {
     wide_read: ?u32 = null,
     /// The stream's control registers 2 to 5 (1985): 4 counts the bits taken down, 5 starts at 0xFF.
     stream_regs: [4]u16 = .{ 0, 0, 0, 0xFF },
+    /// The last bytes the byte skips passed over, and where the next goes (2077).  The chip keeps them in X, from control
+    /// register 2; how they pack into its words is OPEN, so they are not there.
+    stream_history: [max_history]u8 = @splat(0),
+    stream_history_at: usize = 0,
+    /// Where in `stream` the bytes put back from it end.
+    stream_back_end: usize = 0,
+    /// The stream's error flags.
+    stream_flags: u32 = 0,
     /// Set when a read found too few bits queued: the run stops at that read, which runs
     /// again once the host queues more (784).
     stream_starved: bool = false,
@@ -264,9 +275,16 @@ pub const State = struct {
         self.stream.deinit(gpa);
     }
 
-    /// The host arms a packet: its bytes join the stream after any still unread (784).
+    /// The host's bytes join the stream behind the ones not read yet (2079, kits 708, 709): an arm drops none.  Leaves room for
+    /// the bytes putBack inserts.
     pub fn queueStream(self: *State, gpa: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!void {
-        try self.stream.appendSlice(gpa, bytes);
+        const read = @min(self.stream_bit / 8, self.stream.items.len);
+        self.stream.replaceRangeAssumeCapacity(0, read, &.{});
+        self.stream_bit -= 8 * read;
+        self.stream_skipped -%= 8 * read;
+        self.stream_back_end -|= read;
+        try self.stream.ensureUnusedCapacity(gpa, bytes.len + max_history);
+        self.stream.appendSliceAssumeCapacity(bytes);
     }
 
     /// Y words are 16 bits (700): a store keeps s[15:0], so only those bits read back.

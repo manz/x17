@@ -151,6 +151,7 @@ pub const Host = struct {
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
         self.state.stream_skipped = 0;
+        self.state.stream_back_end = 0;
         self.state.stream_starved = false;
         try self.writeParams();
     }
@@ -203,13 +204,16 @@ pub const Host = struct {
             self.state.stream.clearRetainingCapacity();
             self.state.stream_bit = 0;
             self.state.stream_skipped = 0;
+            self.state.stream_back_end = 0;
         }
-        // 1173: the reader serves the packet just armed from its byte 0; the last packet's
-        // unread bits go with it, also under a read left waiting past its end (784), which
-        // reads the new packet from its start.
-        self.state.stream.clearRetainingCapacity();
-        self.state.stream_bit = 0;
-        self.state.stream_skipped = 0;
+        // 784: a read left waiting reads the new packet from its start; else what the last one left unread comes first
+        // (2079, kit 709).
+        if (self.resume_at != null) {
+            self.state.stream.clearRetainingCapacity();
+            self.state.stream_bit = 0;
+            self.state.stream_skipped = 0;
+            self.state.stream_back_end = 0;
+        }
         try self.state.queueStream(self.gpa, packet);
         // 1254: a spinning engine takes neither the packet nor the arm.
         if (self.state.spin_at) |q| return .{ .bundles = 0, .units = 0, .spin_at = q };
@@ -376,7 +380,7 @@ test "init writes the parameter block" {
     try testing.expectEqual(@as(u32, 0x2D2D), h.getY(0xFD87));
 }
 
-test "a read past the packet waits for the next, and reads it from its start (783, 784, 1173)" {
+test "a read past the packet waits for the next, and reads it from its start (783, 784)" {
     const prog = try assemble(&.{
         "ldi s12, #1",      "ldi s14, #4",     "ld0e.sen #0, #0",
         "x16.getb #7, #11", "x16.getb #6, #3", "x17.halt",
@@ -393,7 +397,7 @@ test "a read past the packet waits for the next, and reads it from its start (78
     try testing.expectEqual(@as(u32, 0xE), h.state.a[13]);
 }
 
-test "a new packet drops the last one's unread bits; the reader starts at its byte 0 (1173)" {
+test "what a packet leaves unread comes before the next one's bytes (2079, kit 709)" {
     const prog = try assemble(&.{
         "ldi s12, #1", "ldi s14, #4", "ld0e.sen #0, #0", "x16.getb #7, #3", "x17.halt",
     });
@@ -404,7 +408,7 @@ test "a new packet drops the last one's unread bits; the reader starts at its by
     try testing.expect(!first.waiting);
     try testing.expectEqual(@as(u32, 0xD), h.state.a[15]);
     _ = try h.feed(prog, &.{0xAD});
-    try testing.expectEqual(@as(u32, 0xA), h.state.a[15]); // not 0xE, the first packet's rest
+    try testing.expectEqual(@as(u32, 0xE), h.state.a[15]); // the first packet's rest
 }
 
 test "restart_each: a wait at packet_end_at ends the run; the next packet enters afresh (fact 1109)" {
