@@ -3911,6 +3911,46 @@ Disassembly uses this form for a wide word that no form above names.
 | mul | s dest s3[16:13], s a s3[24:21], s b s3[20:17], imm how s1[17:11] |
 | jmp | rel to s2[0]:s1[31:18], p if s1[6:3] |
 
+### `x00`
+
+- Syllables: 7
+
+| part | operands |
+|---|---|
+| agu | e dest s1[6:3], e x s4[8:5], r_reg y s4[27:24], imm fn s1[10:7], imm i head[26:11], imm copy s4[20], imm imm s5[3] |
+| dec | e dest s4[12:9], e from s4[4:1] |
+| flag | p dest s2[17:14], imm how s5[31:30] |
+| agua | a_reg dest s3[24:20], a_reg x s3[9:5], imm fn s2[31:27], r_reg wrap s3[28:25], imm copy s4[21] |
+| adda | a_reg dest s3[19:15], a_reg y s3[14:10] |
+| ldr | r_reg dest s4[0]:s3[31:29], imm from s5[22:21] |
+| mac | s high s6[19:16], s low s6[11:8], s a s6[27:24], s b s6[31:28], imm mode s1[13:11], imm how s1[17:14], s x s2[13:10], s xlow s4[16:13], imm x s4[23:22], imm from s4[18:17] |
+| put | s dest s6[15:12], imm mode s6[3:1], imm from s5[24:23] |
+| alu | s dest s6[7:4], s a s6[23:20], s b s2[5:2], imm code head[10:5], imm m s5[29:27], imm n s2[9:6], p steer s2[26:23], imm x s4[19] |
+| x | a_reg at s2[22:18], imm port s5[2:1] |
+| y | imm port s5[5:4] |
+| word | imm from s5[26:25] |
+| jmp | imm mode s3[4:0], rel to s2[0]:s1[31:18], p if s4[31:28] |
+
+### `x01`
+
+- Syllables: 7
+
+| part | operands |
+|---|---|
+| agu | e dest s1[2:0]:head[31], e x s4[8:5], r_reg y head[30:27], imm fn s1[10:7], imm i head[26:11], imm copy s5[4], imm imm s5[11] |
+| dec | e dest s4[12:9], e from s4[4:1] |
+| flag | p dest s2[17:14], imm how s5[31:30] |
+| agua | a_reg dest s3[24:20], a_reg x s3[9:5], imm fn s2[31:27], imm copy s5[5] |
+| adda | a_reg dest s3[19:15], a_reg y s3[14:10], imm i s5[0]:s4[31:17], imm imm s5[8] |
+| ldr | r_reg dest s4[0]:s3[31:29], imm from s5[22:21] |
+| mac | s high s6[19:16], s low s6[11:8], s a s6[27:24], s b s6[31:28], imm mode s1[13:11], imm how s1[17:14], s x s2[13:10], s xlow s4[16:13], imm x s5[7:6] |
+| put | s dest s6[15:12], imm mode s6[3:1], imm from s5[24:23] |
+| alu | s dest s6[7:4], s a s6[23:20], s b s2[5:2], imm code head[10:5], imm m s5[29:27], imm n s2[9:6], p steer s2[26:23], imm x s5[3:2] |
+| x | a_reg at s2[22:18], imm port s5[10:9] |
+| y | imm port s5[13:12] |
+| word | imm from s5[26:25] |
+| jmp | imm mode s3[4:0], rel to s2[0]:s1[31:18], p if s1[6:3] |
+
 ### `x02`
 
 - Syllables: 6
@@ -3950,4 +3990,24 @@ Disassembly uses this form for a wide word that no form above names.
 | y | imm on s5[21], imm store s5[13] |
 | word | imm from s5[31:30] |
 | jmp | imm mode s2[29:27], rel to s1[28:18], p if s5[17:14] |
+
+### `x04`
+
+- Syllables: 6
+
+| part | operands |
+|---|---|
+| agu | e dest s1[2:0]:head[31], e x s3[30:27], r_reg y head[30:27], imm fn s1[10:7], imm i head[26:11], imm copy s5[17], imm imm s5[24] |
+| dec | e dest s4[2:0]:s3[31], e from s3[26:23] |
+| flag | p dest s2[16:13], imm how s4[15:14] |
+| agua | a_reg dest s2[21:17], a_reg x s3[4:0], imm fn s2[26:22], r_reg wrap s3[18:15], imm copy s5[18] |
+| adda | a_reg dest s3[14:10], a_reg y s3[9:5] |
+| ldr | r_reg dest s3[22:19], imm from s5[27:26] |
+| mac | s high s2[12:9], s low s4[10:7], s a s2[4:1], s b s2[8:5], imm mode s1[13:11], imm how s1[17:14], s x s2[0]:s1[31:29], s xlow s5[12:9] |
+| put | s dest s4[6:3], imm mode s4[13:11], imm from s5[29:28], imm x s5[14] |
+| alu | s dest s5[1:0]:s4[31:30], s a s4[25:22], s b s4[29:26], imm code head[10:5], imm m s5[8:6], imm n s5[5:2] |
+| x | a_reg at s4[21:17], imm port s5[23:22], imm low s5[20] |
+| y | imm on s5[25], imm store s5[13] |
+| word | imm from s5[31:30] |
+| jmp | imm mode s2[31:27], rel to s1[28:18], p if s1[6:3] |
 

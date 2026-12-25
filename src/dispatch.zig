@@ -870,7 +870,7 @@ fn printStop(out: *Writer, t: play_mod.Trap, tracks: bool) !void {
     if (t.packet) |i| try out.print("trap: {s} in packet {d}", .{ @errorName(t.err), i }) else try out.print("trap: {s} in init pass {d}", .{ @errorName(t.err), t.pass });
     try out.print(" at q {d} (0x{x}):", .{ t.pc, t.pc });
     for (t.syllables[0..t.n_syllables]) |w| try out.print(" {x:0>8}", .{w});
-    var buf: [256]u8 = undefined;
+    var buf: [disasm.LINE_MAX]u8 = undefined;
     const n = disasm.disasmBundle(&buf, t.syllables[0..t.n_syllables]) catch 0;
     try out.print("\n  {s}\n", .{if (n == 0) "?" else buf[0..n]});
     return error.Trapped;
@@ -1211,7 +1211,7 @@ fn printProfile(gpa: std.mem.Allocator, out: *Writer, words: []const u32, sites:
     try out.print("profile: {d} bundles\n", .{total});
     for (idx.items[0..@min(n_top, idx.items.len)]) |i| {
         const len = emu.bundleLen(words[i]) orelse 1;
-        var buf: [256]u8 = undefined;
+        var buf: [disasm.LINE_MAX]u8 = undefined;
         const n = disasm.disasmBundle(&buf, words[i..@min(words.len, i + len)]) catch 0;
         const pct = 100.0 * @as(f64, @floatFromInt(profile[i])) / @as(f64, @floatFromInt(@max(total, 1)));
         try out.print("  {d:>9} {d:>5.1}%  @{d:<5} {s}\n", .{ profile[i], pct, i, if (n == 0) "?" else buf[0..n] });
@@ -1352,7 +1352,7 @@ fn cmdDisasm(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
         const len = emu.bundleLen(head) orelse 1;
         const end = @min(i + len, words.len);
         const slice = words[i..end];
-        var line_buf: [256]u8 = undefined;
+        var line_buf: [disasm.LINE_MAX]u8 = undefined;
         const n = disasm.disasmBundle(&line_buf, slice) catch |e| {
             try out.print("; disasm failed at syllable {d}: {s}\n", .{ i, @errorName(e) });
             try out.print("0x{x:0>8}\n", .{head});
@@ -1451,7 +1451,7 @@ fn disasmImage(gpa: std.mem.Allocator, bytes: []const u8, summary: bool, out: *W
         if (!summary) {
             try out.print("0x{x:0>4} {s:<8} {s:<12}", .{ q, @tagName(c.kind), c.facts });
             for (slice) |w| try out.print(" {x:0>8}", .{w});
-            var line_buf: [256]u8 = undefined;
+            var line_buf: [disasm.LINE_MAX]u8 = undefined;
             if (disasm.disasmBundle(&line_buf, slice)) |k| try out.print("  {s}", .{line_buf[0..k]}) else |_| {}
             try out.writeByte('\n');
         }

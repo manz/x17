@@ -623,7 +623,7 @@ fn bankWrites(inf: *const Info, x: usize) ?usize {
 /// Forms with a pointer side write: stores and x17 loads step an e (facts 429, 658), x03
 /// counts an e (fact 349), x02 and x19.a43 step an A (facts 345, 660).
 fn carries(prog: []const u32, q: usize, x: usize) bool {
-    var buf: [256]u8 = undefined;
+    var buf: [disasm.LINE_MAX]u8 = undefined;
     const len = @min(emu.bundleLen(prog[q]) orelse 1, prog.len - q);
     const n = disasm.disasmBundle(&buf, prog[q..][0..len]) catch return false;
     const text = buf[0..n];

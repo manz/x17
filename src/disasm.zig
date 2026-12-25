@@ -19,6 +19,9 @@ pub const DisasmError = error{
     BufferTooSmall,
 };
 
+/// Room for any line `disasmBundle` writes: a wide word with every bit set, written as its parts, is the longest.
+pub const LINE_MAX = 512;
+
 /// Disassemble one bundle into `out`; returns bytes written.  The written
 /// text does NOT include a trailing newline so callers can decide.
 pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
@@ -453,5 +456,18 @@ test "x16.st2 and x16.mac take any s (0x16 goes by its S2 class alone)" {
         const n = try disasmBundle(&buf, &bundle);
         const got = asm_mod.assembleOneResult(buf[0..n]).ok;
         try std.testing.expectEqualSlices(u32, &bundle, got.words[0..got.len]);
+    }
+}
+
+test "every wide word with all its bits set fits a line and comes back" {
+    for (isa.wide.shapes) |*shape| {
+        var words: [isa.MAX_BUNDLE_SYLLABLES]u32 = undefined;
+        for (&words, shape.fixed, shape.base) |*w, fixed, base| w.* = ~fixed | (base & fixed);
+        const bundle = words[0..shape.syllables];
+        var buf: [LINE_MAX]u8 = undefined;
+        errdefer std.debug.print("{s}\n", .{shape.name});
+        const n = try disasmBundle(&buf, bundle);
+        const got = asm_mod.assembleOneResult(buf[0..n]).ok;
+        try std.testing.expectEqualSlices(u32, bundle, got.words[0..got.len]);
     }
 }
