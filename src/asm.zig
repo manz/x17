@@ -922,6 +922,8 @@ pub fn assembleLine(src: []const u8, start: usize, env: ?*const Env) Result {
 
     var word: u32 = f.value;
     for (ops, 0..) |op, i| {
+        // An optional row (trailing) left out keeps its field 0.
+        if (op.isOptional() and peekKind(&lex) == .end) break;
         const tok = switch (operandToken(&lex, src, op, i, ops.len)) {
             .tok => |t| t,
             .err => |r| return r,

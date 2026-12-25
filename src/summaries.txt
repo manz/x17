@@ -160,6 +160,9 @@ lde.hi	Loads a 16-bit immediate into an e register, the lde variant with bit 31 
 lde.arm	Loads a 16-bit immediate into one of e8 to e15; it also arms the program halt countdown.
 lda	Loads a 16-bit immediate into an address register A1 to A30; it is lde with a zero e index.
 rop.c4	Register operation: destination s and R get function fn of an e register x and R register y (class-100 encoding).
+ldi.k2	Loads a sign-extended 16-bit immediate into an s register, as ldi does, by another encoding.
+ldi.k6	Loads a sign-extended 16-bit immediate into an s register, as ldi does, by another encoding.
+ldy.m	Loads one Y word, at the address in an e register, into any of an s, an R, an A and an e register at once; register 0 means none.
 aset0b	Loads destination s from Y memory at the address in an e register; it also writes A2 with the value.
 ragu0c	Writes R from the address-generation function fn over an A register and R0.
 ld0e.a	Load variant with a 16-bit address and no s destination, selected by a count n and op bit.

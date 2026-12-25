@@ -61,6 +61,10 @@ pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
     if (std.mem.eql(u8, f.name, "lde") and (bundle[0] >> 26) & 0xF == 0)
         return writeFormLine(out, "lda", isa.operandsFor("lda"), bundle[0..1]);
     const ops = isa.operandsFor(f.name);
+    // Bits the form's text can't carry: a one-word sub-form may name the word exactly (ldi.k6).
+    const fixed = isa.nonOperandMask(ops, 0);
+    if (bundle[0] & fixed != f.value & fixed) if (isa.matchSubForm(bundle[0..1])) |sf|
+        return writeFormLine(out, sf.name, isa.operandsFor(sf.name), bundle[0..1]);
     return writeFormLine(out, f.name, ops, bundle);
 }
 
@@ -357,5 +361,25 @@ test "x03.tapalu and x03.tapjrc round-trip (1238, 1216)" {
         const t = try roundTrip(line);
         defer testing.allocator.free(t);
         try testing.expectEqualStrings(line, t);
+    }
+}
+
+test "one-word 0x0B: every bit of a jmp, plog, ldi or ldy.m survives its text" {
+    for ([_]struct { u32, []const u8 }{
+        .{ 0x6040014B, "jmp #0x2, #0x8, #0xa" },
+        .{ 0x340BD1CB, "plog p10, p0, p13, #0x7, #0xe" },
+        .{ 0x0C1BD1CB, "plog p10, p0, p3, #0x7, #0xe, #0x1" },
+        .{ 0xCA20012B, "ldi s1, #0x9" },
+        .{ 0xD220012B, "ldi.k2 s1, #0x9" },
+        .{ 0xF3A0002B, "ldi.k6 s13, #0x1" },
+        .{ 0x8011200B, "aset0b s0, e0" },
+        .{ 0xAB59BBAB, "ldy.m s10, R13, A19, e13, e13" },
+        .{ 0x8030202B, "ldy.m s0, R0, A0, e0, e1, #0x1" },
+    }) |c| {
+        var buf: [64]u8 = undefined;
+        const n = try disasmBundle(&buf, &.{c[0]});
+        try testing.expectEqualStrings(c[1], buf[0..n]);
+        const back = try asm_mod.assembleOne(c[1]);
+        try testing.expectEqualSlices(u32, &.{c[0]}, back.slice());
     }
 }
