@@ -3911,3 +3911,43 @@ Disassembly uses this form for a wide word that no form above names.
 | mul | s dest s3[16:13], s a s3[24:21], s b s3[20:17], imm how s1[17:11] |
 | jmp | rel to s2[0]:s1[31:18], p if s1[6:3] |
 
+### `x02`
+
+- Syllables: 6
+
+| part | operands |
+|---|---|
+| agu | e dest s1[6:3], e x s3[30:27], r_reg y s5[25:22], imm fn s1[10:7], imm ten s5[11], imm copy s5[17] |
+| dec | e dest s4[2:0]:s3[31], e from s3[26:23] |
+| flag | p dest s2[16:13], imm how s4[15:14] |
+| agua | a_reg dest s2[21:17], a_reg x s3[4:0], imm fn s2[26:22], r_reg wrap s3[18:15], imm copy s5[18] |
+| adda | a_reg dest s3[14:10], a_reg y s3[9:5], imm alone s5[21] |
+| ldr | r_reg dest s3[22:19], imm from s5[27:26] |
+| mul | s high s2[12:9], s low s4[10:7], s a s2[4:1], s b s2[8:5], imm mode s1[13:11], imm how s1[17:14], imm x s5[20:19] |
+| put | s dest s4[6:3], imm mode s4[13:11], imm from s5[29:28], imm x s5[14] |
+| alu | s dest s5[1:0]:s4[31:30], s a s4[25:22], s b s4[29:26], imm code head[10:5], imm m s5[8:6], imm n s5[5:2], imm x s5[16] |
+| x | a_reg at s4[21:17], imm port s5[10:9], s from s2[0]:s1[31:29] |
+| y | imm on s5[12] |
+| word | imm from s5[31:30], imm i s1[2:0]:head[31:11] |
+| jmp | imm mode s2[29:27], rel to s1[28:18] |
+
+### `x03`
+
+- Syllables: 6
+
+| part | operands |
+|---|---|
+| agu | e dest s1[6:3], e x s3[30:27], r_reg y s5[25:22], imm fn s1[10:7], imm copy s5[4] |
+| dec | e dest s4[2:0]:s3[31], e from s3[26:23], imm on s5[20] |
+| flag | p dest s2[16:13], imm how s4[15:14] |
+| agua | a_reg dest s2[21:17], a_reg x s3[4:0], imm fn s2[26:22], r_reg wrap s3[18:15], imm copy s5[5] |
+| adda | a_reg dest s3[14:10], a_reg y s3[9:5], imm i s5[0]:s4[31:17], imm imm s5[8] |
+| ldr | r_reg dest s3[22:19], imm from s5[27:26] |
+| mac | s high s2[12:9], s low s4[10:7], s a s2[4:1], s b s2[8:5], imm mode s1[13:11], imm how s1[17:14], s x s2[0]:s1[31:29], s xlow s5[12:9], imm x s5[7:6] |
+| put | s dest s4[6:3], imm mode s4[13:11], imm from s5[29:28], imm x s5[1] |
+| alu | s dest head[18:15], s a head[14:11], s b head[29:26], imm code head[10:5], imm m head[25:23], imm n head[22:19], imm x s5[3] |
+| x | a_reg at s1[2:0]:head[31:30], imm port s5[19:18] |
+| y | imm on s5[21], imm store s5[13] |
+| word | imm from s5[31:30] |
+| jmp | imm mode s2[29:27], rel to s1[28:18], p if s5[17:14] |
+

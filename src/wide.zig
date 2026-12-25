@@ -70,7 +70,7 @@ pub const Shape = struct {
     syllables: u8,
     base: [isa.MAX_BUNDLE_SYLLABLES]u32 = @splat(0),
     fixed: [isa.MAX_BUNDLE_SYLLABLES]u32 = @splat(0),
-    parts: [10]Part = undefined,
+    parts: [16]Part = undefined,
     n: u8 = 0,
 
     pub fn list(s: *const Shape) []const Part {

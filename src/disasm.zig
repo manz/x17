@@ -32,7 +32,9 @@ pub fn disasmBundle(out: []u8, bundle: []const u32) DisasmError!usize {
     if (bundle.len >= 2) {
         if (isa.matchSubForm(bundle)) |sf| {
             const ops = isa.operandsFor(sf.name);
-            return writeFormLine(out, sf.name, ops, bundle);
+            // The assembler refuses these by name, so they go as parts.
+            const refused = isa.mpyReadsLoad(ops, bundle) != null or isa.x3PloShared(ops, bundle) != null;
+            if (!refused or isa.wide.match(bundle) == null) return writeFormLine(out, sf.name, ops, bundle);
         }
         // S1[22:20] = 010 on a continue-shape x17: the 000 form plus `.stop`.
         if (bundle.len >= 3 and bundle[0] & 0x1F == 0x17 and bundle[1] & (7 << 20) == isa.STOP_ROW) {
@@ -434,6 +436,15 @@ test "a wide word written as its parts assembles to the same bits, whatever they
         };
         try std.testing.expectEqualSlices(u32, bundle, got.words[0..got.len]);
     };
+}
+
+test "a multiply beside a load of its own operand goes as parts (1167)" {
+    const bundle = [_]u32{ 0x00000002, 0x0000A000, 0x00061170, 0x00000003, 0x00062858, 0x00004200 };
+    var buf: [512]u8 = undefined;
+    const n = try disasmBundle(&buf, &bundle);
+    try std.testing.expect(std.mem.startsWith(u8, buf[0..n], "x02 {"));
+    const got = asm_mod.assembleOneResult(buf[0..n]).ok;
+    try std.testing.expectEqualSlices(u32, &bundle, got.words[0..got.len]);
 }
 
 test "x16.st2 and x16.mac take any s (0x16 goes by its S2 class alone)" {

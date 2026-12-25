@@ -235,3 +235,34 @@ x19.7	4	0x19	s3.31-29=7	s3.0:1
 	ldy	sdest=s2.13-10	#how=s3.11-10	#on=s3.1
 	mul	sdest=s3.16-13	sa=s3.24-21	sb=s3.20-17	#how=s1.17-11
 	jmp	@to=s2.0,s1.31-18	pif=s1.6-3
+
+# 0x02 and 0x03, six syllables: src/emu/x02.zig, x03.zig.  agu's x is the address of the Y word and its R the step of
+# agua; word is what the copies take: 0 the Y word, 1 the product's low half, 2 the alu, 3 (0x02 only) the constant.
+x02	6	0x02
+	agu	edest=s1.6-3	ex=s3.30-27	Ry=s5.25-22	#fn=s1.10-7	#ten=s5.11	#copy=s5.17
+	dec	edest=s4.2-0,s3.31	efrom=s3.26-23
+	flag	pdest=s2.16-13	#how=s4.15-14
+	agua	Adest=s2.21-17	Ax=s3.4-0	#fn=s2.26-22	Rwrap=s3.18-15	#copy=s5.18
+	adda	Adest=s3.14-10	Ay=s3.9-5	#alone=s5.21
+	ldr	Rdest=s3.22-19	#from=s5.27-26
+	mul	shigh=s2.12-9	slow=s4.10-7	sa=s2.4-1	sb=s2.8-5	#mode=s1.13-11	#how=s1.17-14	#x=s5.20-19
+	put	sdest=s4.6-3	#mode=s4.13-11	#from=s5.29-28	#x=s5.14
+	alu	sdest=s5.1-0,s4.31-30	sa=s4.25-22	sb=s4.29-26	#code=h.10-5	#m=s5.8-6	#n=s5.5-2	#x=s5.16
+	x	Aat=s4.21-17	#port=s5.10-9	sfrom=s2.0,s1.31-29
+	y	#on=s5.12
+	word	#from=s5.31-30	#i=s1.2-0,h.31-11
+	jmp	#mode=s2.29-27	@to=s1.28-18
+x03	6	0x03
+	agu	edest=s1.6-3	ex=s3.30-27	Ry=s5.25-22	#fn=s1.10-7	#copy=s5.4
+	dec	edest=s4.2-0,s3.31	efrom=s3.26-23	#on=s5.20
+	flag	pdest=s2.16-13	#how=s4.15-14
+	agua	Adest=s2.21-17	Ax=s3.4-0	#fn=s2.26-22	Rwrap=s3.18-15	#copy=s5.5
+	adda	Adest=s3.14-10	Ay=s3.9-5	#i=s5.0,s4.31-17	#imm=s5.8
+	ldr	Rdest=s3.22-19	#from=s5.27-26
+	mac	shigh=s2.12-9	slow=s4.10-7	sa=s2.4-1	sb=s2.8-5	#mode=s1.13-11	#how=s1.17-14	sx=s2.0,s1.31-29	sxlow=s5.12-9	#x=s5.7-6
+	put	sdest=s4.6-3	#mode=s4.13-11	#from=s5.29-28	#x=s5.1
+	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19	#x=s5.3
+	x	Aat=s1.2-0,h.31-30	#port=s5.19-18
+	y	#on=s5.21	#store=s5.13
+	word	#from=s5.31-30
+	jmp	#mode=s2.29-27	@to=s1.28-18	pif=s5.17-14
