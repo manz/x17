@@ -17,6 +17,9 @@
 
 const std = @import("std");
 
+/// The wide words written as their parts.
+pub const wide = @import("wide.zig");
+
 /// Low5 (bits [4:0] of a syllable's fmt field) -> instruction length in
 /// syllables.  From isa.toml's `length = [[0x01, 7], ...]` table.
 pub const LengthEntry = struct {

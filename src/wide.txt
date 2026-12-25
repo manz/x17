@@ -1,0 +1,57 @@
+# Wide words written as their parts:  x17.0 { agu e5, R3, e2, R4, #6 | dec e6, e7, #1 }
+#
+# A line at the margin is a shape:  name  syllables  low5  BITS=fixed value  BITS:usual value, of bits not understood.  The indented lines after it are its parts:
+# name, then one operand per column, KIND NAME = BITS without the spaces.
+#   KIND  s e R A p   a register       #  a number       @  a jump offset in syllables (a label or #raw)
+#   BITS  h.10-5 is head[10:5], s1 to s6 the syllables after it; a,b joins fields, high bits first; ~ inverts
+# In source, trailing operands left out are 0, and a part left out is all zeros.  No bit belongs to two parts; what no
+# part has and is not at its usual value is written as  bits #head, #s1, ...  (the bits that differ), so that every word
+# has a text.
+
+# 0x17 by S2[31:29] (1965): what the parts do is in src/emu/x17_slots.zig.
+x17.0	3	0x17	s2.31-29=0
+	agu	edest=s1.2-0,h.31	Rdest=s1.14-11	ex=s2.24-21	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11
+	put	sdest=s2.13-10	#from=s2.9-6
+	alu	sdest=s1.22-19	sa=s1.18-15	sb=s2.28-25	#code=h.10-5	#m=s2.16-14	#n=s1.26-23	psteer=s1.6-3
+	dec	edest=s2.5-2	efrom=s2.1-0,s1.31-30	#on=s1.29
+	flag	pdest=s2.20-17	#on=s1.27
+x17.1	3	0x17	s2.31-29=1	h.25:1
+	alu	sdest=s1.22-19	sa=s1.18-15	sb=s2.28-25	#code=s1.28-23	#m=s1.14-12	#n=s1.11-8	psteer=s2.0,s1.31-29
+	cmp	pdest=s1.7-4	Rx=s2.4-1	Ay=h.30-26	#cond=h.24-21
+	lda	Adest=s1.3-0,h.31	Rdest=s2.8-5	#i=h.20-5
+	jmp	#mode=s2.13-9	@to=s2.24-14
+x17.2	3	0x17	s2.31-29=2
+	agu	sdest=s1.23-20	edest=s1.19-16	Rdest=s2.8-5	ex=s1.8-5	Ry=s2.4-1	#fn=s1.27-24	#set=s1.28
+	agua	Adest=h.19-15	Ax=h.31-28	#fn=h.26-22	#toR=h.20
+	alu	sb=s2.28-25	#code=h.10-5	#m=s1.11-9	#on=h.27
+	dec	edest=s1.15-12	efrom=s1.4-1	pflag=h.14-11	#from2=h.21
+	jmp	#mode=s2.13-9	@to=s2.24-14	pif=s2.0,s1.31-29
+x17.3	3	0x17	s2.31-29=3	s2.13:1
+	agu	edest=s1.2-0,h.31	Rdest=s1.14-11	ex=s1.18-15	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11
+	alu	sdest=s1.22-19	sa=s2.7-4	sb=s2.28-25	#code=h.10-5	#m=s2.10-8	#n=s1.26-23	psteer=s1.6-3
+	y	#port=s2.12-11	sfrom=s2.0,s1.31-29	#to=s2.3-1
+	jmp	#on=~s1.27	@to=s2.24-14
+x17.4	3	0x17	s2.31-29=4
+	agu	edest=s2.11-8	ex=s2.7-4	Ry=s2.1-0,s1.31-30	#fn=s2.28-25
+	agua	Adest=h.29-25	Ax=s1.29-25	#fn=s2.24-20
+	put	sdest=h.24-21	#from=s2.3-2	#raw=s1.19
+	imm	#i=h.20-5	#toE=s1.18
+	dec	edest=s1.16-13	efrom=s2.19-16	#on=s1.17	pflag=s1.12-9
+	jmp	#mode=s1.24-20	@to=s1.8-0,h.31-30	pif=s2.15-12
+x17.5	3	0x17	s2.31-29=5
+	st	eat=s1.18-15	sfrom=s1.27-24
+	ld	sdest=h.24-21	#how=s2.3-1	#on=s1.28
+	imm	edest=s2.0,s1.31-29	Rdest=s2.8-5	Adest=s1.3-0,h.31	#i=h.20-5
+	flag	pdest=s1.7-4	sb=s2.28-25	#code=h.30-25	#m=s1.14-12	#n=s1.11-8
+	row	#row=s1.22-19	@to=s2.23-9
+x17.6	3	0x17	s2.31-29=6	s1.13:1
+	alu	sdest=h.18-15	sa=h.14-11	sb=s2.28-25	#code=h.10-5	#m=h.25-23	#n=h.22-19
+	agua	Adest=s1.3-0,h.31	Ax=h.30-26	Ry=s1.21-18	#fn=s2.24-20	Rwrap=s2.5-2
+	adda	Adest=s1.26-22	Ay=s1.12-8
+	ld	sdest=s2.13-10	#from=s1.17-15	Aat=s2.1-0,s1.31-29	#x=s2.14
+	dec	edest=s2.9-6	efrom=s2.19-16	#on=s1.28
+	flag	pdest=s1.7-4	#count=s1.27
+x17.7	3	0x17	s2.31-29=7	s1.14:1
+	alu	sdest=s1.27-24	edest=s1.6-3	Rdest=s2.16-13	sa=s1.19-16	sb=s2.28-25	#code=h.10-5	#m=s1.13-11	#n=s1.23-20	psteer=s2.12-9	psteer2=s2.8-5	pflag=s2.20-17
+	y	#port=s2.4-3	eat=s2.24-21	sfrom=s2.2-0,s1.31
+	put	sdest=s1.10-7	#from=s1.30-28	#i=h.31-11
