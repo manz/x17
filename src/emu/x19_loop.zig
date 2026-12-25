@@ -1,4 +1,4 @@
-//! Low5 0x19 as a loop's end: an X store, an A step and the head's ALU beside a jump on p (fact 1908).
+//! Low5 0x19 as a loop's end: an X store, an A step and the head's ALU beside a jump on p (facts 1908, 1909).
 
 const std = @import("std");
 const testing = std.testing;
@@ -24,32 +24,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// w3 class 110 with the X store on and p's low bit set; the multiply's fields are all 0 in the words measured.
-pub fn isX19Loop(bundle: []const u32) bool {
-    return bundle[3] >> 29 == 6 and bundle[2] & 0xFFE1FFFE == 0x80C00000 and bundle[1] & 0x3FFF8 == 0;
-}
-
 fn jumpOnP(state: *State, bundle: []const u32, offset: i32) void {
     const p = (bundle[3] & 7) << 1 | bundle[2] >> 31;
     if (state.p[p] != 0) state.pending_jmp_offset = offset;
-}
-
-/// 1908 (kits 466, 469, 490, 600, 658; it covers 1047, 1607, 1632 and 1753): X:[A<{w1[2:0], h[31:30]}>] <-
-/// s<{w2[0], w1[31:29]}>; A<w2[20:17]> <- fn w3[24:20] of A<w3[19:15]> and R<w3[14:11]>; s<h[18:15]> <- the head's ALU;
-/// jump to q + w1[28:18], signed, on p<{w3[2:0], w2[31]}>.  Everything is read before the writes.
-pub fn execX19Loop(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
-    const w1 = bundle[1];
-    const w2 = bundle[2];
-    const w3 = bundle[3];
-    const next = aguXrEval((w3 >> 20) & 0x1F, state.readA((w3 >> 15) & 0x1F), state.r[(w3 >> 11) & 0xF]);
-    const dest = (h >> 15) & 0xF;
-    const alu: ?u32 = if (dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 26) & 0xF]));
-    if (dest != 0 and alu == null) return RunError.UnknownForm;
-    state.putX(gpa, state.readA((w1 & 7) << 2 | h >> 30), state.s[(w2 & 1) << 3 | w1 >> 29] & M24) catch return RunError.OutOfMemory;
-    if (alu) |v| state.s[dest] = v;
-    if ((w2 >> 17) & 0xF != 0) state.setA((w2 >> 17) & 0xF, next);
-    jumpOnP(state, bundle, @as(i32, @bitCast(w1 << 3)) >> 21);
 }
 
 /// 1909 (kit 658): 00000019 ffc8a000 88040003 b2244c03 takes s1 <- Y:[e9] << 8 and s2 <- the rounded s1 * s2 / 2^23

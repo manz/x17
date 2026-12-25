@@ -53,7 +53,6 @@ const slots_x16_zig = @import("slots_x16.zig");
 const runX16 = slots_x16_zig.runX16;
 const runX17 = slots_x16_zig.runX17;
 const runX18 = slots_x16_zig.runX18;
-const runX19 = slots_x16_zig.runX19;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -88,7 +87,7 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
     // s0 always reads 0 and a write to it is discarded (fact 438).
     late.add(.s0);
     if (bundle.len == 0) return;
-    if (full and try callWords(gpa, state, bundle)) return;
+    if (full and try callWords(state, bundle)) return;
     if (full and try loopWords(gpa, state, bundle, late)) return;
     // 1477 (every kit's out_a readout, kits 158 - 309): k << 28 | 01500017 40000000 400000c0
     // copies R6 <- A<head[31:28]> (A_k's seeds 0x200 + 0x10 k read back through s10 <- R6 for
@@ -149,7 +148,7 @@ fn bySlots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!
         0x16 => runX16(gpa, state, bundle),
         0x17 => runX17(gpa, state, bundle),
         0x18 => runX18(gpa, state, bundle),
-        0x19 => runX19(gpa, state, bundle),
+        0x19 => byForm(gpa, state, bundle),
         else => byForm(gpa, state, bundle),
     };
 }

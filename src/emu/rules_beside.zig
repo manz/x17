@@ -39,12 +39,10 @@ pub fn countsAndReads(state: *State, bundle: []const u32, late: *Late(true)) Run
     if (bundle.len == 6 and wordsEq(bundle[0..3], &.{ 0x00000002, 0x00000000, 0x0000A000 }) and
         bundle[3] & ~@as(u32, 0x07800000) == 0x90080000 and wordsEq(bundle[4..], &.{ 0x00004001, 0x00001800 }))
         late.put(.cnt1374, (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF);
-    // 1356 (mk128): 40600034 4a000010 reads 1 stream bit (1389: into p1, inverted; s3 takes 1).
     // 1848 (kit 635): 00000400 c0a003c8 .. reads 3 bits into s2 beside its jump (1 from 1234 5678 .. after a
     // read of 4).
     if (state.stream_on and wordsEq(bundle, &.{ 0x00000400, 0xC0A003C8, 0x00000083, 0x00000001, 0x08000120, 0x01000008, 0x00003022 }))
         late.put(.rd1355, streamBits(state, 3) orelse return true);
-    if (wordsEq(bundle, &.{ 0x40600034, 0x4A000010 })) late.put(.rd1356, streamBits(state, 1) orelse return true);
     return false;
 }
 
@@ -78,28 +76,6 @@ pub fn bandLoads(bundle: []const u32, late: *Late(true)) void {
     // 1584 (kit 439): x16 00021fd6 07000006 00010a00 writes A12 <- #h[20:5] = 0x10FE beside its jump.  Only that
     // word.
     if (wordsEq(bundle, &.{ 0x00021FD6, 0x07000006, 0x00010A00 })) late.add(.w50);
-}
-
-/// 1575, 1579, 1595 to 1609 and 1756: a block's peak and the loads the generic decode misses.
-pub fn peakAndLoads(state: *State, bundle: []const u32, late: *Late(true)) void {
-    // 1575 (kits 404, 419, 424): its e4 is R1 + 0x10AD, not the generic immediate: route R1 = 0
-    // 0x10AD, seed A (R1 = 0x3001) 0x40AE, seed B (0x1111) 0x21BE, whatever e4 was.
-    if (wordsEq(bundle, &.{ 0x08856819, 0x00004502, 0xB801F103, 0x89D20001 })) late.put(.w08856819, .{
-        .y = sx16To24((state.getY(state.e[4]) orelse 0) & 0xFFFF),
-        .e4 = (state.r[1] +% 0x10AD) & 0xFFFF,
-        .p7 = @intFromBool(@as(i16, @bitCast(@as(u16, @truncate(state.readA(4))))) < 4),
-    });
-    if (bundle.len == 4 and wordsEq(bundle[0..2], &.{ 0x0A000019, 0x081C0068 }) and bundle[3] == 0x75600000)
-        late.put(.w0a000019, (state.getY(state.e[10]) orelse 0) & 0xFFFF);
-    // mk61-mk64 and a measured p10 / e9 progression (1283): an x17 with S2[31:24] = 0x61 also jumps to q +
-    // sx10(S2[23:14]) on p<S1[6:3]> after two delay slots, the jump 1007-1009 measured on an x17ld row (two
-    // loops: -14 and -7 on p10); loops of this shape count e9 into p10 in their bodies, so the jump runs the
-    // body until e9 reaches 0.  Its other slots run as x17 has them.
-    // 1606 (kit 465): x18 00800018 32243005 00000000 4222b800 and x19 10002019 a4020800 08003000 44528000
-    // load s4 <- Y:[e1] << 8 / s1 <- Y:[e2] << 8 at 24 bits (planted 0x0A01 gave 0x0A0100); x17's generic
-    // took Y[7:0] << 8 (597 / 685's rule, whose readbacks may have seen only the low 16 bits: OPEN).  Only
-    // those words.
-    if (wordsEq(bundle, &.{ 0x10002019, 0xA4020800, 0x08003000, 0x44528000 })) late.put(.s1_1606, y8_1610(state, state.e[2]));
 }
 
 /// 1612, 1614, 1626 and 1636: products and counts beside the slots.
@@ -186,14 +162,6 @@ pub fn orsAndCounts(state: *State, bundle: []const u32) RunError!bool {
     // 0xFFED44 -> 0xFFFDFB; s9 = 0, s10 = 4 gave s4 = 4).  Only that word.
     if (wordsEq(bundle, &.{ 0xBE0411D6, 0x140504A0, 0xD3400200 })) {
         state.s[4] = (state.s[9] | state.s[10]) & M24;
-        return true;
-    }
-    // mk20, mk28, mk30, mk31: 30003019 9a205505 48683602 8e000000 writes s10 <- s10 << 2 and
-    // e10 <- R6 + 6 under every seed set.  Its s9 result is OPEN (0x1A25 in most kits, -0x81 in
-    // one, 0 -> 0 in another run): left unwritten.  Only that word.
-    if (wordsEq(bundle, &.{ 0x30003019, 0x9A205505, 0x48683602, 0x8E000000 })) {
-        state.s[10] = (state.s[10] << 2) & M24;
-        state.e[10] = (state.r[6] +% 6) & 0xFFFF;
         return true;
     }
     return false;

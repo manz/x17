@@ -267,8 +267,8 @@ pub fn condAluOn(code: u32, m: u32, on: bool, a: i32, b: i32) ?u32 {
         0x23, 0x24 => a,
         else => return null,
     };
-    // 1241, 1954: 0x10 and 0x14 saturate, the others wrap.
-    const held = if (code == 0x10 or code == 0x12 or code == 0x14) std.math.clamp(v, -0x800000, 0x7FFFFF) else v;
+    // 1241, 1954, 1226: the even codes saturate, the odd ones wrap.
+    const held = if (code == 0x10 or code == 0x12 or code == 0x14 or code == 0x24) std.math.clamp(v, -0x800000, 0x7FFFFF) else v;
     return @as(u32, @truncate(@as(u64, @bitCast(held)))) & M24;
 }
 

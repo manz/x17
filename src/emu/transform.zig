@@ -215,10 +215,6 @@ fn groupWords(state: *State, bundle: []const u32) ?Patch1614 {
         // beside the generic's s4.
         return .{ .e = 10, .ev = 0x11D4 };
     }
-    if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x22000082, 0xD4000900 })) {
-        // 1821 (kit 619): 00000019 0002a370 ..'s e14 <- R1 + e10 (0x40A1, 0x1A51) beside its R2 <- s1 * s4.
-        return .{ .e = 14, .ev = (state.r[1] +% state.e[10]) & 0xFFFF };
-    }
     return null;
 }
 
@@ -234,10 +230,6 @@ fn passWords(state: *State, bundle: []const u32) ?Patch1614 {
         // 00000082 40002000 ..'s s10 <- (s7 - s9) / 4, s12:s11 <- 2 * s5 * s11.
         const w: u64 = @bitCast(sat48(mul1748(s[5], s[11])));
         return .{ .s = 10, .sv = quarter1802(sx24(s[7]) - sx24(s[9])), .s2 = 12, .s2v = @truncate((w >> 24) & M24), .s3 = 11, .s3v = @truncate(w & M24) };
-    }
-    if (wordsEq(bundle, &.{ 0x98154899, 0x40000002, 0x20D40001, 0xC0050000 })) {
-        // 98154899 40000002 ..'s s10 <- (s6 + s9) / 4, A10 += 1.
-        return .{ .s = 10, .sv = quarter1802(sx24(s[6]) + sx24(s[9])), .a = 10, .av = nextA(state, 10) };
     }
     if (wordsEq(bundle, &.{ 0x000001E2, 0x20002000, 0x00081969, 0x00000004, 0x5E880580, 0x00000642 })) {
         // 1752: 000001e2 20002000 ..'s s9 <- s7 - s10 (1750), s12:s11 <- 2 * s4 * s11.
@@ -279,17 +271,9 @@ fn butterflyWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) st
 /// The window loops and the copies beside them.
 fn windowWords(state: *State, bundle: []const u32) ?Patch1614 {
     const s = &state.s;
-    if (wordsEq(bundle, &.{ 0x98A80019, 0x00004500, 0x0840220A, 0x80000000 })) {
-        // 1457 (1616, kit 476): e1 <- R3 + 0x1500.
-        return .{ .e = 1, .ev = (state.r[3] +% 0x1500) & 0xFFFF };
-    }
     if (wordsEq(bundle, &.{ 0x8001DFF6, 0x00040003, 0xC0050424 })) {
         // 8001dff6 00040003 .. (1616): A7 <- #head[20:5] (0xEFF).
         return .{ .a = 7, .av = (bundle[0] >> 5) & 0xFFFF };
-    }
-    if (wordsEq(bundle, &.{ 0x30100019, 0xA6213500, 0x11803000, 0x4B508001 })) {
-        // 1466 (1616): s2 <- y8(e5) (the generic kept Y[7:0]).
-        return .{ .s = 2, .sv = y8_1610(state, state.e[5]) };
     }
     if (wordsEq(bundle, &.{ 0x50000016, 0x8941A202, 0xA0A00148 })) {
         // 1481 (1616): s1 <- y8(e5), e5 += 1; 1754 (kit 598): s2 <- 2 * s1 * s2's high half (cut or

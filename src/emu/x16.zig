@@ -403,16 +403,14 @@ fn x16Agu100Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!u32 {
     const code = (h >> 25) & 0x3F;
     const m = (s2 >> 1) & 7;
     const n = (s2 & 1) << 3 | s1 >> 29;
-    const a = sx24(state.s[(s2 >> 4) & 0xF]);
-    const b = sx24(state.s[(s2 >> 25) & 0xF]);
+    const a = state.s[(s2 >> 4) & 0xF] & M24;
+    const b = state.s[(s2 >> 25) & 0xF] & M24;
     const k = (s1 >> 3) & 0xF;
     // 1729's stream read, # + 1 bits (kit 688: 1 and 5 bits, the kit's stream unknown).
     if (code == 0x20 and m == 0 and state.stream_on) return streamBits(state, n + 1) orelse RunError.UnknownForm;
     // 581, 591: code 0x22 at # 0 moves a here, where the one-syllable word gives 0 (775).
-    if (code == 0x22 and n == 0 and (m == 0 or m == 2)) return state.s[(s2 >> 4) & 0xF] & M24;
-    if (condAluOn(code, m, cond646(n, k == 0 or state.p[k] != 0), a, b)) |v| return v;
-    const spent = code == 0x10 or code == 0x11;
-    return (try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b)) orelse RunError.UnknownForm;
+    if (code == 0x22 and n == 0 and (m == 0 or m == 2)) return a;
+    return slotAlu(code, m, n, pReads(state, k), .{ a, b });
 }
 
 /// The class-111 ALU (563, 564, 1947): the class-05 word, code h[30:25], m S1[17:15], # S2[7:4], a = s<S1[7:4]>,

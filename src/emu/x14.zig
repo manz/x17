@@ -11,7 +11,10 @@ const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
+const Slot = @import("alu_slot.zig").Slot;
+
 const num_zig = @import("num.zig");
+const bits = num_zig.bits;
 const M24 = num_zig.M24;
 const sx16To24 = num_zig.sx16To24;
 
@@ -19,76 +22,24 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// pc14, low5 0x14 with a class-010 second and S[25] (fact 107, 380, 381, 464), or a
-/// class-011 second with mux 10 (486) whose p write is measured (487):
-/// p<S[7:4]> <- cond(group h[28:25], code S[11:8]) of v = mode S[14:12] applied to
-/// a = s<S[22:19]> (read before the s write); s<h[24:21]> <- by S[28:27]: 00 the bundle's own
-/// condition negated (478, not 107's 0), 01/10 the immediate h[20:5], 11 refused.  Unmeasured
-/// (group, code) cells are refused.
-pub fn execPc14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 2) return RunError.UnknownForm;
+/// pc14, low5 0x14 with a class-010 or class-011 second (1972; replaces 107, 380, 381, 464, 478, 486, 487, 1275 and 1356): the ALU
+/// slot's flag, code h[30:25], m S[14:12], # S[11:8], b s<S[22:19]>, into p<S[7:4]>; s<h[24:21]> <- by S[28:27]: 0 the flag
+/// negated, 1 and 2 #h[20:5]; A<{S[3:0], h[31]}> <- #h[20:5].  a and plog's operands have no known field: S[18:15] is 0 in
+/// every word seen.
+pub fn execPc14(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
-    const p_dest: u32 = (sw >> 4) & 0xF;
-    const c: u32 = (sw >> 8) & 0xF;
-    const g: u32 = (h >> 25) & 0xF;
-    const v = pc14Operand((sw >> 12) & 7, state.s[(sw >> 19) & 0xF]);
-    const bit = try pc14Cond(g, c, v);
-    const s_dest: u32 = (h >> 21) & 0xF;
-    if (s_dest != 0) {
-        const src: u32 = (sw >> 27) & 3;
-        if (src == 3) return RunError.UnknownForm;
-        state.s[s_dest] = if (src == 0) @intFromBool(bit == 0) else (h >> 5) & 0xFFFF;
-    }
-    if (p_dest != 0) state.p[p_dest] = bit;
-    // 1391, 1689, 1898: A<{S[3:0], h[31]}> <- #h[20:5], in any p.
+    const slot = Slot{ .code = bits(h, 30, 25), .m = bits(sw, 14, 12), .n = bits(sw, 11, 8), .s = .{ 0, state.s[bits(sw, 22, 19)] }, .p = .{ true, true } };
+    if (bits(sw, 18, 15) != 0) return RunError.UnknownForm;
+    const s_dest = bits(h, 24, 21);
+    const mux = bits(sw, 28, 27);
+    if (s_dest != 0 and mux == 3) return RunError.UnknownForm;
     const a_dest = try aDest(h, sw);
-    if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
-}
-
-/// A class-011 pc14's p write is measured only for group 0 code 0, which sets it (487: the
-/// measured pair sets p6 from 0 and from 1).
-pub fn pc14C3PMeasured(bundle: []const u32) bool {
-    if ((bundle[1] >> 4) & 0xF == 0) return true;
-    // 1275 (16604014 72182cb0), kit 688 (16600054 72082c10): group 11's even test.
-    if ((bundle[0] >> 25) & 0xF == 11 and (bundle[1] >> 8) & 0xF == 12) return true;
-    return (bundle[0] >> 25) & 0xF == 0 and (bundle[1] >> 8) & 0xF == 0;
-}
-
-/// pc14's operand transform (fact 380): 0-2 -a, 3 ~a, 4 1-a, 5-6 a, 7 -|a|.
-fn pc14Operand(m: u32, raw: u32) i32 {
-    const a: i32 = @as(i32, @bitCast(raw << 8)) >> 8;
-    return switch (m) {
-        0, 1, 2 => -%a,
-        3 => ~a,
-        4 => 1 -% a,
-        5, 6 => a,
-        else => -%@as(i32, @intCast(@abs(a))),
-    };
-}
-
-/// The measured pc14 conditions; every other (group, code) is refused.
-fn pc14Cond(g: u32, c: u32, v: i32) RunError!u8 {
-    switch (g) {
-        0 => if (c < 8 or c == 9) return 1,
-        // Group 11 has 12's relations at codes 6 and 12 (kit 688), the others INFERRED.
-        11, 12 => {
-            if (c == 15) return 1;
-            if (g == 11 and c == 12) return @intFromBool(v & 1 == 0);
-            if (c < 12) return @intFromBool(switch (c % 6) {
-                0 => v >= 0,
-                1 => v <= 0,
-                2 => v > 0,
-                3 => v < 0,
-                4 => v != 0,
-                else => v == 0,
-            });
-        },
-        14 => return @intCast((@as(u32, 0xFD1B) >> @intCast(c)) & 1),
-        else => {},
-    }
-    return RunError.UnknownForm;
+    const on = try slot.anyFlag(state, null) orelse return;
+    const p_dest = bits(sw, 7, 4);
+    if (s_dest != 0) state.s[s_dest] = if (mux == 0) @intFromBool(!on) else bits(h, 20, 5);
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(on);
+    if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
 }
 
 pub fn execYrm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {

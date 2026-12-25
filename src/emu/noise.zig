@@ -134,7 +134,6 @@ fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 /// The bands' pointers and the counts of a channel's coefficients.
 fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const e = &state.e;
-    const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x9C22A014, 0x42000A12 })) {
         // 9c22a014 42000a12: A5 <- #0x1500.
@@ -146,21 +145,9 @@ fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.put(.e, 10, e[7]);
         return true;
     }
-    if (wordsEq(bundle, &.{ 0x70000019, 0x76007818, 0x00002000, 0x4E030A2A })) {
-        // 70000019 76007818 ..: R15 <- e7 - R14, A3 <- A6 + 0x1455.
-        t.own = true;
-        t.put(.r, 15, e[7] -% r[14]);
-        t.put(.a, 3, state.readA(6) +% 0x1455);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x0000D000, 0x00940000, 0x104C0000, 0xE0E000A3, 0x29020001, 0x06000002, 0x0000800A })) {
         // 0000d000 00940000 ..: s8 <- X:[A19].
         t.put(.s, 8, load(state, state.readA(19)));
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x00000019, 0x0CFC7800, 0x00002400, 0x60210A2A })) {
-        // 00000019 0cfc7800 ..: R15 += A2.
-        t.put(.r, 15, r[15] +% state.readA(2));
         return true;
     }
     return false;
@@ -195,7 +182,6 @@ fn filterWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 /// The headroom search, the shifts and the filter's ring.
 fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     const s = &state.s;
-    const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x44423030, 0x61648001 })) {
         // 1094: s2 <- X:[A5].
@@ -205,14 +191,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
     if (wordsEq(bundle, &.{ 0x00001002, 0x00000000, 0x06C06000, 0x00000000, 0x000EC908, 0x00904200 })) {
         // 00001002 00000000 ..: s2 <- X:[A7], the rate index.
         t.put(.s, 2, load(state, state.readA(7)));
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x48000019, 0x07000570, 0x03800000, 0x41200A2A })) {
-        // 48000019 07000570 ..: A19 <- R15 + 0x1454, the next reflection coefficient's cell (INFERRED: ck161's s8
-        // at 1e000019 80078807 .. is a + k2 * a, k2 at 0x1470; the kits' dump has no A19), X:[A14] <- s4, the
-        // polynomial's leading 1.0 (silicon's X:0x118C is its negative).
-        t.put(.a, 19, r[15] +% 0x1454);
-        t.x = .{ .a = state.readA(14), .v = s[4] };
         return true;
     }
     if (wordsEq(bundle, &.{ 0x00000176, 0x00424800, 0x70000088 })) {
@@ -241,7 +219,6 @@ fn scaleWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
 
 /// The accumulator loops that close a line, 1780's store, 1781's window shape and 1786's escape jump.
 fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
-    const s = &state.s;
     const r = &state.r;
     // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x0E0288F4, 0x8406AF00 })) {
@@ -250,12 +227,6 @@ fn tailWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
         t.own = true;
         t.put(.a, 7, (bundle[0] >> 5) & 0xFFFF);
         t.put(.e, 7, r[5] +% 1);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x10004019, 0xA4641D00, 0x03802000, 0x40020000 })) {
-        // 1780 (ck162): the transform's 10004019 a4641d00 .., here for its store: all 24 bits of s3 at
-        // X:[A14], where the generic keeps 16.
-        t.x = .{ .a = state.readA(14), .v = s[3] };
         return true;
     }
     return false;
