@@ -1,4 +1,5 @@
 const std = @import("std");
+const version = @import("build.zig.zon").version;
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -86,6 +87,7 @@ pub fn build(b: *std.Build) void {
         play_mod.addImport(name, m);
 
     exe_mod.addImport("clap", clap_mod);
+    exe_mod.addOptions("options", versionOptions(b));
     exe_mod.addImport("image", image_mod);
     exe_mod.addImport("emu", emu_mod);
     exe_mod.addImport("host", host_mod);
@@ -106,6 +108,7 @@ pub fn build(b: *std.Build) void {
     });
     for ([_][]const u8{ "clap", "isa", "asm", "emu", "image", "host" }, [_]*std.Build.Module{ clap_mod, isa_mod, asm_mod, emu_mod, image_mod, host_mod }) |name, m|
         cli_mod.addImport(name, m);
+    cli_mod.addOptions("options", versionOptions(b));
     for ([_][]const u8{ "docs/sm1/handbook.md", "README.md", "ARCHITECTURE.md", "ASSEMBLY.md", "PROBES.md", "docs/sm1/reference.md" }) |doc|
         cli_mod.addAnonymousImport(std.fs.path.basename(doc), .{ .root_source_file = b.path(doc) });
     // -Dtest-filter=<name>: run only the CLI-root tests whose name contains it (mutation checks).
@@ -164,6 +167,13 @@ pub fn build(b: *std.Build) void {
     regress.dependOn(&cmd.step);
 }
 
+/// The version in build.zig.zon, for `x17 --version`.
+fn versionOptions(b: *std.Build) *std.Build.Step.Options {
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", version);
+    return options;
+}
+
 /// x17 built on its own module graph at `optimize`, for the regress step.
 fn x17Exe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const mod = struct {
@@ -186,5 +196,6 @@ fn x17Exe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin
     const clap = b.dependency("clap", .{ .target = target, .optimize = optimize }).module("clap");
     for ([_][]const u8{ "clap", "isa", "asm", "emu", "image", "host" }, [_]*std.Build.Module{ clap, isa, asm_m, emu, image, host }) |name, m|
         main.addImport(name, m);
+    main.addOptions("options", versionOptions(b));
     return b.addExecutable(.{ .name = "x17", .root_module = main, .use_llvm = true });
 }
