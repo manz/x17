@@ -560,6 +560,19 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     }
 }
 
+/// The e AGU of classes 000 and 100 without the count bit, on two e registers (1853, 2076, kit 706).
+fn twoE(f: u32, x: u32, y: u32) u32 {
+    return switch (f) {
+        0, 6, 7 => x,
+        2 => y,
+        3 => 0 -% x,
+        5 => y +% 1,
+        14 => 1,
+        15 => y -% 1,
+        else => 0,
+    };
+}
+
 /// Class 000 (fact 169, 177, 180, 205, 266), inputs latched before writes:
 /// one e AGU, fn w1[29:26], x = e<w3[28:25]>, y = e<{w2[1:0], w1[31:30]}>, w2[15]
 /// picking the table; e<w1[25:22]> <- it; s<head[24:21]> and s<w1[21:18]> <- X mux
@@ -589,24 +602,11 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         4 => x -% 1,
         5 => 0xFFFF,
         else => 0,
-    } else switch (f) {
-        0, 6, 7 => x,
-        2 => y,
-        3 => 0 -% x,
-        5 => y +% 1,
-        14 => 1,
-        15 => y -% 1,
-        else => 0,
-    }) & 0xFFFF;
-    // 1853 (kits 638 to 640), 1968: the count; with w2[15] = 0 it writes 0, and the flag is
-    // !p<w3[10:7]> with w2[7], else p<w3[10:7]> with w2[9], else 0; p0 reads 0 there.
-    const steps = (w2 >> 15) & 1 == 1;
-    // 2028 (kit 696): code 0x0E's flag is the named p's complement, count or no count.
-    const logic = bits(h, 30, 25) == 0x0E;
-    const counts = steps and !logic;
-    const count: u32 = if (steps) (y -% 1) & 0xFFFF else 0;
-    const named = bits(w3, 10, 7) != 0 and pReads(state, bits(w3, 10, 7));
-    const flag = if (class0Compare(state, bundle)) |on| on else if (counts) sx16(count) > 0 else if ((w2 >> 7) & 1 == 1 or (steps and logic)) !named else (w2 >> 9) & 1 == 1 and named;
+    } else twoE(f, x, y)) & 0xFFFF;
+    // 1853 (kits 638 to 640): the count; with w2[15] = 0 the AGU's value (2076, kit 706).
+    const count: u32 = if ((w2 >> 15) & 1 == 1) (y -% 1) & 0xFFFF else eop;
+    // 2073 (188 measured rows): w2[6] gives p the count's flag, else it is the ALU slot's.
+    const flag = if ((w2 >> 6) & 1 == 1) sx16(count) > 0 else try class0Slot(state, bundle).anyFlag(state, null) orelse return;
     const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
@@ -641,13 +641,16 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
-/// 1991 (kit 687): under a compare code h[30:25] class 000's flag is the ALU slot's: m w1[14:12] (2009), # w2[12:9], a s<w1[11:8]>,
-/// b s<w3[6:3]>.  Null under the other codes.
-fn class0Compare(state: *const State, bundle: []const u32) ?bool {
-    const w2 = bundle[2];
-    const s = [2]i32{ sx24(sReg(state, bits(bundle[1], 11, 8))), sx24(sReg(state, bits(bundle[3], 6, 3))) };
-    const v = ptstValue(bits(bundle[0], 30, 25), bits(bundle[1], 14, 12), s[0], s[1]) orelse return null;
-    return flags_zig.compare(bits(bundle[0], 30, 25), bits(w2, 12, 9), v);
+/// Class 000's ALU slot, of which only the flag is taken (2073, kits 701 and 702; replaces 1991): code h[30:25],
+/// m w1[14:12] (2009), # w1[11:8], a s<w2[23:20]> (kits 704, 705), b s<w3[6:3]>, steered by p<w3[10:7]>.
+fn class0Slot(state: *const State, bundle: []const u32) Slot {
+    return .{
+        .code = bits(bundle[0], 30, 25),
+        .m = bits(bundle[1], 14, 12),
+        .n = bits(bundle[1], 11, 8),
+        .s = .{ sReg(state, bits(bundle[2], 23, 20)), sReg(state, bits(bundle[3], 6, 3)) },
+        .p = .{ true, pReads(state, bits(bundle[3], 10, 7)) },
+    };
 }
 
 /// 1854 (kits 638 - 642): class 000 with w2[17] = 0.  w2[18] = 0 is a branch, q + sx11(w2[29:19]) on the old p<w3[10:7]>
@@ -675,12 +678,13 @@ fn x18Branch(state: *State, bundle: []const u32) RunError!void {
 }
 
 /// Class 100 (fact 172, 196-198, 204), slots latched then written:
-/// e slot e<w2[11:8]> <- e<w2[7:4]> -1 (w2[20] = 1) or +1; Y store
+/// e slot e<w2[11:8]> <- e<w2[7:4]> - 1 with w2[20] = 1, else twoE (2076); Y store
 /// (w2[22:21] = 11) of s<w2[3:0]> at Y:[e<w3[28:25]>]; R slot
 /// R<{w3[2:0], w2[31]}> <- AGU10[w1[10:7]](e<w3[28:25]>, R<w2[26:23]>) with
-/// w2[20] = 1 (the other table is unmeasured); multiply s<w3[16:13]> and s<w2[15:12]> <- the
+/// w2[20] = 1, else twoE; multiply s<w3[16:13]> and s<w2[15:12]> <- the
 /// halves of s<w3[20:17]> * s<w3[24:21]>, mode w1[13:11] = 4 (0x02's); ALU slot
-/// s<w1[27:24]> <- code h[30:25], m w3[9:7], # w1[23:20] of a = s<w3[6:3]>, b = s<w2[19:16]> (1968); X slot s<head[24:21]> <- Y:[e<w3[28:25]>] << 8 when
+/// s<w1[27:24]> <- code h[30:25], m w3[9:7], # w1[23:20] of a = s<w3[6:3]>, b = s<w2[19:16]> (1968), steered by
+/// p<w1[6:3]> (2075, kits 701 to 704; under code 0x20, the others INFERRED); X slot s<head[24:21]> <- Y:[e<w3[28:25]>] << 8 when
 /// w2[22:21] = 01 and w3[12:10] = 011.
 pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -692,15 +696,18 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const st_val: u32 = state.s[w2 & 0xF] & M24;
     const dest_e: u32 = (w2 >> 8) & 0xF;
     const src_e_val: u32 = state.e[(w2 >> 4) & 0xF];
-    const e_val: u32 = if ((w2 >> 20) & 1 == 1) (src_e_val -% 1) & 0xFFFF else (src_e_val +% 1) & 0xFFFF;
+    const counts = (w2 >> 20) & 1 == 1;
+    // 2076 (kit 706): without the count both e slots and the R take one value of the two e registers.
+    const two_e = twoE((w1 >> 7) & 0xF, xe_val, src_e_val) & 0xFFFF;
+    const e_val: u32 = if (counts) (src_e_val -% 1) & 0xFFFF else two_e;
     const dest_r: u32 = ((w3 & 7) << 1) | (w2 >> 31);
     // 1888 (kit 658): the R slot's value also goes to e<{w1[2:0], h[31]}>, and the count to p<w2[30:27]>.
     const dest_e2: u32 = ((w1 & 7) << 1) | (h >> 31);
     const dest_p: u32 = (w2 >> 27) & 0xF;
-    const r_val: u32 = if (dest_r == 0 and dest_e2 == 0) 0 else blk: {
-        if ((w2 >> 20) & 1 == 0) return RunError.UnknownForm;
-        break :blk try agu10Eval((w1 >> 7) & 0xF, xe_val, state.r[(w2 >> 23) & 0xF]);
-    };
+    const r_val: u32 = if (dest_r == 0 and dest_e2 == 0) 0 else if (counts)
+        try agu10Eval((w1 >> 7) & 0xF, xe_val, state.r[(w2 >> 23) & 0xF])
+    else
+        two_e;
     const dest_m: u32 = (w3 >> 13) & 0xF;
     const dest_lo: u32 = (w2 >> 12) & 0xF;
     // 197, 1904 (kit 593): 0x02's multiplier, both halves.
@@ -728,27 +735,28 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         .m = bits(w3, 9, 7),
         .n = bits(w1, 23, 20),
         .s = .{ sReg(state, bits(w3, 6, 3)), sReg(state, bits(w2, 19, 16)) },
-        .p = .{ true, pReads(state, w1 >> 16) },
+        .p = .{ true, pReads(state, bits(w1, 6, 3)) },
     };
-    // 2068 (kit 696): code 0x20 under m 1 reads while p is clear; that p<w1[19:16]> names it is INFERRED from one word.
-    if (dest_sh != 0 and slot.readsP() and slot.code != 0x20) return RunError.UnknownForm;
     const sh_val = try slot.once(state, dest_sh != 0) orelse return orelse 0;
     const dest_x: u32 = (h >> 21) & 0xF;
     const x_val: u32 = if (dest_x == 0) 0 else blk: {
         // 2055 (kit 696): 6 is #h[20:5], without its sign as class 000's.
         if (bits(w3, 12, 10) == 6) break :blk bits(h, 20, 5);
+        if (bits(w3, 12, 10) == 0) break :blk 0; // kit 704
         if (ysel != 1 or ((w3 >> 10) & 7) != 3) return RunError.UnknownForm;
         break :blk ((state.getY(xe_val) orelse 0) << 8) & M24;
     };
     if (ysel == 3) state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
-    if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_r != 0) state.r[dest_r] = r_val;
     if (dest_e2 != 0) state.e[dest_e2] = r_val;
+    // On one e both name the count stays (kit 704).
+    if (dest_e != 0) state.e[dest_e] = e_val;
     if (dest_p != 0) state.p[dest_p] = @intFromBool(sx16(e_val) > 0);
     if (dest_m != 0) state.s[dest_m] = pair.hi;
     if (dest_lo != 0) state.s[dest_lo] = pair.lo;
-    if (dest_sh != 0) state.s[dest_sh] = sh_val;
+    // On one s both name the ALU's value stays (kit 704).
     if (dest_x != 0) state.s[dest_x] = x_val;
+    if (dest_sh != 0) state.s[dest_sh] = sh_val;
 }
 
 test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact 178, 179)" {
@@ -933,6 +941,20 @@ test "class 011 with w3[2] sets p to the AGU's compare whatever its code (1998, 
         state.r[2] = c[1];
         try executeBundle(testing.allocator, &state, &.{ 0x44A0A818, 0x00011050, 0x000180AC, 0x67D192CD });
         try testing.expectEqual(@as(u8, @intCast(c[2])), state.p[6]);
+    }
+}
+
+test "without the count classes 000 and 100 give both e slots one value of two e registers (2076, kit 706)" {
+    for ([_]u32{ 0, 1, 2, 3, 5, 6, 7, 8, 14, 15 }, [_]u32{ 0x1020, 0, 0x1040, 0xEFE0, 0x1041, 0x1020, 0x1020, 0, 1, 0x103F }) |f, want| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[2] = 0x1020;
+        state.e[4] = 0x1040;
+        try executeBundle(testing.allocator, &state, &.{ 0x40000018, f << 26 | 7 << 22, 0x00020031, 0x04000000 });
+        try testing.expectEqual([2]u32{ want, want }, [2]u32{ state.e[7], state.e[12] });
+        state.e[2] = 0x1020;
+        try executeBundle(testing.allocator, &state, &.{ 0x40000018, 0x00000003 | f << 7, 0x00000740, 0x84000000 });
+        try testing.expectEqual([2]u32{ want, want }, [2]u32{ state.e[6], state.e[7] });
     }
 }
 
