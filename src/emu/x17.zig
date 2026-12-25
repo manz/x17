@@ -72,17 +72,6 @@ pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 22, 32, 47; [16:15] = 10 hits the drifting pointer a2).
     if (s2_class == 0b101 and (s1 >> 19) & 0xF == 1) return x17JumpP8(state, bundle);
     if (s2_class == 0b101) return execX17Ms(gpa, state, bundle);
-    // S1[22:20] = 010 on any other continue-shape form: its fields, then the stop
-    // (fact 478: all 20 silicon rows stopped; the two-bundle shadow is the synthetic's).
-    if (s1 & (7 << 20) == isa.STOP_ROW) {
-        const b3 = [3]u32{ bundle[0], s1 & ~isa.STOP_ROW, s2 };
-        // Forms with an operand on those bits (x17.ld, ...) read 010 as a field: not a stop.
-        if (isa.matchSubForm(&b3)) |sf| if (isa.stopCapable(sf)) {
-            try execX17(gpa, state, &b3);
-            state.wedge_pending = true;
-            return;
-        };
-    }
     return switch (s2_class) {
         0 => slots.class0(state, bundle),
         1 => slots.class1(state, bundle),

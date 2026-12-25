@@ -346,19 +346,14 @@ pub fn subFormByName(name: []const u8) ?*const SubForm {
     return null;
 }
 
-/// S1[22:20] = 010 on an x17 continue-shape bundle: the same fields, then a stop (fact
-/// 457, 465, 478: every silicon row with 010 stopped, whatever its S1 and S2 fields).
+/// S1[22:20] = 010 on an x17 of S2 class 101: the same fields, then a stop (457, 465).
 pub const STOP_ROW: u32 = 0b010 << 20;
 
-/// Whether `sf` takes the `.stop` suffix: an x17 form whose base has S1[22:20] = 000 and no
-/// operand on those bits.
+/// Whether `sf` takes the `.stop` suffix: an x17 form of S2 class 101 with S1[22:20] = 000.  The other classes have
+/// operands on those bits (2095).
 pub fn stopCapable(sf: *const SubForm) bool {
     if (!std.mem.startsWith(u8, sf.name, "x17.") or sf.syllables != 3) return false;
-    if ((sf.base[1] >> 20) & 7 != 0) return false;
-    for (operandsFor(sf.name)) |op| {
-        if (op.syll == 1 and op.lo <= 22 and op.hi >= 20) return false;
-    }
-    return true;
+    return sf.base[2] >> 29 == 5 and (sf.base[1] >> 20) & 7 == 0;
 }
 
 /// `<x17 form>.stop`: the base form when the suffix applies.
