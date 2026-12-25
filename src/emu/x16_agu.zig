@@ -71,7 +71,7 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     // 1986: codes 0x20 and 0x22 work the stream, once for the s and the flag.
     const slot = commonSlot(state, bundle);
     const taken: ?u32 = try slot.once(state, false) orelse return;
-    const flag: ?bool = if (flag_dest == 0 or mux > 1) null else if (taken) |bits| bits == 0 else slotFlag(state, bundle);
+    const flag: ?bool = if (flag_dest == 0 or mux > 2) null else if (taken) |bits| bits == 0 else slotFlag(state, bundle);
     const s_val: u32 = switch (mux) {
         0 => 0,
         1, 2 => sx16To24(v),
@@ -113,13 +113,11 @@ fn slotFlag(state: *const State, bundle: []const u32) ?bool {
     return aluFlag(code, m, n, s, .{ true, pReads(state, s1 >> 3) });
 }
 
-/// AGU10 with the immediate, plus the functions measured beside no s: 2 gives 0, 8 the immediate, 11 y - i (895).
+/// AGU10 with the immediate, plus the functions measured beside no s: 8 the immediate (895; its 2 is x + 1, 2039, kit 696).
 fn stepValue(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
     return switch (fn_op) {
-        2 => 0,
         8 => i,
-        11 => (y -% i) & 0xFFFF,
-        0, 1, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15 => try agu10ImmEval(fn_op, x, y, i),
+        0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 11, 13, 14, 15 => try agu10ImmEval(fn_op, x, y, i),
         else => RunError.UnknownForm,
     };
 }
@@ -150,8 +148,8 @@ fn aluSlot(state: *const State, bundle: []const u32) RunError!Write {
     if (condAluOn(code, m, cond646(n, pReads(state, s1 >> 3)), a, b)) |v| return .{ .dest = dest, .val = v };
     // m 2 left the other operations as they are at m 0 (592).
     if (m == 2 and n == 0 and ALU05[code] != .add and ALU05[code] != .sub) return .{ .dest = dest, .val = alu05Eval(ALU05[code], a, b) };
-    const word: u32 = (code << 5) | (n << 19) | (m << 23);
-    return .{ .dest = dest, .val = (try aluWord(word, a, b)) orelse return RunError.UnknownForm };
+    const slot = commonSlot(state, bundle);
+    return .{ .dest = dest, .val = try slot_zig.slotAluOn(code, m, n, slot_zig.steers(n, slot.p), slot.s) };
 }
 
 test "0x16 class 011 (1895): one value goes to s and e, the ALU shifts" {

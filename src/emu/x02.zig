@@ -58,6 +58,8 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
         const s_pre = state.s;
         if (dest_s != 0) state.s[dest_s] = (bundle[1] & 7) << 21 | bundle[0] >> 11;
+        // 2035 (kit 696): the multiply's low half runs beside it.
+        if ((bundle[4] >> 7) & 0xF != 0) try execX02MpyFrom(gpa, state, bundle, s_pre);
         try execX02Ainc(gpa, state, bundle);
         try execX02X3Pre(gpa, state, bundle, s_pre);
         return true;
@@ -472,7 +474,8 @@ fn execX02X3Pre(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pr
         state.s[dest_s] = try x02X3Value(bundle, s_pre);
         return;
     }
-    state.s[dest_s] = try x02X3Other(code, w5, s_pre[(w4 >> 22) & 0xF] & M24, s_pre[(w4 >> 26) & 0xF] & M24);
+    state.s[dest_s] = try x02X3Other(code, w5, s_pre[(w4 >> 22) & 0xF] & M24, s_pre[(w4 >> 26) & 0xF] & M24) orelse
+        try x02X3Value(bundle, s_pre);
 }
 
 /// x02 third slot XOR_M[w5[8:6]] (628); f5 OPEN.
@@ -481,7 +484,7 @@ const X02_XOR_M = [8]?enum { xor, xnor, or_, and_, not_a, a }{ .xor, .xnor, .or_
 /// The third slot's non-adder head codes (627, 628), w5[16] = 0 only: 6 asr and 7 asrrs of
 /// b by a (w5[5] negates a), 22 / 31 XOR_M (22 then << w5[5:2]), 32 / 34 clear, and 0x10
 /// a - b, as the alu's (1165; measured with m = 0 and #0 only).
-fn x02X3Other(code: u32, w5: u32, a: u32, b: u32) RunError!u32 {
+fn x02X3Other(code: u32, w5: u32, a: u32, b: u32) RunError!?u32 {
     if ((w5 >> 16) & 1 == 1) return RunError.UnknownForm;
     const n: u32 = if ((w5 >> 5) & 1 == 1) (0 -% a) & M24 else a;
     return switch (code) {
@@ -501,7 +504,7 @@ fn x02X3Other(code: u32, w5: u32, a: u32, b: u32) RunError!u32 {
         },
         32, 34 => 0,
         0x10 => if ((w5 >> 2) & 0x7F != 0) RunError.UnknownForm else (a -% b) & M24,
-        else => RunError.UnknownForm,
+        else => null,
     };
 }
 
@@ -533,12 +536,14 @@ fn x02RFromX3(state: *const State, bundle: []const u32) RunError!u32 {
     if (state.wide_read) |v| return v;
     // 1927: code 0x1C is 502's table on b and #, as the alu's.
     if (ALU05[code] == .add or ALU05[code] == .addi or code == 0x1C) return try x02X3Value(bundle, state.s);
-    return try x02X3Other(code, bundle[5], state.s[(w4 >> 22) & 0xF] & M24, state.s[(w4 >> 26) & 0xF] & M24);
+    // 2025 (kit 696): any other code is the alu word's too (0x28 seen).
+    return try x02X3Other(code, bundle[5], state.s[(w4 >> 22) & 0xF] & M24, state.s[(w4 >> 26) & 0xF] & M24) orelse
+        try x02X3Value(bundle, state.s);
 }
 
 /// x02's w4 slot, s<w4[6:3]> <- by mode w4[13:11] (fact 186, 187, 191, 545, 548): 101
 /// memory, X:[A<w4[21:17]>] when w5[14], else the Y side; 001 / 010 by the w5[29:28] override:
-/// 00 the mode's own source (001 #head[26:11], 010 e<w3[30:27]>), 10 x01's T[w1[10:7]] (a =
+/// 00 #head[26:11] (sign-extended under 001), 10 x01's T[w1[10:7]] (a =
 /// e<w3[30:27]>, y = R<w5[25:22]>, b = e<w3[26:23]>; fns 0-2 seen), 01 A<w3[4:0]> + 1 (010 only;
 /// 001 OPEN), 11 the Y side (a fresh read sign-extended, 863).
 fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -562,7 +567,8 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         break :blk x02YSide(state, bundle);
     } else switch ((w5 >> 28) & 3) {
         // 1249: mode 1's head[26:11] lands sign-extended (head fffff802 gave 0xFFFFFF).
-        0 => if (mode == 1) sx16To24((bundle[0] >> 11) & 0xFFFF) else e_src,
+        // 2026 (kit 696): and mode 2 without its sign.
+        0 => if (mode == 1) sx16To24((bundle[0] >> 11) & 0xFFFF) else (bundle[0] >> 11) & 0xFFFF,
         2 => switch ((bundle[1] >> 7) & 0xF) {
             0 => e_src,
             1 => state.r[(w5 >> 22) & 0xF],

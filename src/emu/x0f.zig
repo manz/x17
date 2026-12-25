@@ -10,9 +10,6 @@ const executeBundle = bundle_zig.executeBundle;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 
-const flags_zig = @import("flags.zig");
-const ptstRel = flags_zig.ptstRel;
-
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 
@@ -209,13 +206,11 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const p_dest: u32 = (w1 >> 25) & 0xF;
     if (p_dest != 0) {
         const ra = state.r[(bundle[0] >> 25) & 0xF];
-        const rb = state.r[(w1 >> 9) & 0xF];
-        // 1528 (mk380): a4054d8f 30006c00 sets p8 on R2 == 0 alone (R6 0, 1, 0x13CB or 0x3006 alike; R2
-        // 0x8000 gives 0).  827's word (w1 38000e00) has w1[14:13] = 00, a4054d8f 30006c00's 11: taken as the
-        // bits that drop R<w1[12:9]>'s term, INFERRED from those two words.
+        // 827's word (w1[14:13] = 00) alone takes a second R.
         const both = (w1 >> 13) & 3 == 0;
-        // 1958 (kits 657 to 688): with 11 it is ptst's relation w1[12:9] of R, unsigned: codes 0, 4 and 6 measured.
-        state.p[p_dest] = @intFromBool(if (both) ra == 0 and rb == 0 else ptstRel((w1 >> 9) & 0xF, @intCast(ra & 0xFFFF)));
+        const rb = state.r[(w1 >> 9) & 0xF];
+        // 2030 (kits 657 to 696; takes in 1528, 1958): the AGU's compare, w1[14:10] of R<head[28:25]> on A0: 24, 26 and 27.
+        state.p[p_dest] = @intFromBool(if (both) ra == 0 and rb == 0 else agu_zig.aguFlag(state, (w1 >> 10) & 0x1F, 0, ra));
     }
     const dest: u32 = ((w1 & 1) << 3) | (bundle[0] >> 29);
     if (dest != 0) {

@@ -298,11 +298,11 @@ exceptions are listed below.
     in place of the low part, so a mac can also step a pointer (§1561).
 - **Third-slot ops on x02 (§627, §628).** Besides the adder codes, the third slot runs code 6
   (asr b by a, no rounding, no saturation), code 7 (asrrs: rounds right, saturates left), codes
-  22/31 (a logic table: xor, xnor, or, and, not a, a; code 22 then shifts left by w5[5:2]) and
+  22/31 (a logic table: xor, xnor, or, and, not a, not b (§2036, inferred), a, a; code 22 then shifts left by w5[5:2]) and
   codes 32/34 (clear). w5[5] negates the shift count. Code 0x10 is a - b, as the alu's
   (§1165, m = 0 and #0). The third slot and the low product (plo) on one register both land,
   ORed (§1165); the assembler refuses that pairing. Against the w2 product, the third slot's
-  value stays (§184). The slot runs add, sub and and the same way inside x02.vs, x02.ainc,
+  value stays (§184). Every other code is the 0x05 word's (§2025). The slot runs add, sub and and the same way inside x02.vs, x02.ainc,
   x02.agu and x02.aa, beside each form's own store or step (§1167).
 - **x02's multiply into e, with a flag (§1566, §1569).** x02's w1 and w2 carry x19.mac's
   multiply fields. With op w1[13:11] = 4 and w1[17] = 1, e<w1[6:3]> <- low16(s<w2[8:5]> x
@@ -526,7 +526,7 @@ unknown.
   the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
   counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
   parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
-  arm bit, as in x02, is INFERRED.
+  arm bit, as in x02, is INFERRED. A class-010 x19 with w1[27:26] = 10 arms as well (§2029).
 - **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x16 lifts it (§2012, inferred).**
 - **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
@@ -733,6 +733,16 @@ its count (§1853).
   e<S1[23:20]> takes #h[20:5] with S2[20] and S2[17], v with S2[20] alone, and a step of e<S2[24:21]> by S1[27:24]
   with S2[20] = 0 (0 when S2[19:18] = 01). A<{S1[3:0], h[31]}> takes #h[20:5] with S2[17], else v. The same word can
   store s<S1[31:28]> at X:[A<S2[12:8]>] (S2[14:13] = 11) and s<S2[3:0]> at Y:[e<S2[24:21]>] (S2[18] and S2[16]).
+- **0x16's other s slots (§2016, §2017, §2032, §2033).** Class 101's s<S1[12:9]> goes by S1[17:15]: 0 is the complement of the
+  ALU slot's flag and 5 the Y word. Class 010's s<h[24:21]> goes by S1[14:12]: 1 is #h[20:5] with its sign, 2 and 6 without.
+  Class 010's ALU slot is the common one: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]>, into s<S1[11:8]>; it needs
+  S1[18].
+- **yld10's ALU slot (§2014)** is the common one: code h[30:25], m S[11:9], a s<S[15:12]>, b s<S[21:18]>, into s<S[6:3]>.
+- **A 0x0F store's p (§2030).** With a class-001 second, p<w1[28:25]> takes the address unit's compare w1[14:10] of
+  R<h[28:25]>: 24 <= 0, 26 != 0, 27 == 0 (section 8 has the whole table).
+- **Flags of the value itself (§2021, §2031, §2038).** Code 7's flag is its result being 0, and so is code 0x1F's under # 0.
+  Code 0x0F's compares, by #, what its sum loses when held to 16 bits: # 7 is 0 on a sum past 0x7FFF (§2038 is inferred from
+  five words).
 - **0x16's X loads are 24 bits wide (§1884)**, S1 mux 5, S2 classes 000 and 111.
 - **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
   e<S[6:3]> and R<S[14:11]>: #head[20:5] with S[15] = 1; with S[15] = 0, Y:[e<S[28:25]>] when

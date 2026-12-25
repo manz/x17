@@ -160,6 +160,8 @@ pub const Slot = struct {
         // 1221: the and is not compared with 0 here while a is not 0 (three rows).  Not understood.
         if (k.code == 0x1D and k.m == 3 and k.n == 0 and a != 0) return true;
         if (k.flag()) |on| return on;
+        // 2021 (kit 696): code 0x1F's is its logic being 0, seen under # 0.
+        if (k.code == 0x1F and k.n == 0) return (known orelse try k.value(state) orelse return null) == 0;
         if (k.n != 0 or a != 0) return true;
         // 743, 776: the codes below 0x10 under # 0 on b alone.  Not understood: 1953 has them at 1.
         return switch (k.code) {
@@ -192,7 +194,8 @@ pub fn headFlag(state: *const State, h: u32, k: u32) RunError!?bool {
     const n = (h >> 19) & 0xF;
     if (code == 0x0E and n < 9 and n != 7) return RunError.UnknownForm;
     const s = [2]u32{ state.s[(h >> 11) & 0xF], state.s[(h >> 26) & 0xF] };
-    return aluFlag(code, (h >> 23) & 7, n, s, .{ true, pReads(state, k) });
+    // 2037 (kit 696): of the wrapped difference here too.
+    return slotFlag(code, (h >> 23) & 7, n, s, .{ true, pReads(state, k) });
 }
 
 test "a steered head keeps a while its condition fails and adds while it holds (1942, kit 687)" {

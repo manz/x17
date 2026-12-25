@@ -120,7 +120,8 @@ pub fn run08(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     }
     // 1244: class 010 with op [10:5] = 0x11 or 0x13 (stk's class, not its 0x30 + k) changed no
     // s, e, R or A, no Y at e1 / e3, cleared no p and did not jump (s field 0 and 5).
-    if ((head >> 29) == 0b010 and ((head >> 5) & 0x3F == 0x11 or (head >> 5) & 0x3F == 0x13)) return;
+    // 2018 (kit 696): 0x14 neither; the other ops below 0x30 stay refused.
+    if ((head >> 29) == 0b010 and ((head >> 5) & 0x3F == 0x11 or (head >> 5) & 0x3F == 0x13 or (head >> 5) & 0x3F == 0x14)) return;
     // Every measured br has h[31:30] = 00; c0400668 (h[31:30] = 11) read as one jumped
     // +0x800 into the wrong path, so other classes are refused until measured.
     if (head >> 30 != 0) return RunError.UnknownForm;

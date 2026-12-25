@@ -78,7 +78,7 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
             state.yd = y;
             return y;
         },
-        2 => return if (plain) RunError.UnknownForm else y,
+        2 => return y,
         3 => return if (plain) RunError.UnknownForm else (y << 8) & M24,
         5 => {
             if ((s2 >> 19) & 1 == 0) {

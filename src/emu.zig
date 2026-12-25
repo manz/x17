@@ -65,6 +65,7 @@ test {
     _ = @import("emu/num.zig");
     _ = @import("emu/run.zig");
     _ = @import("emu/scalar.zig");
+    _ = @import("emu/rows_test.zig");
     _ = @import("emu/rules.zig");
     _ = @import("emu/rules_block.zig");
     _ = @import("emu/rules_short.zig");

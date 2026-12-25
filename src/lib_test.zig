@@ -5918,18 +5918,16 @@ test "x17agu also copies its AGU value to s<S1[23:20]> (fact 609)" {
     }
 }
 
-test "x16agu2 mux 0's s write is measured as 0 only at head code 14 (fact 610)" {
+test "x16agu2 mux 0 writes the complement of the slot's flag (facts 610, 2016, kit 696)" {
     const gpa = testing.allocator;
-    // 002001d6 01002d20 a14c8f00: s6 <- 0 at code 14; code 12 gave 1 (OPEN).
-    for ([_]struct { head: u32, ok: bool }{ .{ .head = 0x002001D6, .ok = true }, .{ .head = 0x00200196, .ok = false } }) |c| {
+    // Code 14 with # 4 on p7 and p9: 1 with both clear, 0 with both set.
+    for ([_][2]u32{ .{ 0, 1 }, .{ 1, 0 } }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
-        state.s[6] = 0x777;
-        const r = emu.runFrom(gpa, &state, &.{ c.head, 0x01002D20, 0xA14C8F00, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-        if (c.ok) {
-            _ = try r;
-            try testing.expectEqual(@as(u32, 0), state.s[6]);
-        } else try testing.expectError(error.UnknownForm, r);
+        state.p[7] = @intCast(c[0]);
+        state.p[9] = @intCast(c[0]);
+        try emu.executeBundle(gpa, &state, &.{ 0x002001D6, 0x01002D20, 0xA14C8F00 });
+        try testing.expectEqual(c[1], state.s[6]);
     }
 }
 
@@ -6244,7 +6242,7 @@ test "x02's third slot: code 6 asr, codes 22/31 XOR_M, codes 32/34 clear (fact 6
         .{ .code = 32, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = 0 },
         .{ .code = 34, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = 0 },
         .{ .code = 9, .w5lo = 3 << 2, .a = 0x1234, .b = 0x0F0F, .want = 0x0F12 }, // b + #n (1454, 1892)
-        .{ .code = 0x17, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = null }, // other xor codes
+        .{ .code = 0x17, .w5lo = 0, .a = 0x1234, .b = 0x0F0F, .want = 0x1D3B }, // the alu word's (2025)
         .{ .code = 31, .w5lo = 0x10000, .a = 0x1234, .b = 0x0F0F, .want = null }, // w5[16]
     }) |c| {
         var state = emu.State{};
@@ -6406,8 +6404,8 @@ test "ldi2 admits the class-001 IMM10 seconds as no-store; A dest refused there 
         defer a.deinit(gpa);
         try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &a, &.{ 0x03a02470, sw, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
     }
-    // 20004001 / 20014000: not IMM10 seconds, refused.
-    for ([_]u32{ 0x20004001, 0x20014000 }) |sw| {
+    // 20014000: not an IMM10 second, refused.
+    for ([_]u32{0x20014000}) |sw| {
         var st = emu.State{};
         defer st.deinit(gpa);
         try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &st, &.{ 0x01a02470, sw, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));

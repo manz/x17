@@ -9,6 +9,8 @@ const agu10bEval = agu_zig.agu10bEval;
 const agu10IEval = agu_zig.agu10IEval;
 
 const slot_zig = @import("alu_slot.zig");
+const sReg = slot_zig.sReg;
+const slotAluOn = slot_zig.slotAluOn;
 const headAlu = slot_zig.headAlu;
 const headFlag = slot_zig.headFlag;
 
@@ -266,28 +268,12 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.yd = v; // 571
 }
 
-/// 1861: yld10's ALU slot, s<S[6:3]> <- s<S[15:12]> op s<S[10:7]>, op by h[30:25].  Only 0x2A, the signed minimum,
-/// is read (kits 237 to 239; 1502's word has a = b); the other codes are OPEN (fact 542), refused.
+/// yld10's ALU slot (1861, 1945): s<S[6:3]> <- code h[30:25] of a = s<S[15:12]> and b = s<S[21:18]>, m S[11:9], the
+/// low bit of # S[8]: min for code 0x2A's max (2014, kits 237 to 239, 657, 672, 687, 688).
 fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
     if ((s1 >> 3) & 0xF == 0) return null;
-    // 1945 (kits 657, 672, 688): b is s<S[21:18]>; S[10:8] picks the operation, its other values unmeasured.
-    const a = sx24(state.s[(s1 >> 12) & 0xF]);
-    const b = sx24(state.s[(s1 >> 18) & 0xF]);
-    const v = switch ((head >> 25) & 0x3F) {
-        0x0E => switch ((s1 >> 8) & 7) {
-            0 => a + b,
-            2 => b - a,
-            4 => if ((s1 >> 12) & 0xF == 0) b else return RunError.UnknownForm,
-            else => return RunError.UnknownForm,
-        },
-        0x2A => switch ((s1 >> 8) & 7) {
-            2 => @max(a, b),
-            3 => @min(a, b),
-            else => return RunError.UnknownForm,
-        },
-        else => return RunError.UnknownForm,
-    };
-    return @as(u32, @bitCast(v)) & M24;
+    const s = [2]u32{ sReg(state, (s1 >> 12) & 0xF), sReg(state, (s1 >> 18) & 0xF) };
+    return try slotAluOn((head >> 25) & 0x3F, (s1 >> 9) & 7, (s1 >> 8) & 1, false, s);
 }
 
 /// What a pair writes to its e and R (1836, kits 625, 626): #head[20:5] with S[15] = 1; else Y:[e<S[28:25]>] with
@@ -349,10 +335,9 @@ pub fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // IMM10_SECONDS (74 pass 100: no extra write).  Other seconds wedge or are OPEN.  Whether
     // the A load runs with an IMM10 second is unmeasured: A<h[29:25]> != 0 refused there.
     // 1910 covers 966, 1396 and 1632: with S[14] = 1 the bundle also jumps to q + {S[13:0], h[31:30]}, signed, after
-    // two delay slots, beside the store or not; measured backward only, so a forward offset is refused.
+    // two delay slots, beside the store or not; forward too (2019, kit 696).
     const jumps = (sw >> 14) & 1 == 1;
     if (head >> 30 != 0 and !jumps) return RunError.UnknownForm;
-    if (jumps and (sw >> 13) & 1 == 0) return RunError.UnknownForm;
     // 1247: S[15] = 1 beside the store second (S[16] = 0) stores and runs on; S[16:15] = 11
     // stores, then stops the run with completion like a halt (two shadow bundles assumed, as
     // the halt's); S[16:15] = 10 wedges (refused below).

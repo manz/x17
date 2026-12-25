@@ -133,9 +133,10 @@ pub fn aguaEval(fn_op: u32, x: u32, i: u32) ?u32 {
 }
 
 /// AGU10 in the forms that carry an immediate i = #h[26:11] (fact 443, 540, 543): fn 10 is
-/// y + i; the rest as agu10Eval, which refuses fn 8 (i, unmeasured) and fn 11 (y - i, wedges).
+/// y + i and fn 11 y - i (2023, kit 696); the rest as agu10Eval, which refuses fn 8 (i, unmeasured).
 pub fn agu10ImmEval(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
     if (fn_op & 0xF == 10) return (y +% i) & 0xFFFF;
+    if (fn_op & 0xF == 11) return (y -% i) & 0xFFFF;
     return agu10Eval(fn_op, x, y);
 }
 
