@@ -81,6 +81,8 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             state.e[(w >> 5) & 0xF]
         else if (w >> 29 == 1 and w & 0x3EE == 0x202)
             state.r[(head >> 25) & 0xF]
+        else if (w >> 29 == 1 and w & 0x3FF == 0x200) // 2069 (kit 696, one word)
+            state.e[(w >> 17) & 0xF]
         else
             null;
         defer if (s_copy) |v| {

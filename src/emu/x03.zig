@@ -111,7 +111,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 1988 (kit 688): w5[7] gives it the X word, as w5[6] and w5[3] do the other two.
     const lo: ?SWrite = if ((w5 >> 7) & 1 == 1) .{ .dest = (w4 >> 7) & 0xF, .value = v.x } else try productLowSlot(state, bundle, xf);
     const x_word = state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24;
-    const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
+    const y_word = state.s[(w5 >> 9) & 0xF] & M24;
 
     try control(state, bundle, dst.p);
     if ((w5 >> 18) & 3 == 3) try state.putX(gpa, x_addr, x_word);
@@ -189,7 +189,7 @@ const Values = struct {
         return .{
             .ten = if ((w5 >> 20) & 1 == 1) try agu10IEval(fn_op, x, r, 0) else agu10qEval(fn_op, x, r, state.e[(w3 >> 23) & 0xF]),
             .three = three(state, bundle, r),
-            .y = if ((w5 >> 21) & 1 == 1 and !y_store) (state.getY(y_addr) orelse 0) & 0xFFFF else state.yd & 0xFFFF,
+            .y = if ((w5 >> 21) & 1 == 1 and !y_store) (state.getY(y_addr) orelse 0) & M24 else state.yd & M24,
             .x = state.xd & M24,
             .y_store = y_store,
         };

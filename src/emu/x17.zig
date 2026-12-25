@@ -49,6 +49,10 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
+const alu_slot_zig = @import("alu_slot.zig");
+const Slot = alu_slot_zig.Slot;
+const sReg = alu_slot_zig.sReg;
+
 const x19_zig = @import("x19.zig");
 const rCond = x19_zig.rCond;
 
@@ -177,7 +181,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const y_addr: u32 = state.e[(s1 >> 15) & 0xF];
     // S1[28] = 0 reads yd, the last Y read, instead of Y:[e] (550; 490's "0 in a plain program,
     // 0xA050 under x99" was yd).
-    const yv: u32 = (if ((s1 >> 28) & 1 == 1) state.getY(y_addr) orelse 0 else state.yd) & 0xFFFF;
+    const yv: u32 = (if ((s1 >> 28) & 1 == 1) state.getY(y_addr) orelse 0 else state.yd) & M24;
     const imm: u32 = (h >> 5) & 0xFFFF;
     const ld_dest: u32 = (h >> 21) & 0xF;
     var ld_val: u32 = 0;
@@ -201,7 +205,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (dest_a != 0) state.setA(dest_a, imm);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     const st_src: u32 = (s1 >> 24) & 0xF;
-    const st_val: u32 = state.s[st_src] & 0xFFFF;
+    const st_val: u32 = state.s[st_src] & M24;
     if (st_src != 0) state.putY(gpa, y_addr, st_val) catch return RunError.OutOfMemory;
     const r_dest: u32 = (s2 >> 5) & 0xF;
     if (r_dest != 0) state.r[r_dest] = imm;
@@ -211,52 +215,64 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
 }
 
-/// S2 class 110's address layout: S1[13] set, S1[16] and S1[14] clear, and S1[17] and S1[15] both set for the X
-/// load or both clear.  Every word measured has it but x17xld's own (141, 528).
+/// S2 class 110's address layout: S1[13] set, S1[14] clear, and S1[17:15] 5 for the X load, 2 for the sum (2058) or 0.  Every word measured has it but x17xld's own (141, 528).
 fn isX17Load(s1: u32) bool {
-    return s1 & 0x0001_6000 == 0x2000 and (s1 >> 17) & 1 == (s1 >> 15) & 1;
+    return s1 & 0x6000 == 0x2000 and switch ((s1 >> 15) & 7) {
+        0, 2, 5 => true,
+        else => false,
+    };
+}
+
+/// The head's ALU word with b = s<S2[28:25]>.
+fn headSlot(state: *const State, bundle: []const u32) Slot {
+    var k = Slot.ofHead(state, bundle[0], 0);
+    k.s[1] = sReg(state, (bundle[2] >> 25) & 0xF);
+    return k;
 }
 
 /// 1877 (kits 463 to 465, 469, 471, 489, 578, 586, 588, 601, 609, 658): an S2 of class 110 loads X, steps an A, counts an e
 /// and runs the head's ALU word, all from the registers as they were.
-///   s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>], with S1[17] and S1[15]
+///   s<S2[13:10]> by S1[17:15]: 5 X:[A<{S2[1:0], S1[31:29]}>], 2 the sum (2058, kit 696)
 ///   sum = fn S2[24:20] of A<h[30:26]> and R<S1[21:18]> (6 to 11 wrapped by R<S2[5:2]>, 0x16's field: INFERRED)
 ///   A<{S1[3:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
-///   e<S2[9:6]> <- e<S2[19:16]> - 1 and p<S1[7:4]> <- that > 0, signed 16 bits, with S1[28:27] = 10 or 11 (2024, kit 696; most
-///   words measured has the same e in both fields: which is the source is INFERRED)
-///   Without a count p<S1[7:4]> <- the head's ALU flag, with b = s<S2[28:25]> (1967)
+///   e<S2[9:6]> <- e<S2[19:16]> - 1 with S1[28] (2024, kit 696; most words measured have the same e in both fields: which is
+///   the source is INFERRED)
+///   p<S1[7:4]> <- that count > 0, signed 16 bits, with S1[27], else the head's ALU flag with b = s<S2[28:25]> (1967, 2063)
 ///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>
 fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
     const loads = (s1 >> 17) & 1 == 1;
-    const ld_dest: u32 = if (loads) (s2 >> 10) & 0xF else 0;
+    const sums = (s1 >> 16) & 1 == 1;
+    const ld_dest: u32 = if (loads or sums) (s2 >> 10) & 0xF else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
     const counts = (s1 >> 28) & 1 == 1;
+    const count_flag = (s1 >> 27) & 1 == 1;
+    const p_dest = (s1 >> 4) & 0xF;
     if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
     if (!counts and ((s1 >> 27) & 3 != 0 or (s2 >> 6) & 0xF != 0)) return RunError.UnknownForm;
     if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
-    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse
+    const slot = headSlot(state, bundle);
+    const alu_v: ?u32 = if (slot.streams(state)) try slot.value(state) orelse return else if (alu_dest == 0) null else try aluWord(h, sx24(slot.s[0]), sx24(slot.s[1])) orelse
         return RunError.UnknownForm;
     const fn_op: u32 = (s2 >> 20) & 0x1F;
     const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);
     const sum = if (aguWraps(fn_op) and (s2 >> 2) & 0xF != 0) wrapOnce(state, raw, (s2 >> 2) & 0xF) else raw;
     const second = (agu_zig.reversedStep(state, fn_op, sum, (s2 >> 2) & 0xF) +% state.readA((s1 >> 8) & 0x1F)) & 0xFFFF;
     const count = (state.e[(s2 >> 16) & 0xF] -% 1) & 0xFFFF;
-    const flag: ?bool = if (counts or (s1 >> 4) & 0xF == 0) null else try slots.class6Flag(state, bundle) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slots.class6Flag(state, bundle) orelse return;
 
+    if (sums and ld_dest != 0) state.s[ld_dest] = sum & 0xFFFF;
     if (loads) state.s[ld_dest] = (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24;
-    if (alu_v) |v| state.s[alu_dest] = v;
+    if (alu_v) |v| if (alu_dest != 0) {
+        state.s[alu_dest] = v;
+    };
     const a_dest = try aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
-    if (!counts) {
-        if (flag) |on| state.p[(s1 >> 4) & 0xF] = @intFromBool(on);
-        return;
-    }
-    if ((s2 >> 6) & 0xF != 0) state.e[(s2 >> 6) & 0xF] = count;
-    if ((s1 >> 4) & 0xF != 0) state.p[(s1 >> 4) & 0xF] = @intFromBool(sx16(count) > 0);
+    if (counts and (s2 >> 6) & 0xF != 0) state.e[(s2 >> 6) & 0xF] = count;
+    if (flag) |on| state.p[p_dest] = @intFromBool(on);
 }
 
 /// x17xld's head ALU slot (528): add (code 0x01) with m = 5, #12.
@@ -704,4 +720,22 @@ test "class 110 steps an A above 15 too (2002, kit 695)" {
     state.setA(15, 0x178);
     try executeBundle(testing.allocator, &state, &.{ 0x3C000017, 0x0002A008, 0xC0005802 });
     try testing.expectEqual(@as(u32, 0x179), state.readA(16));
+}
+
+test "0x17 class 110: S1[28] counts, S1[27] picks whose flag p takes (2063)" {
+    const gpa = testing.allocator;
+    // e3 <- e3 - 1, p1 <- s1 + 0 >= 0 (code 0x0B m 2 #7) or the count > 0.
+    for ([_]struct { s1: u32, own: u32, want: u8 }{
+        .{ .s1 = 0x10002010, .own = 0xFFFFF0, .want = 0 },
+        .{ .s1 = 0x10002010, .own = 5, .want = 1 },
+        .{ .s1 = 0x18002010, .own = 0xFFFFF0, .want = 1 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(gpa);
+        state.e[3] = 9;
+        state.s[1] = c.own;
+        try executeBundle(gpa, &state, &.{ 0x17 | 0x0B << 5 | 7 << 19 | 2 << 23, c.s1, 0xC0000000 | 1 << 25 | 3 << 16 | 3 << 6 });
+        try testing.expectEqual(@as(u32, 8), state.e[3]);
+        try testing.expectEqual(c.want, state.p[1]);
+    }
 }

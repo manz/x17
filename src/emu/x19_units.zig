@@ -49,7 +49,7 @@ fn units(state: *State, bundle: []const u32) RunError!Units {
     // p by w3[0]: the count > 0, or three's compare (862 to 867, 1557).
     const flag = if (w3 & 1 == 0) sx16(count) > 0 else aguFlag(state, fn_op, (w3 >> 15) & 0x1F, r);
     if ((w2 >> 22) & 3 == 1) state.xd = (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24;
-    if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 0) state.yd = (state.getY(e_at) orelse 0) & 0xFFFF;
+    if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 0) state.yd = (state.getY(e_at) orelse 0) & M24;
     return .{ .ten = ten, .count = count, .three = three, .flag = flag, .x = state.xd, .y = state.yd };
 }
 
@@ -101,7 +101,7 @@ pub fn execX19Units(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     const x_at = state.readA((w2 >> 17) & 0x1F);
     const y_at = state.e[(w3 >> 25) & 0xF];
     if ((w2 >> 22) & 3 == 3) state.putX(gpa, x_at, state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
-    if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 1) state.putY(gpa, y_at, state.s[w2 & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
+    if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 1) state.putY(gpa, y_at, state.s[w2 & 0xF] & M24) catch return RunError.OutOfMemory;
 
     var put = SPut{ .state = state };
     put.word((h >> 21) & 0xF, s_word);

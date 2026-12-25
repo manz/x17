@@ -100,7 +100,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     else
         try x03_zig.productLowSlot(state, bundle, (w5 >> 9) & 0xF);
 
-    const y_word = state.s[(w5 >> 9) & 0xF] & 0xFFFF;
+    const y_word = state.s[(w5 >> 9) & 0xF] & M24;
 
     try control(state, bundle);
     if (yStore(w5)) try state.putY(gpa, state.e[(w3 >> 27) & 0xF], y_word);
@@ -170,7 +170,7 @@ fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
 /// Y:[e<w3[30:27]>] with w5[25], else yd.
 fn yWord(state: *const State, bundle: []const u32) u32 {
     const w5 = bundle[5];
-    if ((w5 >> 25) & 1 == 0 or yStore(w5)) return state.yd & 0xFFFF;
+    if ((w5 >> 25) & 1 == 0 or yStore(w5)) return state.yd & M24;
     return (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF;
 }
 

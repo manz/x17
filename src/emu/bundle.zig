@@ -125,6 +125,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         }
     }
     try afterSlots(state, bundle);
+    // e and R are 16 bits wide, whatever a slot gives them (2062).
+    const low: @Vector(16, u32) = @splat(0xFFFF);
+    state.e = @as(@Vector(16, u32), state.e) & low;
+    state.r = @as(@Vector(16, u32), state.r) & low;
     // 1202: a slot read an A that a call or return moved to a value not yet modelled.
     if (state.a_undef_read != null) {
         state.a_undef_read = null;

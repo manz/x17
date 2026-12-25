@@ -186,7 +186,7 @@ fn x16Agu2Slot(state: *State, bundle: []const u32, slot: Slot) RunError!struct {
         1 => try x16Agu2Step(state, bundle),
         // 638: Y:[x][7:0] << 8; no gate seen (not swept).
         3 => ((state.getY(x) orelse 0) << 8) & M24,
-        5 => (state.getY(x) orelse 0) & 0xFFFF, // 2032 (kit 696)
+        5 => (state.getY(x) orelse 0) & M24, // 2032 (kit 696)
         else => return RunError.UnknownForm,
     };
     return .{ .dest = dest, .val = v };
@@ -251,16 +251,15 @@ fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
         2 => (bundle[0] >> 5) & 0xFFFF, // 2017 (kit 696): and without its sign
         5 => switch ((s2 >> 11) & 3) {
             0 => 0,
-            2 => (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF,
+            2 => (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & M24,
             else => RunError.UnknownForm,
         },
         else => RunError.UnknownForm,
     };
 }
 
-/// S1 class 000 + S2 class 110 (118, 213, 538, 639, 1962), reads first:
-///   s<S2[13:10]> <- s<S2[4:1]> * s<S2[8:5]> >> 23, 24-bit operands; op S2[20:16]: bit 0 runs it (else 0), bit 2 rounds
-///   s<S1[23:20]> <- the product's low 24 bits, measured with op bit 4 set (0x15, and 0x11: 2022, kit 696); bit 4 beside a high part is refused
+/// S2 class 110 (118, 203, 213, 538, 639, 1925, 1962, 2043), reads first:
+///   s<S2[13:10]> : s<S1[23:20]> <- the 48-bit accumulator (x16Acc)
 ///   s<h[24:21]> <- #h[20:5] with S1[14:13] 00, 01 or 11; A<{S1[3:0], h[31]}> <- #h[20:5]
 ///   s<S1[11:8]> <- code h[30:25] of a = s<S1[7:4]>, b = s<S2[28:25]>, m S1[17:15], steered by p<S1[27:24]> (INFERRED)
 ///   Y:[e<S2[24:21]>] <- s<S1[27:24]> with S1[28] and S2[9]
@@ -280,12 +279,8 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const alu_dest: u32 = (s1 >> 8) & 0xF;
     const imm_dest: u32 = (h >> 21) & 0xF;
     if (mul_dest != 0 and mul_dest == imm_dest) return RunError.UnknownForm;
-    const whole = op & 0x10 != 0;
-    if ((whole and mul_dest != 0) or (low_dest != 0 and !whole)) return RunError.UnknownForm;
-    const prod: i64 = @as(i64, sx24(state.s[(s2 >> 1) & 0xF])) * sx24(state.s[(s2 >> 5) & 0xF]);
-    // -1 x -1 saturates to 0x7FFFFF as in 402 (1210: #1 and #5 measured).
-    const q: i64 = @min(if (op & 4 != 0) roundShr(prod, 23) else prod >> 23, 0x7FFFFF);
-    const v: u32 = if (op & 1 == 0) 0 else @truncate(@as(u64, @bitCast(q)) & M24);
+    if (op & 0x10 != 0 and mul_dest != 0) return RunError.UnknownForm;
+    const acc: u64 = @bitCast(x16Acc(state, s1, s2));
     const slot: Slot = .{
         .code = (h >> 25) & 0x3F,
         .m = (s1 >> 15) & 7,
@@ -295,12 +290,27 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     };
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = try aDest(h, s1);
-    if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), state.s[src] & 0xFFFF) catch return RunError.OutOfMemory;
-    if (mul_dest != 0) state.s[mul_dest] = v;
-    if (low_dest != 0) state.s[low_dest] = @truncate(@as(u64, @bitCast(prod)) & M24);
+    if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), state.s[src] & M24) catch return RunError.OutOfMemory;
+    if (mul_dest != 0) state.s[mul_dest] = @truncate((acc >> 24) & M24);
+    if (low_dest != 0) state.s[low_dest] = @truncate(acc & M24);
     if (alu_dest != 0) state.s[alu_dest] = alu;
     if (imm_dest != 0) state.s[imm_dest] = imm;
     if (a_dest != 0) state.setA(a_dest, imm);
+}
+
+/// The accumulator of S2 class 110 (2043, kit 696): X = s<{S2[0], S1[31:29]}> : s<S1[27:24]>, P = 2 * s<S2[4:1]> * s<S2[8:5]>,
+/// 24-bit operands; S2[15:14] 0 P, 1 X + P, 2 P - X, 3 X - P.  Op S2[20:16]: bit 0 runs it (else 0), bit 2 rounds the high
+/// part, bit 4 leaves the product undoubled (0x15, 0x11: 2022).
+fn x16Acc(state: *const State, s1: u32, s2: u32) i64 {
+    const op = (s2 >> 16) & 0x1F;
+    if (op & 1 == 0) return 0;
+    const a = state.s[(s2 >> 1) & 0xF];
+    const b = state.s[(s2 >> 5) & 0xF];
+    if (op & 0x10 != 0) return @as(i64, sx24(a)) * sx24(b);
+    const mode = 4 + ((s2 >> 14) & 3);
+    const acc = mac_zig.mac48(mode, state.s[(s2 & 1) << 3 | s1 >> 29], state.s[(s1 >> 24) & 0xF], a, b);
+    const top = (@as(i64, 1) << 47) - 1;
+    return if (op & 4 != 0) @min(acc + (1 << 23), top) else acc;
 }
 
 /// s<S1[11:8]> <- the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]> (2033, kit 696; 116 and 119 were
@@ -319,42 +329,6 @@ fn x16Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!bool {
     if (dest != 0) state.s[dest] = v.?;
     return true;
 }
-
-/// X16_ALU[S[15]][S[18:16]](a, b), unmasked (fact 116, 119; psel too, 126).  Ops 0-3
-/// wedge silicon.
-pub fn x16AluOp(sw: u32, a: u32, b: u32) RunError!u32 {
-    const op: u32 = (sw >> 16) & 7;
-    if (op < 4) return RunError.UnknownForm;
-    return if ((sw >> 15) & 1 == 0) switch (op) {
-        4 => a +% b,
-        5 => a,
-        6 => a -% 1,
-        else => 0 -% a,
-    } else switch (op) {
-        4 => a -% b,
-        5 => a +% 1,
-        else => a,
-    };
-}
-
-/// x16 S1 class 001 / S2 class 110, 48-bit MAC (203, 213, 1925): the accumulator 0x03 and 0x18 have,
-/// acc = s<{S2[0], S1[31:29]}> : s<S1[27:24]> + 2 * s<S2[4:1]> * s<S2[8:5]>, all 24 bits, under mode
-/// S2[15:14] = 01 (only one measured); acc[47:24] -> s<S2[13:10]>, acc[23:0] -> s<S1[23:20]>.
-pub fn execX16Mac(state: *State, bundle: []const u32) RunError!void {
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    if ((s2 >> 14) & 3 != 1) return RunError.UnknownForm;
-    const x_hi = state.s[((s2 & 1) << 3) | (s1 >> 29)];
-    const x_lo = state.s[(s1 >> 24) & 0xF];
-    const acc: u64 = @bitCast(mac_zig.mac48(X16_MAC_MODE, x_hi, x_lo, state.s[(s2 >> 1) & 0xF], state.s[(s2 >> 5) & 0xF]));
-    const hi_dest: u32 = (s2 >> 10) & 0xF;
-    const lo_dest: u32 = (s1 >> 20) & 0xF;
-    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc & M24);
-    if (hi_dest != 0) state.s[hi_dest] = @truncate((acc >> 24) & M24);
-}
-
-/// mac48's running sum, X + 2ab.
-const X16_MAC_MODE = 5;
 
 const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, null, null, 0, null, null };
 

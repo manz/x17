@@ -73,7 +73,7 @@ pub fn execYagu(state: *State, bundle: []const u32) RunError!void {
     const v = try agu10Eval(fn_ag, x, state.r[(sw >> 13) & 0xF]);
     const s_dest: u32 = (sw >> 4) & 0xF;
     if (s_dest != 0) {
-        if ((h >> 30) & 1 == 1) state.yd = (state.getY(x) orelse 0) & 0xFFFF;
+        if ((h >> 30) & 1 == 1) state.yd = (state.getY(x) orelse 0) & M24;
         state.s[s_dest] = state.yd;
     }
     const hd: u32 = (h >> 21) & 0xF;
@@ -141,7 +141,7 @@ pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
 }
 
 fn yWord(state: *const State, addr: u32) u32 {
-    return (state.getY(addr) orelse 0) & 0xFFFF;
+    return (state.getY(addr) orelse 0) & M24;
 }
 
 /// execX14Agu's ten.  AGU10Q's third operand has no known field: refused where the fn takes it.
@@ -278,8 +278,11 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     }
     if (dest_s != 0) state.s[dest_s] = s_val;
     // 2015 (kits 657, 696): with field 0 the word is the immediate, where S[28:27] picks it (one even and one odd).
-    const word = if (src_e != 0) state.getY(addr_e) orelse 0 else if ((s1 >> 27) & 3 == 2) (head >> 5) & 0xFFFF else 0;
+    const word = if (src_e != 0) state.getY(addr_e) orelse 0 else if ((s1 >> 27) & 3 == 2) (head >> 5) & M24 else 0;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
+    // 2048 (kit 696): A<h[29:25]> takes the word p tests; seen with a Y read, INFERRED with the immediate.
+    const dest_a: u32 = (head >> 25) & 0x1F;
+    if (dest_a != 0) state.setA(dest_a, word & 0xFFFF);
 }
 
 test "xst with source field 0 reads no memory (1940, kit 690)" {

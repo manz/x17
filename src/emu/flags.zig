@@ -77,19 +77,18 @@ pub fn pReads(state: *const State, k: u32) bool {
 /// An ALU slot's flag (1953): code 0x0E is plog, a comparing code ptst, both picked by the slot's #.  null for the other
 /// codes.
 pub fn aluFlag(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
-    if (code == 0x0E) return plog(n, p[0], p[1]);
-    // 2038 (kit 696, five words): 0x0F compares what is lost holding its value to 16 bits (INFERRED: the values seen are below
-    // 0x900 or past 0x10000).
-    if (code == 0x0F) return ptstRel(n, pastWord(m, sx24(s[0]), sx24(s[1])));
+    // 2056 (kit 696): 0x0F's is plog too.
+    if (code == 0x0E or code == 0x0F) return plog(n, p[0], p[1]);
     // 2031 (kit 696, five words): 7, the rounded shift, is its result being 0.
     if (code == 0x07) return (aluWord(code << 5 | m << 23 | n << 19, sx24(s[0]), sx24(s[1])) catch return null orelse return null) == 0;
-    return ptstRel(n, ptstValue(code, m, sx24(s[0]), sx24(s[1])) orelse return null);
+    return compare(code, n, ptstValue(code, m, sx24(s[0]), sx24(s[1])) orelse return null);
 }
 
-/// The adder's value held to 16 bits, less the value.
-fn pastWord(m: u32, a: i32, b: i32) i32 {
-    const v = adds(m, a, b);
-    return std.math.clamp(v, -0x8000, 0x7FFF) - v;
+/// A comparing code's flag (2044, kits 687 and 696): # 0 to 5 take v whole, 6 to 11 wrapped to 24 bits, so a difference past
+/// 2^23 changes its sign.  0x0D's value is unsigned, and is not wrapped (743).
+pub fn compare(code: u32, n: u32, v: i32) bool {
+    const wraps = n >= 6 and code != 0x0D;
+    return ptstRel(n, if (wraps) sx24(@as(u32, @bitCast(v)) & M24) else v);
 }
 
 test "an ALU slot's flag is plog's on code 0x0E, ptst's on 0x0B and 0x0D" {

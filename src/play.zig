@@ -468,7 +468,7 @@ fn loadData(gpa: std.mem.Allocator, state: *emu.State, prog: []u32, img: *const 
             state.hostLoadedP(prog, sec.addr, sec.count);
         },
         .x => for (sec.words, 0..) |w, k| try state.hostPutX(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
-        .y, .param => for (sec.words, 0..) |w, k| try state.hostPutY(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFF),
+        .y, .param => for (sec.words, 0..) |w, k| try state.hostPutY(gpa, sec.addr + @as(u32, @intCast(k)), w & 0xFFFFFF),
         .mode, .map => {},
     };
 }
@@ -483,7 +483,7 @@ const OverrideCtx = struct {
         const c: *OverrideCtx = @ptrCast(@alignCast(ctx));
         applyRegs(state, c.opts.override_regs);
         for (c.opts.override_x) |w| state.hostPutX(c.gpa, w.addr, w.value & 0xFFFFFF) catch {};
-        for (c.opts.override_y) |w| state.hostPutY(c.gpa, w.addr, w.value & 0xFFFF) catch {};
+        for (c.opts.override_y) |w| state.hostPutY(c.gpa, w.addr, w.value & 0xFFFFFF) catch {};
     }
 };
 
@@ -536,7 +536,7 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
     } else h.state.map = img.table();
     if (opts.poison) |seed| h.state.poisonWith(seed);
     if (opts.poison_mem) |seed| h.state.poison = seed;
-    for (opts.leftover_y) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.leftover_y) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFFFF);
     for (opts.leftover_x) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     if (opts.poison == null or opts.p_entry != 0) for (1..16) |k| {
         h.state.p[k] = @intCast((opts.p_entry >> @intCast(k)) & 1);
@@ -566,7 +566,7 @@ fn runTrack(gpa: std.mem.Allocator, h: *host_mod.Host, prog: []u32, img: *const 
     if (k == 0) if (opts.slots) |an| try an.attach(&h.state, prog.len);
     h.state.break_at = opts.stop_at;
     h.state.break_skip = opts.stop_skip;
-    for (opts.y_writes) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFF);
+    for (opts.y_writes) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFFFF);
     for (opts.x_writes) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
     applyRegs(&h.state, opts.warm_regs);
 

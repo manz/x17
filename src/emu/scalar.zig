@@ -72,7 +72,7 @@ pub fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     state.putX(gpa, try stxAddr(state, xa), xv) catch return RunError.OutOfMemory;
     if ((head >> 9) & 1 == 0) return;
     if (k < 16) return RunError.UnknownForm;
-    const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & 0xFFFF;
+    const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
     state.s[k - 16] = yv;
     if (dest_r != 0) state.r[dest_r] = yv;
 }
@@ -116,15 +116,19 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // back past a mode-4 call's two delay slots, emptying the link.  A return with no link open
     // is unmeasured on this form: refused.
     if (mode >= 5 and mode <= 7) {
-        const back = state.link orelse return RunError.UnknownForm;
-        state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
-        state.link = null;
-        state.call_pending_moves = true;
-        return;
+        return returnToLink(state);
     }
     const go = jumpMode(mode, p_val != 0) orelse return RunError.UnknownForm;
     if (go.taken) state.pending_jmp_offset = off_signed;
     if (go.arms) state.arm_now = true;
+}
+
+/// Back past a call's two delay slots, emptying the link.
+pub fn returnToLink(state: *State) RunError!void {
+    const back = state.link orelse return RunError.UnknownForm;
+    state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
+    state.link = null;
+    state.call_pending_moves = true;
 }
 
 pub const Jump = struct { taken: bool, arms: bool = false };
@@ -193,7 +197,7 @@ pub fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void 
     const b = ptstOperand(head, state.s[(head >> 19) & 0xF]);
     const v = if ((head >> 5) & 0x3F == 0x20) try ptstStream(state, head) orelse return else ptstValue((head >> 5) & 0x3F, (head >> 23) & 7, a, b) orelse return RunError.UnknownForm;
     const p_dest: u32 = (head >> 26) & 0xF;
-    if (p_dest != 0) state.p[p_dest] = @intFromBool(ptstRel((head >> 15) & 0xF, v));
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(flags_zig.compare((head >> 5) & 0x3F, (head >> 15) & 0xF, v));
 }
 
 /// With h[31] the operands are 16 bits, signed (1074, 1107: c923016d, the only word measured).
@@ -239,7 +243,7 @@ pub fn execDld(state: *State, head: u32) RunError!void {
     const y_on = (head >> 13) & 1 == 1 and (yd != 0 or ed != 0);
     if (yd != 0 and !y_on) return RunError.UnknownForm;
     if (y_on) {
-        yraw = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & 0xFFFF;
+        yraw = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
         yv = sx16To24(yraw);
     }
     state.s[xd] = xv;
@@ -260,7 +264,7 @@ pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     }
     const dest_s: u32 = dest_k - 16;
     const addr: u32 = try yAddrE(state, src_e);
-    const raw: u32 = (state.getY(addr) orelse 0) & 0xFFFF;
+    const raw: u32 = (state.getY(addr) orelse 0) & M24;
     // Sign-extends the 16-bit word (fact 409, own-ldysx).
     state.s[dest_s] = sx16To24(raw);
     if (dest_r != 0) state.r[dest_r] = raw;
@@ -310,7 +314,7 @@ pub fn stxValue(state: *State, src: u32) RunError!u32 {
 /// low5 0x08, [31:29] = 010, op[10:5] = 0x30 + k (fact 61, 101):
 /// Y:[e<k>] <- s<[25:22]>.
 pub fn execStk(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
-    const v: u32 = state.s[(head >> 22) & 0xF] & 0xFFFF;
+    const v: u32 = state.s[(head >> 22) & 0xF] & M24;
     state.putY(gpa, try yAddrE(state, (head >> 5) & 0xF), v) catch return RunError.OutOfMemory;
 }
 
@@ -321,12 +325,12 @@ pub fn execStk(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 /// 16-bit value widens into a 24-bit A is unmeasured: refused when its bit 15 is set.
 pub fn execAset0b(state: *State, head: u32) RunError!void {
     if ((head >> 20) & 1 == 0) return RunError.UnknownForm;
-    const v: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & 0xFFFF;
+    const v: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
     const dest_s: u32 = (head >> 26) & 0xF;
     const dest_r: u32 = (head >> 22) & 0xF;
     const dest_a: u32 = (head >> 15) & 0x1F;
     if (dest_a == 31) return RunError.UnknownForm;
-    const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & 0xFFFF;
+    const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & M24;
     // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
     if (dest_s != 0) state.s[dest_s] = sx16To24(v);
@@ -374,8 +378,8 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 882: class 011 (k = 8..15 under h[31:30] = 01) writes A<[25:21]> as well; the other
     // classes with h[29] = 1 (lde.arm, 111) are unmeasured and keep the e write alone.
     const a_idx: u32 = (head >> 21) & 0x1F;
-    // 1898 (kit 657): and class 010 with k = 1 (45600006 clears A11); 829 saw k = 3 leave it.
-    if ((head >> 29 == 0b011 or (head >> 29 == 0b010 and k == 1)) and a_idx != 0) state.setA(a_idx, imm);
+    // 1898, 2067 (kits 657, 687, 696): and class 010 (k = 1, 2 and 6 measured); 829 saw k = 3 leave it.
+    if ((head >> 29 == 0b011 or (head >> 29 == 0b010 and k != 3)) and a_idx != 0) state.setA(a_idx, imm);
     state.e[k] = imm;
 }
 

@@ -28,6 +28,8 @@ const sx16To24 = num_zig.sx16To24;
 const bits = num_zig.bits;
 const sx24 = num_zig.sx24;
 
+const returnToLink = @import("scalar.zig").returnToLink;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -61,13 +63,13 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const by_i = fn_op == 8 or fn_op == 10 or fn_op == 11;
         const v: u32 = if (by_i or (sw >> 20) & 1 == 1) try agu10IEval(fn_op, x, y, i) else agu10bEval(fn_op, x, y);
         if ((sw >> 21) & 0xFF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
-        state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
+        state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & M24) catch return RunError.OutOfMemory;
         if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = v;
         return;
     }
     const v: u32 = if ((h >> 26) & 1 == 0) blk0: {
         if ((sw >> 16) & 3 == 2) {
-            state.yd = (state.getY(x) orelse 0) & 0xFFFF;
+            state.yd = (state.getY(x) orelse 0) & M24;
         }
         break :blk0 state.yd;
     } else if (store_on and (sw >> 20) & 1 == 0) agu10bEval((h >> 17) & 0xF, x, y) else blk: {
@@ -95,7 +97,7 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const e_val: u32 = if (fn_read and side == 0) f_val else v;
     // the fresh read only runs with the store off, so the order cannot show
     if (store_on) {
-        state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & 0xFFFF) catch return RunError.OutOfMemory;
+        state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & M24) catch return RunError.OutOfMemory;
     }
     if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = e_val;
     if (fn_read and side != 0) state.e[side] = f_val;
@@ -258,7 +260,7 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_s: u32 = (head >> 21) & 0xF;
     const src_e: u32 = (s1 >> 25) & 0xF;
     const addr: u32 = state.e[src_e];
-    const v = (state.getY(addr) orelse 0) & 0xFFFF;
+    const v = (state.getY(addr) orelse 0) & M24;
     if (dest_s != 0) state.s[dest_s] = v;
     // 844, 845: e<2*S[2:0] + head[31]> <- #head[20:5] beside the load (137's index rule;
     // e8 <- 0xFD83 seen).  Measured landing in e5 and e8.
@@ -281,7 +283,7 @@ fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
 fn pairValue(state: *State, head: u32, s1: u32) RunError!u32 {
     if ((s1 >> 15) & 1 == 1) return (head >> 5) & 0xFFFF;
     const code: u32 = (s1 >> 16) & 0xF;
-    if (code == 6) return (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & 0xFFFF;
+    if (code == 6) return (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & M24;
     const writes = (s1 >> 11) & 0xF != 0 or (s1 >> 3) & 0xF != 0;
     if (code == 5 or (writes and (code != 4 or (head >> 25) & 0x1F != 0))) return RunError.UnknownForm;
     return 0;
@@ -336,27 +338,29 @@ pub fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // the A load runs with an IMM10 second is unmeasured: A<h[29:25]> != 0 refused there.
     // 1910 covers 966, 1396 and 1632: with S[14] = 1 the bundle also jumps to q + {S[13:0], h[31:30]}, signed, after
     // two delay slots, beside the store or not; forward too (2019, kit 696).
+    // 2061 (INFERRED from two words, which wedged when run with no call open): S[18:14] = 5 is the plain jmp's mode 5, a return.
+    const returns = (sw >> 14) & 0x1F == 5;
     const jumps = (sw >> 14) & 1 == 1;
     if (head >> 30 != 0 and !jumps) return RunError.UnknownForm;
     // 1247: S[15] = 1 beside the store second (S[16] = 0) stores and runs on; S[16:15] = 11
     // stores, then stops the run with completion like a halt (two shadow bundles assumed, as
     // the halt's); S[16:15] = 10 wedges (refused below).
-    const low: u32 = if (jumps) sw & 0x1F8000 else sw & 0x1FFFFF;
+    const low: u32 = if (returns) sw & 0x180000 else if (jumps) sw & 0x1F8000 else sw & 0x1FFFFF;
     const store = low == 0x180000 or low == 0x188000 or low == 0x198000;
     if (low == 0x198000) state.end_pending = true;
     if (!store) {
         // 914, 966: without the store S[28:15] is 0 (p<S[18:15]> other than p0 is unmeasured); S[14] = 0 fell through
         // with S[13:0] = 4, the one word measured.
         if (std.mem.indexOfScalar(u32, &LDI2_IMM10_SECONDS, sw) == null) {
-            if (sw & 0x1FFF_8000 != 0) return RunError.UnknownForm;
+            if (sw & 0x1FFF_8000 != 0 and !returns) return RunError.UnknownForm;
             if (!jumps and sw != 0x20000004) return RunError.UnknownForm;
         } else if ((head >> 25) & 0x1F != 0) return RunError.UnknownForm;
     }
-    if (jumps) state.pending_jmp_offset = @as(i16, @bitCast(@as(u16, @truncate(sw << 2 | head >> 30))));
+    if (returns) try returnToLink(state) else if (jumps) state.pending_jmp_offset = @as(i16, @bitCast(@as(u16, @truncate(sw << 2 | head >> 30))));
     const imm: u32 = (head >> 5) & 0xFFFF;
     // Y:[e<S[28:25]>] <- s<S[24:21]>, s read before the head's write (fact 89, 634).
     if (store) {
-        const v: u32 = state.s[(sw >> 21) & 0xF] & 0xFFFF;
+        const v: u32 = state.s[(sw >> 21) & 0xF] & M24;
         state.putY(gpa, state.e[(sw >> 25) & 0xF], v) catch return RunError.OutOfMemory;
     }
     // s<h[24:21]> <- sx16 #, and A<h[29:25]> <- # (634).  A0 is skipped: INFERRED, A0 reads 0
@@ -473,4 +477,14 @@ test "0x10's stream read takes h[22:19] + 1 bits whatever p is (1938)" {
         try testing.expectEqual(c.v, state.r[c.r]);
         try testing.expectEqual(c.bits, state.stream_bit);
     };
+}
+
+test "0x10 class 001 with S[18:14] = 5 returns past the call, keeping its A load (2061)" {
+    const gpa = testing.allocator;
+    var state = State{ .pc = 0x100, .link = 0x40 };
+    defer state.deinit(gpa);
+    try executeBundle(gpa, &state, &.{ 0x02000010 | 0x123 << 5, 0x20014000 });
+    try testing.expectEqual(@as(u32, 0x123), state.readA(1));
+    try testing.expectEqual(@as(?i32, 0x40 - 0x100), state.pending_jmp_offset);
+    try testing.expectEqual(null, state.link);
 }

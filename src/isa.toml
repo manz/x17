@@ -775,13 +775,24 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x16 class 101's s mux: 0 the complement of the ALU slot's flag (2016), 5 the Y word (2032).  Class 010's: 1 and 2 #h[20:5], with and without its sign (2017).
 # 0x16 class 010's ALU is the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]>, with S1[18] (2033; 116 and 119 were its adding codes).
 # 0x08 class 010 with op 0x14 does nothing (2018).  ldi2 jumps forward as well with S[14] (2019).  0x18 class 110 loads the X word with its multiply off and w2[23:22] = 01 (2020).
-# Flags: code 0x1F's under # 0 (2021) and code 7's (2031) are the value being 0; code 0x0F's compares what the sum loses held to 16 bits (2038, INFERRED).
+# Flags: code 0x1F's under # 0 (2021) and code 7's (2031) are the value being 0; code 0x0F's is plog of its p operands (2056, replaces 2038).
 # 0x10 class 100's and 0x16 class 101's flag is of the wrapped difference (2037), and 0x17 class 110's has its a in h[14:11].
 # 0x16 S1 class 000 with S2 class 110 and op 0x11 writes the low half as 0x15 does (2022).  AGU10 with an immediate: fn 11 is y - i (2023), fn 2 x + 1 (2039).
-# 0x17 class 110 counts with S1[28], whatever S1[27] (2024).  0x02's third slot runs every code of the 0x05 word (2025).
+# 0x17 class 110 counts with S1[28]; S1[27] gives p that count > 0, else the ALU's flag (2024, 2063).  0x02's third slot runs every code of the 0x05 word (2025).
 # 0x02's w4 slot under mode 2 is #h[26:11] without its sign (2026).  Mode 6 runs the multiply's low half (2035).
 # 0x18 class 011's s mux 0 is the complement of the ALU slot's flag even where w3[2] gives the p to the AGU (2027).  Class 000 under code 0x0E keeps its flag beside a count (2028).
 # 0x19 class 010 with w1[27:26] = 10 arms the halt deadline (2029), as 0x18's w2[18:17] = 10.
 # 0x0F with a class-001 second: p<w1[28:25]> <- the AGU's compare w1[14:10] of R<h[28:25]> (2030; 1528 and 1958 were rows of it).
-# 0x11 with a class-100 second loads s<S1[29:26]> <- X as class 101 does (2034).  Logic modifier 5 is not b (2036, INFERRED).
+# 0x11 with a class-100 second loads s<S1[29:26]> <- X as class 101 does (2034).  Logic modifier 5: code 0x1F # 0 counts b's bits that repeat its sign (2051, replaces 2036; 0 and -1 INFERRED).
 # A saturating rounded shift turned round by its amount's sign shifts right (2040).
+# 0x18 class 000 s mux 1 is the AGU's value, signed (2041, INFERRED sign).  Class 001 counts e<w2[3:0]> <- e<w2[7:4]> - 1 (2042, INFERRED fields).
+# 0x16 class 110 is a 48-bit accumulator (2043): X = s<{S2[0], S1[31:29]}> : s<S1[27:24]>, P = 2ab; S2[15:14] 0 P, 1 X + P, 2 P - X, 3 X - P; S2[20:16] bit 0 runs it, bit 2 rounds the high half, bit 4 leaves the product undoubled.
+# Compares: # 0-5 on the exact sum, # 6-11 on the sum wrapped to 24 bits, but for code 0x0D (2044; one-syllable ptst INFERRED).
+# 0x17 class 100's s mux 2 is v, unsigned with S1[19] (2045, INFERRED bit).  0x18 class 111's e slot fn 4 is x - 1 (2046).
+# 0x00's multiply: w1[17] shifts the high half by 24, never rounding (2047), and leaves the low half undoubled (2049); w4[16:13] names the low half's X (2053).
+# 0x14 class 001 writes A<h[29:25]> <- the word its p tests (2048, INFERRED with the immediate).  Mux 6 of 0x17 class 111 and 0x00 is #h[31:11], signed (2050).
+# 0x18 class 110, integer: the unsigned product takes a negative a, and the X pair's low half carries (2052).  Mode 0 with w3[23:21] = 001: the pair Xi : Xf where p<w3[17:14]>, else a : b (2064).  w3[9:8] = 2: p <- a : b >= {w2[0], w1[31:29]} : w3[13:10], unsigned (2065).
+# 0x18 class 100: mode 2 subtracts the pair X from the pair of its operands (2054), s mux w3[12:10] = 6 is #h[20:5] (2055), code 0x20 m 1 is steered by p<w1[19:16]> (2068, INFERRED field).
+# Code 0x3F # 4 shifts left by a, losing bits (2057); so does code 8 # 8 (2066).  0x17 class 110 S1[17:15] = 2: s<S2[13:10]> <- the A step (2058).  0x18 class 101 writes its e only with w2[28] (2059).
+# Code 0x20 m 2 looks at the next # + 1 stream bits and leaves them (2060, INFERRED; past the last bit 0).  0x10 class 001 S[18:14] = 5 returns from a call, two delay slots (2061, INFERRED).
+# Y in 4-byte cells holds 24 bits, and reads into s give all of them (2062, INFERRED).  A class-010 lde writes A<h[25:21]> too, but with k = 3 (2067).  0x0F with a class-001 second, S[9:0] = 0x200: s<h[24:21]> <- e<S[20:17]> (2069, one word).

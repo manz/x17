@@ -25,6 +25,7 @@ const condAluOn = x00_zig.condAluOn;
 const x01Xori = x00_zig.x01Xori;
 
 const stream_zig = @import("stream.zig");
+const peekBits = stream_zig.peekBits;
 const streamBits = stream_zig.streamBits;
 const code22Streams = stream_zig.code22Streams;
 const streamCode22 = stream_zig.streamCode22;
@@ -73,13 +74,6 @@ pub fn headAluB(state: *const State, h: u32, b_reg: u32, k: u32) RunError!u32 {
     return slotAlu((h >> 5) & 0x3F, (h >> 23) & 7, (h >> 19) & 0xF, pOn(state, k), s);
 }
 
-/// aluFlag on the difference wrapped to 24 bits, as kit 687's overflowing words read it on 0x16 and 0x17 (1964, 1965).
-pub fn slotFlag(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
-    // 743: 0x0D's value is unsigned, and is not wrapped.
-    if (code != 0x0D) if (ptstValue(code, m, sx24(s[0]), sx24(s[1]))) |v| return ptstRel(n, sx24(@as(u32, @bitCast(v)) & M24));
-    return aluFlag(code, m, n, s, p);
-}
-
 /// s<k>, s0 reading 0 (fact 70).
 pub fn sReg(state: *const State, k: u32) u32 {
     return if (k == 0) 0 else state.s[k];
@@ -125,7 +119,8 @@ pub const Slot = struct {
         return k;
     }
 
-    /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear; code 0x22
+    /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear, under m 2
+    /// without taking them (2060); code 0x22
     /// reads it by a; code 0x21 takes the next a bits while # adds (steers), else 0 and no bit (2005: an escape's extra
     /// bits need it; the kits ran it with the stream off, where it gives 0); the rest is the ALU's.  null while the stream has too few bits.
     pub fn value(k: Slot, state: *State) RunError!?u32 {
@@ -133,7 +128,7 @@ pub const Slot = struct {
         if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
         if (k.code == 0x21) return if (steers(k.n, k.p)) streamCode22(state, 0, 1, k.s) else 0;
         if (k.m == 1 and k.p[1]) return 0;
-        return streamBits(state, k.n + 1);
+        return if (k.m == 2) peekBits(state, k.n + 1) else streamBits(state, k.n + 1);
     }
 
     /// The slot's value where something takes it, or where it works the stream: that happens once a bundle whatever takes
@@ -145,7 +140,7 @@ pub const Slot = struct {
 
     /// The flag of the wrapped difference; class 111 reads the whole one (one overflowing word each).
     pub fn flag(k: Slot) ?bool {
-        return slotFlag(k.code, k.m, k.n, k.s, k.p);
+        return aluFlag(k.code, k.m, k.n, k.s, k.p);
     }
 
     pub fn wholeFlag(k: Slot) ?bool {
@@ -195,7 +190,7 @@ pub fn headFlag(state: *const State, h: u32, k: u32) RunError!?bool {
     if (code == 0x0E and n < 9 and n != 7) return RunError.UnknownForm;
     const s = [2]u32{ state.s[(h >> 11) & 0xF], state.s[(h >> 26) & 0xF] };
     // 2037 (kit 696): of the wrapped difference here too.
-    return slotFlag(code, (h >> 23) & 7, n, s, .{ true, pReads(state, k) });
+    return aluFlag(code, (h >> 23) & 7, n, s, .{ true, pReads(state, k) });
 }
 
 test "a steered head keeps a while its condition fails and adds while it holds (1942, kit 687)" {
