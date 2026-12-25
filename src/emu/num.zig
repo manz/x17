@@ -58,7 +58,7 @@ pub fn lsr24(v: i64, b: i64) RunError!i64 {
 }
 
 pub fn rshRound(a: i64, b: i64, big_neg: bool) RunError!i64 {
-    if (big_neg or b >= 0x20) return RunError.UnknownForm;
+    if (big_neg) return RunError.UnknownForm;
     if (b == 0) return a;
     return (a + (@as(i64, 1) << @intCast(@min(b - 1, 62)))) >> @intCast(@min(b, 63));
 }

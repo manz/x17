@@ -242,7 +242,7 @@ fn xorM(m: u8, a: u32, b: u32) ?u32 {
         2 => (a | b) & M24,
         3 => (a & b) & M24,
         4 => (~a) & M24,
-        5 => null,
+        5 => ~b & M24, // 2036: INFERRED from the use two words make of it
         6 => a & M24,
         7 => a & M24,
         else => unreachable,
@@ -345,7 +345,8 @@ fn shiftSum(code: u8, left: bool, sum: i64, a: i32) RunError!i64 {
     }
     if (left or a < 0) {
         const by = if (left) a else -a;
-        if (by < 0) return RunError.UnknownForm;
+        // 2040 (kit 696): code 7 turns round too (two words, both past the word's width).
+        if (by < 0) return if (code == 0x07) rshRound(sum, -@as(i64, by), false) else RunError.UnknownForm;
         return satShl(sum, by);
     }
     return switch (code) {

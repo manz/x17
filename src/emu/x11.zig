@@ -22,8 +22,8 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const head = bundle[0];
     const s1 = bundle[1];
     // 1959 (kit 687, two words with one second): class 101 loads s<S1[29:26]> <- X:[A<{S1[2:0], h[31:30]}>] in the AGU's
-    // place.  Its other fields were 0.
-    if (s1 >> 29 == 0b101) {
+    // place, and class 100 with it (2034, kit 696).  Its other fields were 0.
+    if (s1 >> 30 == 0b10) {
         if (s1 & 0x03FFFFF0 != 0) return RunError.UnknownForm;
         const loaded = (state.readX(state.readA((s1 & 7) << 2 | head >> 30)) orelse 0) & M24;
         if (!try headSlot(state, head, s1)) return;

@@ -770,3 +770,18 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x18 class 110 jumps q + sx11(w1[28:18]) on p<w2[31:28]> when the offset is not 0 (2007, kits 688, 695); w3[8] has no part in it.
 # 0x19 class 000's s<w2[15:12]> takes the read word, X with w3[1], else Y (2008, kit 687).
 # AGU10Q's fns 12 to 15 wrap y once by q (2013): y - q when y >= q, else y; the compare INFERRED.
+# yld10's ALU slot (2014, kit 696; takes in 1861): code h[30:25], m S[11:9], the low bit of # S[8], a s<S[15:12]>, b s<S[21:18]>, into s<S[6:3]>.
+# 0x14 class 001 with no Y read tests the immediate's low bit (2015), and 0x16 class 111's load mux 2 is the Y word.
+# 0x16 class 101's s mux: 0 the complement of the ALU slot's flag (2016), 5 the Y word (2032).  Class 010's: 1 and 2 #h[20:5], with and without its sign (2017).
+# 0x16 class 010's ALU is the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]>, with S1[18] (2033; 116 and 119 were its adding codes).
+# 0x08 class 010 with op 0x14 does nothing (2018).  ldi2 jumps forward as well with S[14] (2019).  0x18 class 110 loads the X word with its multiply off and w2[23:22] = 01 (2020).
+# Flags: code 0x1F's under # 0 (2021) and code 7's (2031) are the value being 0; code 0x0F's compares what the sum loses held to 16 bits (2038, INFERRED).
+# 0x10 class 100's and 0x16 class 101's flag is of the wrapped difference (2037), and 0x17 class 110's has its a in h[14:11].
+# 0x16 S1 class 000 with S2 class 110 and op 0x11 writes the low half as 0x15 does (2022).  AGU10 with an immediate: fn 11 is y - i (2023), fn 2 x + 1 (2039).
+# 0x17 class 110 counts with S1[28], whatever S1[27] (2024).  0x02's third slot runs every code of the 0x05 word (2025).
+# 0x02's w4 slot under mode 2 is #h[26:11] without its sign (2026).  Mode 6 runs the multiply's low half (2035).
+# 0x18 class 011's s mux 0 is the complement of the ALU slot's flag even where w3[2] gives the p to the AGU (2027).  Class 000 under code 0x0E keeps its flag beside a count (2028).
+# 0x19 class 010 with w1[27:26] = 10 arms the halt deadline (2029), as 0x18's w2[18:17] = 10.
+# 0x0F with a class-001 second: p<w1[28:25]> <- the AGU's compare w1[14:10] of R<h[28:25]> (2030; 1528 and 1958 were rows of it).
+# 0x11 with a class-100 second loads s<S1[29:26]> <- X as class 101 does (2034).  Logic modifier 5 is not b (2036, INFERRED).
+# A saturating rounded shift turned round by its amount's sign shifts right (2040).

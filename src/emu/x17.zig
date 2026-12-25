@@ -222,8 +222,8 @@ fn isX17Load(s1: u32) bool {
 ///   s<S2[13:10]> <- X:[A<{S2[1:0], S1[31:29]}>], with S1[17] and S1[15]
 ///   sum = fn S2[24:20] of A<h[30:26]> and R<S1[21:18]> (6 to 11 wrapped by R<S2[5:2]>, 0x16's field: INFERRED)
 ///   A<{S1[3:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
-///   e<S2[9:6]> <- e<S2[19:16]> - 1 and p<S1[7:4]> <- that > 0, signed 16 bits, with S1[28:27] = 11 (every word
-///   measured has the same e in both fields: which is the source is INFERRED)
+///   e<S2[9:6]> <- e<S2[19:16]> - 1 and p<S1[7:4]> <- that > 0, signed 16 bits, with S1[28:27] = 10 or 11 (2024, kit 696; most
+///   words measured has the same e in both fields: which is the source is INFERRED)
 ///   Without a count p<S1[7:4]> <- the head's ALU flag, with b = s<S2[28:25]> (1967)
 ///   s<h[18:15]> <- the class-05 word h of s<h[14:11]> and s<S2[28:25]>
 fn execX17Load(state: *State, bundle: []const u32) RunError!void {
@@ -233,7 +233,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const loads = (s1 >> 17) & 1 == 1;
     const ld_dest: u32 = if (loads) (s2 >> 10) & 0xF else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
-    const counts = (s1 >> 27) & 3 == 3;
+    const counts = (s1 >> 28) & 1 == 1;
     if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
     if (!counts and ((s1 >> 27) & 3 != 0 or (s2 >> 6) & 0xF != 0)) return RunError.UnknownForm;
     if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;

@@ -626,6 +626,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     if (low5 == 0x02 and bundle.len >= 6) return (bundle[2] >> 30) & 1 == 1;
     // 483: x18 class 000 with w2[18] = 1 arms, and w2[17] = 1 cancels it.
     if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 0) return bundle[2] & 0x60000 == 0x40000;
+    // 2029 (kit 696): 0x19 class 010 has the same two bits at w1[27:26].
+    if (low5 == 0x19 and bundle.len >= 4 and bundle[3] >> 29 == 0b010) return (bundle[1] >> 26) & 3 == 0b10;
     // 479; 0x04's by 2012 (kit 688).
     if ((low5 == 0x03 or low5 == 0x04) and bundle.len >= 6) return bundle[2] >> 29 == 0b010;
     // 1981 (kit 688): 9ce04813 40000a34's row stops where 0x02's armer's does.

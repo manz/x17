@@ -93,24 +93,6 @@ pub fn productsBeside(gpa: std.mem.Allocator, state: *State, bundle: []const u32
 
 /// 1291 to 1313: stores, copies and shifts, each word whole.
 pub fn copiesAndShifts(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
-    // mk55: 840410f6 00f50300 f7428020 writes s3 <- s11 << 2, e15 <- e10 and A1 <- #h[20:5] =
-    // 0x2087, under two seed sets and a third state (s3 = 4 from s11 = 1).  (s10 + s12) << 1
-    // fits the same three points; s11 << 2 is taken as the simpler.  Only that word.
-    if (wordsEq(bundle, &.{ 0x840410F6, 0x00F50300, 0xF7428020 })) {
-        const s11 = state.s[11];
-        const e10 = state.e[10];
-        state.s[3] = (s11 << 2) & M24;
-        state.e[15] = e10;
-        state.setA(1, (bundle[0] >> 5) & 0xFFFF);
-        return true;
-    }
-    // 1297: 44dfb076 007610b0 e0d60000 writes e7 <- #h[20:5] = 0xFD83 and s6 <- 0, nothing else,
-    // under two seed sets.  Only that word.
-    if (wordsEq(bundle, &.{ 0x44DFB076, 0x007610B0, 0xE0D60000 })) {
-        state.e[7] = (bundle[0] >> 5) & 0xFFFF;
-        state.s[6] = 0;
-        return true;
-    }
     // mk43, mk45: 9c85d055 20838c00 stores Y:[e1] <- s4 (16 bits), then e1 <- #h[20:5] = 0x2E82
     // and s4 <- !p1 (1678, kit 546).  Only that word.
     if (wordsEq(bundle, &.{ 0x9C85D055, 0x20838C00 })) {
@@ -138,26 +120,6 @@ pub fn orsAndCounts(state: *State, bundle: []const u32) RunError!bool {
         state.s[4] = e8;
         state.s[11] = (state.s[11] | s4) & M24;
         state.e[8] = 0xFD96;
-        return true;
-    }
-    // 1286: 3e02f230 e02014c3 writes s8 <- s8 | s1 and e6 <- #h[20:5] = 0x1791, under four
-    // seed sets.  Only that word.
-    if (wordsEq(bundle, &.{ 0x3E02F230, 0xE02014C3 })) {
-        state.s[8] = (state.s[8] | state.s[1]) & M24;
-        state.e[6] = 0x1791;
-        return true;
-    }
-    // 1285: 00800036 36006000 00004638 writes s3 <- 0 and s4 <- 1 and nothing else, under two
-    // seed sets.  Only that word.
-    if (wordsEq(bundle, &.{ 0x00800036, 0x36006000, 0x00004638 })) {
-        state.s[3] = 0;
-        state.s[4] = 1;
-        return true;
-    }
-    // 1282: be0411d6 140504a0 d3400200 writes s4 <- s9 | s10 and nothing else (0x423 -> 0xB23,
-    // 0xFFED44 -> 0xFFFDFB; s9 = 0, s10 = 4 gave s4 = 4).  Only that word.
-    if (wordsEq(bundle, &.{ 0xBE0411D6, 0x140504A0, 0xD3400200 })) {
-        state.s[4] = (state.s[9] | state.s[10]) & M24;
         return true;
     }
     return false;

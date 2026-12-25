@@ -277,7 +277,8 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         try state.putX(gpa, state.readA(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
     }
     if (dest_s != 0) state.s[dest_s] = s_val;
-    const word = if (src_e == 0) 0 else state.getY(addr_e) orelse 0;
+    // 2015 (kits 657, 696): with field 0 the word is the immediate, where S[28:27] picks it (one even and one odd).
+    const word = if (src_e != 0) state.getY(addr_e) orelse 0 else if ((s1 >> 27) & 3 == 2) (head >> 5) & 0xFFFF else 0;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
 }
 

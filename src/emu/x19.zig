@@ -442,13 +442,13 @@ fn x19Product(state: *const State, w1: u32, k: [2]u32, wants_hi: bool) RunError!
 ///   e<w2[3:0]> <- w2[13] = 0: table B, + i on fn 12-15; w2[13] = 1: e<w2[7:4]> - 1 on fn < 12,
 ///     else E1[fn - 12] (measured with w2[7:4] = 0 only);
 ///   s<w2[30:27]> <- Y:[e<w3[28:25]>] << 8, all 24 bits (1906), when w2[12:11] = 2 (the other muxes OPEN).
-/// w1[26] = 0 wedges.
+/// w1[27:26] = 10 arms the halt deadline (2029, kit 696), as 0x18's w2[18:17] does; 00 wedges.
 fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
-    if ((w1 >> 26) & 1 == 0) return RunError.UnknownForm;
+    if ((w1 >> 26) & 3 == 0) return RunError.UnknownForm;
     const fn_a: u32 = (w3 >> 20) & 0x1F;
     const x: u32 = state.readA((w3 >> 15) & 0x1F);
     const ry: u32 = state.r[(h >> 27) & 0xF];

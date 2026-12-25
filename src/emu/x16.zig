@@ -137,13 +137,13 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
-    const w = try x16Agu2Slot(state, bundle);
+    var slot = Slot.ofHead16(state, bundle);
+    slot.p[0] = pReads(state, s2 >> 9);
+    const w = try x16Agu2Slot(state, bundle, slot);
     const dest_r: u32 = (s2 >> 13) & 0xF;
     const dest_e: u32 = (s1 >> 22) & 0xF;
     const v = if (dest_r | dest_e != 0) try x16Agu2Step(state, bundle) else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
-    var slot = Slot.ofHead16(state, bundle);
-    slot.p[0] = pReads(state, s2 >> 9);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
@@ -168,12 +168,12 @@ fn headMul(h: u32, a: u32, b: u32) u32 {
 /// Over the stream it is alu, the bits the slot took, being 0 (2001): they are not taken twice.
 fn x16Agu2Flag(state: *State, slot: Slot, dest: u32, alu: ?u32) void {
     if (dest == 0) return;
-    const flag = if (slot.streams(state)) (alu orelse return) == 0 else slot.wholeFlag() orelse return;
+    const flag = if (slot.streams(state)) (alu orelse return) == 0 else slot.flag() orelse return;
     state.p[dest] = @intFromBool(flag);
 }
 
 /// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
-fn x16Agu2Slot(state: *State, bundle: []const u32) RunError!struct { dest: u32, val: u32 } {
+fn x16Agu2Slot(state: *State, bundle: []const u32, slot: Slot) RunError!struct { dest: u32, val: u32 } {
     const s1 = bundle[1];
     const s2 = bundle[2];
     const mux: u32 = (s1 >> 15) & 7;
@@ -181,12 +181,12 @@ fn x16Agu2Slot(state: *State, bundle: []const u32) RunError!struct { dest: u32, 
     const x: u32 = state.e[(s2 >> 21) & 0xF];
     const dest: u32 = (s1 >> 9) & 0xF;
     const v: u32 = switch (mux) {
-        // 610: mux 0's 0 reads the head code h[10:5] somehow (code 12 gave 1): only code 14's 0
-        // is measured.
-        0 => if (dest != 0 and (bundle[0] >> 5) & 0x3F != 14) return RunError.UnknownForm else 0,
+        // 610, 2016 (kit 696): the complement of the ALU slot's flag, as 0x17's class 111 (1999).
+        0 => if (dest == 0) 0 else @intFromBool(!(slot.wholeFlag() orelse return RunError.UnknownForm)),
         1 => try x16Agu2Step(state, bundle),
         // 638: Y:[x][7:0] << 8; no gate seen (not swept).
         3 => ((state.getY(x) orelse 0) << 8) & M24,
+        5 => (state.getY(x) orelse 0) & 0xFFFF, // 2032 (kit 696)
         else => return RunError.UnknownForm,
     };
     return .{ .dest = dest, .val = v };
@@ -220,7 +220,7 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const rv: u32 = if (wide) sum else imm;
     const rd: u32 = (s2 >> 13) & 0xF;
     const sv = if ((h >> 21) & 0xF == 0) 0 else try x16XsLoad(state, bundle);
-    try x16Alu(state, s1, s2);
+    if (!try x16Alu(state, h, s1, s2)) return;
     if ((h >> 21) & 0xF != 0) state.s[(h >> 21) & 0xF] = sv;
     if (rd != 0) state.r[rd] = rv;
     // 1699, 1852, 1905: p<S2[20:17]> <- the compare the AGU makes beside that sum.
@@ -248,6 +248,7 @@ fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
         },
         6 => (bundle[0] >> 5) & 0xFFFF, // 1896: 1038's 0 was the immediate
         1 => sx16To24((bundle[0] >> 5) & 0xFFFF),
+        2 => (bundle[0] >> 5) & 0xFFFF, // 2017 (kit 696): and without its sign
         5 => switch ((s2 >> 11) & 3) {
             0 => 0,
             2 => (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & 0xFFFF,
@@ -259,7 +260,7 @@ fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
 
 /// S1 class 000 + S2 class 110 (118, 213, 538, 639, 1962), reads first:
 ///   s<S2[13:10]> <- s<S2[4:1]> * s<S2[8:5]> >> 23, 24-bit operands; op S2[20:16]: bit 0 runs it (else 0), bit 2 rounds
-///   s<S1[23:20]> <- the product's low 24 bits, measured with op bit 4 set (0x15); bit 4 beside a high part is refused
+///   s<S1[23:20]> <- the product's low 24 bits, measured with op bit 4 set (0x15, and 0x11: 2022, kit 696); bit 4 beside a high part is refused
 ///   s<h[24:21]> <- #h[20:5] with S1[14:13] 00, 01 or 11; A<{S1[3:0], h[31]}> <- #h[20:5]
 ///   s<S1[11:8]> <- code h[30:25] of a = s<S1[7:4]>, b = s<S2[28:25]>, m S1[17:15], steered by p<S1[27:24]> (INFERRED)
 ///   Y:[e<S2[24:21]>] <- s<S1[27:24]> with S1[28] and S2[9]
@@ -302,13 +303,21 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (a_dest != 0) state.setA(a_dest, imm);
 }
 
-/// s<S1[11:8]> <- X16_ALU[S1[15]][S1[18:16]](s<S2[28:25]>, s<S1[7:4]>)
-/// (fact 116, 119).  Ops 0-3 wedge silicon.
-fn x16Alu(state: *State, s1: u32, s2: u32) RunError!void {
-    const v = try x16AluOp(s1, state.s[(s2 >> 25) & 0xF], state.s[(s1 >> 4) & 0xF]);
+/// s<S1[11:8]> <- the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]> (2033, kit 696; 116 and 119 were
+/// its adding codes).  With S1[18] = 0 it wedges.
+fn x16Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!bool {
+    if ((s1 >> 18) & 1 == 0) return RunError.UnknownForm;
+    const slot: Slot = .{
+        .code = (h >> 25) & 0x3F,
+        .m = (s1 >> 15) & 7,
+        .n = 0,
+        .s = .{ sReg(state, s1 >> 4 & 0xF), sReg(state, s2 >> 25 & 0xF) },
+        .p = .{ true, true },
+    };
     const dest: u32 = (s1 >> 8) & 0xF;
-    // 24 bits wide (697: 0x007FFF - 0xFF8000 = 0x00FFFF, no 16-bit wrap).
-    if (dest != 0) state.s[dest] = v & M24;
+    const v = try slot.once(state, dest != 0) orelse return false;
+    if (dest != 0) state.s[dest] = v.?;
+    return true;
 }
 
 /// X16_ALU[S[15]][S[18:16]](a, b), unmasked (fact 116, 119; psel too, 126).  Ops 0-3

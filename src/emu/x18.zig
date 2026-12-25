@@ -187,7 +187,9 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
         .xf = if (x_reg == 0) (state.xd << 8) & M24 else state.s[x_reg],
         .field = x_reg != 0,
     };
-    const lo: u32 = if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
+    // 2020 (kit 696): with the multiply's fields clear and the X read on, s<w2[27:24]> takes the X word.
+    const loads = (w3 >> 18) & 0x7F == 0 and (w2 >> 22) & 3 == 1;
+    const lo: u32 = if (loads) (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24 else if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
     const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & M24;
     if (lo_dest != 0) state.s[lo_dest] = lo;
     if (hi_dest != 0) state.s[hi_dest] = hi;
@@ -265,7 +267,8 @@ fn class3Slot(state: *const State, bundle: []const u32) Slot {
     };
 }
 
-/// Beside it: s<h[24:21]> by w1[14:12] (0 the complement of the flag, 1 and 2 the Y word signed and not, 5 the Y word, 6
+/// Beside it: s<h[24:21]> by w1[14:12] (0 the complement of the ALU slot's flag, whatever
+/// w3[2] gives the p: 2027, kit 696; 1 and 2 the Y word signed and not, 5 the Y word, 6
 /// #h[20:5]); R<w3[10:7]> and A<{w1[3:0], h[31]}> take the ALU value, or #h[20:5] with w3[3] (688, 849).
 fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -287,7 +290,7 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const mux = bits(w1, 14, 12);
     const flag: ?bool = if (dest_p == 0 and (dest_l == 0 or mux != 0)) null else try class3Flag(state, slot, w3, alu) orelse return;
     const loaded: u32 = if (dest_l == 0) 0 else switch (mux) {
-        0 => if (flag) |on| @intFromBool(!on) else 0,
+        0 => if (try slot.anyFlag(state, alu)) |on| @intFromBool(!on) else 0,
         1, 2, 5 => try yLoad(state, state.e[bits(w3, 28, 25)], mux),
         6 => imm,
         else => return RunError.UnknownForm,
@@ -583,10 +586,13 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     }) & 0xFFFF;
     // 1853 (kits 638 to 640), 1968: the count; with w2[15] = 0 it writes 0, and the flag is
     // !p<w3[10:7]> with w2[7], else p<w3[10:7]> with w2[9], else 0; p0 reads 0 there.
-    const counts = (w2 >> 15) & 1 == 1;
-    const count: u32 = if (counts) (y -% 1) & 0xFFFF else 0;
+    const steps = (w2 >> 15) & 1 == 1;
+    // 2028 (kit 696): code 0x0E's flag is the named p's complement, count or no count.
+    const logic = bits(h, 30, 25) == 0x0E;
+    const counts = steps and !logic;
+    const count: u32 = if (steps) (y -% 1) & 0xFFFF else 0;
     const named = bits(w3, 10, 7) != 0 and pReads(state, bits(w3, 10, 7));
-    const flag = if (class0Compare(state, bundle)) |on| on else if (counts) sx16(count) > 0 else if ((w2 >> 7) & 1 == 1) !named else (w2 >> 9) & 1 == 1 and named;
+    const flag = if (class0Compare(state, bundle)) |on| on else if (counts) sx16(count) > 0 else if ((w2 >> 7) & 1 == 1 or (steps and logic)) !named else (w2 >> 9) & 1 == 1 and named;
     const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;

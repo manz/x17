@@ -92,7 +92,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0b101 => return execX16Agu2(state, bundle),
         0b110 => {
             const op = (bundle[2] >> 16) & 0x1F;
-            if (s1_class == 0 and (op <= 7 or op == 0x15)) return execX16Mul(gpa, state, bundle);
+            if (s1_class == 0 and (op <= 7 or op == 0x11 or op == 0x15)) return execX16Mul(gpa, state, bundle);
             if (s1_class == 1) return execX16Mac(state, bundle);
         },
         else => return execX16C7(gpa, state, bundle),

@@ -18,7 +18,7 @@ const Slot = alu_slot_zig.Slot;
 const slotAluOn = alu_slot_zig.slotAluOn;
 
 const flags_zig = @import("flags.zig");
-const aluFlag = flags_zig.aluFlag;
+const slotFlag = @import("alu_slot.zig").slotFlag;
 
 const num_zig = @import("num.zig");
 const bits = num_zig.bits;
@@ -232,23 +232,26 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
 /// reads a and its predicates is not known: refused.  The outer null is a stream without bits.
 pub fn class5Flag(state: *State, bundle: []const u32) RunError!??bool {
     const s1 = bundle[1];
-    return flagOfB(state, bits(bundle[0], 30, 25), bits(s1, 14, 12), bits(s1, 11, 8), sReg(state, bits(bundle[2], 28, 25)));
+    const code = bits(bundle[0], 30, 25);
+    const m = bits(s1, 14, 12);
+    // Its a field is not known.
+    if (code != 0x0E and code != 0x20 and (m == 0 or m == 1 or m == 5)) return RunError.UnknownForm;
+    return flagOfB(state, code, m, bits(s1, 11, 8), 0, sReg(state, bits(bundle[2], 28, 25)));
 }
 
-/// S2 class 110's p<S1[7:4]> beside no count (1967): the flag of the head's code, m and #, b s<S2[28:25]>.
+/// S2 class 110's p<S1[7:4]> beside no count (1967): the flag of the head's code, m, # and a (2037), b s<S2[28:25]>.
 pub fn class6Flag(state: *State, bundle: []const u32) RunError!??bool {
     const h = bundle[0];
-    return flagOfB(state, bits(h, 10, 5), bits(h, 25, 23), bits(h, 22, 19), sReg(state, bits(bundle[2], 28, 25)));
+    return flagOfB(state, bits(h, 10, 5), bits(h, 25, 23), bits(h, 22, 19), sReg(state, bits(h, 14, 11)), sReg(state, bits(bundle[2], 28, 25)));
 }
 
-fn flagOfB(state: *State, code: u32, m: u32, n: u32, b: u32) RunError!??bool {
+fn flagOfB(state: *State, code: u32, m: u32, n: u32, a: u32, b: u32) RunError!??bool {
     if (code == 0x20) {
         const slot: Slot = .{ .code = code, .m = m, .n = n, .s = .{ 0, b }, .p = .{ true, true } };
         return @as(?bool, (try slot.value(state) orelse return null) == 0);
     }
     if (code == 0x0E and n < 9) return RunError.UnknownForm;
-    if (code != 0x0E and (m == 0 or m == 1 or m == 5)) return RunError.UnknownForm;
-    return @as(?bool, aluFlag(code, m, n, .{ 0, b }, .{ true, true }) orelse return RunError.UnknownForm);
+    return @as(?bool, slotFlag(code, m, n, .{ a, b }, .{ true, true }) orelse return RunError.UnknownForm);
 }
 
 /// S2 class 111:
