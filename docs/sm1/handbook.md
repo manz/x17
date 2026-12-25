@@ -1094,7 +1094,8 @@ Offsets are from the sm1 block's MMIO base.
 - **Input:** a DMA descriptor chain at +0x100 feeds a stream port that is not visible in SRAM
   (§82). The program reads it as a bit stream:
   - `ld0e.sen #addr, #n` with s12 = 1 and s14 = 4 enables it (any s14 with bit 2 set and bits 1:0
-    clear). Until then reads give 0 and consume nothing (§783).
+    clear). Until then reads give 0 and consume nothing (§783). It is a write to control register 1: ALU code 0x22 under
+    m 2, # 2 writes s<b> to control register s<a>, and under m 3, # 2 reads it (§1969).
   - `x16.getb #k, #n` loads A<2k+1> with the next n+1 bits (1 to 13), MSB first, right-aligned.
     Each read continues where the last stopped within a packet (§783). Arming a packet makes the
     reader serve it from its byte 0 and drops the last packet's unread bits (§1173), except

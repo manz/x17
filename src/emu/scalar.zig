@@ -37,6 +37,7 @@ const State = state_zig.State;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 const streamMove = stream_zig.streamMove;
+const streamControl = stream_zig.streamControl;
 const streamVlc = stream_zig.streamVlc;
 
 /// class-0A z move (fact 889): R<[25:22]> <- z and s<[29:26]> <- sx16(z); [21:5] and [31]
@@ -156,11 +157,11 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_f: u32 = (head >> 11) & 0xF;
     const b_f: u32 = (head >> 26) & 0xF;
 
-    // 1329 (provisional): op 0x22 at m 2 into s0, 783's stream-control op, waits like a starved
+    // 1329 (provisional): op 0x22 at m 2 # 1 into s0 waits like a starved
     // read (784) when the stream is on with no unread bits: a configure run (no packet queued)
     // ends there, as silicon's did, writing nothing after it.  With the stream off it changes
     // nothing (mk93).  With bits queued it runs as an alu into s0.
-    if (dest == 0 and (head >> 5) & 0x3F == 0x22 and (head >> 23) & 7 == 2 and state.stream_on and
+    if (dest == 0 and (head >> 5) & 0x3F == 0x22 and (head >> 19) & 0x7F == 0x21 and state.stream_on and
         state.stream_bit >= state.stream.items.len * 8)
     {
         state.stream_starved = true;
@@ -175,6 +176,13 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     }
 
     if (state.stream_on and streamMove(state, head)) return;
+    if ((head >> 5) & 0x3F == 0x22 and (head >> 19) & 0xF == 2) {
+        const m = (head >> 23) & 7;
+        // 1969: a control register reads 0 while the stream is off, and past the registers (kits 657, 687: a from 0x91 up);
+        // the first ones are unmeasured with it on.
+        if (m == 3 and state.stream_on and state.s[a_f] & M24 < 16) return RunError.UnknownForm;
+        if (dest == 0) return streamControl(state, m, 2, state.s[a_f], state.s[b_f]);
+    }
 
     // 1727, 1828 (kit 622): op 0x22 at m 1, # 3 is the variable-length decode, s<dest> <- one symbol by
     // the table at X:[s<a>].  With s0 on either side it is unmeasured.
