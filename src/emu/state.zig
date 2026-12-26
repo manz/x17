@@ -219,6 +219,10 @@ pub const State = struct {
     bundle_end: usize = 0,
     /// When set (`x17 play --poison`), X / Y words nothing stored read as junk from this seed.
     poison: ?u64 = null,
+    /// When set (`x17 play --after`), the SRAM bytes another image left: what a byte nothing stored holds.
+    left: ?*const [memmap.sram_bytes]u8 = null,
+    /// The P rows the host loaded, once it has loaded any: the others hold no program, only what was there.
+    p_rows: ?std.StaticBitSet(asm_mod.layout.p_rows) = null,
     /// When set, X / Y stores are logged here with the word they replace (`x17 play --trace`).
     write_log: ?*WriteLog = null,
     /// runFrom returns Breakpoint before running the bundle at this pc (`x17 play --stop-at`).
@@ -335,11 +339,8 @@ pub const State = struct {
         }
         const v = if (self.live) |m| self.liveWord(m, .y, addr) else self.y_mem.get(addr) orelse self.pWord(.y, addr);
         if (self.read_log) |l| l.add(.y, addr, v);
-        if (v == null) if (self.unset_reads) |u| {
-            u.y += 1;
-            if (u.first_y == null) u.first_y = addr;
-        };
-        if (v == null) if (self.poison) |seed| return junk(seed, .y, addr) & 0xFFFF;
+        if (self.unset_reads) |u| if (v == null or self.partlySet(.y, addr)) u.add(.y, addr, self.pc);
+        if (v == null) return self.unsetWord(.y, addr);
         return if (v) |w| self.yCellValue(addr, w) else null;
     }
 
@@ -377,11 +378,8 @@ pub const State = struct {
         }
         const v = if (self.live) |m| self.liveWord(m, .x, addr) else self.x_mem.get(addr) orelse self.pWord(.x, addr);
         if (self.read_log) |l| l.add(.x, addr, v);
-        if (v == null) if (self.unset_reads) |u| {
-            u.x += 1;
-            if (u.first_x == null) u.first_x = addr;
-        };
-        if (v == null) if (self.poison) |seed| return junk(seed, .x, addr) & 0xFFFFFF;
+        if (self.unset_reads) |u| if (v == null or self.partlySet(.x, addr)) u.add(.x, addr, self.pc);
+        if (v == null) return self.unsetWord(.x, addr);
         return v;
     }
 
@@ -442,6 +440,10 @@ pub const State = struct {
     /// (rows a sparse pass skips keep theirs).
     pub fn hostLoadedP(self: *State, prog: []const u32, first_row: u32, n_rows: u32) void {
         self.cur_prog = prog;
+        if (self.p_rows == null) self.p_rows = .empty;
+        for (first_row..first_row + n_rows) |r| {
+            if (r < asm_mod.layout.p_rows) self.p_rows.?.set(r);
+        }
         for (first_row..first_row + n_rows) |r| for (0..asm_mod.layout.lanes) |l| {
             const q = asm_mod.layout.qOf(@intCast(r), @intCast(l));
             _ = self.p_patches.remove(q);
@@ -527,9 +529,13 @@ pub const State = struct {
 
     /// Re-read `sp`:`a`'s word from the SRAM after a store through another line wrote some of its
     /// bytes; bytes nothing stored keep the word's own.
-    fn refreshWord(self: *State, gpa: std.mem.Allocator, sr: *const Sram, sp: memmap.Space, a: u32, c: memmap.Cell) error{OutOfMemory}!void {
+    fn refreshWord(self: *State, gpa: std.mem.Allocator, sr: *Sram, sp: memmap.Space, a: u32, c: memmap.Cell) error{OutOfMemory}!void {
         const m = if (sp == .x) &self.x_mem else &self.y_mem;
-        const old = m.get(a) orelse self.pWord(sp, a) orelse 0;
+        const known = m.get(a);
+        const old = known orelse self.pWord(sp, a) orelse blk: {
+            sr.part[@intFromBool(sp == .y)].set(a % sr_words);
+            break :blk self.unsetWord(sp, a) orelse 0;
+        };
         var w: u32 = 0;
         for (0..memmap.storeBytes(c.width)) |k| {
             const o = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
@@ -537,6 +543,34 @@ pub const State = struct {
             w |= byte << @intCast(8 * k);
         }
         try m.put(gpa, a, w);
+    }
+
+    /// What an X / Y read finds in a word nothing stored: the bytes another image left, junk under poison, else null.
+    fn unsetWord(self: *const State, sp: memmap.Space, a: u32) ?u32 {
+        if (self.left == null and self.poison == null) return null;
+        const t = &(self.map orelse return junk(self.poison orelse return null, if (sp == .x) .x else .y, a) & @as(u32, if (sp == .x) 0xFFFFFF else 0xFFFF));
+        const c = memmap.cell(t, sp, a) orelse return null;
+        var w: u32 = 0;
+        for (0..memmap.storeBytes(c.width)) |k| {
+            const o = (c.off + @as(u32, @intCast(k))) % memmap.sram_bytes;
+            const kept: ?u32 = if (self.sram) |sr| if (sr.written.isSet(o)) sr.bytes[o] else null else null;
+            w |= (kept orelse pByte(self, o) orelse self.unsetByte(o)) << @intCast(8 * k);
+        }
+        return w;
+    }
+
+    pub fn unsetByte(self: *const State, o: u32) u32 {
+        if (self.left) |m| return m[o];
+        return if (self.poison) |seed| junk(seed, .sram, o) & 0xFF else 0;
+    }
+
+    /// Whether a word was only written in part, through another line over some of its bytes.
+    fn partlySet(self: *const State, sp: memmap.Space, a: u32) bool {
+        const sr = self.sram orelse return false;
+        if (a >= sr_words or !sr.part[@intFromBool(sp == .y)].isSet(a)) return false;
+        const c = memmap.cell(&(self.map orelse return false), sp, a) orelse return false;
+        for (0..memmap.storeBytes(c.width)) |k| if (!sr.written.isSet((c.off + k) % memmap.sram_bytes)) return true;
+        return false;
     }
 
     /// The word an X / Y read finds where its cell lies over the program's P rows and nothing
@@ -668,7 +702,10 @@ pub const State = struct {
 pub const Sram = struct {
     bytes: [memmap.sram_bytes]u8 = @splat(0),
     written: std.StaticBitSet(memmap.sram_bytes) = .empty,
+    /// The X and Y words first seen with some of their bytes unwritten.
+    part: [2]std.StaticBitSet(sr_words) = @splat(.empty),
 };
+const sr_words = 0x10000;
 
 /// A P syllable a store rewrote: its new word, and where and when the store ran.
 pub const PPatch = struct { value: u32, store_end: usize, flow: u32 };
@@ -714,10 +751,11 @@ fn sharesBytes(t: *const memmap.Table, p_bytes: u32) bool {
 fn pByte(st: *const State, b: u32) ?u32 {
     const q = pQ(b);
     if (q >= st.cur_prog.len) return null;
+    if (st.p_rows) |*rows| if (!rows.isSet((b % 0x10000 % memmap.lane_bytes) / 4 + (b / 0x10000) * 0x1000)) return null;
     return (st.fetch(st.cur_prog, q) >> @intCast(8 * (b % 4))) & 0xFF;
 }
 
-const JunkKind = enum(u8) { x, y, s, e, r, a, p, v, misc };
+const JunkKind = enum(u8) { x, y, s, e, r, a, p, v, misc, sram };
 
 /// splitmix64 over (seed, kind, index): fixed per seed, unrelated across kinds and indices.
 fn junk(seed: u64, kind: JunkKind, i: u32) u32 {
@@ -727,6 +765,28 @@ fn junk(seed: u64, kind: JunkKind, i: u32) u32 {
     return @truncate(z ^ (z >> 31));
 }
 
+/// Each address read unset and the q that read it, in the order first seen, with the number of reads.
+pub const UnsetList = struct {
+    pub const Read = struct { bank: ReadLog.Bank, addr: u32, pc: u32 };
+    gpa: std.mem.Allocator,
+    reads: std.array_hash_map.Auto(Read, u64) = .empty,
+    /// Reads left out for want of memory.
+    lost: u64 = 0,
+
+    pub fn deinit(l: *UnsetList) void {
+        l.reads.deinit(l.gpa);
+    }
+
+    fn add(l: *UnsetList, r: Read) void {
+        const e = l.reads.getOrPut(l.gpa, r) catch {
+            l.lost += 1;
+            return;
+        };
+        if (!e.found_existing) e.value_ptr.* = 0;
+        e.value_ptr.* += 1;
+    }
+};
+
 /// X / Y reads of never-written addresses (and OPEN p skips), counted while `State.unset_reads` is set.
 pub const UnsetReads = struct {
     x: u64 = 0,
@@ -735,6 +795,19 @@ pub const UnsetReads = struct {
     first_y: ?u32 = null,
     /// x18 class-011 p writes left alone because their compare is OPEN (776).
     open_p: u64 = 0,
+    /// When set, every address read unset, with the bundle that read it.
+    list: ?*UnsetList = null,
+    /// End the run after the bundle that reads one (UnsetRead).
+    stop: bool = false,
+    hit: bool = false,
+
+    fn add(u: *UnsetReads, comptime bank: ReadLog.Bank, addr: u32, pc: usize) void {
+        if (bank == .x) u.x += 1 else u.y += 1;
+        const first = if (bank == .x) &u.first_x else &u.first_y;
+        if (first.* == null) first.* = addr;
+        u.hit = true;
+        if (u.list) |l| l.add(.{ .bank = bank, .addr = addr, .pc = @intCast(pc) });
+    }
 };
 
 pub const BundlePhase = enum { before, after };
@@ -795,6 +868,8 @@ pub const RunError = error{
     /// The pc left the table's P windows (fact 1195): what silicon fetches is undefined (the run
     /// ends or runs away).
     NoFetch,
+    /// UnsetReads.stop: the bundle at state.pc read an X / Y word nothing stored.
+    UnsetRead,
 };
 
 fn sramFilled(st: *State, gpa: std.mem.Allocator, fill: u8) !*Sram {

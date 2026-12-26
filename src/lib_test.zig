@@ -9545,7 +9545,7 @@ test "unset_reads counts X / Y reads of never-written addresses" {
     _ = state.getY(1);
     _ = state.getY(2);
     _ = state.getY(3);
-    try testing.expectEqual(emu.UnsetReads{ .x = 1, .y = 2, .first_x = 2, .first_y = 2 }, unset);
+    try testing.expectEqual(emu.UnsetReads{ .x = 1, .y = 2, .first_x = 2, .first_y = 2, .hit = true }, unset);
 }
 
 // Compatibility run of an external program read in place from X17_COMPAT_PROG (a little-endian

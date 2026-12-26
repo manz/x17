@@ -134,6 +134,10 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
         state.a_undef_read = null;
         return RunError.UndefinedA;
     }
+    if (state.unset_reads) |u| if (u.stop and u.hit) {
+        u.hit = false;
+        return RunError.UnsetRead;
+    };
 }
 
 /// Writes a generic decode misses, on top of its own (word-exact).
