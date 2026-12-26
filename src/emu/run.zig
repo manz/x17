@@ -100,6 +100,8 @@ pub const Run = struct {
     bundles: usize = 0,
     /// Bundles a stop still lets run, null when none is under way.
     shadow: ?u8 = null,
+    /// That shadow is a plain halt's.
+    after_halt: bool = false,
     /// Inside x17.ms 010's shadow a Y store is lost or misaddressed (fact 465): refused.
     wedge_shadow: bool = false,
     /// 1618, 1620, 1623, 1625 (kits 477, 480, 482..484, mk89): after a long END the bundles ending within 27
@@ -162,6 +164,7 @@ pub const Run = struct {
                 if (try r.inLongShadow(bundle, at)) continue;
             } else state.shadow_jr = .none;
             if (r.shadow != null) {
+                if (r.after_halt and try r.endsAgain(bundle)) return r.bundles + 1;
                 if (r.shadowEnds()) return r.bundles + 1;
                 continue;
             }
@@ -361,6 +364,19 @@ pub const Run = struct {
         return false;
     }
 
+    /// In the two bundles after a halt: true for an END, after which completion never rises (2108).  The other
+    /// stops are unmeasured there.
+    fn endsAgain(r: *Run, bundle: []const u32) RunError!bool {
+        const state = r.state;
+        if (!state.end_pending and !state.stop_pending and !state.wedge_pending) return false;
+        if (!isEnd(bundle)) return RunError.UnknownForm;
+        state.end_pending = false;
+        state.halted = false;
+        state.yield_at = null;
+        state.silent_stop = true;
+        return true;
+    }
+
     /// A halt; true when completion never rises and the run ends here.
     fn halt(r: *Run, yields: bool) RunError!bool {
         const state = r.state;
@@ -384,6 +400,7 @@ pub const Run = struct {
             return false;
         }
         r.shadow = 1;
+        r.after_halt = true;
         return false;
     }
 
@@ -652,6 +669,11 @@ fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
     var b: [3]u32 = undefined;
     for (&b, 0..) |*w, k| w.* = (state.syllableAt(syllables, q + k) catch return false) orelse return false;
     return isHaltBundle(&b);
+}
+
+/// 0x00's END, control 6 (759).
+fn isEnd(bundle: []const u32) bool {
+    return bundle.len == 7 and bundle[0] & 0x1F == 0 and bundle[3] & 0x1F == 6;
 }
 
 fn isHaltBundle(bundle: []const u32) bool {
@@ -1035,6 +1057,36 @@ test "a halt with a second halt 0 or 1 syllables after it never completes (1196)
         try testing.expectEqual(@as(u32, 5), st.s[3]);
         try testing.expectEqual(c.completes, st.halted);
         try testing.expectEqual(!c.completes, st.silent_stop);
+    }
+}
+
+test "an END in either bundle after a halt never completes (2108)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    const Case = struct { nops: usize, control: u32, completes: ?bool };
+    for ([_]Case{
+        .{ .nops = 0, .control = 6, .completes = false },
+        .{ .nops = 1, .control = 6, .completes = false },
+        .{ .nops = 2, .control = 6, .completes = true },
+        .{ .nops = 0, .control = 0, .completes = true },
+        .{ .nops = 0, .control = 7, .completes = null }, // unmeasured
+    }) |c| {
+        var prog: [0x20]u32 = @splat(0x40000005);
+        prog[0] = 0xCA6000AB; // ldi s3, #5
+        @memcpy(prog[3..6], &halt);
+        @memset(prog[6 + c.nops ..][0..7], 0);
+        prog[6 + c.nops + 3] = c.control;
+        var st: State = .{};
+        defer st.deinit(gpa);
+        const ran = runFrom(gpa, &st, &prog, 0, 1000);
+        const completes = c.completes orelse {
+            try testing.expectError(RunError.UnknownForm, ran);
+            continue;
+        };
+        _ = try ran;
+        try testing.expectEqual(@as(u32, 5), st.s[3]);
+        try testing.expectEqual(completes, st.halted);
+        try testing.expectEqual(!completes, st.silent_stop);
     }
 }
 
