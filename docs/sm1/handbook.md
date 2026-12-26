@@ -137,6 +137,7 @@ a violated distance gives a lost or wrong value, never a trap.
 | x16ld's A write, then a load through it | 2 instructions (§122) |
 | x16ld's own A write and its own X read through that A | none: the read uses the old A (§1303) |
 | x02, then an x02 reading its result; a shift, then an alu reading it; a store, then two `ldi` | none (§666). The old §46, §91 and §188 windows were a sticky wedge left by earlier runs, not hazards |
+| an e or R written by 0x17 class 000 or class 011, or an e or A by 0x16 class 111, then a load, a store or a step using it; a Y word stored, then loaded; an s loaded by 0x17 class 000, then stored | none: the next bundle sees it (kit 730 at dividers 0 and 1; kits 732 and 733, for the class 000 cases, at 0) |
 | an A written by 0x18 class 011, or an e or R written by 0x17 class 111, then a load through it or a step of it | none: the next bundle sees it (kits 726, 727) |
 | `x17.styr`'s R write, then a bundle reading that R | none: the next bundle sees it (§1168) |
 
@@ -581,7 +582,8 @@ follow this table; 4 to 11 do something else there and are open.
 What the forms do beside their jump:
 
 - **0x16 class 100** writes e<{S1[2:0], h[31]}> <- #h[20:5] (§1549), R<S1[14:11]> <- #h[20:5] (§1583) and s<h[24:21]> <-
-  e<S1[18:15]>, or that + 1 with S1[10:7] = 2 (§1680, §1819). The R and s writes are measured only when it does not jump.
+  e<S1[18:15]>, or that + 1 with S1[10:7] = 2 (§1680, §1819). The ALU's s write lands whether it jumps or not, and the first delay slot reads it (kit 730). The R write is
+  measured only when it does not jump.
 - **0x19** needs w3 = 111x xxx0 .. 0001 and w2 zero but for [19:16] and [0]. Taken or not, it writes fn w1[10:7] of
   x = e<w3[28:25]>, y = R<h[30:27]> and i = h[26:11] to e<{w1[2:0], h[31]}> and R<w2[19:16]> (§1868). So a 0x19 that
   looks like plain arithmetic may also branch.
@@ -745,7 +747,7 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 
 | S2 class | Address step | ALU slot | Beside them |
 |---|---|---|---|
-| 000 | v = AGU10[S1[10:7]] of e<S2[24:21]>, R<h[30:27]>, #h[26:11], into e<{S1[2:0], h[31]}>, R<S1[14:11]> and s<S2[13:10]> | code h[10:5], m S2[16:14], # S1[26:23], a s<S1[18:15]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]>, flag p<S2[20:17]> | a count, e<S2[5:2]>; S2[9:6] = 6 or 7 loads Y:[x] instead of v into the s |
+| 000 | v = AGU10[S1[10:7]] of e<S2[24:21]>, R<h[30:27]>, #h[26:11], into e<{S1[2:0], h[31]}>, R<S1[14:11]> and s<S2[13:10]> | code h[10:5], m S2[16:14], # S1[26:23], a s<S1[18:15]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]>, flag p<S2[20:17]> | a count, e<S2[5:2]>; S2[9:7] = 3 loads Y:[x] instead of v into the s, signed (§2103): mask it for a word of 0x8000 or more |
 | 001 | none | code S1[28:23], m S1[14:12], # S1[11:8], a s<S1[18:15]>, b s<S2[28:25]>, p<{S2[0], S1[31:29]}>, into s<S1[22:19]> | A<{S1[3:0], h[31]}> and R<S2[8:5]> <- #h[20:5]; p<S1[7:4]> <- cond h[24:21] of R<S2[4:1]> - A<h[30:26]> |
 | 010 | v = function S1[27:24] of e<S1[8:5]>, R<S2[4:1]>, into s<S1[23:20]>, e<S1[19:16]>, R<S2[8:5]>; w = function h[26:22] of A<h[31:28]> and the same R, into A<h[19:15]>, and into the R with h[20] | with h[27], code h[10:5], m S1[11:9], b s<S2[28:25]>, into e<S1[19:16]> | a count, e<S1[15:12]>; p<h[14:11]>; a jump |
 | 011 | v = AGU10[S1[10:7]] of e<S1[18:15]>, R<h[30:27]>, #h[26:11] | code h[10:5], m S2[10:8], # S1[26:23], a s<S2[7:4]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]> | S2[12:11] = 10 loads Y:[e<S1[18:15]>], 11 stores s<{S2[0], S1[31:29]}> there; S2[3:1] picks v, the ALU or the Y word for e<{S1[2:0], h[31]}> and R<S1[14:11]>; a jump |

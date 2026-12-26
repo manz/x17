@@ -7,7 +7,8 @@ const testing = std.testing;
 const executeBundle = @import("bundle.zig").executeBundle;
 const State = @import("state.zig").State;
 
-const Frame = enum { a, c };
+/// n is a with every Y word negative.
+const Frame = enum { a, c, n };
 const Row = struct { frame: Frame, w: []const u32, want: []const u8 };
 
 /// Frame c's s: 24-bit words of both signs but for s13 and s14.
@@ -15,13 +16,17 @@ const big = [16]u32{ 0, 0x5A3C71, 0xC1E54B, 0x2B7D19, 0xE90A37, 0x73F2A5, 0x9D46
 
 /// Register `k` of `file` before the row's word.
 fn seed(frame: Frame, file: u8, k: u32) u32 {
-    const first = frame == .a;
+    const first = frame != .c;
     return switch (file) {
         's' => if (first) 0x100 * k + 0x23 else big[k],
         'e' => if (first) 0x1000 + 0x10 * k else 0x800 + 0x20 * k,
         'R' => if (first) 0x3000 + k else 0x1100 + 0x11 * k,
         'A' => if (first) 0x200 + 0x10 * k else 0x100 + 8 * k,
-        'Y' => (if (first) @as(u32, 0xA00) else 0xD00) + k,
+        'Y' => @as(u32, switch (frame) {
+            .a => 0xA00,
+            .c => 0xD00,
+            .n => 0xFA00,
+        }) + k,
         'X' => 0xE0000 + k,
         else => @intFromBool(!first),
     };
@@ -59,7 +64,15 @@ fn hidden(file: u8, k: u32) bool {
 }
 
 test "kit 696's words change the registers they change on an iPod" {
-    for (rows) |row| {
+    try expectRows(&rows);
+}
+
+test "each load's sign on a Y word with bit 15 set (2103, 2105, kit 731)" {
+    try expectRows(&signed_loads);
+}
+
+fn expectRows(list: []const Row) !void {
+    for (list) |row| {
         var state = try framed(row.frame);
         defer state.deinit(testing.allocator);
         executeBundle(testing.allocator, &state, row.w) catch |e| {
@@ -231,4 +244,28 @@ const rows = [_]Row{
     .{ .frame = .c, .w = &.{ 0xC4641158, 0x0000F100, 0x40028000, 0x04000000 }, .want = "s3=840 A1=208a" },
     .{ .frame = .a, .w = &.{ 0xD02411D8, 0x0460040D, 0x00000215, 0x21201988 }, .want = "s1=0 e4=208e e5=100f R3=3004" },
     .{ .frame = .c, .w = &.{ 0xD02411D8, 0x0460040D, 0x00000215, 0x21201988 }, .want = "s1=0 e4=208e e5=81f R3=1134" },
+};
+
+const signed_loads = [_]Row{
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02400 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02440 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02480 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C024C0 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02500 }, .want = "s7=546 s9=0 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02540 }, .want = "s7=546 s9=0 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02580 }, .want = "s7=546 s9=fffa06 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C025C0 }, .want = "s7=546 s9=fffa06 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02600 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02640 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02680 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C026C0 }, .want = "s7=546 s9=3013 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02700 }, .want = "s7=546 s9=0 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02740 }, .want = "s7=546 s9=0 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C02780 }, .want = "s7=546 s9=0 e8=3013" },
+    .{ .frame = .n, .w = &.{ 0x60003837, 0x28390504, 0x06C027C0 }, .want = "s7=546 s9=0 e8=3013" },
+    .{ .frame = .n, .w = &.{0x44710A4A}, .want = "s1=fffa02 R1=fa02" },
+    .{ .frame = .n, .w = &.{ 0x019FB070, 0xE2420084 }, .want = "s12=fffa01 e8=fd83" },
+    .{ .frame = .n, .w = &.{ 0x01844090, 0xF2820082 }, .want = "s12=fa09 e4=2204" },
+    .{ .frame = .n, .w = &.{ 0x1D000016, 0x00951000, 0xF1340000 }, .want = "s8=fffa09 e9=823" },
+    .{ .frame = .n, .w = &.{ 0x00000002, 0x00000020, 0x000E0000, 0x48300000, 0x00001010, 0x30061000 }, .want = "s2=fa09 e4=fa09 R6=fa09 A7=fa09" },
 };

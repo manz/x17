@@ -384,6 +384,9 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2094 (kits 723, 724): m 6 #1 goes back to the byte's first bit before it puts bytes back, for a of 0 too, and the position with it.
 # 2095 (kits 672, 687, 696, 726): S1[22:20] = 010 stops 0x17 in S2 class 101 only.  Class 011 and class 000 with an ALU destination of s4 to s7, and class 111 with every #, run on.
 # x17 S2 class 000 (2098, kits 726 to 728): S1[29] = 0 takes the e AGU's value from AGU10Q, its third operand the count's source, and gives e<S2[5:2]> that value.  Under fn 12 to 15 e<S2[5:2]> gets the value + i in place of the count (with S1[29], fn 14 and 15 give something else there: OPEN).  With S1[27] = 0 the word runs as usual while p<S1[6:3]> is clear; with it set (p0 too) the run gave no readout and did not wedge, whatever S2[24:14] (2102, kit 729): a halt or a jump elsewhere, OPEN and refused.  x17.cont is the exception.  None of these words arms the halt deadline with S1[15]; x17.cont does.
+# 2103 (kits 730 to 732): 0x17 class 000's s takes 16 bits signed, by S2[9:7]: 0, 1, 4 and 5 the step's value, 3 the Y word, 2, 6 and 7 zero.  S2[6] only picks the p's source.
+# 2104 (kit 732): 0x17 class 000's count reads e0 as 0, not as the last word's #.
+# 2105 (kit 731): a Y word loaded into an s is signed in 0x0A with an X store, 0x10 class 111 with S[23:22] = 01 (10 leaves it unsigned) and 0x16 class 111's mux 1 with S1 class 000; 0x02's w4 slot under mode 010 leaves it unsigned.
 # x17 S2 class 110 (2100, kit 726): the X load gives 0 with S2[14] = 0.
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
