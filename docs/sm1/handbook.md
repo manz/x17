@@ -999,6 +999,8 @@ Each is measured unless it says otherwise.
   and `x17 play --slots` lists every such store that runs. To zero memory, store a register
   cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
   `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
+  A Y store does the same (§2106, kit 735): it writes the latch << 8, cut to 16 bits, and 0 right after `ldy`, `ldi`, an X
+  load, `x18.mpy` or `stx`. Two iPods left different words there. x17 refuses one after a bundle not measured before it.
   Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
   0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
   would give 0x0ABC00) (§1205). x17 refuses both shapes.

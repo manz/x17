@@ -31,6 +31,7 @@ const runFrom = run_zig.runFrom;
 const yAddrE = run_zig.yAddrE;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -314,7 +315,8 @@ pub fn stxValue(state: *State, src: u32) RunError!u32 {
 /// low5 0x08, [31:29] = 010, op[10:5] = 0x30 + k (fact 61, 101):
 /// Y:[e<k>] <- s<[25:22]>.
 pub fn execStk(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
-    const v: u32 = state.s[(head >> 22) & 0xF] & M24;
+    const src: u32 = (head >> 22) & 0xF;
+    const v = try yData(state, src, state.s[src] & M24);
     state.putY(gpa, try yAddrE(state, (head >> 5) & 0xF), v) catch return RunError.OutOfMemory;
 }
 

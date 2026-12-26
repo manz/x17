@@ -566,6 +566,26 @@ pub fn x02StoresS0(prog: []const u32, q: usize) bool {
     return ((prog[q + 2] & 1) << 3 | prog[q + 1] >> 29) == 0;
 }
 
+/// A Y store that takes its data from s0: the one-syllable one, 0x17 classes 011 and 111, and 0x16 class 111.  It writes
+/// the last X word read << 8, or 0 right after a load (fact 2106).
+pub fn yStoresS0(prog: []const u32, q: usize) bool {
+    if (q >= prog.len) return false;
+    const h = prog[q];
+    if (h & 0x1F == 0x08) return h >> 29 == 2 and (h >> 9) & 3 == 3 and (h >> 22) & 0xF == 0;
+    if (q + 3 > prog.len or width(prog, q) != 3) return false;
+    const s1 = prog[q + 1];
+    const s2 = prog[q + 2];
+    return switch (h & 0x1F) {
+        0x16 => s2 >> 29 == 7 and (s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 1 and s2 & 0xF == 0,
+        0x17 => switch (s2 >> 29) {
+            3 => (s2 >> 11) & 3 == 3 and (s2 & 1) << 3 | s1 >> 29 == 0,
+            7 => (s2 >> 3) & 3 == 3 and (s2 & 7) << 1 | s1 >> 31 == 0,
+            else => false,
+        },
+        else => false,
+    };
+}
+
 /// The s register an x02's multiply reads while the same bundle's X read writes it, with a
 /// product kept: the multiply sees the old value (fact 1167).  Null when there is none.
 pub fn mpyReadsLoad(prog: []const u32, q: usize) ?u32 {
@@ -856,4 +876,11 @@ test "slots: an alu beside an x02.vc with a free third slot is a measured saving
         found = true;
     };
     try testing.expect(found);
+}
+
+test "Y stores from s0 are told from stores of a register (2106)" {
+    const from_s0 = [_][]const u32{ &.{0x400006E8}, &.{ 0x600029D7, 0x08038500, 0x6000F800 }, &.{ 0x000001D7, 0x00004000, 0xE0E00018 }, &.{ 0x1C000016, 0x00040000, 0xE0E50000 } };
+    for (from_s0) |w| try std.testing.expect(yStoresS0(w, 0));
+    const from_s = [_][]const u32{ &.{0x410006A8}, &.{ 0x600029D7, 0x28036500, 0x6000F804 }, &.{ 0x1C000016, 0x00040120, 0xE6C50005 }, &.{0x40000005} };
+    for (from_s) |w| try std.testing.expect(!yStoresS0(w, 0));
 }

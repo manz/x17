@@ -29,6 +29,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -46,6 +47,10 @@ fn eReg(state: *const State, k: u32) u32 {
 
 fn setE(state: *State, k: u32, v: u32) void {
     if (k != 0) state.e[k] = v & 0xFFFF;
+}
+
+fn yStored(state: *const State, k: u32) RunError!u32 {
+    return yData(state, k, state.s[k] & M24);
 }
 
 fn setR(state: *State, k: u32, v: u32) void {
@@ -206,7 +211,7 @@ pub fn class3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const t = try slot.once(state, used) orelse return orelse 0;
     const port = bits(s2, 12, 11);
     if (port == 2) state.yd = yWord(state, x);
-    if (port == 3) state.putY(gpa, x, state.s[(s2 & 1) << 3 | s1 >> 29] & M24) catch return RunError.OutOfMemory;
+    if (port == 3) state.putY(gpa, x, try yStored(state, (s2 & 1) << 3 | s1 >> 29)) catch return RunError.OutOfMemory;
     setS(state, alu_dest, t);
     setE(state, e_dest, if (mode < 4) v else if (e_alu) t else state.yd);
     setR(state, r_dest, if (r_alu) t else if (mode & 2 != 0) v else state.yd);
@@ -300,7 +305,7 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         6 => wideImm(h),
         else => return RunError.UnknownForm,
     };
-    if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], state.s[bits(s2, 2, 0) << 1 | s1 >> 31] & M24) catch return RunError.OutOfMemory;
+    if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], try yStored(state, bits(s2, 2, 0) << 1 | s1 >> 31)) catch return RunError.OutOfMemory;
     if (port == 1) state.yd = yWord(state, state.e[bits(s2, 24, 21)]);
     setS(state, t_dest, t);
     setE(state, e_dest, t);

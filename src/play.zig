@@ -964,17 +964,22 @@ const SlotReport = struct {
         if (n == 0) try rep.w.writeAll("multiply reads the register its own X read loads (fact 1167): none run\n");
     }
 
-    /// x02 X stores from s0: they store the xd latch << 8, the last X word read (709, 1175).
+    /// Stores from s0: they write the last X word read << 8, not 0 (709, 1175, 2106).
     fn latchStores(rep: SlotReport) !void {
+        try rep.storesOfS0("x02 X stores from s0", slots.x02StoresS0);
+        try rep.storesOfS0("Y stores from s0", slots.yStoresS0);
+    }
+
+    fn storesOfS0(rep: SlotReport, title: []const u8, is: *const fn ([]const u32, usize) bool) !void {
         var n: usize = 0;
-        for (rep.an.counts, 0..) |c, q| if (c != 0 and slots.x02StoresS0(rep.prog, q)) {
-            if (n == 0) try rep.w.writeAll("x02 X stores from s0 (they store the last X word read << 8, facts 709 and 1175):\n");
+        for (rep.an.counts, 0..) |c, q| if (c != 0 and is(rep.prog, q)) {
+            if (n == 0) try rep.w.print("{s} (they store the last X word read << 8, facts 709, 1175 and 2106):\n", .{title});
             n += 1;
             try rep.w.print("  {d:>11}  ", .{c});
             try writeWhere(rep.w, q, rep.prog, rep.sites, rep.blocks);
             try rep.w.writeAll("\n");
         };
-        if (n == 0) try rep.w.writeAll("x02 X stores from s0: none run\n");
+        if (n == 0) try rep.w.print("{s}: none run\n", .{title});
     }
 
     /// Per block: runs, empty bundles run (slots included), and what each section would save.

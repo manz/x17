@@ -41,6 +41,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -115,7 +116,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
     try control(state, bundle, dst.p);
     if ((w5 >> 18) & 3 == 3) try state.putX(gpa, x_addr, x_word);
-    if (y_store) state.putY(gpa, y_addr, y_word) catch return RunError.OutOfMemory;
+    if (y_store) state.putY(gpa, y_addr, try yData(state, (w5 >> 9) & 0xF, y_word)) catch return RunError.OutOfMemory;
     if ((w5 >> 21) & 1 == 1 and !y_store) state.yd = v.y;
     if (dst.p != 0) state.p[dst.p] = @intFromBool(flag);
     if (dst.e != 0) state.e[dst.e] = e_val;

@@ -14,6 +14,7 @@ const M24 = num_zig.M24;
 const sx16To24 = num_zig.sx16To24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -55,7 +56,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const x_val: u32 = state.s[(s1 >> 28) & 0xF] & M24;
     const y_val: u32 = state.s[s2 & 0xF] & M24;
     if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.readA((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;
-    if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 1) state.putY(gpa, at_e, y_val) catch return RunError.OutOfMemory;
+    if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 1) state.putY(gpa, at_e, try yData(state, s2 & 0xF, y_val)) catch return RunError.OutOfMemory;
     if (s_dest != 0) state.s[s_dest] = v & M24;
     if (load_dest != 0) state.s[load_dest] = load;
     if (e_dest != 0) state.e[e_dest] = e_val;
