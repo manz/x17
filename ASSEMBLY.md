@@ -182,7 +182,7 @@ data directives.
   7-syllable bundle): code must jump over the gap or halt before it, never
   fall into it.  Backwards and odd rows are refused.
 - `.org row, skip`: the same move, but the row pairs between are not
-  loaded.  The code before keeps its two zero rows; the pass's P is written
+  loaded.  The code before keeps its four zero rows; the pass's P is written
   as one section per loaded run, and the skipped rows keep what the host or
   an earlier pass left there.  For code past q0x3FFF, whose rows are X and Y's
   SRAM (fact 1195): `.org 0x1E80, skip` puts far code at q0x7A00 without
@@ -193,7 +193,8 @@ data directives.
   `.param addr, w...` (decoder pass only, Y:0xFD80..0xFD93; Y:0xFD94 is the
   engine's status header).  Words are constant expressions; negatives store
   as two's complement.  Blocks of one space must not overlap inside a pass.
-- Each pass is followed by two zero rows (fact 72), and those rows count:
+- Each pass is followed by four zero rows, 16 syllables: the two bundles after
+  a last halt run, and a zero one is 7 syllables long. Those rows count:
   the program plus its zero rows must stay within row 0x1FFF (q0x7FFF), and
   an init pass's must stay below row 0x40.  Rows 0x1000 on
   (q0x4000 on) are the SRAM's second half, where X and Y live too (fact
@@ -221,7 +222,7 @@ count 0, no payload.  Images without `.mode` have none.  A map section (from
 descriptor table's words, entry 0 first.  `x17 map file.x17i` prints it.
 
 Sections come pass by pass: each pass's P, then its data blocks in source
-order.  A P section runs from the pass's base row through its two zero
+order.  A P section runs from the pass's base row through its four zero
 rows; lane l of row r goes to the host's P lane l, row r (handbook §2).
 
 ### The debug sidecar (`-g`, JSON)
