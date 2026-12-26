@@ -1138,7 +1138,11 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
         if (state.getY(0x700 + @as(u32, @intCast(i)))) |v| try out.print("{x:0>4}", .{v & 0xFFFF}) else try out.writeAll("----");
     }
     try out.writeByte('\n');
+    if (state.silent_stop) std.debug.print("{s}\n", .{no_completion});
 }
+
+/// What the host sees of a stop such as a second halt right behind the first.
+const no_completion = "the engine stopped without completion: a host would wait forever";
 
 test "replayProgram lays a replay list's lanes back into q order" {
     const gpa = std.testing.allocator;
@@ -1232,6 +1236,7 @@ fn cmdRun(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void 
     try out.print("ran {d} bundles on lane {d} (V[{d}] init = 0x{x})\n\n", .{
         bundles, lane, lane, v_init,
     });
+    if (state.silent_stop) try out.print("{s}\n\n", .{no_completion});
 
     if (profile) |p| try printProfile(gpa, out, words, sites.items, p, parsed.args.profile.?);
 
