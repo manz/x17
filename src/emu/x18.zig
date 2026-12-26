@@ -39,6 +39,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -91,7 +92,7 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const st_val: u32 = state.s[(h >> 22) & 0xF] & M24;
     try execX18Q23(gpa, state, bundle); // may refuse, so before the store
     if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
-        state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
+        state.putY(gpa, xe_val, try yData(state, (h >> 22) & 0xF, st_val)) catch return RunError.OutOfMemory;
     }
     if (dest_r != 0) state.r[dest_r] = r_val;
     if (alu_dest != 0) state.s[alu_dest] = alu.?;
@@ -627,7 +628,7 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_p: u32 = (w1 >> 4) & 0xF;
     if ((w2 >> 17) & 1 == 0) try x18Branch(state, bundle);
     if ((w2 >> 7) & 1 == 1 and (w2 >> 16) & 1 == 1) {
-        state.putY(gpa, x, st_val) catch return RunError.OutOfMemory;
+        state.putY(gpa, x, try yData(state, (w3 & 7) << 1 | w2 >> 31, st_val)) catch return RunError.OutOfMemory;
     }
     // 351, 352, 956: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[30] = 1, else
     // AGU3[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>).  Index 0 unmeasured.
@@ -746,7 +747,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         if (ysel != 1 or ((w3 >> 10) & 7) != 3) return RunError.UnknownForm;
         break :blk ((state.getY(xe_val) orelse 0) << 8) & M24;
     };
-    if (ysel == 3) state.putY(gpa, xe_val, st_val) catch return RunError.OutOfMemory;
+    if (ysel == 3) state.putY(gpa, xe_val, try yData(state, w2 & 0xF, st_val)) catch return RunError.OutOfMemory;
     if (dest_r != 0) state.r[dest_r] = r_val;
     if (dest_e2 != 0) state.e[dest_e2] = r_val;
     // On one e both name the count stays (kit 704).

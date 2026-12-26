@@ -48,6 +48,7 @@ const scalar_zig = @import("scalar.zig");
 const execAlu = scalar_zig.execAlu;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -110,7 +111,7 @@ fn execX19Store(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const s_dest = bits(w2, 30, 27);
     if (s_dest != 0 and bits(w3, 12, 11) != 3) return RunError.UnknownForm;
     const e_val = if (bits(w2, 25, 24) == 2) try aguOfHead(state, bundle) else null;
-    if (bits(w2, 18, 18) == 1 and bits(w2, 26, 26) == 1) state.putY(gpa, state.e[bits(w3, 28, 25)], state.s[bits(w3, 6, 3)] & M24) catch return RunError.OutOfMemory;
+    if (bits(w2, 18, 18) == 1 and bits(w2, 26, 26) == 1) state.putY(gpa, state.e[bits(w3, 28, 25)], try yData(state, bits(w3, 6, 3), state.s[bits(w3, 6, 3)] & M24)) catch return RunError.OutOfMemory;
     jumpBy(state, bits(w3, 2, 0) << 1 | w2 >> 31, bits(w2, 1, 0) << 14 | w1 >> 18, 16);
     if (e_val) |v| setE(state, bits(w1, 6, 3), v);
     setS(state, s_dest, sx16To24(bits(bundle[0], 26, 11)));
@@ -205,7 +206,7 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (a_dest == 31) return RunError.UnknownForm;
     const x_store: ?u32 = if (bits(w2, 13, 9) == 0b01101) state.s[bits(w2, 8, 5)] & M24 else null;
     const x_addr = state.readA(x_index);
-    if (stores) state.putY(gpa, e_addr, state.s[(w2 & 1) << 3 | w1 >> 29] & M24) catch return RunError.OutOfMemory;
+    if (stores) state.putY(gpa, e_addr, try yData(state, (w2 & 1) << 3 | w1 >> 29, state.s[(w2 & 1) << 3 | w1 >> 29] & M24)) catch return RunError.OutOfMemory;
     if (x_store) |v| state.putX(gpa, x_addr, v) catch return RunError.OutOfMemory;
     if (a_dest != 0) state.setA(a_dest, if (bits(w2, 11, 11) == 1) y_word else agu);
     if (step_dest != 0) state.setA(step_dest, (aguXrEval(fn3, x, y) +% i) & 0xFFFF);

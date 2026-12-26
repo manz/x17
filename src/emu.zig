@@ -98,4 +98,5 @@ test {
     _ = @import("emu/x18.zig");
     _ = @import("emu/x19.zig");
     _ = @import("emu/x19_units.zig");
+    _ = @import("emu/y_store.zig");
 }

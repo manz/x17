@@ -44,6 +44,7 @@ const run_zig = @import("run.zig");
 const yAddrE = run_zig.yAddrE;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -290,7 +291,7 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     };
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = try aDest(h, s1);
-    if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), state.s[src] & M24) catch return RunError.OutOfMemory;
+    if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), try yData(state, src, state.s[src] & M24)) catch return RunError.OutOfMemory;
     if (mul_dest != 0) state.s[mul_dest] = @truncate((acc >> 24) & M24);
     if (low_dest != 0) state.s[low_dest] = @truncate(acc & M24);
     if (alu_dest != 0) state.s[alu_dest] = alu;

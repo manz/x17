@@ -22,6 +22,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -101,7 +102,7 @@ pub fn execX19Units(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     const x_at = state.readA((w2 >> 17) & 0x1F);
     const y_at = state.e[(w3 >> 25) & 0xF];
     if ((w2 >> 22) & 3 == 3) state.putX(gpa, x_at, state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
-    if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 1) state.putY(gpa, y_at, state.s[w2 & 0xF] & M24) catch return RunError.OutOfMemory;
+    if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 1) state.putY(gpa, y_at, try yData(state, w2 & 0xF, state.s[w2 & 0xF] & M24)) catch return RunError.OutOfMemory;
 
     var put = SPut{ .state = state };
     put.word((h >> 21) & 0xF, s_word);

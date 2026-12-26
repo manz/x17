@@ -387,6 +387,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2103 (kits 730 to 732): 0x17 class 000's s takes 16 bits signed, by S2[9:7]: 0, 1, 4 and 5 the step's value, 3 the Y word, 2, 6 and 7 zero.  S2[6] only picks the p's source.
 # 2104 (kit 732): 0x17 class 000's count reads e0 as 0, not as the last word's #.
 # 2105 (kit 731): a Y word loaded into an s is signed in 0x0A with an X store, 0x10 class 111 with S[23:22] = 01 (10 leaves it unsigned) and 0x16 class 111's mux 1 with S1 class 000; 0x02's w4 slot under mode 010 leaves it unsigned.
+# 2106 (kit 735): a Y store whose source is s0 writes the X latch << 8, as an X store does, on the one-syllable store, 0x17 classes 011 and 111 and 0x16 class 111; 0 right after a bundle that loads an s (ldy, ldi, 0x17 classes 000 and 110, x18.mpy) or stores X.  alu, lde, lda and stk before it leave the latch.  Any other bundle before it is OPEN (refused); the other units' Y stores INFERRED.
 # x17 S2 class 110 (2100, kit 726): the X load gives 0 with S2[14] = 0.
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.

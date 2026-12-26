@@ -87,6 +87,7 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
     // s0 always reads 0 and a write to it is discarded (fact 438).
     late.add(.s0);
     if (bundle.len == 0) return;
+    keepWords(state, bundle);
     if (full and try callWords(state, bundle)) return;
     if (full and try loopWords(gpa, state, bundle, late)) return;
     // 1477 (every kit's out_a readout, kits 158 - 309): k << 28 | 01500017 40000000 400000c0
@@ -107,6 +108,11 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
     if (wordsEq(bundle, &.{ 0x00000018, 0x88C00050, 0x800380D9, 0x06000000 })) late.add(.cnt1379);
     if (wordsEq(bundle, &.{ 0x00023A97, 0x0086CA00, 0x80030300 })) late.add(.arm1379);
     return bySlots(gpa, state, bundle);
+}
+
+inline fn keepWords(state: *State, bundle: []const u32) void {
+    state.words_last = state.words_now;
+    state.words_now = .{ bundle[0], if (bundle.len > 1) bundle[1] else 0, if (bundle.len > 2) bundle[2] else 0 };
 }
 
 /// The latches one bundle hands the next.

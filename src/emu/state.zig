@@ -135,6 +135,9 @@ pub const State = struct {
     /// Whether the running bundle, and the one before it, stored X from a register (1205).
     x_store_now: bool = false,
     x_store_last: bool = false,
+    /// The first three words of the running bundle, and of the one before it: a Y store from s0 depends on them (2106).
+    words_now: [3]u32 = .{ 0x40000005, 0, 0 },
+    words_last: [3]u32 = .{ 0x40000005, 0, 0 },
     /// The Y read latch yagu loads (fact 100, 105, 110).
     yd: u32 = 0,
     /// Set when runLinear met a stop; a run without one is a wedge on silicon.

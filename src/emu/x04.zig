@@ -24,6 +24,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -103,7 +104,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const y_word = state.s[(w5 >> 9) & 0xF] & M24;
 
     try control(state, bundle);
-    if (yStore(w5)) try state.putY(gpa, state.e[(w3 >> 27) & 0xF], y_word);
+    if (yStore(w5)) try state.putY(gpa, state.e[(w3 >> 27) & 0xF], try yData(state, (w5 >> 9) & 0xF, y_word));
     if ((w5 >> 22) & 3 == 3)
         try state.putX(gpa, state.readA((w4 >> 17) & 0x1F), state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24);
     if (e_dest != 0) state.e[e_dest] = e_val;

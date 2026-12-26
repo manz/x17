@@ -18,6 +18,7 @@ const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -40,7 +41,7 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_p: u32 = (s >> 25) & 0xF;
     const p_a: u32 = (s >> 11) & 0xF;
     const p_v = plog((s >> 7) & 0xF, pReads(state, p_a), pReads(state, p_idx));
-    if (y_on) state.putY(gpa, y_addr, y_val) catch return RunError.OutOfMemory;
+    if (y_on) state.putY(gpa, y_addr, try yData(state, (s >> 21) & 0xF, y_val)) catch return RunError.OutOfMemory;
     if (dest_e != 0) state.e[dest_e] = (head >> 5) & 0xFFFF;
     if (dest_p != 0) state.p[dest_p] = @intFromBool(p_v);
     if (dest_s == 0) return;

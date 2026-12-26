@@ -31,6 +31,7 @@ const sx24 = num_zig.sx24;
 const returnToLink = @import("scalar.zig").returnToLink;
 
 const state_zig = @import("state.zig");
+const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -63,7 +64,7 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         const by_i = fn_op == 8 or fn_op == 10 or fn_op == 11;
         const v: u32 = if (by_i or (sw >> 20) & 1 == 1) try agu10IEval(fn_op, x, y, i) else agu10bEval(fn_op, x, y);
         if ((sw >> 21) & 0xFF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
-        state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & M24) catch return RunError.OutOfMemory;
+        state.putY(gpa, x, try yData(state, (sw >> 12) & 0xF, state.s[(sw >> 12) & 0xF] & M24)) catch return RunError.OutOfMemory;
         if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = v;
         return;
     }
@@ -97,7 +98,7 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const e_val: u32 = if (fn_read and side == 0) f_val else v;
     // the fresh read only runs with the store off, so the order cannot show
     if (store_on) {
-        state.putY(gpa, x, state.s[(sw >> 12) & 0xF] & M24) catch return RunError.OutOfMemory;
+        state.putY(gpa, x, try yData(state, (sw >> 12) & 0xF, state.s[(sw >> 12) & 0xF] & M24)) catch return RunError.OutOfMemory;
     }
     if ((h >> 9) & 0xF != 0) state.e[(h >> 9) & 0xF] = e_val;
     if (fn_read and side != 0) state.e[side] = f_val;
@@ -360,7 +361,7 @@ pub fn execLdi2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const imm: u32 = (head >> 5) & 0xFFFF;
     // Y:[e<S[28:25]>] <- s<S[24:21]>, s read before the head's write (fact 89, 634).
     if (store) {
-        const v: u32 = state.s[(sw >> 21) & 0xF] & M24;
+        const v: u32 = try yData(state, (sw >> 21) & 0xF, state.s[(sw >> 21) & 0xF] & M24);
         state.putY(gpa, state.e[(sw >> 25) & 0xF], v) catch return RunError.OutOfMemory;
     }
     // s<h[24:21]> <- sx16 #, and A<h[29:25]> <- # (634).  A0 is skipped: INFERRED, A0 reads 0
