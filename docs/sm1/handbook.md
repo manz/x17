@@ -526,8 +526,10 @@ unknown.
   completion: the engine goes back to q0 (gap 0) or q1 (gap 1) and runs on until a reset; a gap of
   2..24 completes (§1196). Only a full halt does it: an x17.alu or a lone 0x17 syllable 0..2
   after a halt, or an alu just before one, completes. The second halt is usually an older program's, left in P: clear P past
-  the program's end, at least the 20-syllable fetch window. x17 images end each pass with two zero
-  rows (8 syllables), which covers the rule; x17's probe generators zero six rows past their code.
+  the program's end, at least the 20-syllable fetch window. x17 images end each pass with four zero
+  rows (16 syllables). A zero word is 7 long, so the two bundles after a last halt take 14: with only 8 zeros the second one ran
+  into an older program's words, and a decoder that had played its packet never raised completion. A loader that leaves P
+  as it was needs those zeros in the image; x17's probe generators zero six rows past their code.
   x17 models the hang as a stop with no completion.
 - **Wedges:** runaway words (§16, §44), low5 0x1A-0x1F after the stop (§72), a missed halt
   deadline, and the per-form wedge bits in the reference (for example xld10 S1[18] = 0, §559).

@@ -1424,7 +1424,7 @@ pub const layout = struct {
     pub const p_rows: u32 = 0x2000;
     pub const lanes: u32 = 4;
     /// Zero rows after a program's last row (fact 72).
-    pub const tail_rows: u32 = 2;
+    pub const tail_rows: u32 = 4;
     /// An init pass loads at row 0, the decoder at row 0x40 = q256 (facts 763, 770).
     pub const init_row: u32 = 0;
     pub const decoder_row: u32 = 0x40;
@@ -1481,7 +1481,7 @@ pub const Pass = struct {
     pub fn baseQ(self: *const Pass) u32 {
         return layout.qOf(self.base_row, 0);
     }
-    /// The last row the program writes, the two zero rows after it included.
+    /// The last row the program writes, the four zero rows after it included.
     /// Whether `.org ..., skip` left row r out of the pass's loaded rows.
     pub fn skips(self: *const Pass, r: u32) bool {
         for (self.gaps) |g| if (r >= g[0] and r < g[1]) return true;
@@ -1652,7 +1652,7 @@ const Builder = struct {
         if (try self.close()) |fe| return fe;
         if (!self.sizing and self.map_lines.items.len > 0) if (self.compileMap()) |fe| return fe;
         if (self.has_decoder) {
-            if (self.init_overlap) |at| return self.fail(at, passDiag(.{ .start = 0, .end = 0 }, "an init pass reaches row 0x40 with its two zero rows", "init passes stay below the decoder's row 0x40"));
+            if (self.init_overlap) |at| return self.fail(at, passDiag(.{ .start = 0, .end = 0 }, "an init pass reaches row 0x40 with its four zero rows", "init passes stay below the decoder's row 0x40"));
         }
         return null;
     }
@@ -1783,7 +1783,7 @@ const Builder = struct {
         const last = self.cur.last_line.?;
         const end = layout.lastRow(layout.qOf(self.cur.base_row, 0), self.pc) + layout.tail_rows;
         if (end >= layout.p_rows)
-            return self.fail(last, passDiag(.{ .start = 0, .end = 0 }, "the program runs past row 0x1FFF with its two zero rows", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
+            return self.fail(last, passDiag(.{ .start = 0, .end = 0 }, "the program runs past row 0x1FFF with its four zero rows", "program memory is rows 0..0x1FFF, q0..0x7FFF (fact 1195)"));
         if (self.cur.kind == .init and end >= layout.decoder_row and self.init_overlap == null) self.init_overlap = last;
         if (!self.sizing) try self.passes.append(self.pa, self.cur.finish());
         return null;
@@ -2647,8 +2647,8 @@ test "program: init passes at q0, the decoder at row 0x40 = q256" {
     try testing.expectEqual(Space.param, p.passes[2].data[0].space);
     try testing.expectEqual(@as(u32, 256), p.labels[1].q);
     try testing.expectEqual(@as(usize, 2), p.labels[1].pass);
-    // 3 syllables at q256..258 sit in rows 0x40 and 0x41; two zero rows follow.
-    try testing.expectEqual(@as(u32, 0x43), p.passes[2].endRow());
+    // 3 syllables at q256..258 sit in rows 0x40 and 0x41; four zero rows follow.
+    try testing.expectEqual(@as(u32, 0x45), p.passes[2].endRow());
 }
 
 test "program: .pass decoder, ROW bases the decoder below row 0x40, over the init rows" {
@@ -2729,13 +2729,13 @@ test "program: .mode checks .ydata and .xdata against the mode's maps (960, 961)
 }
 
 test "program: init passes stay below the decoder's row 0x40" {
-    const fe = try progErr(".pass init\n.org 0x3C\nx17.halt\nx17.halt\nx17.halt\n.pass decoder\nx17.halt");
+    const fe = try progErr(".pass init\n.org 0x3A\nx17.halt\nx17.halt\nx17.halt\n.pass decoder\nx17.halt");
     try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
-    var ok = try progOk(".pass init\n.org 0x3C\nx17.halt\n.pass decoder\nx17.halt");
+    var ok = try progOk(".pass init\n.org 0x3A\nx17.halt\n.pass decoder\nx17.halt");
     ok.deinit();
 }
 
-test "program: a program's two zero rows stay inside row 0x1FFF" {
+test "program: a program's four zero rows stay inside row 0x1FFF" {
     const fe = try progErr(".pass decoder\n.org 0x1FFE\nx17.halt");
     try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
 }
@@ -2849,9 +2849,9 @@ test "program: .org ROW, skip records the rows between as a gap past the zero ro
     };
     defer p.deinit();
     const d = p.passes[p.passes.len - 1];
-    // The halt fills q256..258 (rows 0x40, 0x41); the zero rows 0x42, 0x43 stay loaded.
-    try testing.expectEqualSlices([2]u32, &.{.{ 0x44, 0x1E80 }}, d.gaps);
-    try testing.expect(d.skips(0x44) and d.skips(0x1E7F) and !d.skips(0x43) and !d.skips(0x1E80));
+    // The halt fills q256..258 (rows 0x40, 0x41); the zero rows 0x42 to 0x45 stay loaded.
+    try testing.expectEqualSlices([2]u32, &.{.{ 0x46, 0x1E80 }}, d.gaps);
+    try testing.expect(d.skips(0x46) and d.skips(0x1E7F) and !d.skips(0x45) and !d.skips(0x1E80));
     const fe = try progErr(".pass decoder\nx17.halt\n.org 0x80, sparse\nx17.halt");
     try testing.expectEqual(ErrorCode.e0030_bad_placement, fe.diag.code);
 }

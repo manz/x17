@@ -356,7 +356,7 @@ const two_pass =
     \\top: x17.halt
 ;
 
-test "image: sections in load order, P through the two zero rows" {
+test "image: sections in load order, P through the four zero rows" {
     var prog = try testProgram(two_pass);
     defer prog.deinit();
     const bytes = try write(testing.allocator, &prog);
@@ -367,8 +367,10 @@ test "image: sections in load order, P through the two zero rows" {
     const p0 = img.sections[0];
     try testing.expectEqual(SectionKind.p, p0.kind);
     try testing.expectEqual(@as(u8, 0), p0.pass);
-    // q0..2 sit in rows 0 and 1; rows 2 and 3 are the zero rows.
-    try testing.expectEqual(@as(u32, 4), p0.count);
+    // q0..2 sit in rows 0 and 1; rows 2 to 5 are the zero rows, room for the two 7-syllable
+    // zero bundles that run after the halt.
+    try testing.expectEqual(@as(u32, 6), p0.count);
+    try testing.expect(4 * (p0.count - 2) >= 14);
     try testing.expectEqualSlices(u32, &.{ 0x00000017, 0xA0000000, 0, 0 }, p0.words[0..4]);
     try testing.expectEqual(@as(u32, 0x31308000), p0.words[4]);
     try testing.expectEqual(SectionKind.x, img.sections[1].kind);

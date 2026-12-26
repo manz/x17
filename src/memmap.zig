@@ -393,7 +393,7 @@ pub const Problem = struct {
     other: ?usize = null,
     msg: []const u8,
     hint: []const u8,
-    /// For collisions with the program: its last P row, with the two zero rows.
+    /// For collisions with the program: its last P row, with the four zero rows.
     p_row: u32 = 0,
 };
 
