@@ -25,7 +25,7 @@ pub fn s0Word(state: *const State) RunError!u32 {
     const w = state.words_last;
     return switch (after(w)) {
         .latch => (state.xd_pre & 0xFFFF) << 8,
-        .sent => if (sendsResult(w)) RunError.UnknownForm else 0,
+        .sent => immediate(w) orelse if (sendsResult(w)) RunError.UnknownForm else 0,
         .open => RunError.UnknownForm,
     };
 }
@@ -73,6 +73,16 @@ fn pick(low5: u32, class: u32) After {
         's' => .sent,
         else => .open,
     };
+}
+
+/// What rli and 0x10's lds send s0: the immediate, 0 where another register takes it.  Null in other bundles, and where
+/// bit 15 is set (whether X gets it signed is OPEN).
+fn immediate(w: [4]u32) ?u32 {
+    const lds = w[0] & 0x1F == 0x10 and (w[1] >> 29 == 1 or (w[1] >> 29 == 5 and (w[1] >> 18) & 1 == 1));
+    if (!lds and w[0] & 0x1F != 0x0C) return null;
+    if ((w[0] >> 21) & 0xF != 0) return 0;
+    const i = (w[0] >> 5) & 0xFFFF;
+    return if (i < 0x8000) i else null;
 }
 
 /// Whether the bundle may have sent s0 a result that is not 0: in these classes the kit read some back (a product's low
@@ -130,5 +140,12 @@ test "a store from s0 finds the latch or 0 by the class of the bundle before it 
 test "a store from s0 right after a bundle that may send it a result is refused (2107)" {
     // ldy.r s0, e1, R13: the iPod stores the word it loaded
     try testing.expectError(error.UnknownForm, stored(&.{0x4340022A}, 0));
-    try testing.expectError(error.UnknownForm, stored(&.{ 0x26008630, 0x3AB80000 }, 0));
+}
+
+test "a store from s0 right after rli or lds into s0 writes the immediate (2107)" {
+    try testing.expectEqual(0x540, try stored(&.{0x0A00A80C}, 0));
+    try testing.expectEqual(0x431, try stored(&.{ 0x26008630, 0x3AB80000 }, 0));
+    try testing.expectEqual(0x14CC, try stored(&.{ 0x48029990, 0xA8866C6D }, 0));
+    // rli R13, s4, #0x21
+    try testing.expectEqual(0, try stored(&.{0x6A80042C}, 0));
 }

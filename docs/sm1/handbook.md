@@ -1004,7 +1004,7 @@ Each is measured unless it says otherwise.
   A Y store does the same (§2106, kit 735), cut to 16 bits. The bundle right before decides what either store writes
   (§2107, kit 736): after `alu`, `lde`, `lda`, `ptst`, `plog`, `stk` and some two- to four-syllable classes, the latch; after
   the others, whatever that bundle sent to s0, and 0 if nothing. A result sent to s0 lasts one bundle: a store right after
-  `rli R1, s0, #0x540` writes 0x540. x17 models the latch and the 0, and refuses the store after a bundle that may have
+  `rli R1, s0, #0x540` writes 0x540. x17 models the latch, those immediates and the 0, and refuses the store after a bundle that may have
   sent a result, or one not measured.
   After `rimm R5, #0x1234` one kit read 0x003400 (§1205) and another 0 (§2107): x17 refuses it.
 - **Latches at entry.** One X read latch (xd) serves x03 and x18; the latest read sets it,
