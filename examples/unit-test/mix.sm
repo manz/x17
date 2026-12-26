@@ -1,0 +1,14 @@
+; Mixes two samples: X:0x100 <- Y:0x40 + Y:0x41.
+
+        lde e1, #0x40
+        lde e2, #0x41
+        alu s0, s0, s0, #0
+        ldy s1, e1
+        ldy s2, e2
+        lda A7, #0x100
+        alu s3, s1, s2, #14     ; s3 <- s1 + s2
+        alu s0, s0, s0, #0
+        stx A7, s3
+        x17.halt
+        alu s0, s0, s0, #0      ; the two bundles after a halt still run
+        alu s0, s0, s0, #0

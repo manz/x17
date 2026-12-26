@@ -155,6 +155,12 @@ pub fn build(b: *std.Build) void {
     example_mod.addIncludePath(generated.getDirectory());
     example_mod.linkLibrary(c_lib);
     const example_run = b.addRunArtifact(b.addExecutable(.{ .name = "example-device", .root_module = example_mod, .use_llvm = needs_llvm }));
+    // examples/unit-test's own tests; its build.zig is for a copy of the folder.
+    const unit_mod = b.createModule(.{ .root_source_file = b.path("examples/unit-test/test.zig"), .target = target, .optimize = optimize });
+    unit_mod.addImport("asm", asm_mod);
+    unit_mod.addImport("emu", emu_mod);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = unit_mod, .use_llvm = needs_llvm })).step);
+
     b.step("example-device", "Run examples/device.c, x17 as a device in C").dependOn(&example_run.step);
     test_step.dependOn(&example_run.step);
 
