@@ -364,12 +364,14 @@ pub const Run = struct {
         return false;
     }
 
-    /// In the two bundles after a halt: true for an END, after which completion never rises (2108).  The other
-    /// stops are unmeasured there.
+    /// In the two bundles after a halt: true for a second halt or an END, after which completion never rises (1196,
+    /// 2108, 2109).  The other stops are unmeasured there.
     fn endsAgain(r: *Run, bundle: []const u32) RunError!bool {
         const state = r.state;
-        if (!state.end_pending and !state.stop_pending and !state.wedge_pending) return false;
-        if (!isEnd(bundle)) return RunError.UnknownForm;
+        if (!isHaltBundle(bundle) and !isEnd(bundle)) {
+            if (state.end_pending or state.stop_pending or state.wedge_pending) return RunError.UnknownForm;
+            return false;
+        }
         state.end_pending = false;
         state.halted = false;
         state.yield_at = null;
@@ -380,12 +382,6 @@ pub const Run = struct {
     /// A halt; true when completion never rises and the run ends here.
     fn halt(r: *Run, yields: bool) RunError!bool {
         const state = r.state;
-        // 1196: a second halt 0 or 1 syllables after this one (an older program's, left in
-        // P) keeps completion from rising: the engine goes back to q0 / q1 and runs on.
-        if (state.jump_delay == 0 and (haltAt(state, r.syllables, r.i) or haltAt(state, r.syllables, r.i + 1))) {
-            state.silent_stop = true;
-            return true;
-        }
         state.halted = true;
         // 1196: after a yield the next +0x98C arm resumes here; after a plain halt, at the entry.
         state.yield_at = if (yields and state.jump_delay == 0) r.i else null;
@@ -664,16 +660,9 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     return false;
 }
 
-/// Whether a halt bundle starts at logical syllable q (fact 1196).
-fn haltAt(state: *const State, syllables: []const u32, q: usize) bool {
-    var b: [3]u32 = undefined;
-    for (&b, 0..) |*w, k| w.* = (state.syllableAt(syllables, q + k) catch return false) orelse return false;
-    return isHaltBundle(&b);
-}
-
-/// 0x00's END, control 6 (759).
+/// 0x00's END, control 6 or 7 (759).
 fn isEnd(bundle: []const u32) bool {
-    return bundle.len == 7 and bundle[0] & 0x1F == 0 and bundle[3] & 0x1F == 6;
+    return bundle.len == 7 and bundle[0] & 0x1F == 0 and (bundle[3] & 0x1F == 6 or bundle[3] & 0x1F == 7);
 }
 
 fn isHaltBundle(bundle: []const u32) bool {
@@ -1060,16 +1049,17 @@ test "a halt with a second halt 0 or 1 syllables after it never completes (1196)
     }
 }
 
-test "an END in either bundle after a halt never completes (2108)" {
+test "an END in either bundle after a halt never completes (2108, 2109)" {
     const gpa = testing.allocator;
     const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
-    const Case = struct { nops: usize, control: u32, completes: ?bool };
+    const Case = struct { nops: usize, control: u32, completes: bool };
     for ([_]Case{
         .{ .nops = 0, .control = 6, .completes = false },
         .{ .nops = 1, .control = 6, .completes = false },
         .{ .nops = 2, .control = 6, .completes = true },
         .{ .nops = 0, .control = 0, .completes = true },
-        .{ .nops = 0, .control = 7, .completes = null }, // unmeasured
+        .{ .nops = 0, .control = 7, .completes = false },
+        .{ .nops = 1, .control = 7, .completes = false },
     }) |c| {
         var prog: [0x20]u32 = @splat(0x40000005);
         prog[0] = 0xCA6000AB; // ldi s3, #5
@@ -1078,16 +1068,29 @@ test "an END in either bundle after a halt never completes (2108)" {
         prog[6 + c.nops + 3] = c.control;
         var st: State = .{};
         defer st.deinit(gpa);
-        const ran = runFrom(gpa, &st, &prog, 0, 1000);
-        const completes = c.completes orelse {
-            try testing.expectError(RunError.UnknownForm, ran);
-            continue;
-        };
-        _ = try ran;
+        _ = try runFrom(gpa, &st, &prog, 0, 1000);
         try testing.expectEqual(@as(u32, 5), st.s[3]);
-        try testing.expectEqual(completes, st.halted);
-        try testing.expectEqual(!completes, st.silent_stop);
+        try testing.expectEqual(c.completes, st.halted);
+        try testing.expectEqual(!c.completes, st.silent_stop);
     }
+}
+
+test "a halt as the second bundle after a halt never completes, however long the first is (2109)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    const lds = [_]u32{ 0x66C04810, 0xB206000C };
+    const seven: [7]u32 = @splat(0);
+    for ([_][]const u32{ &lds, &seven }) |first| for ([_]bool{ false, true }) |third| {
+        var prog: [0x20]u32 = @splat(0x40000005);
+        @memcpy(prog[3..6], &halt);
+        @memcpy(prog[6..][0..first.len], first);
+        @memcpy(prog[6 + first.len + @intFromBool(third) ..][0..3], &halt);
+        var st: State = .{};
+        defer st.deinit(gpa);
+        _ = try runFrom(gpa, &st, &prog, 0, 1000);
+        try testing.expectEqual(third, st.halted);
+        try testing.expectEqual(!third, st.silent_stop);
+    };
 }
 
 test "a halt in a continuing x17's deadline yields: the next decode arm resumes after it (1196)" {

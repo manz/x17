@@ -522,11 +522,10 @@ unknown.
   counts e1 into p1 (§1259). When nothing clears the p the engine stays there: no completion, and neither a queued packet nor
   a +0x98C arm releases it, only a reset (§1254). x17's host reports that as `spin_at`. The store templates set S1[27], so a
   plain store never jumps.
-- **Halt after halt.** A halt with a second halt 0 or 1 syllables after it never raises
-  completion: the engine ends up at q0 (gap 0) or q1 (gap 1) until a reset, stopped when the host gives up (§2108); a gap of
-  2..24 completes (§1196). 0x00's END (control 6) in either of the two bundles after a halt does the same (§2108). Jumps,
-  calls and returns there are not taken, and the halt completes. A part of a halt does not: an x17.alu or a lone 0x17 syllable 0..2
-  after a halt, or an alu just before one, completes. The second halt is usually an older program's, left in P: clear P past
+- **Halt after halt.** The two bundles after a halt still run. A second halt or a 0x00 END (control 6 or 7) in either
+  of them stops the engine for good: completion never rises, and the engine sits at q0 or q1 until a reset (§1196,
+  §2108, §2109). In the third bundle both are harmless. Jumps, calls, returns and 0x00's controls 1, 3, 8, 0xD and
+  0xF there complete, and no jump is taken. So do an x17.alu and a lone 0x17 syllable. The second halt is usually an older program's, left in P: clear P past
   the program's end, at least the 20-syllable fetch window. x17 images end each pass with four zero
   rows (16 syllables). A zero word is 7 long, so the two bundles after a last halt take 14: with only 8 zeros the second one ran
   into an older program's words, and a decoder that had played its packet never raised completion. A loader that leaves P
