@@ -506,7 +506,11 @@ const play_params = clap.parseParamsComptime(
     \\    --leftover-y <str>...  BASE=FILE: u32 LE words left in Y:BASE.. before the first init pass loads (16-bit)
     \\    --leftover-x <str>...  BASE=FILE: as --leftover-y for X (24-bit)
     \\    --chain <usize>      play the image N times on one engine, each track reconfigured over the last one's state
+    \\    --after <str>...     IMAGE=PACKETS: play this first, with its own map and the same --len-y; the image then starts on the SRAM and registers it left
+    \\    --clear-p            with --after: the host zeroes P's first 64 KB between images, so only X and Y keep words
     \\    --unset-reads        count X / Y reads of words nothing stored, with the first address of each
+    \\    --unset-list         with the count, list every such address, the q that read it and how often
+    \\    --unset-stop         stop at the first such read, as at a trap
     \\    --mode <usize>       configure mode for the DSP's X / Y maps: 0, 1, 3 or 5 (default: the x17i's .map lines or .mode, else 0); outside it stores drop and loads read 0
     \\    --configure-arm      945's arming: one run at configure, packet 1 only queued, then one run per packet
     \\    --restart-each       every packet's run enters at the arm entry on its own packet; the --packet-end-at wait ends it
@@ -641,7 +645,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     var parsed = try parseVerb(&play_params, gpa, args, "play", out, &iter);
     defer parsed.deinit();
     if (parsed.args.help != 0) {
-        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--unset-reads] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--override-at Q --override FILE [--override-skip K]] [--profile N] [--slots N] [--coverage N] [--debug FILE] <image.x17i>\n");
+        try out.writeAll("usage: x17 play -p <packets> -o <out.pcm> [-r HZ] [-y ADDR=VAL]... [-x ADDR=VAL]... [--len-y ADDR] [--len-y-bits ADDR] [--preload-y BASE=FILE]... [--preload-x BASE=FILE]... [--max-bundles N] [--trap-list] [--trace-sat] [--trace N [--trace-from PKT]] [--stop-at Q [--stop-skip K] | --stop-after N | --dump-after-packet N] [--dump FILE] [--p-entry BITS] [--packet-end-at Q] [--poison SEED | --poison-mem SEED] [--leftover-y BASE=FILE]... [--leftover-x BASE=FILE]... [--mode M] [--chain N] [--after IMAGE=PACKETS]... [--clear-p] [--unset-reads] [--unset-list] [--unset-stop] [--configure-arm] [--restart-each] [--warm-host FILE] [--warm-regs FILE] [--override-at Q --override FILE [--override-skip K]] [--profile N] [--slots N] [--coverage N] [--debug FILE] <image.x17i>\n");
         return;
     }
     const img_path = parsed.positionals[0] orelse {
@@ -698,13 +702,23 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
     defer prof.deinit();
     var an: play_mod.slots.Analyzer = .{ .gpa = gpa };
     defer an.deinit();
-    var unset: emu.UnsetReads = .{};
+    var unset_list: emu.UnsetList = .{ .gpa = gpa };
+    defer unset_list.deinit();
+    const list_unset = parsed.args.@"unset-list" != 0;
+    const stop_unset = parsed.args.@"unset-stop" != 0;
+    const want_unset = parsed.args.@"unset-reads" != 0 or list_unset or stop_unset;
+    var unset: emu.UnsetReads = .{ .list = if (list_unset) &unset_list else null, .stop = stop_unset };
+    const len_y = if (parsed.args.@"len-y") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null;
+    const len_y_bits = if (parsed.args.@"len-y-bits") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null;
+    const left = try playAfter(gpa, parsed.args.after, .{ .len_y = len_y, .len_y_bits = len_y_bits, .configure_arm = parsed.args.@"configure-arm" != 0 }, out);
+    defer if (left) |l| gpa.destroy(l);
+    if (parsed.args.@"clear-p" != 0) if (left) |l| @memset(l.sram[0..0x10000], 0);
     var res = try play_mod.play(gpa, &img, pkts, .{
         .rate_hz = @intCast(parsed.args.rate orelse 44100),
         .y_writes = in.y.items,
         .x_writes = in.x.items,
-        .len_y = if (parsed.args.@"len-y") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
-        .len_y_bits = if (parsed.args.@"len-y-bits") |a| std.math.cast(u32, a) orelse return error.InvalidArgument else null,
+        .len_y = len_y,
+        .len_y_bits = len_y_bits,
         .dump_after_packet = parsed.args.@"dump-after-packet",
         .max_bundles_packet = parsed.args.@"max-bundles" orelse 1 << 26,
         .trap_list = if (parsed.args.@"trap-list" != 0) &tl else null,
@@ -718,7 +732,8 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         .packet_end_at = parsed.args.@"packet-end-at",
         .chain = parsed.args.chain orelse 1,
         .mode = mode,
-        .unset = if (parsed.args.@"unset-reads" != 0) &unset else null,
+        .unset = if (want_unset) &unset else null,
+        .after = left,
         .poison = if (parsed.args.poison) |v| @intCast(v) else null,
         .poison_mem = if (parsed.args.@"poison-mem") |v| @intCast(v) else null,
         .leftover_y = in.left_y.items,
@@ -747,7 +762,7 @@ fn cmdPlay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void
         if (parsed.args.slots) |n| try play_mod.writeSlots(gpa, out, &an, &img, v, res.packets, n);
     }
     if (parsed.args.coverage) |n| try writeCoverage(gpa, out, &prof, &img, n);
-    if (parsed.args.@"unset-reads" != 0) try printUnset(out, unset);
+    if (want_unset) try printUnset(out, unset);
     if (parsed.args.dump) |path| if (res.trap != null or res.dumped) try writeFile(gpa, path, dump.written());
     if (res.dumped) try out.print("stopped after packet {d}\n", .{parsed.args.@"dump-after-packet".?});
     if (play_mod.starved(&res)) {
@@ -857,6 +872,43 @@ fn printUnset(out: *Writer, unset: emu.UnsetReads) !void {
     try out.print(", Y {d}", .{unset.y});
     if (unset.first_y) |a| try out.print(" (first 0x{x})", .{a});
     try out.writeAll("\n");
+    const l = unset.list orelse return;
+    for (l.reads.keys(), l.reads.values()) |k, n| try out.print("  {s}:0x{x:0>4} at q {d} (0x{x}): {d}\n", .{ if (k.bank == .x) "X" else "Y", k.addr, k.pc, k.pc, n });
+    if (l.lost != 0) try out.print("  and {d} more reads not listed: out of memory\n", .{l.lost});
+}
+
+/// Play the `--after` images in turn, each on what the one before left.
+fn playAfter(gpa: std.mem.Allocator, specs: []const []const u8, host: play_mod.Options, out: *Writer) !?*emu.Leftover {
+    if (specs.len == 0) return null;
+    var last: ?*emu.Leftover = null;
+    errdefer if (last) |l| gpa.destroy(l);
+    for (specs) |spec| {
+        const eq = std.mem.lastIndexOfScalar(u8, spec, '=') orelse {
+            try out.print("play: --after wants IMAGE=PACKETS, not '{s}'\n", .{spec});
+            return error.InvalidArgument;
+        };
+        const img_bytes = try readFileMax(gpa, spec[0..eq], 64 * 1024 * 1024);
+        defer gpa.free(img_bytes);
+        var img = try image_mod.parse(gpa, img_bytes);
+        defer img.deinit(gpa);
+        const pkt_bytes = try readFileMax(gpa, spec[eq + 1 ..], 1024 * 1024 * 1024);
+        defer gpa.free(pkt_bytes);
+        const pkts = try play_mod.packets(gpa, pkt_bytes);
+        defer gpa.free(pkts);
+        const next = try gpa.create(emu.Leftover);
+        errdefer gpa.destroy(next);
+        var opts = host;
+        opts.mode = try playMode(null, &img, out);
+        opts.after = last;
+        opts.leave = next;
+        var res = try play_mod.play(gpa, &img, pkts, opts);
+        defer res.deinit(gpa);
+        try out.print("after {s}: {d}/{d} packets, {d} samples out, {d} stream waits\n", .{ spec[0..eq], res.packets, pkts.len, res.pcm.len, res.waits });
+        if (res.trap) |t| try printStop(out, t, false);
+        if (last) |l| gpa.destroy(l);
+        last = next;
+    }
+    return last;
 }
 
 /// Where the run stopped short: a breakpoint, or a trap, which is an error.

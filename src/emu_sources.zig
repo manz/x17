@@ -43,6 +43,7 @@ pub const files = [_]File{
     .{ .path = "src/emu/x19.zig", .text = @embedFile("emu/x19.zig") },
     .{ .path = "src/emu/x19_units.zig", .text = @embedFile("emu/x19_units.zig") },
     .{ .path = "src/emu/y_store.zig", .text = @embedFile("emu/y_store.zig") },
+    .{ .path = "src/emu/leftover.zig", .text = @embedFile("emu/leftover.zig") },
     .{ .path = "src/emu/stream.zig", .text = @embedFile("emu/stream.zig") },
     .{ .path = "src/emu/x17.zig", .text = @embedFile("emu/x17.zig") },
     .{ .path = "src/emu/transform.zig", .text = @embedFile("emu/transform.zig") },

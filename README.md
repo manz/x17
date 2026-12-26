@@ -95,6 +95,11 @@ builds each binary, smoke-tests it on its own system and publishes them.
   rows replace them where they overlap); `--poison-mem SEED` makes every word
   nothing stored read as seeded junk, with the registers clean (`--poison`
   dirties both).
+  `--after IMAGE=PACKETS` plays another image first and starts on the P, X
+  and Y words, registers and latches it left, as a host that loads the next
+  image does; `--clear-p` zeroes P's first 64 KB in between. `--unset-reads`
+  counts X / Y reads of words nothing stored, `--unset-list` lists each address
+  with the q that read it, and `--unset-stop` stops at the first.
 - `x17 export -o OUT.bin MODE=IMAGE.x17i...`: a host's run-list blob, one
   image per configure mode: per pass, the runs a host's CPU uploads into the
   engine's SRAM (P lane by lane, X / Y / param through the x17i's map or the

@@ -67,6 +67,10 @@ pub const Options = struct {
     /// so the x17i's own data and P rows replace them where they overlap.
     leftover_y: []const host_mod.Param = &.{},
     leftover_x: []const host_mod.Param = &.{},
+    /// `--after`: start on the SRAM and registers another run left.
+    after: ?*const emu.Leftover = null,
+    /// Where this run leaves its own when it ends (it needs a map).
+    leave: ?*emu.Leftover = null,
     /// Fact 945's arming: configure arms one decoder run before any packet is queued, feed 1
     /// arms nothing (it queues its bytes and, 947, resumes that run if it parked on the
     /// stream), and feed N >= 2 arms one run.  Off: one run per packet.
@@ -535,10 +539,15 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
         h.state.map = host_mod.modeTable(m) orelse return error.UnknownMode;
     } else h.state.map = img.table();
     if (opts.poison) |seed| h.state.poisonWith(seed);
+    if (opts.after) |l| {
+        l.give(&h.state);
+        // Rows this image does not load still hold the other's.
+        for (prog, 0..) |*w, q| w.* = std.mem.readInt(u32, l.sram[asm_mod.memmap.pSramByte(@intCast(q))..][0..4], .little);
+    }
     if (opts.poison_mem) |seed| h.state.poison = seed;
     for (opts.leftover_y) |w| try h.state.hostPutY(gpa, w.addr, w.value & 0xFFFFFF);
     for (opts.leftover_x) |w| try h.state.hostPutX(gpa, w.addr, w.value & 0xFFFFFF);
-    if (opts.poison == null or opts.p_entry != 0) for (1..16) |k| {
+    if ((opts.poison == null and opts.after == null) or opts.p_entry != 0) for (1..16) |k| {
         h.state.p[k] = @intCast((opts.p_entry >> @intCast(k)) & 1);
     };
 
@@ -552,6 +561,10 @@ pub fn play(gpa: std.mem.Allocator, img: *const image.Image, pkts: []const []con
         if (k > 0) try h.reconfigure();
         try runTrack(gpa, &h, prog, img, pkts, opts, &res, k);
         if (res.trap != null or res.dumped) break;
+    }
+    if (opts.leave) |l| {
+        if (h.state.map == null) return error.NoMap;
+        l.take(&h.state, prog);
     }
     res.pcm = try h.pcm.toOwnedSlice(gpa);
     return res;
@@ -1825,4 +1838,40 @@ test "play --override-at sets registers and memory at a q's arrival" {
     defer r.deinit(gpa);
     const t = r.trap orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(?usize, 1), t.packet);
+}
+
+test "play --after runs over the P rows and registers another image left" {
+    const gpa = testing.allocator;
+    var first = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        ldi s9, #0x123
+        \\        x17.halt
+        \\.org 0x46
+        \\        ldi s8, #0x55
+    );
+    defer first.deinit(gpa);
+    var second = try imageOf(gpa,
+        \\.pass init
+        \\        x17.halt
+        \\.pass decoder
+        \\        x17.halt
+    );
+    defer second.deinit(gpa);
+    const left = try gpa.create(emu.Leftover);
+    defer gpa.destroy(left);
+    var a = try play(gpa, &first, &.{"a"}, .{ .mode = 0, .leave = left });
+    defer a.deinit(gpa);
+    try testing.expectEqual(0x123, left.regs.s[9]);
+    // Row 0x46 is past the second image: the first's word is still there when it ends.
+    const at = asm_mod.memmap.pSramByte(asm_mod.layout.qOf(0x46, 0));
+    const word = std.mem.readInt(u32, left.sram[at..][0..4], .little);
+    try testing.expect(word != 0);
+    const after = try gpa.create(emu.Leftover);
+    defer gpa.destroy(after);
+    var b = try play(gpa, &second, &.{"a"}, .{ .mode = 0, .after = left, .leave = after });
+    defer b.deinit(gpa);
+    try testing.expectEqual(0x123, after.regs.s[9]);
+    try testing.expectEqual(word, std.mem.readInt(u32, after.sram[at..][0..4], .little));
 }

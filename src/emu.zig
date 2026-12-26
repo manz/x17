@@ -15,6 +15,8 @@ pub const Sram = state.Sram;
 pub const PPatch = state.PPatch;
 pub const fetch_ahead = state.fetch_ahead;
 pub const UnsetReads = state.UnsetReads;
+pub const UnsetList = state.UnsetList;
+pub const Leftover = @import("emu/leftover.zig").Leftover;
 pub const BundlePhase = state.BundlePhase;
 pub const Override = state.Override;
 pub const BundleHook = state.BundleHook;
@@ -99,4 +101,5 @@ test {
     _ = @import("emu/x19.zig");
     _ = @import("emu/x19_units.zig");
     _ = @import("emu/y_store.zig");
+    _ = @import("emu/leftover.zig");
 }
