@@ -31,7 +31,9 @@ const runFrom = run_zig.runFrom;
 const yAddrE = run_zig.yAddrE;
 
 const state_zig = @import("state.zig");
-const yData = @import("y_store.zig").yData;
+const y_store_zig = @import("y_store.zig");
+const s0Word = y_store_zig.s0Word;
+const yData = y_store_zig.yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -295,21 +297,10 @@ fn stxAddr(state: *const State, k: u32) RunError!u32 {
     };
 }
 
-/// The value an stx or x02 store writes from s<src>: s0 stores the last X word read's bits 15:0
-/// << 8, not 0 (709: 0x011100 after reading 0x111; 1175, 1176), and 0 when the bundle before
-/// read X (1175, x03.tap0 included: 709's 0x022200 was the latch a previous run left).
+/// The value an stx or x02 store writes from s<src>; s0 is not 0 there (709, 1175, 1176, 2107: y_store.zig).
 pub fn stxValue(state: *State, src: u32) RunError!u32 {
-    const after_store = state.x_store_last;
     state.x_store_now = true;
-    if (src != 0) return state.s[src] & M24;
-    // 1205: right after an x02.vs store of s5 (latch 0xABC) it stores 0x000ABC, not 0x0ABC00
-    // (one point): refused.
-    if (after_store) return RunError.UnknownForm;
-    if (state.x_read_last) return 0;
-    // 1205: right after rimm R5, #0x1234 it stores 0x003400 (one point; the slice, and the value
-    // after lde / ldi, OPEN): refused.
-    if (state.head_imm_last) return RunError.UnknownForm;
-    return (state.xd & 0xFFFF) << 8;
+    return if (src != 0) state.s[src] & M24 else s0Word(state);
 }
 
 /// low5 0x08, [31:29] = 010, op[10:5] = 0x30 + k (fact 61, 101):

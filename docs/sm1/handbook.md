@@ -1001,11 +1001,12 @@ Each is measured unless it says otherwise.
   and `x17 play --slots` lists every such store that runs. To zero memory, store a register
   cleared by `ldi #0` or an ALU result. As a destination, s0 drops writes:
   `x03.tap0 sL, #n, s0, s0, s0` is a pure X load and step.
-  A Y store does the same (§2106, kit 735): it writes the latch << 8, cut to 16 bits, and 0 right after `ldy`, `ldi`, an X
-  load, `x18.mpy` or `stx`. Two iPods left different words there. x17 refuses one after a bundle not measured before it.
-  Right after `rimm` the store writes part of the immediate (`rimm R5, #0x1234` gave
-  0x003400), and right after another X store it writes the latch unshifted (0x000ABC where x17
-  would give 0x0ABC00) (§1205). x17 refuses both shapes.
+  A Y store does the same (§2106, kit 735), cut to 16 bits. The bundle right before decides what either store writes
+  (§2107, kit 736): after `alu`, `lde`, `lda`, `ptst`, `plog`, `stk` and some two- to four-syllable classes, the latch; after
+  the others, whatever that bundle sent to s0, and 0 if nothing. A result sent to s0 lasts one bundle: a store right after
+  `rli R1, s0, #0x540` writes 0x540. x17 models the latch and the 0, and refuses the store after a bundle that may have
+  sent a result, or one not measured.
+  After `rimm R5, #0x1234` one kit read 0x003400 (§1205) and another 0 (§2107): x17 refuses it.
 - **Latches at entry.** One X read latch (xd) serves x03 and x18; the latest read sets it,
   stores do not, and it carries from the previous run (§690). yd starts each run at a value
   the program did not set. Read before relying on either.
