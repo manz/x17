@@ -329,7 +329,7 @@ test "0000000f a0205828 clears R11 and e5 (1410, mk188)" {
     try testing.expectEqual(@as(u32, 0x1030), state.r[3]);
 }
 
-test "an s0 store right after rimm or after an x02 store refuses (1205)" {
+test "an s0 store right after rimm or after an x02 store refuses (1205, 2107)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.a[2] = 0x300;
