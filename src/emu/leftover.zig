@@ -9,9 +9,10 @@ const layout = asm_mod.layout;
 const state_zig = @import("state.zig");
 const State = state_zig.State;
 
-const kept = .{ "s", "e", "r", "a", "p", "v", "z", "xd", "yd" };
-
 pub const Leftover = struct {
+    /// The registers and latches a run leaves the next one.
+    pub const kept = .{ "s", "e", "r", "a", "p", "v", "z", "xd", "yd" };
+
     sram: [memmap.sram_bytes]u8,
     regs: State,
 

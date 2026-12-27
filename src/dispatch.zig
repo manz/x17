@@ -1073,6 +1073,7 @@ const replay_params = clap.parseParamsComptime(
     \\--steps <usize>          bundle budget; past it the run is a timeout (default 200000)
     \\--read <usize>           halfwords to print from Y:0x700 (default 138)
     \\--stream <str>           bytes the bit reader serves once the kit enables it (sm1run -s)
+    \\--after <str>...         run this .bin first; the kit starts on the memory, registers and program words it left
     \\<str>                    replay-list .bin (kitlib.program's output)
     \\
 );
@@ -1115,34 +1116,95 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     var parsed = try parseVerb(&replay_params, gpa, args, "replay", out, &iter);
     defer parsed.deinit();
     const path = parsed.positionals[0] orelse {
-        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] <kit.bin>\n");
+        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--after KIT.bin]... <kit.bin>\n");
         return;
     };
-    const bytes = try readFileMax(gpa, path, 64 * 1024 * 1024);
-    defer gpa.free(bytes);
-    const prog = try replayProgram(gpa, bytes);
-    defer gpa.free(prog);
-    var state = emu.State{};
-    defer state.deinit(gpa);
-    if (parsed.args.stream) |sp| {
-        const data = try readFileMax(gpa, sp, 64 * 1024 * 1024);
-        defer gpa.free(data);
-        try state.stream.appendSlice(gpa, data);
+    const steps = parsed.args.steps orelse 200000;
+    const read: u32 = @intCast(parsed.args.read orelse 138);
+    var kit: Replay = .{};
+    defer kit.deinit(gpa);
+    for (parsed.args.after) |before| {
+        try kit.load(gpa, before, null);
+        kit.run(gpa, steps) catch |e| try out.print("after {s}: {s} at q 0x{x}\n", .{ before, @errorName(e), kit.state.pc });
     }
-    _ = emu.runFrom(gpa, &state, prog, 0, parsed.args.steps orelse 200000) catch |e| {
-        if (e == error.RunawayProgram) try out.writeAll("timeout\n") else try out.print("error {s} at q 0x{x}\n", .{ @errorName(e), state.pc });
+    try kit.load(gpa, path, parsed.args.stream);
+    for (0..read) |i| _ = kit.state.y_mem.remove(readout + @as(u32, @intCast(i)));
+    kit.run(gpa, steps) catch |e| {
+        if (e == error.RunawayProgram) std.debug.print("out of steps at q 0x{x}\n", .{kit.state.pc});
+        if (e == error.RunawayProgram) try out.writeAll("timeout\n") else try out.print("error {s} at q 0x{x}\n", .{ @errorName(e), kit.state.pc });
         return;
     };
-    for (0..parsed.args.read orelse 138) |i| {
+    for (0..read) |i| {
         if (i != 0) try out.writeByte(' ');
-        if (state.getY(0x700 + @as(u32, @intCast(i)))) |v| try out.print("{x:0>4}", .{v & 0xFFFF}) else try out.writeAll("----");
+        if (kit.state.getY(readout + @as(u32, @intCast(i)))) |v| try out.print("{x:0>4}", .{v & 0xFFFF}) else try out.writeAll("----");
     }
     try out.writeByte('\n');
-    if (state.silent_stop) std.debug.print("{s}\n", .{no_completion});
+    if (kit.state.silent_stop) std.debug.print("{s}\n", .{no_completion});
 }
+
+/// Where a kit leaves its results in Y.
+const readout = 0x700;
+
+/// The engine as `x17 replay` runs kits on it, one after another.
+const Replay = struct {
+    state: emu.State = .{},
+    prog: []u32 = &.{},
+
+    fn deinit(self: *Replay, gpa: std.mem.Allocator) void {
+        self.state.deinit(gpa);
+        gpa.free(self.prog);
+    }
+
+    /// Load a kit over what the last one left: memory, registers, and the program words it does not cover.
+    fn load(self: *Replay, gpa: std.mem.Allocator, path: []const u8, stream: ?[]const u8) !void {
+        const bytes = try readFileMax(gpa, path, 64 * 1024 * 1024);
+        defer gpa.free(bytes);
+        const next = try replayProgram(gpa, bytes);
+        defer gpa.free(next);
+        const prog = try gpa.alloc(u32, @max(next.len, self.prog.len));
+        @memcpy(prog[0..next.len], next);
+        if (self.prog.len > next.len) @memcpy(prog[next.len..], self.prog[next.len..]);
+        gpa.free(self.prog);
+        self.prog = prog;
+        try self.fresh(gpa);
+        const sp = stream orelse return;
+        const data = try readFileMax(gpa, sp, 64 * 1024 * 1024);
+        defer gpa.free(data);
+        try self.state.stream.appendSlice(gpa, data);
+    }
+
+    /// A new run's state on the old memory and registers.
+    fn fresh(self: *Replay, gpa: std.mem.Allocator) !void {
+        var next: emu.State = .{};
+        inline for (emu.Leftover.kept ++ .{ "x_mem", "y_mem" }) |f| std.mem.swap(@FieldType(emu.State, f), &@field(next, f), &@field(self.state, f));
+        self.state.deinit(gpa);
+        self.state = next;
+    }
+
+    fn run(self: *Replay, gpa: std.mem.Allocator, steps: usize) !void {
+        _ = try emu.runFrom(gpa, &self.state, self.prog, 0, steps);
+    }
+};
 
 /// What the host sees of a stop such as a second halt right behind the first.
 const no_completion = "the engine stopped without completion: a host would wait forever";
+
+test "replay --after keeps memory and registers, and starts the stream and link afresh" {
+    const gpa = std.testing.allocator;
+    var kit: Replay = .{};
+    defer kit.deinit(gpa);
+    try kit.state.putX(gpa, 5, 0x123456);
+    try kit.state.putY(gpa, 6, 0x77);
+    kit.state.a[17] = 5;
+    kit.state.link = 0x40;
+    try kit.state.stream.appendSlice(gpa, "old");
+    try kit.fresh(gpa);
+    try std.testing.expectEqual(@as(?u32, 0x123456), kit.state.getX(5));
+    try std.testing.expectEqual(@as(?u32, 0x77), kit.state.getY(6));
+    try std.testing.expectEqual(@as(u32, 5), kit.state.a[17]);
+    try std.testing.expectEqual(@as(?usize, null), kit.state.link);
+    try std.testing.expectEqual(@as(usize, 0), kit.state.stream.items.len);
+}
 
 test "replayProgram lays a replay list's lanes back into q order" {
     const gpa = std.testing.allocator;
