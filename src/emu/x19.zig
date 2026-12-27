@@ -86,11 +86,11 @@ fn aguOfHead(state: *const State, bundle: []const u32) RunError!u32 {
 }
 
 fn setS(state: *State, k: u32, v: u32) void {
-    if (k != 0) state.s[k] = v & M24;
+    state.setS(k, v & M24);
 }
 
 fn setE(state: *State, k: u32, v: u32) void {
-    if (k != 0) state.e[k] = v & 0xFFFF;
+    state.setE(k, v & 0xFFFF);
 }
 
 /// The jump of classes 101 and 111, to q + `off` (bits wide, signed) on p<k>.  An offset of 0 is none.
@@ -137,7 +137,7 @@ fn execX19C7(state: *State, bundle: []const u32) RunError!void {
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     jumpBy(state, bits(w1, 6, 3), bits(w2, 0, 0) << 14 | w1 >> 18, 15);
     setE(state, bits(w1, 2, 0) << 1 | h >> 31, v);
-    if (bits(w2, 19, 16) != 0) state.r[bits(w2, 19, 16)] = v & 0xFFFF;
+    state.setR(bits(w2, 19, 16), v & 0xFFFF);
     setS(state, load_dest, load);
     setS(state, bits(w3, 16, 13), mul.hi);
     setS(state, alu_dest, alu);
@@ -209,12 +209,12 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (x_store) |v| state.putX(gpa, x_addr, v) catch return RunError.OutOfMemory;
     if (a_dest != 0) state.setA(a_dest, if (bits(w2, 11, 11) == 1) y_word else agu);
     if (step_dest != 0) state.setA(step_dest, (aguXrEval(fn3, x, y) +% i) & 0xFFFF);
-    if (s_dest != 0) state.s[s_dest] = s_val;
+    state.setS(s_dest, s_val);
     const e_dest = bits(w1, 6, 3);
     if (e_dest != 0) {
-        if (stores) state.e[e_dest] = bits(h, 20, 5) else if (bits(w2, 9, 9) == 1) state.e[e_dest] = y_word;
+        if (stores) state.setE(e_dest, bits(h, 20, 5)) else if (bits(w2, 9, 9) == 1) state.setE(e_dest, y_word);
     }
-    if (r_dest != 0) state.r[r_dest] = r_val;
+    state.setR(r_dest, r_val);
 }
 
 /// s<h[24:21]>'s mux w1[17:15]: 0 and 7 zero, 1 and 2 `value`, 4 and 5 the X word << 7 (16 bits) and as it is.
@@ -257,10 +257,10 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const v = try slot.once(state, dest != 0) orelse return orelse 0;
     // 1994 (kit 693): the X port w2[10:9] = 11 stores s<w1[31:28]> at X:[A<w2[26:22]>].
     if (bits(w2, 10, 9) == 3) state.putX(gpa, state.readA(bits(w2, 26, 22)), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
-    state.s[bits(w2, 7, 4)] = loads.x;
-    state.s[bits(w2, 30, 27)] = loads.muxed;
-    if (dest != 0) state.s[dest] = v;
-    if (e_dest != 0) state.e[e_dest] = e_val & 0xFFFF;
+    state.setS(bits(w2, 7, 4), loads.x);
+    state.setS(bits(w2, 30, 27), loads.muxed);
+    state.setS(dest, v);
+    state.setE(e_dest, e_val & 0xFFFF);
     const p_dest = bits(w2, 17, 14);
     if (p_dest != 0) if (flag) |on| {
         state.p[p_dest] = @intFromBool(on);
@@ -329,10 +329,10 @@ fn execX19Imm(state: *State, bundle: []const u32) RunError!void {
     if (jump_p != 0 and state.p[jump_p] != 0) state.pending_jmp_offset = @intCast(w1 >> 24);
     const e_dest = bits(w1, 0, 0) << 3 | h >> 29;
     const e_val = if (bits(w2, 5, 5) == 1) y_word else v;
-    if (e_dest != 0) state.e[e_dest] = e_val;
-    if (bits(h, 24, 21) != 0) state.s[bits(h, 24, 21)] = v;
-    if (r_dest != 0) state.r[r_dest] = r_val;
-    if (x_dest != 0) state.s[x_dest] = x_val;
+    state.setE(e_dest, e_val);
+    state.setS(bits(h, 24, 21), v);
+    state.setR(r_dest, r_val);
+    state.setS(x_dest, x_val);
     if (bits(w1, 12, 9) != 0) state.p[bits(w1, 12, 9)] = @intFromBool(flag);
 }
 
@@ -362,7 +362,7 @@ fn execX19SumStore(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const sum = if ((w1 >> 15) & 1 == 1) sub1613(a, b) else add1613(a, b);
     const next = (state.readA((w3 >> 15) & 0x1F) +% 1) & 0xFFFF;
     state.putX(gpa, state.readA((bundle[2] >> 17) & 0x1F), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
-    state.s[(w1 >> 8) & 0xF] = sum;
+    state.setS((w1 >> 8) & 0xF, sum);
     state.setA((w1 & 0xF) << 1 | bundle[0] >> 31, next);
 }
 
@@ -394,10 +394,10 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const stores = bits(w2, 23, 22) == 3;
     const taken = p_reg != 0 and state.p[p_reg] != 0;
     if (stores) state.putX(gpa, state.readA(bits(w1, 2, 0) << 2 | h >> 30), state.s[(w2 & 1) << 3 | w1 >> 29] & M24) catch return RunError.OutOfMemory;
-    if (bits(w2, 12, 9) != 0) state.s[bits(w2, 12, 9)] = mul.hi;
-    if (alu_dest != 0) state.s[alu_dest] = alu.?;
-    if (e_val) |v| state.e[e_dest] = v;
-    if (r_dest != 0) state.r[r_dest] = r_val;
+    state.setS(bits(w2, 12, 9), mul.hi);
+    if (alu_dest != 0) state.setS(alu_dest, alu.?);
+    if (e_val) |v| state.setE(e_dest, v);
+    state.setR(r_dest, r_val);
     if (bits(w2, 21, 17) != 0) state.setA(bits(w2, 21, 17), a_val);
     if (p_dest != 0) state.p[p_dest] = @intFromBool(on);
     // 1992: w1[28:18], signed; the bits above it name the store's register.
@@ -503,11 +503,11 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (p_dest != 0) state.p[p_dest] = @intFromBool(flag);
     if (main_dest != 0) state.setA(main_dest, main_val);
     if (copy_dest != 0) state.setA(copy_dest, copy_val);
-    if (r_dest != 0) state.r[r_dest] = r_val;
-    if (e1_dest != 0) state.e[e1_dest] = e1_val;
-    if (e2_dest != 0) state.e[e2_dest] = s_src & 0xFFFF;
+    state.setR(r_dest, r_val);
+    state.setE(e1_dest, e1_val);
+    state.setE(e2_dest, s_src & 0xFFFF);
     if (sv) |v| {
-        state.s[sd] = v;
+        state.setS(sd, v);
         state.yd = yv; // 571
     }
 }

@@ -2929,7 +2929,7 @@ test "st takes a class-011 second as its wr; [16:15] = 00 writes e1 alone (899)"
     }
 }
 
-test "pair's X load steps its A with head[25]; dld's e takes Y beside s0 (900)" {
+test "pair's X load runs beside its A load; dld's e takes Y beside s0 (900, 2120)" {
     const gpa = testing.allocator;
     var state = emu.State{};
     defer state.deinit(gpa);
@@ -2940,7 +2940,7 @@ test "pair's X load steps its A with head[25]; dld's e takes Y beside s0 (900)" 
     try emu.executeBundle(gpa, &state, &.{ 0x420292B0, 0x60248100 });
     try testing.expectEqual(@as(u32, 0), state.s[2]); // X:[0x1496]
     // 1305: with S[6:3] = 0 the immediate (0x1495) loads A<h[29:25]> = A1, the same value as
-    // 900's step; e0 is no longer written.
+    // A1 takes the immediate; e0 is no longer written.
     try testing.expectEqual(@as(u32, 0x1495), state.a[1]);
     state.e[1] = 0x2EB1;
     try emu.executeBundle(gpa, &state, &.{0x4050A629});
@@ -6983,6 +6983,23 @@ test "an x02.v X read into s0 reaches no other slot (652)" {
         try testing.expectEqual(@as(u32, 0), st.s[4]); // the multiply saw s0 = 0
         try testing.expectEqual(@as(u32, if (d == 8) 0x123456 else 0x55), st.s[8]);
     }
+}
+
+test "two slots that write one register leave the OR of their values (2118, kit 740)" {
+    var st = emu.State{};
+    defer st.deinit(testing.allocator);
+    st.s[8] = 0x800000;
+    st.wrote = .{ .on = true };
+    st.setS(8, 0x4088);
+    st.setS(8, 0x1346);
+    st.setE(2, 0x4088);
+    st.setE(2, 4);
+    st.setA(27, 1);
+    st.setA(27, 2);
+    st.setR(3, 5);
+    st.setR(0, 5);
+    st.endBundle();
+    try testing.expectEqual([5]u32{ 0x53CE, 0x408C, 3, 5, 0 }, [5]u32{ st.s[8], st.e[2], st.readA(27), st.r[3], st.r[0] });
 }
 
 test "stx refuses A0 (649)" {

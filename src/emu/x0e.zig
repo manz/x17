@@ -52,8 +52,8 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
         if (alu_dest != 0) return RunError.UnknownForm;
         if (slot.n == 2) try streamControl(state, slot.s[0], slot.s[1]);
     }
-    if (alu_dest != 0) state.s[alu_dest] = alu;
-    if (s_dest != 0) state.s[s_dest] = s_val;
+    state.setS(alu_dest, alu);
+    state.setS(s_dest, s_val);
     if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
 }
 

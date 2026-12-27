@@ -28,7 +28,7 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         if (s1 & 0x03FFFFF0 != 0) return RunError.UnknownForm;
         const loaded = (state.readX(state.readA((s1 & 7) << 2 | head >> 30)) orelse 0) & M24;
         if (!try headSlot(state, head, s1)) return;
-        state.s[(s1 >> 26) & 0xF] = loaded;
+        state.setS((s1 >> 26) & 0xF, loaded);
         return;
     }
     const store_at = state.e[(s1 >> 21) & 0xF];
@@ -47,8 +47,8 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
         const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
         const v = try agu10Eval(fn_op, x_val, y_val);
-        if (agu_dest_r != 0) state.r[agu_dest_r] = v;
-        if (agu_dest_e != 0) state.e[agu_dest_e] = v;
+        state.setR(agu_dest_r, v);
+        state.setE(agu_dest_e, v);
     }
 }
 
@@ -59,7 +59,7 @@ fn headSlot(state: *State, head: u32, s1: u32) RunError!bool {
     const slot = Slot.ofHead(state, head, s1 >> 4);
     if (dest == 0 and !slot.streams()) return true;
     const v = try slot.value(state) orelse return false;
-    if (dest != 0) state.s[dest] = v;
+    state.setS(dest, v);
     return true;
 }
 

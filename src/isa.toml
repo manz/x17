@@ -400,7 +400,9 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 0x01's D (2115, kits 707, 731) is yd, the last Y word read, with w5[26:25] = 0 and no Y read (w5[13:12] = 0), as 0x00's; and 0 with w5[26:25] = 1 under multiplier mode 0.  With w5[26:25] = 2 or 3 it gave the Y word without a read (505): why they differ is OPEN.
 # 0x12 class 101 (2116, kit 695) stores X:[A<S[19:15]>] with S[10] and S[8] set, whatever S[9], which picks the flag.
 # 0x14 class 100 (2117, kit 695): A<h[29:25]> takes all five bits of the field, as 1903's others; replaces 1251's word.
-# Two slots of one bundle that write the same register (2118, kits 648, 653, 654) leave the OR of their values: measured on 0x03, 0x17 class 000 (e and s) and 0x00's e.  On the other 0x17 classes and on R and A INFERRED; the other opcodes are OPEN.
+# Two slots of one bundle that write the same s, e, R or A leave the OR of their values, on every opcode (2118, kits 648, 654, 740: 59 rows on 0x00, 0x01, 0x02, 0x04, 0x10, 0x12, 0x15, 0x16, 0x17 and 0x18; R, and the opcodes not named, INFERRED; replaces 184's note that the third slot's value stays).  p is OPEN.
+# 0x02's second A sum (2119, kit 740) reads A<w3[9:5]> before the first lands, even into the same register.
+# 0x10's class 011 has no step of its X pointer (2120): 900's h[25] is the low bit of A<h[29:25]>, which loaded the value read as a step.
 # x17 S2 class 110 (2100, kit 726): the X load gives 0 with S2[14] = 0.
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
@@ -432,7 +434,6 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x18 class 001 multiply (745, 746): s<w2[15:12]> <- s<w2[19:16]> * s<w2[23:20]>, signed 24-bit, w3[0] = 1 rounds >> 23, 0 truncates (as class 010, 684; class 010's operands are signed too, 1912); w3[2:0] = 101 >> 24, 100 unsigned 24 x unsigned 24 >> 24 truncated (747, class 100's).  w1[26] = 0 wedges (refused); the e slot writes either way.  own-x18q23c1  1882 (kit 658): w1[26] = 0 is the halt-deadline arm, not a wedge.
 # x02 third slot (182): s<{w5[1:0], w4[31:30]}> <- (a op w5[8:6] b) << w5[5:2], a = s<w4[25:22]>, b = s<w4[29:26]>; ops a+b, b-a, b, b+1, b-1, a-b, -b, |b|; w5[16] X read.  own-x02x3
 # x02 s<w4[10:7]> (183): the w2 multiply's low half, (P << (w1[17] ? 0 : 1))[15:0]; mode 000 0; w5[20] X read.  own-x02plo
-# x02 (184): third slot and w2 slot on one register: the third slot's value stays.  own-x02coll
 # x02 (1167): x3 add / sub / and run inside x02.vs, ainc, agu and aa beside their own slots; the mode-5 multiply reads s before the bundle's X read writes it.
 # x02 store from s0 (709, 1175, 1176): writes the xd latch << 8, the last X word read, which survives across runs until a reset; 0 when the bundle before read X; only xd[15:0] is stored (1176).
 # x02.vs (1166): the w2 multiply and plo run beside the X store (0x1234 x 0x4000, sgn 1 -> 9); the stored word reads back through x02.vc's X read; x3 reads s before the X read writes it.
@@ -783,7 +784,6 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x16agu mux 000 (895): e<{S1[2:0], head[31]}> <- AGU10 fn S1[10:7] (10 y+i, 11 y-i, 8 i, 14 y, 2 0) of y = R<head[30:27]>, i = head[26:11].
 # ystm A (897): A<h[25:21]> <- the e<h[12:9]> value (store-off paths).
 # st second (899): class 001 / 011 words pair with st; [16:15] = 11 stores Y:[e<w[20:17]>] <- s<w[24:21]>, 00 writes e1 only.
-# pair X load (900): head[25] = 1 steps A<4*S[2:0]+h[31:30]> down by 1 after the load.
 # dld (900): [13] = 1 reads Y for e<[12:9]> even with s<[29:26]> = s0.
 # x03 mode 0 (902): w0[0] = 1, w5[4] = 1: e<w1[6:3]> <- op w0[25:23] of s<w0[29:26]> (010 copy, 011 +1, 110 negate); w5[13] = w5[21] = 1: Y:[old e<w3[30:27]>] <- s<w5[12:9]>.
 # S[6:3] names the ALU slot's s write (1861, 1945; 542): a s<S[15:12]>, b s<S[21:18]>, code h[30:25].  S[10:8] picks: code 0x0E 0 a + b, 2 b - a, 4 b (a = s0); code 0x2A 2 max, 3 min.  S[7] = 0 and S[31:29] != 111 wedge; an X:[1] <- s2 store in the measured bundle is OPEN.  own-yld10

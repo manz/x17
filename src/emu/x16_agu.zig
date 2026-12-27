@@ -81,9 +81,9 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     const alu_dest = (s1 >> 24) & 0xF;
     const alu: ?Write = if (alu_dest == 0) null else if (taken) |bits| .{ .dest = alu_dest, .val = bits } else try aluSlot(state, bundle);
     if (alu) |w| if (dest_s != 0 and dest_s == w.dest) return RunError.UnknownForm;
-    if (dest_s != 0) state.s[dest_s] = s_val;
-    if (dest_e != 0 and mux <= 3) state.e[dest_e] = v;
-    if (alu) |w| state.s[w.dest] = w.val;
+    state.setS(dest_s, s_val);
+    if (dest_e != 0 and mux <= 3) state.setE(dest_e, v);
+    if (alu) |w| state.setS(w.dest, w.val);
     if (flag) |f| state.p[flag_dest] = @intFromBool(f);
 }
 

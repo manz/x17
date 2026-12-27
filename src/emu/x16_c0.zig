@@ -50,10 +50,9 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     // 720).  What S1[18] does to another offset is unmeasured.
     const named = (s1 >> 24) & 0xF != 0 and (s1 >> 25) & 3 != 3 and (s1 >> 18) & 1 == 0;
     if (p_on and (off != 0 or named)) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
-    if (load_dest != 0) state.s[load_dest] = load;
-    if (word_dest != 0) state.s[word_dest] = word_val;
-    // 2084 (kit 720): both into one s are ORed.
-    if (alu_dest != 0) state.s[alu_dest] = if (alu_dest == word_dest) alu | word_val else alu;
+    state.setS(load_dest, load);
+    state.setS(word_dest, word_val);
+    state.setS(alu_dest, alu);
     if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
 }
 
@@ -103,6 +102,6 @@ test "class 000's X word and ALU value into one s are ORed (2084, kit 720)" {
     defer state.deinit(testing.allocator);
     state.setA(7, 0x270);
     try state.putX(testing.allocator, 0x270, 0xE0007);
-    try execX16C0(&state, &.{ 0x00200016, 0x01005100, 0x00000078 });
+    try @import("bundle.zig").executeBundle(testing.allocator, &state, &.{ 0x00200016, 0x01005100, 0x00000078 });
     try testing.expectEqual(@as(u32, 0xE0007), state.s[1]);
 }

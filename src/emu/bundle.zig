@@ -105,6 +105,7 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
 });
 
 pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    state.wrote = .{ .on = true };
     // 1381: the delay slot of a taken c0400668 runs, but its e writes do not land (the loop's
     // stores kept walking from the body's e3 on silicon; the slot's e3 only showed after the
     // fall-through run of the same bundle).
@@ -126,7 +127,7 @@ pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32)
     const low: @Vector(16, u32) = @splat(0xFFFF);
     state.e = @as(@Vector(16, u32), state.e) & low;
     state.r = @as(@Vector(16, u32), state.r) & low;
-    state.ageHighA();
+    state.endBundle();
     if (state.unset_reads) |u| if (u.stop and u.hit) {
         u.hit = false;
         return RunError.UnsetRead;

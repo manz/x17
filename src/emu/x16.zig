@@ -68,7 +68,7 @@ pub fn execX16Hd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_s: u32 = (bundle[0] >> 15) & 0xF;
     // Full class-05 word with its [25:19] m/s modifiers (fact 210), steered by p<S1[8:5]> (1962, kits 687 and 688).
     const alu = try Slot.ofHead16(state, bundle).once(state, dest_s != 0) orelse return;
-    if (dest_s != 0) state.s[dest_s] = alu.?;
+    if (dest_s != 0) state.setS(dest_s, alu.?);
 }
 
 /// S2 class 001 with an ALU slot in its head: fact 121's multiply (jump, store) runs beside it (1866).  Both read first.
@@ -78,8 +78,9 @@ pub fn execX16HdMul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     const dest: u32 = (bundle[0] >> 15) & 0xF;
     const sum = state.s[dest];
     state.s[dest] = before[dest];
+    state.wrote.s &= ~(@as(u32, 1) << @intCast(dest));
     try execX16Mul2(gpa, state, bundle);
-    state.s[dest] = sum;
+    state.setS(dest, sum);
 }
 
 /// 923, 924: x16 with S1[23:21] = 001, S2[31] = 1 and S2[29] = 0 calls the arm's base (928) +
@@ -117,7 +118,7 @@ pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     if (dest_s == 0) return;
     // head[28] = 0: the multiply slot writes 0 (fact 121).
     if ((head >> 28) & 1 == 0) {
-        state.s[dest_s] = 0;
+        state.setS(dest_s, 0);
         return;
     }
     // 24-bit signed operands, 24-bit result (698).
@@ -127,7 +128,7 @@ pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const round_bias: i64 = if ((head >> 30) & 1 == 1) @as(i64, 1) << 22 else 0;
     const shifted: i64 = (prod + round_bias) >> 23;
     const v: i64 = if (half) shifted >> 1 else shifted;
-    state.s[dest_s] = @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24;
+    state.setS(dest_s, @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24);
 }
 
 /// S2 class 101 (120, 212, 638, 1896, 1962), reads first:
@@ -152,11 +153,11 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
     const prod = headMul(h, state.s[(s1 >> 1) & 0xF], state.s[(s2 >> 2) & 0xF]);
     x16Agu2Flag(state, slot, (s2 >> 17) & 0xF, alu);
-    if (mul_dest != 0) state.s[mul_dest] = prod;
-    if (alu_dest != 0) state.s[alu_dest] = alu orelse 0;
-    if (w.dest != 0) state.s[w.dest] = w.val;
-    if (dest_r != 0) state.r[dest_r] = v;
-    if (dest_e != 0) state.e[dest_e] = v;
+    state.setS(mul_dest, prod);
+    state.setS(alu_dest, alu orelse 0);
+    state.setS(w.dest, w.val);
+    state.setR(dest_r, v);
+    state.setE(dest_e, v);
 }
 
 /// a * b >> 23 (698), rounded with h[30], 0 without h[28] (121).
@@ -224,8 +225,8 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const rd: u32 = (s2 >> 13) & 0xF;
     const sv = if ((h >> 21) & 0xF == 0) 0 else try x16XsLoad(state, bundle);
     if (!try x16Alu(state, h, s1, s2)) return;
-    if ((h >> 21) & 0xF != 0) state.s[(h >> 21) & 0xF] = sv;
-    if (rd != 0) state.r[rd] = rv;
+    state.setS((h >> 21) & 0xF, sv);
+    state.setR(rd, rv);
     // 1699, 1852, 1905: p<S2[20:17]> <- the compare the AGU makes beside that sum.
     const p_dest: u32 = (s2 >> 17) & 0xF;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(aguFlag(state, fn_op, (s1 >> 25) & 0x1F, y));
@@ -234,7 +235,7 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     // 0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).  It takes the wrapped sum too (1962, kit 687).
     const a_dest = aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
-    if ((s1 >> 20) & 0xF != 0) state.e[(s1 >> 20) & 0xF] = imm;
+    state.setE((s1 >> 20) & 0xF, imm);
 }
 
 /// execX16Xs's s slot, by S1[14:12].
@@ -294,10 +295,10 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = aDest(h, s1);
     if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), try yData(state, src, state.s[src] & M24)) catch return RunError.OutOfMemory;
-    if (mul_dest != 0) state.s[mul_dest] = @truncate((acc >> 24) & M24);
-    if (low_dest != 0) state.s[low_dest] = @truncate(acc & M24);
-    if (alu_dest != 0) state.s[alu_dest] = alu;
-    if (imm_dest != 0) state.s[imm_dest] = imm;
+    state.setS(mul_dest, @truncate((acc >> 24) & M24));
+    state.setS(low_dest, @truncate(acc & M24));
+    state.setS(alu_dest, alu);
+    state.setS(imm_dest, imm);
     if (a_dest != 0) state.setA(a_dest, imm);
 }
 
@@ -329,7 +330,7 @@ fn x16Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!bool {
     };
     const dest: u32 = (s1 >> 8) & 0xF;
     const v = try slot.once(state, dest != 0) orelse return false;
-    if (dest != 0) state.s[dest] = v.?;
+    if (dest != 0) state.setS(dest, v.?);
     return true;
 }
 
@@ -381,10 +382,10 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         else => |f| if (X16_FN100[f]) |d| (state.e[(s1 >> 15) & 0xF] +% @as(u32, @bitCast(@as(i32, d)))) & 0xFFFF else 0,
     };
     if (go.taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
-    if (step_dest != 0) state.s[step_dest] = step;
-    if (r_dest != 0) state.r[r_dest] = word;
-    if (e_dest != 0) state.e[e_dest] = word;
-    if (alu_dest != 0) state.s[alu_dest] = alu;
+    state.setS(step_dest, step);
+    state.setR(r_dest, word);
+    state.setE(e_dest, word);
+    state.setS(alu_dest, alu);
 }
 
 /// The class-100 s ALU (517, 518, 580-591, 1947): the class-05 word, code h[30:25], m S2[3:1], # {S2[0], S1[31:29]},

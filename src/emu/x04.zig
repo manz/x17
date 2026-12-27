@@ -107,16 +107,16 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (yStore(w5)) try state.putY(gpa, state.e[(w3 >> 27) & 0xF], try yData(state, (w5 >> 9) & 0xF, y_word));
     if ((w5 >> 22) & 3 == 3)
         try state.putX(gpa, state.readA((w4 >> 17) & 0x1F), state.s[((w2 & 1) << 3) | (w1 >> 29)] & M24);
-    if (e_dest != 0) state.e[e_dest] = e_val;
-    if (c_dest != 0) state.e[c_dest] = count;
+    state.setE(e_dest, e_val);
+    state.setE(c_dest, count);
     if (pd != 0) state.p[pd] = @intFromBool(flag);
-    if (r_dest != 0) state.r[r_dest] = r_val;
+    state.setR(r_dest, r_val);
     if (a2_dest != 0) state.setA(a2_dest, a2_val);
     if (a_dest != 0) state.setA(a_dest, a_val);
-    if (s_dest != 0) state.s[s_dest] = s_val;
-    if (hi) |w| state.s[w.dest] = w.value;
-    if (lo) |w| state.s[w.dest] = w.value;
-    if (aluDest(bundle) != 0) state.s[aluDest(bundle)] = alu;
+    state.setS(s_dest, s_val);
+    if (hi) |w| state.setS(w.dest, w.value);
+    if (lo) |w| state.setS(w.dest, w.value);
+    state.setS(aluDest(bundle), alu);
 }
 
 fn yStore(w5: u32) bool {
