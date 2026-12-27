@@ -26,8 +26,7 @@ const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-const x03_zig = @import("x03.zig");
-const SPut = x03_zig.SPut;
+const Puts = @import("puts.zig").Puts;
 
 /// What the units and the two reads give, all taken before any write.
 const Units = struct { ten: u32, count: u32, three: u32, flag: bool, x: u32, y: u32 };
@@ -104,19 +103,19 @@ pub fn execX19Units(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     if ((w2 >> 22) & 3 == 3) state.putX(gpa, x_at, state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
     if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 1) state.putY(gpa, y_at, try yData(state, w2 & 0xF, state.s[w2 & 0xF] & M24)) catch return RunError.OutOfMemory;
 
-    var put = SPut{ .state = state };
-    put.word((h >> 21) & 0xF, s_word);
-    put.word(alu_dest, alu);
-    put.word((w2 >> 12) & 0xF, readWord(bundle, u));
+    var put = Puts{ .state = state };
+    put.s((h >> 21) & 0xF, s_word);
+    put.s(alu_dest, alu);
+    put.s((w2 >> 12) & 0xF, readWord(bundle, u));
     const e_dest: u32 = (w1 >> 20) & 0xF;
     const count_dest: u32 = (w2 >> 8) & 0xF;
     const e_word = if ((w2 >> 24) & 1 == 1) imm else u.ten;
-    if (e_dest != 0) state.e[e_dest] = e_word;
-    if (count_dest != 0) state.e[count_dest] = if (count_dest == e_dest) e_word | u.count else u.count;
+    put.e(e_dest, e_word);
+    put.e(count_dest, u.count);
     const r_dest: u32 = (w3 >> 7) & 0xF;
-    if (r_dest != 0) state.r[r_dest] = if (w2 >> 31 == 1) u.three else u.ten;
+    put.r(r_dest, if (w2 >> 31 == 1) u.three else u.ten);
     const a_dest: u32 = (w1 & 0xF) << 1 | h >> 31;
-    if (a_dest != 0) state.setA(a_dest, if ((w3 >> 2) & 1 == 1) imm else u.three);
+    put.a(a_dest, if ((w3 >> 2) & 1 == 1) imm else u.three);
     const p_dest: u32 = (w2 >> 27) & 0xF;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(u.flag);
 }

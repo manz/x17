@@ -52,9 +52,9 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     // 1560 (kit 411): A<2 * S[3:0] + h[31]> (82c0a012 a0000000: A1 <- R5).
     const dest_a: u32 = 2 * (s & 0xF) + (head >> 31);
     const src_r: u32 = (head >> 13) & 0xF;
-    // fact 522: S[10:8] = 101 also stores X:[A<S[19:15]>] <- sx24 s<S[7:4]>, the address
+    // fact 522, 2116 (kit 695): S[10] and S[8] also store X:[A<S[19:15]>] <- sx24 s<S[7:4]>, the address
     // read before this bundle's A write.  Source index 0 is OPEN (neither s0 nor a constant).
-    if ((s >> 8) & 7 == 5) {
+    if ((s >> 8) & 5 == 5) {
         const src_s: u32 = (s >> 4) & 0xF;
         if (src_s == 0) return RunError.UnknownForm;
         const addr: u32 = state.readA((s >> 15) & 0x1F);
@@ -110,6 +110,17 @@ pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (dest_e != 0) state.e[dest_e] = v;
     if (s_dest != 0) state.s[s_dest] = v;
     if (dest_r != 0) state.r[dest_r] = v;
+}
+
+test "a class-101 x12 stores X with S[9] set or clear (522, 2116)" {
+    for ([_]u32{ 0xA8070720, 0xA8070520 }) |s| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.a[14] = 0x380;
+        state.s[2] = 0x111;
+        try executeBundle(testing.allocator, &state, &.{ 0x2BA10012, s });
+        try testing.expectEqual(@as(?u32, 0x111), state.readX(0x380));
+    }
 }
 
 test "0x12 class 001 adds one to x only with S1[20] (2114)" {

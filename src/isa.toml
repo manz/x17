@@ -397,6 +397,10 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2113 (kit 651): a plain jmp of mode 17 a few syllables after an arming word lifts the halt deadline.  Modes 16 to 31 INFERRED: 0x03's controls 0x10, 0x13 and 0x16 (2071) and 0x01's 0x16 (1900) lift it, 2 and 3 do not.
 # 2114 (kits 719, 720): 0x12 class 001's fn 2, x + 1, adds only with S1[20] = 1; with it clear e, s and R get 0, while fns 1 and 6 give their values.  3 to 5 there are OPEN.
 # A25..A31 (1907, kits 662, 667, 668, 673, 695; replaces 1201's and 1202's rules and 649's for A31): not registers.  A write is seen by the next bundle alone; any other read gives A<k-8> | A24.  That a write by the other A destinations is held the same way is INFERRED (lda and x03.agu measured).  lda A0 is seen by the next bundle too and x03.agu A0 is not; x17 keeps refusing a store through A0.
+# 0x01's D (2115, kits 707, 731) is yd, the last Y word read, with w5[26:25] = 0 and no Y read (w5[13:12] = 0), as 0x00's; and 0 with w5[26:25] = 1 under multiplier mode 0.  With w5[26:25] = 2 or 3 it gave the Y word without a read (505): why they differ is OPEN.
+# 0x12 class 101 (2116, kit 695) stores X:[A<S[19:15]>] with S[10] and S[8] set, whatever S[9], which picks the flag.
+# 0x14 class 100 (2117, kit 695): A<h[29:25]> takes all five bits of the field, as 1903's others; replaces 1251's word.
+# Two slots of one bundle that write the same register (2118, kits 648, 653, 654) leave the OR of their values: measured on 0x03, 0x17 class 000 (e and s) and 0x00's e.  On the other 0x17 classes and on R and A INFERRED; the other opcodes are OPEN.
 # x17 S2 class 110 (2100, kit 726): the X load gives 0 with S2[14] = 0.
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
