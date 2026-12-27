@@ -9930,7 +9930,7 @@ test "x00 control 5 returns past the call's delay bundles (911)" {
     try testing.expectEqual(@as(?usize, null), st.link);
 }
 
-test "x00 control 5 empties the link; with it empty the return lands at 0x2FB (1103)" {
+test "x00 control 5 empties the link; with it empty the return is refused (1103, 2110)" {
     const gpa = testing.allocator;
     var st = emu.State{};
     defer st.deinit(gpa);
@@ -9941,8 +9941,13 @@ test "x00 control 5 empties the link; with it empty the return lands at 0x2FB (1
     try testing.expectEqual(@as(?usize, null), st.link);
     st.pending_jmp_offset = null;
     st.pc = 0x2004;
-    try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
-    try testing.expectEqual(@as(?i32, 0x2FB - 0x2004), st.pending_jmp_offset);
+    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 }));
+    // Right after a halt no jump is taken, so where it would land does not matter.
+    const nop: u32 = 0x40000005;
+    var halted = emu.State{};
+    defer halted.deinit(gpa);
+    _ = try emu.runLinear(gpa, &halted, &.{ 0x00000017, 0x31308000, 0xA0000000, 0, 0, 0, 5, 0, 0, 0, nop, nop });
+    try testing.expect(halted.halted);
 }
 
 test "x00 control 5's return clears p<w2[17:14]> when Y:[e1] is nonzero (938, 1697)" {
@@ -13709,6 +13714,7 @@ test "00000000 204c0008 .. loads s7 from X:[A4] in x00's MAC slot (1524, mk378)"
     // 1899: w5[2:1] = 01 reads here too, with w4[31] clear.
     st.xd = 4;
     st.setA(1, 0x240);
+    st.link = 0x40;
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x00000000, 0x00040000, 0x20000005, 0x00820020, 0x00000012, 0x00000400 });
     try testing.expectEqual(@as(u32, 0x316240), st.s[4]);
 }

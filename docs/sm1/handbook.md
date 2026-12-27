@@ -606,8 +606,9 @@ What the forms do beside their jump:
 - **Return:** jmp mode 5, 6 or 7 (`ret`), or x00 control 5. It comes back past the call's two delay slots, after two of its
   own (§911, §1248), in a decode arm too (§1258).
 - **One link.** A call made while a link is open replaces it, so the outer return point is lost (§1042): calls do not
-  nest. A return empties the link. x00 control 5 with no link open lands at q 0x2FB (§1103); `ret` with none is
-  unmeasured, and so is a call in another call's delay slots. x17 refuses both.
+  nest. A return empties the link. x00 control 5 with no link open lands on an address left from before the
+  program, so not always the same one (§1103, §2110). `ret` with none is unmeasured, and so is a call in another call's
+  delay slots. x17 refuses all three.
 - A26..A30 do not survive a call (chapter 3, §1202).
 
 ### Loops
