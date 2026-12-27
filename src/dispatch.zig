@@ -1074,6 +1074,7 @@ const replay_params = clap.parseParamsComptime(
     \\--read <usize>           halfwords to print from Y:0x700 (default 138)
     \\--stream <str>           bytes the bit reader serves once the kit enables it (sm1run -s)
     \\--after <str>...         run this .bin first; the kit starts on the memory, registers and program words it left
+    \\--poison <usize>         start dirty: registers and unstored X / Y words read as junk from this seed; a cell that changes with it reads something the kit never set
     \\<str>                    replay-list .bin (kitlib.program's output)
     \\
 );
@@ -1116,13 +1117,14 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     var parsed = try parseVerb(&replay_params, gpa, args, "replay", out, &iter);
     defer parsed.deinit();
     const path = parsed.positionals[0] orelse {
-        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--after KIT.bin]... <kit.bin>\n");
+        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--after KIT.bin]... [--poison SEED] <kit.bin>\n");
         return;
     };
     const steps = parsed.args.steps orelse 200000;
     const read: u32 = @intCast(parsed.args.read orelse 138);
     var kit: Replay = .{};
     defer kit.deinit(gpa);
+    if (parsed.args.poison) |seed| kit.state.poisonWith(seed);
     for (parsed.args.after) |before| {
         try kit.load(gpa, before, null);
         kit.run(gpa, steps) catch |e| try out.print("after {s}: {s} at q 0x{x}\n", .{ before, @errorName(e), kit.state.pc });
@@ -1136,7 +1138,7 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     };
     for (0..read) |i| {
         if (i != 0) try out.writeByte(' ');
-        if (kit.state.getY(readout + @as(u32, @intCast(i)))) |v| try out.print("{x:0>4}", .{v & 0xFFFF}) else try out.writeAll("----");
+        if (kit.state.peekY(readout + @as(u32, @intCast(i)))) |v| try out.print("{x:0>4}", .{v & 0xFFFF}) else try out.writeAll("----");
     }
     try out.writeByte('\n');
     if (kit.state.silent_stop) std.debug.print("{s}\n", .{no_completion});
@@ -1176,7 +1178,7 @@ const Replay = struct {
     /// A new run's state on the old memory and registers.
     fn fresh(self: *Replay, gpa: std.mem.Allocator) !void {
         var next: emu.State = .{};
-        inline for (emu.Leftover.kept ++ .{ "x_mem", "y_mem" }) |f| std.mem.swap(@FieldType(emu.State, f), &@field(next, f), &@field(self.state, f));
+        inline for (emu.Leftover.kept ++ .{ "x_mem", "y_mem", "poison" }) |f| std.mem.swap(@FieldType(emu.State, f), &@field(next, f), &@field(self.state, f));
         self.state.deinit(gpa);
         self.state = next;
     }
@@ -1198,7 +1200,9 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     kit.state.a[17] = 5;
     kit.state.link = 0x40;
     try kit.state.stream.appendSlice(gpa, "old");
+    kit.state.poison = 7;
     try kit.fresh(gpa);
+    try std.testing.expectEqual(@as(?u64, 7), kit.state.poison);
     try std.testing.expectEqual(@as(?u32, 0x123456), kit.state.getX(5));
     try std.testing.expectEqual(@as(?u32, 0x77), kit.state.getY(6));
     try std.testing.expectEqual(@as(u32, 5), kit.state.a[17]);
