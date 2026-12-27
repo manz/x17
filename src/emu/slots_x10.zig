@@ -32,7 +32,6 @@ const execYld10 = x10_zig.execYld10;
 const execYstm = x10_zig.execYstm;
 
 const x12_zig = @import("x12.zig");
-const execTst = x12_zig.execTst;
 const execX12Agu = x12_zig.execX12Agu;
 const execX12Aset = x12_zig.execX12Aset;
 const tstCond = x12_zig.tstCond;
@@ -129,13 +128,6 @@ pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         state.p[5] = 1;
         return;
     }
-    // 1368: 2bc00012 72080000 (a class-011 second, whose x12 AGU slots all name index 0) runs as
-    // tst: it cleared p<S[28:25]> = p9 under cond 30 with A<head[29:26]> = A10 = 0 in a longer
-    // program.  618's 2bc000b2 72080001 (same shape) is an AGU: only that word.
-    if (wordsEq(bundle, &.{ 0x2BC00012, 0x72080000 })) return execTst(state, bundle);
-    if (bundle.len == 2 and bundle[1] & 0xE1F00000 == 0x20000000 and (bundle[1] >> 19) & 1 == 1) {
-        return execTst(state, bundle);
-    }
     if (bundle.len < 2) return byForm(gpa, state, bundle);
     const s_class: u32 = (bundle[1] >> 29) & 0x7;
     // S class 011 runs as 001 (618).
@@ -145,6 +137,8 @@ pub fn runX12(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // / 0bc00192 2af80388 / 0bcd20b2 2bb80388 p5, 0bcdb552 36180068 p11, 27c401f2 p1 set under cond
         // 30; 2be00132 24980000 p2, 236c8672 p3, 23a00032 p1 clear under conds 31, 27, 29).
         const tst_p: u32 = if ((bundle[1] >> 19) & 1 == 1) (bundle[1] >> 25) & 0xF else 0;
+        // 608: a compare into p0 with no R beside it is unmeasured.
+        if ((bundle[1] >> 19) & 1 == 1 and (bundle[1] >> 21) & 0xFF == 0) return RunError.UnknownForm;
         const cond = tst_p != 0 and tstCondOf(state, bundle);
         // 1538, 1728, 2081 (kit 717): S[19] = 0 is a tst too, against R<h[16:13]> in the constant's place, read
         // before the AGU writes.  2ba021f2 24900000 sets p2 = A10 <= R1 (1 in both seed frames, 0 on the
