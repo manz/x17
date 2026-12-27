@@ -1683,14 +1683,13 @@ test "the 0x04 R slot: the Y read, or the product's low half with w5[30] in mode
     }
 }
 
-test "the 0x01 R slot takes the product route too; its immediate and zero bits read Y" {
-    // fact 522: own-x01mp, s7 = 0x100, s1 = 3: R2 = 0x300 (mode 4, w1[17] = 1). The
-    // 0x00 immediate (w5[26:25] = 11) and zero (10) read Y:[e<w4[8:5]>] on 0x01 (505).
+test "the 0x01 R slot takes the product, the ALU's 0 and #h[20:5] (522, 2123)" {
+    // fact 522: own-x01mp, s7 = 0x100, s1 = 3: R2 = 0x300 (mode 4, w1[17] = 1).
     const gpa = testing.allocator;
     for ([_]struct { w5: u32, want: u32 }{
         .{ .w5 = 0xc2000900, .want = 0x300 },
-        .{ .w5 = 0xc6000900, .want = 0x4242 },
-        .{ .w5 = 0xc4000900, .want = 0x4242 },
+        .{ .w5 = 0xc6000900, .want = 0xEE80 },
+        .{ .w5 = 0xc4000900, .want = 0 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);

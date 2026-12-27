@@ -32,6 +32,10 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const y_store = @import("y_store.zig");
+const yData = y_store.yData;
+const s0Word = y_store.s0Word;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -335,10 +339,11 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const y_on = (w5 >> ye) & 3 == 3;
     const x_on = (w5 >> xe) & 3 == 3;
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
-    const y_val: u32 = state.s[(w4 >> 13) & 0xF] & M24;
+    const y_src: u32 = (w4 >> 13) & 0xF;
+    const y_val: u32 = if (y_on) try yData(state, y_src, state.s[y_src] & M24) else 0;
     const x_addr: u32 = state.readA((w2 >> 18) & 0x1F);
     const x_src: u32 = (w2 >> 10) & 0xF;
-    const x_val: u32 = if (x01 and x_src == 0) (state.xd << 8) & M24 else state.s[x_src] & M24;
+    const x_val: u32 = if (!x_on) 0 else if (x_src == 0) try s0Word(state) else state.s[x_src] & M24;
 
     const alu_dest: u32 = (w6 >> 4) & 0xF;
     const alu_val: u32 = if (alu_dest == 0) 0 else blk: {
@@ -639,8 +644,8 @@ fn rValue(state: *State, bundle: []const u32, units: X00Units) RunError!u32 {
     };
 }
 
-/// The word 0x00 shares between its R, e and A slots, D: #head[26:11], the ALU's result, a product, a fresh Y
-/// or yd.
+/// The word 0x00 and 0x01 share between their R, e and A slots, D, by w5[26:25]: Y or yd, a product, the ALU's result, an
+/// immediate.
 pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     const h = bundle[0];
     const w1 = bundle[1];
@@ -648,22 +653,23 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     const w5 = bundle[5];
     const w6 = bundle[6];
     const x01 = h & 0x1F == 0x01;
-    const sel: u32 = (w5 >> 25) & 3;
-    if (sel == 3 and !x01) return (h >> 11) & 0xFFFF;
-    // 1240, 1667, 1855: the ALU slot's result, whatever its dest; 0 with every ALU field 0.
-    if (sel == 2 and !x01) return try wideAlu(state, bundle) & 0xFFFF;
-    if (sel == 1 and x01 and (w1 >> 11) & 7 == 0) return 0; // 2115
-    if (sel == 1 and (w1 >> 11) & 7 == 4) return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
-    // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
-    if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & M24;
-    // 2115 (kits 707, 731): 0x01's Y read is w5[13:12] = 1.  2 and 3 gave the word at e<w4[8:5]> without it (505).
-    if (sel == 0 and x01 and (w5 >> 12) & 3 == 0) return state.yd & M24;
+    switch ((w5 >> 25) & 3) {
+        0 => {},
+        1 => {
+            const mode = (w1 >> 11) & 7;
+            if (x01 and mode == 0) return 0; // 2115
+            if (mode == 4) return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
+        },
+        // 1240, 1667, 1855, 2123: the ALU slot's result, whatever its dest; 0 with every ALU field 0.
+        2 => return try wideAlu(state, bundle) & 0xFFFF,
+        // 2123 (kit 741): 0x01's is #h[20:5].
+        else => return (h >> @as(u5, if (x01) 5 else 11)) & 0xFFFF,
+    }
+    // A fresh Y word with 0x00's w5[4] (550) or with 0x01's w5[13:12] = 1 alone (2115, 2123), else yd, the last one read.
+    const fresh = if (x01) (w5 >> 12) & 3 == 1 else (w5 >> 4) & 1 == 1;
+    if (!fresh) return state.yd & M24;
     const ri: u32 = (w4 >> 5) & 0xF;
-    const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
-    // 1926: on 0x01 both are on the bus.  505 read the Y word beside a result of 0, kit 657 the result beside a Y word
-    // of 0; that they are ORed is INFERRED.  With a Y store (w5[13:12] = 3) the result is alone (2006, kit 687).
-    if (sel == 2 and x01 and (w5 >> 12) & 3 == 3) return try wideAlu(state, bundle) & 0xFFFF;
-    return if (sel == 2 and x01) y | (try wideAlu(state, bundle) & 0xFFFF) else y;
+    return (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
 }
 
 test "x00 call's R slot fn 0 reads e<w4[8:5]> (fact 969)" {

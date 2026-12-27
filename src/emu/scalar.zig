@@ -227,7 +227,7 @@ pub fn execPlog(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void 
 
 /// dld, low5 0x09 with [31] = 0 (fact 524): s<[25:22]> <- X:[A<[19:15]>] when [20] = 1;
 /// s<[29:26]> <- sx16 Y:[e<[8:5]>] when [13] = 1 (as ldy, 54), and e<[12:9]> <- the raw word
-/// (854).  Refused: [30] = 0 (wedges, 54,
+/// (854).  It sets yd (2122).  Refused: [30] = 0 (wedges, 54,
 /// 116), [20] = 0 beside an X destination (another word, OPEN), [13] = 0 beside a Y one (the
 /// stale latch) and one s for both halves.
 pub fn execDld(state: *State, head: u32) RunError!void {
@@ -249,6 +249,7 @@ pub fn execDld(state: *State, head: u32) RunError!void {
     if (y_on) {
         yraw = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
         yv = sx16To24(yraw);
+        state.yd = yraw; // 2122
     }
     state.setS(xd, xv);
     state.setS(yd, yv);

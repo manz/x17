@@ -98,6 +98,10 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 **Index-0 conventions.** e index 0 in a store tail means "the previous word's [20:5]" (§466); some
 slots read Y:0 for e index 0 (§505).
 
+**0x01's shared word D (§2123, kit 741).** w5[26:25] picks it for R, e and A: 0 the Y word (a fresh one with
+w5[13:12] = 1, else the last one read), 1 the product, 2 the ALU's result, 3 `#h[20:5]`, where 0x00 has `#h[26:11]`.
+`ldy` and `dld` both set the last Y word (§2122).
+
 **Reset.** s, e, R, A, p and the latches persist across runs and across the driver's reset (§85,
 §88, §90). Power-on values are unknown: initialise everything a program reads.
 
