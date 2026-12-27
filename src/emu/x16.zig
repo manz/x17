@@ -41,6 +41,9 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const run_zig = @import("run.zig");
+const scalar_zig = @import("scalar.zig");
+const Jump = scalar_zig.Jump;
+const jumpMode = scalar_zig.jumpMode;
 const yAddrE = run_zig.yAddrE;
 
 const state_zig = @import("state.zig");
@@ -335,30 +338,33 @@ const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, n
 
 /// 1869 (kit 650): x16 class 100's jump goes by S1[21:19], in the plain jmp's order: 0 never, 1 always (whatever
 /// S1[6:3] names), 3, 6 and 7 on p<S1[6:3]> set (1551, 1583, 1680, 1819), 2 on it clear (INFERRED from jmp's).
-/// 4 with S1[23:22] = 00 is the call, else on it clear (1964, one word); 5 is unmeasured.
-fn x16Taken(state: *const State, s1: u32) RunError!bool {
+/// 4 with S1[23:22] = 00 is the call, else on it clear (1964, one word); 5 is unmeasured.  With S1[22] set the four bits
+/// are the plain jmp's modes 8 to 15 (2111).
+fn x16Jump(state: *const State, s1: u32) RunError!Jump {
     const p = state.p[(s1 >> 3) & 0xF] != 0;
-    return switch ((s1 >> 19) & 7) {
+    const mode = (s1 >> 19) & 0xF;
+    return .{ .taken = switch (mode) {
         0 => false,
         1 => true,
         2, 4 => !p,
         3, 6, 7 => p,
-        else => RunError.UnknownForm,
-    };
+        else => return jumpMode(if (mode == 5) return RunError.UnknownForm else mode, p) orelse RunError.UnknownForm,
+    } };
 }
 
 /// x16 S2 class 100 (92, 558, 589, 1549, 1583, 1680, 1819, 1896, 1964), reads first:
 ///   s<S1[28:25]> <- the ALU (x16Agu100Slot)
 ///   R<S1[14:11]> and e<{S1[2:0], h[31]}> <- #h[20:5] with S1[24], else the ALU's low 16 bits
 ///   s<h[24:21]> <- fn S1[10:7] of e<S1[18:15]>: x, 0, x + 1, 1, x - 1, -1, x, x, 0 x5, x, 0, 0
-///   a jump to q + sx15(S2[23:9]) after two delay bundles, by x16Taken; S1[21:19] = 6 with offset 0 is the END, as
+///   a jump to q + sx15(S2[23:9]) after two delay bundles, by x16Jump; S1[22:19] = 6 with offset 0 is the END, as
 ///   0x00's control 6 (1996: 80025036 01300000 80000000 never came back in kit 687, p set or clear)
 pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
-    const taken = off != 0 and try x16Taken(state, s1);
-    if (off == 0 and (s1 >> 19) & 7 == 6) state.end_pending = true;
+    const go: Jump = if (off != 0 or (s1 >> 22) & 1 == 1) try x16Jump(state, s1) else .{ .taken = false };
+    if (off == 0 and (s1 >> 19) & 0xF == 6) state.end_pending = true;
+    if (go.arms) state.arm_now = true;
     const alu_dest: u32 = (s1 >> 25) & 0xF;
     const r_dest: u32 = (s1 >> 11) & 0xF;
     const e_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
@@ -375,7 +381,7 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         5 => 0xFFFF,
         else => |f| if (X16_FN100[f]) |d| (state.e[(s1 >> 15) & 0xF] +% @as(u32, @bitCast(@as(i32, d)))) & 0xFFFF else 0,
     };
-    if (taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    if (go.taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
     if (step_dest != 0) state.s[step_dest] = step;
     if (r_dest != 0) state.r[r_dest] = word;
     if (e_dest != 0) state.e[e_dest] = word;
@@ -528,6 +534,22 @@ test "an ALU slot in the head runs beside the class-001 multiply (1866)" {
     state.s[6] = 0xCB;
     try executeBundle(testing.allocator, &state, &.{ 0x51430056, 0x4C00200A, 0x2C000001 });
     try testing.expectEqual([2]u32{ 0x180000, 0xCB00 }, [2]u32{ state.s[5], state.s[6] });
+}
+
+test "0x16 class 100's jump modes 8, 12 and 15 arm the halt deadline (2111)" {
+    // Mode, then per p clear and set: jumps, arms.
+    for ([_]struct { m: u32, taken: [2]bool, arms: [2]bool }{
+        .{ .m = 8, .taken = .{ false, false }, .arms = .{ true, true } },
+        .{ .m = 12, .taken = .{ true, false }, .arms = .{ true, false } },
+        .{ .m = 15, .taken = .{ false, true }, .arms = .{ false, true } },
+    }) |c| for (0..2) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[1] = @intCast(p);
+        try executeBundle(testing.allocator, &state, &.{ 0x0005DB36, 0x01000009 | c.m << 19, 0x80001000 });
+        try testing.expectEqual(c.taken[p], state.pending_jmp_offset != null);
+        try testing.expectEqual(c.arms[p], state.arm_now);
+    };
 }
 
 test "x16 class 100 jumps by S1[21:19] (fact 1869)" {

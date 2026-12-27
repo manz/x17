@@ -602,8 +602,10 @@ const DeadlineGap = struct {
 const loop_branch_reach = 27;
 
 /// 0x00's jump, control 3, lifts it too (1981, INFERRED: the words of 1981 stand before such loops and run on).  0x03's
-/// controls 0x10, 0x13 and 0x16 lift it, 2 and 3 do not (2071, kit 698; offset 0).
+/// controls 0x10, 0x13 and 0x16 lift it, 2 and 3 do not (2071, kit 698; offset 0).  2113 (kit 651): so does the plain
+/// jmp with a mode over 15 (17 measured).
 fn isLoopBranch(bundle: []const u32) bool {
+    if (bundle.len == 1) return bundle[0] & 0x1F == 0x0B and bundle[0] >> 30 == 1 and (bundle[0] >> 25) & 1 == 1;
     if (bundle.len == 6) return bundle[0] & 0x1F == 0x03 and switch (bundle[2] >> 27) {
         0x10, 0x13, 0x16 => true,
         else => false,
@@ -640,6 +642,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     if (low5 == 0x02 and bundle.len >= 6) return (bundle[2] >> 30) & 1 == 1;
     // 483: x18 class 000 with w2[18] = 1 arms, and w2[17] = 1 cancels it.
     if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 0) return bundle[2] & 0x60000 == 0x40000;
+    // 2112 (kit 687): and class 010, by w1[19:18].
+    if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 2) return (bundle[1] >> 18) & 3 == 0b10;
     // 2029 (kit 696): 0x19 class 010 has the same two bits at w1[27:26].
     if (low5 == 0x19 and bundle.len >= 4 and bundle[3] >> 29 == 0b010) return (bundle[1] >> 26) & 3 == 0b10;
     // 479; 0x04's by 2012 (kit 688).
@@ -674,6 +678,23 @@ fn isHaltBundle(bundle: []const u32) bool {
     if (((bundle[2] >> 29) & 0x7) != 0b101) return false;
     const ctl: u32 = (bundle[1] >> 20) & 0x7;
     return ctl == 0b011;
+}
+
+test "a jmp with a mode over 15 lifts the halt deadline (2113)" {
+    for (1..32) |mode| try testing.expectEqual(mode > 15, isLoopBranch(&.{0x4000000B | @as(u32, @intCast(mode)) << 21}));
+    // jmp mode 8 arms it: ten nops are too many before the halt, unless mode 16 comes first.
+    for ([_]u32{ 0x40000005, 0x4000000B | 16 << 21 }, 0..) |second, lifts| {
+        const prog = [_]u32{ 0x4000000B | 8 << 21, second } ++ @as([10]u32, @splat(0x40000005)) ++ [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        const got = runLinear(testing.allocator, &state, &prog);
+        if (lifts == 1) _ = try got else try testing.expectError(RunError.HaltDeadline, got);
+    }
+}
+
+test "0x18 class 010 arms the halt deadline by w1[19:18] = 10 (2112)" {
+    try testing.expectEqual(@as(?usize, 7), deadlineLimit(&.{ 0x0100B018, 0xA0081003, 0x40844000, 0x56000001 }));
+    for ([_]u32{ 0, 0x40000, 0xC0000 }) |f| try testing.expectEqual(@as(?usize, null), deadlineLimit(&.{ 0x0100B018, 0xA0001003 | f, 0x40844000, 0x56000001 }));
 }
 
 test "runLinear walks ldi then halt and stops" {

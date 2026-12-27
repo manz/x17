@@ -496,7 +496,8 @@ unknown.
   Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
 - **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
   with w2[18] or class 001 with w1[26] = 0 (§1882; it also writes e<w1[30:27]> <- #h[20:5], §1901), 0x16 class 111 with
-  S1[18] = 0 (its ALU op is S1[17:15] all the same, §1902), jmp modes 12 to 15 (table below), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
+  S1[18] = 0 (its ALU op is S1[17:15] all the same, §1902), 0x18 class 010 with w1[19:18] = 10 (§2112), jmp modes 8 and
+  12 to 15 (table below; 0x16 class 100 has them at S1[22:19], §2111), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
   with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). Of the 0x17 words of
   S2 class 000 only `x17.cont` arms (§2098). After one, the halt
   must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
@@ -506,7 +507,7 @@ unknown.
   arm bit, as in x02, is INFERRED. A class-010 x19 with w1[27:26] = 10 arms as well (§2029).
 - **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x10, 0x13 or 0x16 lifts it, 2 and 3 do
   not (§2071).**
-- **Loops lift the deadline (§1900, kit 659).** A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
+- **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
 - **Yield.** A halt inside an armed deadline is a yield, not an end (§1196), whichever word armed it. The next per-packet arm
@@ -564,8 +565,9 @@ An offset field of 0 means no jump in 0x16's S2 classes 011 and 100 and 0x17's 1
 and 011 it is a jump to itself:
 the bundle and its two slots run again while p is set as the pass begins (§1916). So does 0x00 with control 0x16 (§1919).
 
-**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3 and 12 to 31 are measured to
-follow this table; 4 to 11 do something else there and are open.
+**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3, 8 and 12 to 31 are measured
+to follow this table; the others do something else there and are open. 0x16 class 100 has modes 8, 12 and 15 too, at
+S1[22:19] (§2111).
 
 | Mode | Jumps | Arms the halt deadline |
 |---|---|---|
@@ -573,13 +575,14 @@ follow this table; 4 to 11 do something else there and are open.
 | 1, 17 | always | no |
 | 2, 18, 20, 21 | p clear | no |
 | 3, 19, 22, 23 | p set | no |
+| 8 | never | always |
 | 12 | p clear | when it jumps |
 | 13 | p clear | when it does not |
 | 14 | p set | when it does not |
 | 15 | p set | when it jumps |
 | 4 | a call, whatever p holds | no |
 | 5, 6, 7 | a return, whatever p holds | no |
-| 8 to 11 | open: 9 always, 10 on p clear and 11 on p set land somewhere else | open |
+| 9 to 11 | open: 9 always, 10 on p clear and 11 on p set land somewhere else | open |
 
 What the forms do beside their jump:
 
@@ -1709,7 +1712,7 @@ guessing.
   no length is observable (§1224).
 - Ops 0-3 of the x16 ALU (they wedge).
 - A jump issued while two others are in flight (§1591).
-- A `ret` with no call open, a call in another call's delay slots, and jmp modes 8 to 11.
+- A `ret` with no call open, a call in another call's delay slots, and jmp modes 9 to 11.
 - How pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.

@@ -603,7 +603,7 @@ test "lde.arm passes the e0 latch through" {
     try testing.expectEqual(@as(?u32, 0x700), state.getY(0x700));
 }
 
-test "x17e's S1[24:20] is a jump mode (1879): 4 to 11 are refused" {
+test "x17e's S1[24:20] is a jump mode (1879): 4 to 7 and 9 to 11 are refused" {
     // Of fact 481's rows, 1 with an offset of 0 jumps to itself for good, 2 (p0 reads set) runs on.
     const gpa = testing.allocator;
     for ([_]struct { mode: u32, want: ?i32 }{ .{ .mode = 1, .want = 0 }, .{ .mode = 2, .want = null }, .{ .mode = 17, .want = 0 } }) |c| {
@@ -614,7 +614,7 @@ test "x17e's S1[24:20] is a jump mode (1879): 4 to 11 are refused" {
     }
     var state = emu.State{};
     defer state.deinit(gpa);
-    for (4..12) |m| try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x00060200 | @as(u32, @intCast(m)) << 20, 0x80000000 }));
+    for ([_]u32{ 4, 5, 6, 7, 9, 10, 11 }) |m| try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x00060200 | m << 20, 0x80000000 }));
 }
 
 test "x18 class 000 with w2[18] = 1 and w2[17] = 0 arms the halt deadline" {
