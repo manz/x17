@@ -29,6 +29,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const state_zig = @import("state.zig");
+const Puts = @import("puts.zig").Puts;
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -36,25 +37,13 @@ const State = state_zig.State;
 const x19_zig = @import("x19.zig");
 const rCond = x19_zig.rCond;
 
-fn setS(state: *State, k: u32, v: u32) void {
-    if (k != 0) state.s[k] = v & M24;
-}
-
 /// e<k> as the count reads it: e0 is 0, not the word the bundle before latched (2104, kit 732).
 fn eReg(state: *const State, k: u32) u32 {
     return if (k == 0) 0 else state.e[k];
 }
 
-fn setE(state: *State, k: u32, v: u32) void {
-    if (k != 0) state.e[k] = v & 0xFFFF;
-}
-
 fn yStored(state: *const State, k: u32) RunError!u32 {
     return yData(state, k, state.s[k] & M24);
-}
-
-fn setR(state: *State, k: u32, v: u32) void {
-    if (k != 0) state.r[k] = v & 0xFFFF;
 }
 
 fn setP(state: *State, k: u32, v: ?bool) void {
@@ -108,11 +97,12 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
     const flag: ?bool = if (p_dest == 0) null else if ((s2 >> 6) & 1 == 1) sx16(count) > 0 else slot.flag();
     const alu_dest = bits(s1, 22, 19);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
-    setS(state, alu_dest, alu orelse 0);
-    setS(state, s_dest, s_val);
-    setE(state, bits(s1, 2, 0) << 1 | h >> 31, v);
-    setR(state, bits(s1, 14, 11), v);
-    setE(state, e_dest, if (fn_op >= 12) (v +% i) & 0xFFFF else if (counts) count else v);
+    var put = Puts{ .state = state };
+    put.s(alu_dest, alu orelse 0);
+    put.s(s_dest, s_val);
+    put.e(bits(s1, 2, 0) << 1 | h >> 31, v);
+    put.r(bits(s1, 14, 11), v);
+    put.e(e_dest, if (fn_op >= 12) (v +% i) & 0xFFFF else if (counts) count else v);
     setP(state, p_dest, flag);
 }
 
@@ -137,9 +127,10 @@ pub fn class1(state: *State, bundle: []const u32) RunError!void {
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const a_dest = aDest(h, s1);
     const p_val = rCond(bits(h, 24, 21), (state.r[bits(s2, 4, 1)] -% state.readA(bits(h, 30, 26))) & 0xFFFF);
-    setS(state, alu_dest, alu orelse 0);
-    if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
-    setR(state, bits(s2, 8, 5), bits(h, 20, 5));
+    var put = Puts{ .state = state };
+    put.s(alu_dest, alu orelse 0);
+    put.a(a_dest, bits(h, 20, 5));
+    put.r(bits(s2, 8, 5), bits(h, 20, 5));
     setP(state, bits(s1, 7, 4), p_val);
 }
 
@@ -172,11 +163,12 @@ pub fn class2(state: *State, bundle: []const u32) RunError!void {
         0, 1 => sx16(counted) > 0,
         else => aguFlag(state, fn_w, h >> 28, y),
     };
-    setS(state, bits(s1, 23, 20), sx16To24(v));
-    setE(state, e_dest, e_val);
-    setE(state, bits(s1, 15, 12), counted);
-    setR(state, bits(s2, 8, 5), if ((h >> 20) & 1 == 1) w else v);
-    if (bits(h, 19, 15) != 0) state.setA(bits(h, 19, 15), w);
+    var put = Puts{ .state = state };
+    put.s(bits(s1, 23, 20), sx16To24(v));
+    put.e(e_dest, e_val);
+    put.e(bits(s1, 15, 12), counted);
+    put.r(bits(s2, 8, 5), if ((h >> 20) & 1 == 1) w else v);
+    put.a(bits(h, 19, 15), w);
     setP(state, bits(h, 14, 11), flag);
 }
 
@@ -212,9 +204,10 @@ pub fn class3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const port = bits(s2, 12, 11);
     if (port == 2) state.yd = yWord(state, x);
     if (port == 3) state.putY(gpa, x, try yStored(state, (s2 & 1) << 3 | s1 >> 29)) catch return RunError.OutOfMemory;
-    setS(state, alu_dest, t);
-    setE(state, e_dest, if (mode < 4) v else if (e_alu) t else state.yd);
-    setR(state, r_dest, if (r_alu) t else if (mode & 2 != 0) v else state.yd);
+    var put = Puts{ .state = state };
+    put.s(alu_dest, t);
+    put.e(e_dest, if (mode < 4) v else if (e_alu) t else state.yd);
+    put.r(r_dest, if (r_alu) t else if (mode & 2 != 0) v else state.yd);
 }
 
 /// S2 class 100, beside its jump (S1[24:20]) and its count (S1[17]):
@@ -241,9 +234,10 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
         2 => if ((s1 >> 19) & 1 == 0) sx16To24(v) else v & 0xFFFF,
         else => return RunError.UnknownForm,
     };
-    setE(state, bits(s2, 11, 8), if ((s1 >> 18) & 1 == 1) imm else v);
-    setS(state, s_dest, s_val);
-    if (bits(h, 29, 25) != 0) state.setA(bits(h, 29, 25), w);
+    var put = Puts{ .state = state };
+    put.e(bits(s2, 11, 8), if ((s1 >> 18) & 1 == 1) imm else v);
+    put.s(s_dest, s_val);
+    put.a(bits(h, 29, 25), w);
 }
 
 /// S2 class 101's p<S1[7:4]> (1967): the flag of code h[30:25], m S1[14:12], # S1[11:8], b s<S2[28:25]>.  Where it
@@ -307,10 +301,11 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     };
     if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], try yStored(state, bits(s2, 2, 0) << 1 | s1 >> 31)) catch return RunError.OutOfMemory;
     if (port == 1) state.yd = yWord(state, state.e[bits(s2, 24, 21)]);
-    setS(state, t_dest, t);
-    setE(state, e_dest, t);
-    setR(state, r_dest, t);
-    setS(state, s_dest, s_val);
+    var put = Puts{ .state = state };
+    put.s(t_dest, t);
+    put.e(e_dest, t);
+    put.r(r_dest, t);
+    put.s(s_dest, s_val);
     setP(state, p_dest, flag);
 }
 

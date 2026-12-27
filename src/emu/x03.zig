@@ -40,6 +40,7 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const Puts = @import("puts.zig").Puts;
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -119,30 +120,17 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (y_store) state.putY(gpa, y_addr, try yData(state, (w5 >> 9) & 0xF, y_word)) catch return RunError.OutOfMemory;
     if ((w5 >> 21) & 1 == 1 and !y_store) state.yd = v.y;
     if (dst.p != 0) state.p[dst.p] = @intFromBool(flag);
-    if (dst.e != 0) state.e[dst.e] = e_val;
-    if (dst.count != 0) state.e[dst.count] = if (dst.count == dst.e) e_val | count else count;
-    if (dst.r != 0) state.r[dst.r] = r_val;
-    if (dst.a != 0) state.setA(dst.a, a_val);
-    if (dst.a2 != 0) state.setA(dst.a2, if (dst.a2 == dst.a) a_val | a2_val else a2_val);
-    var put = SPut{ .state = state };
-    put.word(dst.alu, alu_val);
-    put.word(dst.s, s_val);
-    if (hi) |w| put.word(w.dest, w.value);
-    if (lo) |w| put.word(w.dest, w.value);
+    var put = Puts{ .state = state };
+    put.e(dst.e, e_val);
+    put.e(dst.count, count);
+    put.r(dst.r, r_val);
+    put.a(dst.a, a_val);
+    put.a(dst.a2, a2_val);
+    put.s(dst.alu, alu_val);
+    put.s(dst.s, s_val);
+    if (hi) |w| put.s(w.dest, w.value);
+    if (lo) |w| put.s(w.dest, w.value);
 }
-
-/// s writes of one bundle: two on one register leave their OR (kit 648).
-pub const SPut = struct {
-    state: *State,
-    done: u16 = 0,
-
-    pub fn word(self: *SPut, dest: u32, value: u32) void {
-        if (dest == 0) return;
-        const bit = @as(u16, 1) << @intCast(dest);
-        self.state.s[dest] = if (self.done & bit != 0) self.state.s[dest] | value else value;
-        self.done |= bit;
-    }
-};
 
 const Dests = struct {
     alu: u32,
