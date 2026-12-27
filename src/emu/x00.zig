@@ -32,9 +32,7 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
-const y_store = @import("y_store.zig");
-const yData = y_store.yData;
-const s0Word = y_store.s0Word;
+const yData = @import("y_store.zig").yData;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -340,10 +338,10 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const x_on = (w5 >> xe) & 3 == 3;
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
     const y_src: u32 = (w4 >> 13) & 0xF;
-    const y_val: u32 = if (y_on) try yData(state, y_src, state.s[y_src] & M24) else 0;
+    const y_val: u32 = if (y_on and x01) try yData(state, y_src, state.s[y_src] & M24) else state.s[y_src] & M24; // 2124
     const x_addr: u32 = state.readA((w2 >> 18) & 0x1F);
     const x_src: u32 = (w2 >> 10) & 0xF;
-    const x_val: u32 = if (!x_on) 0 else if (x_src == 0) try s0Word(state) else state.s[x_src] & M24;
+    const x_val: u32 = if (x01 and x_src == 0) (state.xd << 8) & M24 else state.s[x_src] & M24;
 
     const alu_dest: u32 = (w6 >> 4) & 0xF;
     const alu_val: u32 = if (alu_dest == 0) 0 else blk: {
