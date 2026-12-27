@@ -55,9 +55,9 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const y_val: u32 = state.s[s2 & 0xF] & M24;
     if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.readA((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;
     if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 1) state.putY(gpa, at_e, try yData(state, s2 & 0xF, y_val)) catch return RunError.OutOfMemory;
-    if (s_dest != 0) state.s[s_dest] = v & M24;
-    if (load_dest != 0) state.s[load_dest] = load;
-    if (e_dest != 0) state.e[e_dest] = e_val;
+    state.setS(s_dest, v & M24);
+    state.setS(load_dest, load);
+    state.setE(e_dest, e_val);
     if (a_dest != 0) state.setA(a_dest, word);
 }
 

@@ -94,10 +94,10 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
         state.putY(gpa, xe_val, try yData(state, (h >> 22) & 0xF, st_val)) catch return RunError.OutOfMemory;
     }
-    if (dest_r != 0) state.r[dest_r] = r_val;
-    if (alu_dest != 0) state.s[alu_dest] = alu.?;
-    if (e_dest != 0) state.e[e_dest] = bits(h, 20, 5);
-    if (count_dest != 0) state.e[count_dest] = count;
+    state.setR(dest_r, r_val);
+    if (alu_dest != 0) state.setS(alu_dest, alu.?);
+    state.setE(e_dest, bits(h, 20, 5));
+    state.setE(count_dest, count);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
 }
 
@@ -128,7 +128,7 @@ fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         4 => @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24,
         else => return,
     };
-    state.s[dest_s] = v;
+    state.setS(dest_s, v);
 }
 
 /// Class 110's ALU slot (1968): code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, steered by
@@ -193,16 +193,16 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
         .field = x_reg != 0,
     };
     if (m.picked(pReads(state, bits(w3, 17, 14)))) |pair| {
-        if (lo_dest != 0) state.s[lo_dest] = pair[1];
-        if (hi_dest != 0) state.s[hi_dest] = pair[0];
+        state.setS(lo_dest, pair[1]);
+        state.setS(hi_dest, pair[0]);
         return;
     }
     // 2020 (kit 696): with the multiply's fields clear and the X read on, s<w2[27:24]> takes the X word.
     const loads = (w3 >> 18) & 0x7F == 0 and (w2 >> 22) & 3 == 1;
     const lo: u32 = if (loads) (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24 else if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
     const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & M24;
-    if (lo_dest != 0) state.s[lo_dest] = lo;
-    if (hi_dest != 0) state.s[hi_dest] = hi;
+    state.setS(lo_dest, lo);
+    state.setS(hi_dest, hi);
 }
 
 fn execX18Rimm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -225,7 +225,7 @@ fn execX18Rimm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         else => r_val & 0xFFFF,
     };
     // 2059 (kit 696, one word): w2[28] turns the write on; every word measured before has it.
-    if (dest_e != 0 and (w2 >> 28) & 1 == 1) state.e[dest_e] = v;
+    if (dest_e != 0 and (w2 >> 28) & 1 == 1) state.setE(dest_e, v);
 }
 
 pub fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -237,7 +237,7 @@ pub fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a_val: u32 = if (src_a == 0) 0 else state.readA(src_a);
     // The X read returns all 24 bits (693, revising 692's 16-bit reading).
     const v: u32 = state.readX(a_val) orelse 0;
-    if (dest_s != 0) state.s[dest_s] = v;
+    state.setS(dest_s, v);
 }
 
 /// Class 011 (fact 168, 179, 200, 206, 683): the slot result goes to
@@ -308,9 +308,9 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     // 885: with w3[5:4] = 11 and w2[22] = 0, X:[A<w2[21:18]>] <- s<w2[13:10]>, both read before this bundle's writes.
     if (bits(w3, 5, 4) == 3 and (w2 >> 22) & 1 == 0)
         state.putX(gpa, state.readA(bits(w2, 21, 18)), state.s[bits(w2, 13, 10)] & M24) catch return RunError.OutOfMemory;
-    if (dest_s != 0) state.s[dest_s] = v;
-    if (dest_l != 0) state.s[dest_l] = loaded;
-    if (dest_r != 0) state.r[dest_r] = if (w3_imm) imm else v & 0xFFFF;
+    state.setS(dest_s, v);
+    state.setS(dest_l, loaded);
+    state.setR(dest_r, if (w3_imm) imm else v & 0xFFFF);
     if (dest_a != 0) state.setA(dest_a, if (w3_imm) imm else v & 0xFFFF);
     if (flag) |on| if (dest_p != 0) {
         state.p[dest_p] = @intFromBool(on);
@@ -388,13 +388,13 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if ((w2 >> 21) & 3 == 3) {
         state.putY(gpa, state.e[(w3 >> 25) & 0xF], st_val) catch return RunError.OutOfMemory;
     }
-    if (xs_dest != 0) state.s[xs_dest] = xs_val;
+    state.setS(xs_dest, xs_val);
     if (yd_new) |v| state.yd = v;
-    if (dest_e != 0) state.e[dest_e] = stepped;
-    if (dest_e2 != 0) state.e[dest_e2] = other;
-    if (hi_dest != 0) state.s[hi_dest] = @truncate((hi_u >> 24) & M24);
-    if (lo_dest != 0) state.s[lo_dest] = @truncate(acc_u & M24);
-    if (alu_dest != 0) state.s[alu_dest] = alu_v;
+    state.setE(dest_e, stepped);
+    state.setE(dest_e2, other);
+    state.setS(hi_dest, @truncate((hi_u >> 24) & M24));
+    state.setS(lo_dest, @truncate(acc_u & M24));
+    state.setS(alu_dest, alu_v);
     // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
@@ -498,11 +498,11 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         break :blk try slotAluOn(code, bits(w1, 17, 15), 0, true, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
     };
     if (((w2 >> 28) & 7) == 4) try execX18Q23(gpa, state, bundle);
-    if (alu_dest != 0) state.s[alu_dest] = alu;
-    if (dest_s != 0) state.s[dest_s] = xs_val;
+    state.setS(alu_dest, alu);
+    state.setS(dest_s, xs_val);
     if (fresh3 and dest_s != 0) state.yd = y3;
-    if (dest_e != 0) state.e[dest_e] = e_val;
-    if (dest_r != 0) state.r[dest_r] = r_val;
+    state.setE(dest_e, e_val);
+    state.setR(dest_r, r_val);
     // 353: A<2*w1[3:0] + head[31]> <- #head[20:5] when w1[31] = 1, else the R slot sum.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
     if (dest_a != 0) state.setA(dest_a, if (w1 >> 31 == 1) (h >> 5) & 0xFFFF else sum3);
@@ -546,10 +546,10 @@ pub fn execX18C5(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const a_val: u32 = if ((w2 >> 24) & 1 == 1) (state.getY(state.e[bits(w3, 28, 25)]) orelse 0) & M24 else r_val;
     try execX18Rimm(gpa, state, bundle);
     const dest_r: u32 = (w3 >> 7) & 0xF;
-    if (dest_r != 0) state.r[dest_r] = r_val;
+    state.setR(dest_r, r_val);
     if (dest_a != 0) state.setA(dest_a, a_val);
-    if (dest_s != 0) state.s[dest_s] = s_val;
-    if (alu_dest != 0) state.s[alu_dest] = alu_val orelse return RunError.UnknownForm;
+    state.setS(dest_s, s_val);
+    if (alu_dest != 0) state.setS(alu_dest, alu_val orelse return RunError.UnknownForm);
     if ((w2 >> 29) & 3 == 0 and state.p[(((w3 & 7) << 1) | (w2 >> 31)) & 0xF] == 1) {
         const off11: u32 = (w1 >> 18) & 0x7FF;
         state.pending_jmp_offset = if (off11 & 0x400 != 0)
@@ -632,10 +632,10 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // AGU3[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>).  Index 0 unmeasured.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
     const a_val: u32 = if ((w2 >> 30) & 1 == 1) (h >> 5) & 0xFFFF else x18RSlot(state, w3) & 0xFFFF;
-    if (dest_e != 0) state.e[dest_e] = eop;
-    if (dest_s != 0) state.s[dest_s] = src;
-    if (dest_s2 != 0) state.s[dest_s2] = x_word;
-    if (dest_e2 != 0) state.e[dest_e2] = count;
+    state.setE(dest_e, eop);
+    state.setS(dest_s, src);
+    state.setS(dest_s2, x_word);
+    state.setE(dest_e2, count);
     if (dest_p != 0) state.p[dest_p] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
@@ -726,7 +726,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
             break :blk .{ .hi = @truncate((less >> 24) & M24), .lo = @truncate(less & M24) };
         }
         if (mode != 4) return RunError.UnknownForm;
-        break :blk try x02_zig.multiply(state, w1, (w3 >> 17) & 0xF, (w3 >> 21) & 0xF);
+        break :blk try x02_zig.multiply(state, w1, state.s[(w3 >> 17) & 0xF], state.s[(w3 >> 21) & 0xF]);
     };
     const dest_sh: u32 = (w1 >> 24) & 0xF;
     const slot: Slot = .{
@@ -746,16 +746,16 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         break :blk ((state.getY(xe_val) orelse 0) << 8) & M24;
     };
     if (ysel == 3) state.putY(gpa, xe_val, try yData(state, w2 & 0xF, st_val)) catch return RunError.OutOfMemory;
-    if (dest_r != 0) state.r[dest_r] = r_val;
-    if (dest_e2 != 0) state.e[dest_e2] = r_val;
+    state.setR(dest_r, r_val);
+    state.setE(dest_e2, r_val);
     // On one e both name the count stays (kit 704).
-    if (dest_e != 0) state.e[dest_e] = e_val;
+    state.setE(dest_e, e_val);
     if (dest_p != 0) state.p[dest_p] = @intFromBool(sx16(e_val) > 0);
-    if (dest_m != 0) state.s[dest_m] = pair.hi;
-    if (dest_lo != 0) state.s[dest_lo] = pair.lo;
+    state.setS(dest_m, pair.hi);
+    state.setS(dest_lo, pair.lo);
     // On one s both name the ALU's value stays (kit 704).
-    if (dest_x != 0) state.s[dest_x] = x_val;
-    if (dest_sh != 0) state.s[dest_sh] = sh_val;
+    state.setS(dest_x, x_val);
+    state.setS(dest_sh, sh_val);
 }
 
 test "x18 class 011 branch form: q + sx15({w2[0], w1[31:18]}) on the old p (fact 178, 179)" {

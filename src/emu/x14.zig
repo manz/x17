@@ -37,7 +37,7 @@ pub fn execPc14(state: *State, bundle: []const u32) RunError!void {
     const a_dest = aDest(h, sw);
     const on = try slot.anyFlag(state, null) orelse return;
     const p_dest = bits(sw, 7, 4);
-    if (s_dest != 0) state.s[s_dest] = if (mux == 0) @intFromBool(!on) else bits(h, 20, 5);
+    state.setS(s_dest, if (mux == 0) @intFromBool(!on) else bits(h, 20, 5));
     if (p_dest != 0) state.p[p_dest] = @intFromBool(on);
     if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
 }
@@ -53,9 +53,9 @@ pub fn execYrm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 1898 (kit 657): R<S[3:0]> and e<S[12:9]> <- AGU10[S[20:17]](e<S[24:21]>, R<S[16:13]>).
     const v = try agu10Eval((s1 >> 17) & 0xF, state.e[(s1 >> 21) & 0xF], state.r[(s1 >> 13) & 0xF]);
     const dest_e: u32 = (s1 >> 9) & 0xF;
-    if (dest_s != 0) state.s[dest_s] = imm;
-    if (dest_r != 0) state.r[dest_r] = v;
-    if (dest_e != 0) state.e[dest_e] = v;
+    state.setS(dest_s, imm);
+    state.setR(dest_r, v);
+    state.setE(dest_e, v);
 }
 
 const AGU14_F = [16]?u8{ 0, 1, 2, null, 4, 5, 6, 7, 9, 9, 1, 1, 1, 6, 1, 1 };
@@ -74,17 +74,17 @@ pub fn execYagu(state: *State, bundle: []const u32) RunError!void {
     const s_dest: u32 = (sw >> 4) & 0xF;
     if (s_dest != 0) {
         if ((h >> 30) & 1 == 1) state.yd = (state.getY(x) orelse 0) & M24;
-        state.s[s_dest] = state.yd;
+        state.setS(s_dest, state.yd);
     }
     const hd: u32 = (h >> 21) & 0xF;
     if (hd != 0) {
         const m: u32 = (sw >> 27) & 3;
         if (m == 3) return RunError.UnknownForm;
-        state.s[hd] = if (m == 0) 0 else v;
+        state.setS(hd, if (m == 0) 0 else v);
     }
     const e_dest: u32 = if ((sw >> 8) & 1 == 1) (sw >> 9) & 0xF else k;
-    if (e_dest != 0) state.e[e_dest] = v;
-    if (sw & 0xF != 0) state.r[sw & 0xF] = v;
+    state.setE(e_dest, v);
+    state.setR(sw & 0xF, v);
     // 1308: A<h[29:25]> <- #h[20:5], 1305's pair field (0b000094 8ac00d08: A5 <- 4).  A0 is left out: unmeasured.
     const a_dest: u32 = (h >> 25) & 0x1F;
     if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
@@ -134,10 +134,10 @@ pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
     const a_dest: u32 = (sw >> 3) & 0x1F;
     const a_val = (agu_zig.reversedStep(state, fn_a, three, (sw >> 19) & 0xF) +% state.readA((sw >> 8) & 0x1F)) & 0xFFFF;
     const r_dest: u32 = (sw >> 13) & 0xF;
-    if (e_dest != 0) state.e[e_dest] = e_val;
-    if (s_dest != 0) state.s[s_dest] = s_val;
+    state.setE(e_dest, e_val);
+    state.setS(s_dest, s_val);
     if (a_dest != 0) state.setA(a_dest, a_val);
-    if (r_dest != 0) state.r[r_dest] = three & 0xFFFF;
+    state.setR(r_dest, three & 0xFFFF);
 }
 
 fn yWord(state: *const State, addr: u32) u32 {
@@ -223,7 +223,7 @@ pub fn execX14A(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         state.putX(gpa, state.readA(ai), state.s[(sw >> 4) & 0xF] & M24) catch return RunError.OutOfMemory;
     }
     if (dest_a != 0) state.setA(dest_a, (h >> 5) & 0xFFFF);
-    if (dest_s != 0) state.s[dest_s] = sx16To24(v);
+    state.setS(dest_s, sx16To24(v));
     if ((sw >> 11) & 1 == 1) state.p[1] = 1;
 }
 
@@ -242,7 +242,7 @@ pub fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (stores and dest_a != 0 and ai == dest_a) return RunError.UnknownForm;
     if (stores) state.putX(gpa, state.readA(ai), state.s[(s1 >> 4) & 0xF] & M24) catch return RunError.OutOfMemory;
     const dest_s: u32 = (h >> 21) & 0xF;
-    if (dest_s != 0) state.s[dest_s] = state.e[(s1 >> 21) & 0xF];
+    state.setS(dest_s, state.e[(s1 >> 21) & 0xF]);
     // A0 skipped as in ldi2 (INFERRED).
     if (dest_a != 0) state.setA(dest_a, (h >> 5) & 0xFFFF);
     const p_dest: u32 = (s1 >> 11) & 0xF;
@@ -276,7 +276,7 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const a_idx: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
         try state.putX(gpa, state.readA(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
     }
-    if (dest_s != 0) state.s[dest_s] = s_val;
+    state.setS(dest_s, s_val);
     // 2015 (kits 657, 696): with field 0 the word is the immediate, where S[28:27] picks it (one even and one odd).
     const word = if (src_e != 0) state.getY(addr_e) orelse 0 else if ((s1 >> 27) & 3 == 2) (head >> 5) & M24 else 0;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);

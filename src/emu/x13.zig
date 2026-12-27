@@ -49,9 +49,9 @@ pub fn execX13Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h & ~@as(u32, 0xF << 19), sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF])) orelse
         return RunError.UnknownForm;
     if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
-    if (dest != 0) state.s[dest] = @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24);
-    if (low_dest != 0) state.s[low_dest] = @truncate(@as(u64, @bitCast(if (whole) prod else prod << 1)) & M24);
-    if (alu_v) |v| state.s[alu_dest] = v;
+    state.setS(dest, @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24));
+    state.setS(low_dest, @truncate(@as(u64, @bitCast(if (whole) prod else prod << 1)) & M24));
+    if (alu_v) |v| state.setS(alu_dest, v);
 }
 
 pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -77,8 +77,8 @@ pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const fn_a: u32 = (head >> 21) & 0x1F;
     const sum = agu3Eval(fn_a, state.readA((head >> 26) & 0x1F), y_val, 0);
     if (dest_a != 0) state.setA(dest_a, if (aguWraps(fn_a)) wrapOnce(state, sum, (s1 >> 4) & 0xF) else sum);
-    if (dest_e != 0) state.e[dest_e] = imm;
-    if (dest_r != 0) state.r[dest_r] = v;
+    state.setE(dest_e, imm);
+    state.setR(dest_r, v);
 }
 
 test "a class-001 x13 moves an A register beside its R and e writes (1850)" {

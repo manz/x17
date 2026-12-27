@@ -128,11 +128,10 @@ pub const X01Beside = struct {
         const w3 = bundle[3];
         const e_dest = eDest(bundle);
         const count_dest = (bundle[4] >> 9) & 0xF;
-        if (e_dest != 0) state.e[e_dest] = b.e;
-        if (count_dest != 0) state.e[count_dest] = if (count_dest == e_dest) b.e | b.count else b.count;
+        state.setE(e_dest, b.e);
+        state.setE(count_dest, b.count);
         if ((w3 >> 15) & 0x1F != 0) state.setA((w3 >> 15) & 0x1F, b.a2);
-        const both = (w3 >> 20) & 0x1F == (w3 >> 15) & 0x1F;
-        if ((w3 >> 20) & 0x1F != 0) state.setA((w3 >> 20) & 0x1F, if (both) b.a | b.a2 else b.a);
+        if ((w3 >> 20) & 0x1F != 0) state.setA((w3 >> 20) & 0x1F, b.a);
         if (b.p) |v| state.p[(bundle[2] >> 14) & 0xF] = @intFromBool(v);
     }
 };

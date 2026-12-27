@@ -17,6 +17,9 @@ pub const SelfLoop = struct { q: usize, s: [16]u32, e: [16]u32, r: [16]u32, a: [
 /// The longest history buffer x17 keeps: MP3's 511 bytes and one.
 const max_history = 512;
 
+/// While a bundle runs (`on`), a bit for each register of a bank it has written.
+const Wrote = struct { on: bool = false, s: u32 = 0, e: u32 = 0, r: u32 = 0, a: u32 = 0 };
+
 pub const State = struct {
     /// When set, profile[i] counts the bundles run that start at syllable i.
     profile: ?[]u64 = null,
@@ -117,6 +120,8 @@ pub const State = struct {
     a_held: u32 = 0,
     /// The same for the bundle running now, which the next one will see.
     a_new: u32 = 0,
+    /// The registers the bundle running now has written, a bit each.
+    wrote: Wrote = .{},
     /// The value the last X read left (fact 241).
     xd: u32 = 0,
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
@@ -313,10 +318,33 @@ pub const State = struct {
         return self.a[k - 8] | self.a[24];
     }
 
+    // Two slots of one bundle that write the same register leave the OR of their values (2118, kits 648, 654, 740).  0 names
+    // no register.
+
+    pub inline fn setS(self: *State, k: u32, v: u32) void {
+        if (k != 0) self.s[k] = (v & 0xFFFFFF) | self.earlier(&self.wrote.s, @intCast(k), self.s[k]);
+    }
+
+    pub inline fn setE(self: *State, k: u32, v: u32) void {
+        if (k != 0) self.e[k] = (v & 0xFFFF) | self.earlier(&self.wrote.e, @intCast(k), self.e[k]);
+    }
+
+    pub inline fn setR(self: *State, k: u32, v: u32) void {
+        if (k != 0) self.r[k] = (v & 0xFFFF) | self.earlier(&self.wrote.r, @intCast(k), self.r[k]);
+    }
+
     pub inline fn setA(self: *State, i: anytype, v: u32) void {
         const k: u5 = @intCast(i);
         if (k > 24) self.a_new |= @as(u32, 1) << k;
-        self.a[k] = v;
+        self.a[k] = v | self.earlier(&self.wrote.a, k, self.a[k]);
+    }
+
+    /// What this bundle already put in register k, else 0.
+    inline fn earlier(self: *const State, done: *u32, k: u5, now: u32) u32 {
+        if (!self.wrote.on) return 0;
+        const bit = @as(u32, 1) << k;
+        defer done.* |= bit;
+        return if (done.* & bit != 0) now else 0;
     }
 
     /// Sets A<k> from outside a program, so that the next bundle reads it.
@@ -332,10 +360,11 @@ pub const State = struct {
         return all;
     }
 
-    /// The end of a bundle: what it wrote to A25..A31 is there for the next one, what the bundle before wrote is gone.
-    pub inline fn ageHighA(self: *State) void {
+    /// What it wrote to A25..A31 is there for the next one, what the bundle before wrote is gone.
+    pub inline fn endBundle(self: *State) void {
         self.a_held = self.a_new;
         self.a_new = 0;
+        self.wrote = .{};
     }
 
     pub fn getY(self: *const State, addr: u32) ?u32 {

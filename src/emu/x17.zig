@@ -133,7 +133,7 @@ fn x17JumpP8(state: *State, bundle: []const u32) RunError!void {
     // #h[20:5] before the delay slots (00021697 31088000 a1d5dc02 loaded e1 <- 0x10B4; the
     // store in its slot used it).
     const e_idx: u32 = ((bundle[2] & 1) << 3) | (bundle[1] >> 29);
-    if (e_idx != 0) state.e[e_idx] = (bundle[0] >> 5) & 0xFFFF;
+    state.setE(e_idx, (bundle[0] >> 5) & 0xFFFF);
     if (state.p[8] != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
 }
 
@@ -154,7 +154,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
             // init-pass stopx with h[20:5] = 0xFDFF: its shadow st1 through e1 lands at Y:0xFDFF,
             // and a scrubbed configure reads it there).  Measured with that head only; the plain
             // halt (no S2[1] store) is left as it was.
-            state.e[ei] = (h >> 5) & 0xFFFF;
+            state.setE(ei, (h >> 5) & 0xFFFF);
         }
         return;
     }
@@ -197,10 +197,10 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const st_val: u32 = state.s[st_src] & M24;
     if (st_src != 0) state.putY(gpa, y_addr, st_val) catch return RunError.OutOfMemory;
     const r_dest: u32 = (s2 >> 5) & 0xF;
-    if (r_dest != 0) state.r[r_dest] = imm;
+    state.setR(r_dest, imm);
     const e_dest: u32 = ((s2 & 1) << 3) | (s1 >> 29);
-    if (e_dest != 0) state.e[e_dest] = imm;
-    if (ld_dest != 0) state.s[ld_dest] = ld_val;
+    state.setE(e_dest, imm);
+    state.setS(ld_dest, ld_val);
     if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
 }
 
@@ -252,16 +252,16 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const count = (state.e[(s2 >> 16) & 0xF] -% 1) & 0xFFFF;
     const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slots.class6Flag(state, bundle) orelse return;
 
-    if (sums and ld_dest != 0) state.s[ld_dest] = sum & 0xFFFF;
+    if (sums and ld_dest != 0) state.setS(ld_dest, sum & 0xFFFF);
     // 2100 (kit 726): with S2[14] = 0 the load gives 0.
-    if (loads) state.s[ld_dest] = if ((s2 >> 14) & 1 == 0) 0 else (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24;
+    if (loads) state.setS(ld_dest, if ((s2 >> 14) & 1 == 0) 0 else (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24);
     if (alu_v) |v| if (alu_dest != 0) {
-        state.s[alu_dest] = v;
+        state.setS(alu_dest, v);
     };
     const a_dest = aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
-    if (counts and (s2 >> 6) & 0xF != 0) state.e[(s2 >> 6) & 0xF] = count;
+    if (counts and (s2 >> 6) & 0xF != 0) state.setE((s2 >> 6) & 0xF, count);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
 }
 
@@ -282,8 +282,8 @@ fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
     const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse
         return RunError.UnknownForm;
     const a_idx: u32 = (8 * (s2 & 3) + (bundle[1] >> 29)) & 0x1F;
-    state.s[ld_dest] = state.readX(state.readA(a_idx)) orelse 0;
-    if (alu_v) |v| state.s[alu_dest] = v;
+    state.setS(ld_dest, state.readX(state.readA(a_idx)) orelse 0);
+    if (alu_v) |v| state.setS(alu_dest, v);
 }
 
 fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -298,7 +298,7 @@ fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const a_val: u32 = if (a_idx == 0) 0 else state.s[a_idx];
     const b_val: u32 = if (b_idx == 0) 0 else state.s[b_idx];
     // 1867: the whole class-05 word, m h[25:23] and # h[22:19] included (kit 595: 0x10 by 4 gives 0x100 for code 6 m 2 # 8).
-    state.s[dest] = (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm;
+    state.setS(dest, (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm);
 }
 
 /// 1879 (kits 96, 481, 629, 636, 657, 658): S1 class 000 with an S2 of class 100 counts, loads and jumps, reads first.
@@ -327,7 +327,7 @@ fn execX17E(state: *State, bundle: []const u32) RunError!void {
     if (count) |v| {
         const dest_e: u32 = (s1 >> 13) & 0xF;
         const dest_p: u32 = (s1 >> 9) & 0xF;
-        if (dest_e != 0) state.e[dest_e] = v;
+        state.setE(dest_e, v);
         if (dest_p != 0 and (s1 >> 17) & 1 == 1) state.p[dest_p] = @intFromBool(sx16(v) > 0);
     }
     if (go.arms) state.arm_now = true;

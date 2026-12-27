@@ -57,9 +57,9 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         // 1980 (971, 1328, 1691, 1955): s<w4[6:3]> <- #{w1[2:0], h[31:11]}.
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
         const s_pre = state.s;
-        if (dest_s != 0) state.s[dest_s] = (bundle[1] & 7) << 21 | bundle[0] >> 11;
+        state.setS(dest_s, (bundle[1] & 7) << 21 | bundle[0] >> 11);
         // 2035 (kit 696): the multiply's low half runs beside it.
-        if ((bundle[4] >> 7) & 0xF != 0) try execX02MpyFrom(gpa, state, bundle, s_pre);
+        if ((bundle[4] >> 7) & 0xF != 0) try execX02Mpy(gpa, state, bundle, s_pre);
         try execX02Ainc(gpa, state, bundle);
         try execX02X3Pre(gpa, state, bundle, s_pre);
         return true;
@@ -74,11 +74,11 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         // without it the slot writes 0, not the product (868's probe).
         const dest_s: u32 = (bundle[2] >> 9) & 0xF;
         if ((bundle[5] >> 19) & 1 == 1) {
-            try execX02Mpy(gpa, state, bundle);
+            try execX02Mpy(gpa, state, bundle, s_pre);
         } else if ((bundle[1] >> 11) & 7 == 4) {
             // 1929 (kit 681): with the multiply's own mode the product lands here too.
-            try execX02MpyFrom(gpa, state, bundle, s_pre);
-        } else if (dest_s != 0) state.s[dest_s] = 0;
+            try execX02Mpy(gpa, state, bundle, s_pre);
+        } else if (dest_s != 0) state.setS(dest_s, 0);
         try execX02Ainc(gpa, state, bundle);
         return true;
     }
@@ -91,17 +91,9 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         try execX02Xrd(gpa, state, bundle);
         // 1167: the multiply reads s as it stood before the bundle, not the X read's new
         // value (an x02.vc loading s3 while multiplying s3 by s4 gave the old s3's product).
-        // Its own writes then land over the read's.
-        const s_xrd = state.s;
-        state.s = s_pre;
-        try execX02Mpy(gpa, state, bundle);
-        var merged = s_xrd;
-        for ([_]u32{ (bundle[2] >> 9) & 0xF, (bundle[4] >> 7) & 0xF }) |d| {
-            if (d != 0 and state.s[d] != s_pre[d]) merged[d] = state.s[d];
-        }
-        state.s = merged;
+        try execX02Mpy(gpa, state, bundle, s_pre);
         try execX02Ainc(gpa, state, bundle);
-        try thirdOverLow(gpa, state, bundle, s_pre);
+        try execX02X3Pre(gpa, state, bundle, s_pre);
         return true;
     }
     if (w4_mode == 0) {
@@ -109,17 +101,17 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         const s_pre = state.s;
         // 1929 (kit 681): s<w4[6:3]> takes 0 in this mode.
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
-        if (dest_s != 0) state.s[dest_s] = 0;
-        try execX02MpyFrom(gpa, state, bundle, s_pre);
+        state.setS(dest_s, 0);
+        try execX02Mpy(gpa, state, bundle, s_pre);
         try execX02Ainc(gpa, state, bundle);
-        try thirdOverLow(gpa, state, bundle, s_pre);
+        try execX02X3Pre(gpa, state, bundle, s_pre);
         return true;
     }
     if (w4_mode == 2) {
         // 953, 954: asrc and esrc also run the w2 multiply (156), s<w2[12:9]> <-
         // s<w2[4:1]> * s<w2[8:5]>, reading s before the X read writes; dest s0 drops it.
         const s_pre = state.s;
-        try execX02Mpy(gpa, state, bundle);
+        try execX02Mpy(gpa, state, bundle, s_pre);
         try execX02Xrd(gpa, state, bundle); // esrc path
         try execX02X3Pre(gpa, state, bundle, s_pre); // 1986, kit 672
         // The A slot runs here too: asrc and esrc name A1 as its destination, so asrc An
@@ -128,16 +120,6 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         return true;
     }
     return false;
-}
-
-/// The third slot after the multiply.  1165, 1929 (kit 681, mode 0): it and the low product on one s both land, ORed
-/// (184: against the w2 product the third slot's value stays).
-fn thirdOverLow(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre: [16]u32) RunError!void {
-    const low_dest: u32 = (bundle[4] >> 7) & 0xF;
-    const third_dest: u32 = ((bundle[5] & 3) << 2) | (bundle[4] >> 30);
-    const low = state.s[low_dest];
-    try execX02X3Pre(gpa, state, bundle, s_pre);
-    if (low_dest != 0 and low_dest == third_dest) state.s[low_dest] |= low;
 }
 
 const X02Common = struct {
@@ -159,10 +141,10 @@ const X02Common = struct {
 
     pub fn apply(c: X02Common, gpa: std.mem.Allocator, state: *State) RunError!void {
         if (c.x_on) state.putX(gpa, c.x_addr, c.x_val) catch return RunError.OutOfMemory;
-        if (c.r_dest != 0) state.r[c.r_dest] = c.r_val;
-        if (c.e_dest != 0) state.e[c.e_dest] = c.e_val;
+        state.setR(c.r_dest, c.r_val);
+        state.setE(c.e_dest, c.e_val);
         if (c.a_dest != 0) state.setA(c.a_dest, c.a_val);
-        if (c.count_dest != 0) state.e[c.count_dest] = c.count;
+        state.setE(c.count_dest, c.count);
         if (c.p_dest != 0) state.p[c.p_dest] = @intFromBool(c.p_val);
         if (c.yd) |v| state.yd = v;
     }
@@ -325,7 +307,6 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // Wrapped once by R<w3[18:15]> for fn 6..11 only (567, 963); the second write adds to the
     // wrapped sum, unwrapped (626, 963).  Mode 5 (vc) wraps the same way (964).
     const sum = x02Sum(state, bundle);
-    if (dest_a != 0) state.setA(dest_a, if ((w5 >> 18) & 1 == 1) state.yd else sum);
     if (dest_b != 0) {
         if ((w5 >> 21) & 1 == 1) {
             state.setA(dest_b, sum);
@@ -343,21 +324,12 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             state.setA(dest_b, v & 0xFFFF);
         }
     }
+    // With w5[18] x02Common writes it.
+    if (dest_a != 0 and (w5 >> 18) & 1 == 0) state.setA(dest_a, sum);
 }
 
-/// The multiply on s as it stood before the bundle, its results landing over the other slots' writes.
-fn execX02MpyFrom(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre: [16]u32) RunError!void {
-    const written = state.s;
-    state.s = s_pre;
-    try execX02Mpy(gpa, state, bundle);
-    const products = state.s;
-    state.s = written;
-    for ([_]u32{ (bundle[2] >> 9) & 0xF, (bundle[4] >> 7) & 0xF }) |d| {
-        if (d != 0) state.s[d] = products[d];
-    }
-}
-
-fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+/// The multiply on s as it stood before the bundle.
+fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre: [16]u32) RunError!void {
     _ = gpa;
     if (bundle.len < 6) return RunError.UnknownForm;
     const w1 = bundle[1];
@@ -376,34 +348,34 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const low_x = (bundle[5] >> 20) & 1 == 1;
     const x_word = if (reads_x or low_x) state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0 else 0;
     if (low_x and plo_dest != 0 and (reads_x or dest_s == 0)) {
-        if (dest_s != 0) state.s[dest_s] = x_word;
-        state.s[plo_dest] = x_word;
+        state.setS(dest_s, x_word);
+        state.setS(plo_dest, x_word);
         return;
     }
     if (reads_x and plo_dest == 0) {
-        if (dest_s != 0) state.s[dest_s] = x_word;
+        state.setS(dest_s, x_word);
         return;
     }
-    const pair = try multiply(state, w1, a_s, b_s);
-    if (dest_s != 0) state.s[dest_s] = if (reads_x) x_word else pair.hi;
-    if (plo_dest != 0) state.s[plo_dest] = if (low_x) x_word else pair.lo;
+    const pair = try multiply(state, w1, s_pre[a_s], s_pre[b_s]);
+    state.setS(dest_s, if (reads_x) x_word else pair.hi);
+    state.setS(plo_dest, if (low_x) x_word else pair.lo);
 }
 
 /// The two halves of a multiply: 0x02's s<w2[12:9]> and s<w4[10:7]>, 0x18 class 100's s<w3[16:13]> and s<w2[15:12]>.
 pub const Pair = struct { hi: u32, lo: u32 };
 
-/// 0x02's multiplier (156, 161, 185, 1891), which 0x18's class 100 shares (197, 1904): s<a_s> and s<b_s> by the fields of w1.
-pub fn multiply(state: *const State, w1: u32, a_s: u32, b_s: u32) RunError!Pair {
+/// 0x02's multiplier (156, 161, 185, 1891), which 0x18's class 100 shares (197, 1904): a and b by the fields of w1.
+pub fn multiply(state: *const State, w1: u32, a: u32, b: u32) RunError!Pair {
     const b15: u32 = (w1 >> 15) & 1;
     const b16: u32 = (w1 >> 16) & 1;
     // 1891 (kit 658), 1748, 1759: w1[17:15] = 000 is the 48-bit product 2ab of signed operands, saturated and cut (not
     // rounded) into the two halves.
     if ((w1 >> 15) & 7 == 0 and (w1 >> 11) & 7 == 4) {
-        const w: u64 = @bitCast(sat48(mul1748(state.s[a_s], state.s[b_s])));
+        const w: u64 = @bitCast(sat48(mul1748(a, b)));
         return .{ .hi = @truncate((w >> 24) & M24), .lo = @truncate(w & M24) };
     }
-    const av: i64 = mpyOperand(state.s[a_s], b15 != b16);
-    const bv: i64 = mpyOperand(state.s[b_s], b15 == 1);
+    const av: i64 = mpyOperand(a, b15 != b16);
+    const bv: i64 = mpyOperand(b, b15 == 1);
     const prod: i64 = av * bv;
     const scaled: i64 = if ((w1 >> 17) & 1 == 1)
         prod >> 24
@@ -419,8 +391,8 @@ pub fn multiply(state: *const State, w1: u32, a_s: u32, b_s: u32) RunError!Pair 
     if ((mode == 1 or mode == 2) and w17 and (w1 >> 15) & 3 != 1) return RunError.UnknownForm;
     const x_sh: i64 = @as(i64, sx16(state.xd_pre & 0xFFFF)) << 8;
     const r: i64 = switch (mode) {
-        1 => @as(i64, sx24(state.s[a_s])) + if (w17) x_sh >> 24 else x24,
-        2 => @as(i64, sx24(state.s[a_s])) + if (w17) (-x_sh) >> 24 else -x24,
+        1 => @as(i64, sx24(a)) + if (w17) x_sh >> 24 else x24,
+        2 => @as(i64, sx24(a)) + if (w17) (-x_sh) >> 24 else -x24,
         5 => scaled + x24,
         6 => scaled - x24,
         7 => x24 - scaled,
@@ -440,8 +412,8 @@ pub fn multiply(state: *const State, w1: u32, a_s: u32, b_s: u32) RunError!Pair 
 
 fn putPair(state: *State, hi: u32, lo: u32, v: i64) void {
     const w: u64 = @bitCast(sat48(v));
-    if (hi != 0) state.s[hi] = @truncate((w >> 24) & M24);
-    if (lo != 0) state.s[lo] = @truncate(w & M24);
+    state.setS(hi, @truncate((w >> 24) & M24));
+    state.setS(lo, @truncate(w & M24));
 }
 
 pub fn mpyOperand(raw: u32, signed: bool) i64 {
@@ -462,20 +434,20 @@ fn execX02X3Pre(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pr
     if (dest_s == 0) return;
     // 1892: w5[16] with a read (w5[10:9] = 01) gives the slot the X word (1610, 1611's words, kit 601).
     if ((w5 >> 16) & 1 == 1 and (w5 >> 9) & 3 == 1) {
-        state.s[dest_s] = (state.readX(state.readA((w4 >> 17) & 0x1F)) orelse 0) & M24;
+        state.setS(dest_s, (state.readX(state.readA((w4 >> 17) & 0x1F)) orelse 0) & M24);
         return;
     }
     const code: u32 = (bundle[0] >> 5) & 0x3F;
     if (state.wide_read) |v| {
-        state.s[dest_s] = v;
+        state.setS(dest_s, v);
         return;
     }
     if (ALU05[code] == .add or ALU05[code] == .addi) {
-        state.s[dest_s] = try x02X3Value(bundle, s_pre);
+        state.setS(dest_s, try x02X3Value(bundle, s_pre));
         return;
     }
-    state.s[dest_s] = try x02X3Other(code, w5, s_pre[(w4 >> 22) & 0xF] & M24, s_pre[(w4 >> 26) & 0xF] & M24) orelse
-        try x02X3Value(bundle, s_pre);
+    state.setS(dest_s, try x02X3Other(code, w5, s_pre[(w4 >> 22) & 0xF] & M24, s_pre[(w4 >> 26) & 0xF] & M24) orelse
+        try x02X3Value(bundle, s_pre));
 }
 
 /// x02 third slot XOR_M[w5[8:6]] (628); f5 OPEN.
@@ -583,7 +555,7 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     };
     // Read into s0, the word reaches no other slot of the bundle: s0 stays 0 (fact 652).
     const dest_s: u32 = (w4 >> 3) & 0xF;
-    if (dest_s != 0) state.s[dest_s] = v;
+    state.setS(dest_s, v);
 }
 
 test "mode 3 of the w4 slot loads the Y word << 8 (1881, kit 658)" {

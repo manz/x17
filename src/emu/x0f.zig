@@ -86,7 +86,7 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         else
             null;
         defer if (s_copy) |v| {
-            if ((head >> 21) & 0xF != 0) state.s[(head >> 21) & 0xF] = v;
+            state.setS((head >> 21) & 0xF, v);
         };
         switch ((w >> 15) & 3) {
             3 => {
@@ -125,9 +125,9 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     const e_dest: u32 = (sw >> 3) & 0xF;
     const e_val: u32 = if (e_dest != 0) try eSlot(state, sw, imm) else 0;
     const dest_s: u32 = (h >> 21) & 0xF;
-    if (loadsY(sw) and dest_s != 0) state.s[dest_s] = ((state.getY(state.e[(sw >> 15) & 0xF]) orelse 0) << 8) & M24;
+    if (loadsY(sw) and dest_s != 0) state.setS(dest_s, ((state.getY(state.e[(sw >> 15) & 0xF]) orelse 0) << 8) & M24);
     rimmWrite(state, bundle);
-    if (e_dest != 0) state.e[e_dest] = e_val;
+    state.setE(e_dest, e_val);
     // 1522, 1903: A<head[29:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
     // a0002000 A10, 080268af a0088128 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
     const a_dest: u32 = (h >> 25) & 0x1F;
@@ -159,7 +159,7 @@ fn checkRimm(bundle: []const u32) RunError!void {
 /// R<S[14:11]> <- #head[20:5] (127; st.x too, 525).
 fn rimmWrite(state: *State, bundle: []const u32) void {
     const dest: u32 = (bundle[1] >> 11) & 0xF;
-    if (dest != 0) state.r[dest] = (bundle[0] >> 5) & 0xFFFF;
+    state.setR(dest, (bundle[0] >> 5) & 0xFFFF);
 }
 
 /// low5 0x0F, S class 101 with S[22] and S[20] (fact 127):
@@ -177,7 +177,7 @@ pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.putX(gpa, state.readA(a_idx), v) catch return RunError.OutOfMemory;
     const e_dest: u32 = (sw >> 3) & 0xF;
     const e_val = if (e_dest != 0) try eSlot(state, sw, (bundle[0] >> 5) & 0xFFFF) else 0;
-    if (e_dest != 0) state.e[e_dest] = e_val;
+    state.setE(e_dest, e_val);
     rimmWrite(state, bundle);
     // 869, 1903: A<head[29:25]> <- #head[20:5], after the store read its A.
     const dest_a: u32 = (bundle[0] >> 25) & 0x1F;
@@ -228,13 +228,13 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             0 => if ((w1 >> 17) & 0xF != 0) state.e[(w1 >> 17) & 0xF] else null,
             else => null,
         };
-        state.e[dest] = (bundle[0] >> 5) & 0xFFFF;
+        state.setE(dest, (bundle[0] >> 5) & 0xFFFF);
         if (hs != 0) if (mux_v) |v| {
-            state.s[hs] = v;
+            state.setS(hs, v);
         };
         return;
     }
-    state.s[(bundle[0] >> 21) & 0xF] = (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF;
+    state.setS((bundle[0] >> 21) & 0xF, (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF);
 }
 
 /// 0x0F with a class-011 second (fact 757): e<{w1[0], head[31:29]}> <- #head[20:5]; when
@@ -252,8 +252,8 @@ pub fn execSte011(state: *State, bundle: []const u32) RunError!void {
         2 => state.e[(w1 >> 5) & 0xF],
         else => 0,
     };
-    state.e[dest] = (h >> 5) & 0xFFFF;
-    if (s_dest != 0) state.s[s_dest] = s_val;
+    state.setE(dest, (h >> 5) & 0xFFFF);
+    state.setS(s_dest, s_val);
 }
 
 test "st.y writes the lane's V register to Y memory" {

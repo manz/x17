@@ -48,8 +48,8 @@ const streamBits = stream_zig.streamBits;
 pub fn execZmv(state: *State, head: u32) RunError!void {
     const dest_r: u32 = (head >> 22) & 0xF;
     const dest_s: u32 = (head >> 26) & 0xF;
-    if (dest_r != 0) state.r[dest_r] = state.z & 0xFFFF;
-    if (dest_s != 0) state.s[dest_s] = sx16To24(state.z & 0xFFFF);
+    state.setR(dest_r, state.z & 0xFFFF);
+    state.setS(dest_s, sx16To24(state.z & 0xFFFF));
     // 907: with [21:18] = 0101 a zero z clears p1..p3 (z = 0x920D writes no p).  Other
     // codes on a zero z are unmeasured: refused.
     if (state.z & 0xFFFF != 0) return;
@@ -75,8 +75,8 @@ pub fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if ((head >> 9) & 1 == 0) return;
     if (k < 16) return RunError.UnknownForm;
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
-    state.s[k - 16] = sx16To24(yv); // 2105 (kit 731)
-    if (dest_r != 0) state.r[dest_r] = yv;
+    state.setS(k - 16, sx16To24(yv)); // 2105 (kit 731)
+    state.setR(dest_r, yv);
 }
 
 pub fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -179,7 +179,7 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const slot = Slot.ofHead(state, head, 0);
     if (slot.streams()) {
         const v = try slot.value(state) orelse return;
-        if (dest != 0) state.s[dest] = v;
+        state.setS(dest, v);
         return;
     }
 
@@ -190,7 +190,7 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const result = (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm;
     // A code 0x10 result at either end of the range.
     if (state.on_sat != null and (head >> 5) & 0x3F == 0x10 and (result == 0x800000 or result == 0x7FFFFF)) state.sat_now = true;
-    state.s[dest] = result;
+    state.setS(dest, result);
 }
 
 /// 1939 (kits 433 to 688; replaces 219, 376 to 387, 823, 824, 970, 981 and nine word rules): p<h[29:26]> <- relation
@@ -250,10 +250,10 @@ pub fn execDld(state: *State, head: u32) RunError!void {
         yraw = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
         yv = sx16To24(yraw);
     }
-    state.s[xd] = xv;
-    state.s[yd] = yv;
+    state.setS(xd, xv);
+    state.setS(yd, yv);
     // 854: the Y word also lands raw in e<[12:9]> (524's "inert" field).
-    if (y_on and ed != 0) state.e[ed] = yraw;
+    if (y_on and ed != 0) state.setE(ed, yraw);
 }
 
 pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -270,8 +270,8 @@ pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const addr: u32 = try yAddrE(state, src_e);
     const raw: u32 = (state.getY(addr) orelse 0) & M24;
     // Sign-extends the 16-bit word (fact 409, own-ldysx).
-    state.s[dest_s] = sx16To24(raw);
-    if (dest_r != 0) state.r[dest_r] = raw;
+    state.setS(dest_s, sx16To24(raw));
+    state.setR(dest_r, raw);
     // 1240: ldy sets yd to the word it read (0x5A5A, 0x0F0F, 0x7FFF, read back by the paint).
     state.yd = raw;
 }
@@ -312,11 +312,11 @@ pub fn execAset0b(state: *State, head: u32) RunError!void {
     const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & M24;
     // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
-    if (dest_s != 0) state.s[dest_s] = sx16To24(v);
-    if (dest_r != 0) state.r[dest_r] = v;
+    state.setS(dest_s, sx16To24(v));
+    state.setR(dest_r, v);
     if (dest_a != 0) state.setA(dest_a, a_val);
     const dest_e: u32 = (head >> 9) & 0xF;
-    if (dest_e != 0) state.e[dest_e] = v;
+    state.setE(dest_e, v);
 }
 
 /// 0x0C with [31] = 1 (fact 282, 378; measured 2026-11-06): one form.
@@ -333,7 +333,7 @@ pub fn execRagu0c(state: *State, head: u32) RunError!void {
     const r: u32 = state.r[(head >> 17) & 0xF];
     if (dest != 0) {
         if (slot != 0) return RunError.UnknownForm;
-        state.r[dest] = aguXrEval(fn_op, x, r);
+        state.setR(dest, aguXrEval(fn_op, x, r));
         return;
     }
     if (slot != 0) state.p[slot] = @intFromBool(aguFlag(state, fn_op, (head >> 12) & 0x1F, r));
@@ -356,7 +356,7 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_idx: u32 = (head >> 21) & 0x1F;
     // 1898, 2067 (kits 657, 687, 696): and class 010 (k = 1, 2 and 6 measured); 829 saw k = 3 leave it.
     if ((head >> 29 == 0b011 or (head >> 29 == 0b010 and k != 3)) and a_idx != 0) state.setA(a_idx, imm);
-    state.e[k] = imm;
+    state.setE(k, imm);
 }
 
 pub fn execRop(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -394,12 +394,12 @@ pub fn execRop(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         0, 1, 10, 11, 12 => true,
         else => false,
     };
-    if (dest_s != 0) state.s[dest_s] = if (pass) sx16To24(v) else v;
-    if (dest_r != 0) state.r[dest_r] = v & 0xFFFF;
+    state.setS(dest_s, if (pass) sx16To24(v) else v);
+    state.setR(dest_r, v & 0xFFFF);
     // 1136: h[12:9] is an e destination (402c44c7: e2 <- e6 + R2 through AGU10 fn 6);
     // measured on that word only, with the s and R dests 0.
     const dest_e: u32 = (head >> 9) & 0xF;
-    if (dest_e != 0) state.e[dest_e] = v & 0xFFFF;
+    state.setE(dest_e, v & 0xFFFF);
 }
 
 pub fn execRli(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -407,8 +407,8 @@ pub fn execRli(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_r: u32 = (head >> 27) & 0xF;
     const dest_s: u32 = (head >> 21) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
-    if (dest_r != 0) state.r[dest_r] = imm;
-    if (dest_s != 0) state.s[dest_s] = imm;
+    state.setR(dest_r, imm);
+    state.setS(dest_s, imm);
 }
 
 pub fn execLdi(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -429,7 +429,7 @@ pub fn execLdi(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (k >= 3 and k <= 5) return RunError.UnknownForm;
     // The immediate is sign-extended to 24 bits (own-x02u24's operands, built with ldi:
     // 0xC321 lands as 0xFFC321).
-    state.s[s_idx] = if (k == 0 or k == 7) 0 else sx16To24(imm);
+    state.setS(s_idx, if (k == 0 or k == 7) 0 else sx16To24(imm));
     // e0 = the last instruction's [20:5] (fact 65).
     state.e[0] = imm;
 }

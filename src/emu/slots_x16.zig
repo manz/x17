@@ -71,7 +71,7 @@ pub fn runX16(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if ((bundle[1] >> 21) & 7 == 1 and calls) {
         // 1659: class 100's e<{S1[2:0], h[31]}> <- #h[20:5] runs beside the call too.
         const e_dest = (bundle[1] & 7) << 1 | bundle[0] >> 31;
-        if (s2_class == 4 and e_dest != 0) state.e[e_dest] = (bundle[0] >> 5) & 0xFFFF;
+        if (s2_class == 4 and e_dest != 0) state.setE(e_dest, (bundle[0] >> 5) & 0xFFFF);
         return x16Call(state, bundle);
     }
     switch (s2_class) {
@@ -145,9 +145,9 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (bits(w2, 23, 22) == 3) state.putX(gpa, at, stored) catch return RunError.OutOfMemory;
     if (mux == 5) try execX18Xrd(gpa, state, bundle) else if (dest_s != 0) {
         if (mux != 1 and mux != 2 and mux != 6) return RunError.UnknownForm;
-        state.s[dest_s] = bits(h, 20, 5);
+        state.setS(dest_s, bits(h, 20, 5));
     }
-    if (alu_dest != 0) state.s[alu_dest] = alu.?;
+    if (alu_dest != 0) state.setS(alu_dest, alu.?);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));
 }

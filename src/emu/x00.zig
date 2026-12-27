@@ -131,8 +131,8 @@ const X00Beside = struct {
         const w3 = bundle[3];
         const ed: u32 = (bundle[1] >> 3) & 0xF;
         const cd: u32 = (bundle[4] >> 9) & 0xF;
-        if (ed != 0) state.e[ed] = r.e;
-        if (cd != 0) state.e[cd] = if (cd == ed) r.e | r.count else r.count;
+        state.setE(ed, r.e);
+        state.setE(cd, r.count);
         if ((w3 >> 15) & 0x1F != 0) state.setA((w3 >> 15) & 0x1F, r.a2);
         if ((w3 >> 20) & 0x1F != 0) state.setA((w3 >> 20) & 0x1F, r.a);
         const pd: u32 = (bundle[2] >> 14) & 0xF;
@@ -359,17 +359,17 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
     if (y_on) try state.putY(gpa, y_addr, y_val);
     if (x_on) try state.putX(gpa, x_addr, x_val);
-    if (r_dest != 0) state.r[r_dest] = r_val;
+    state.setR(r_dest, r_val);
     // 842: this selector makes the rest of the run execute each bundle twice.
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
     if (beside) |b| b.write(state, bundle);
     if (beside01) |b| b.write(state, bundle);
     if (yd_new) |v| state.yd = v;
-    if (s_dest != 0) state.s[s_dest] = s_val;
-    if (alu_dest != 0) state.s[alu_dest] = alu_val;
-    if (mac_dest != 0) state.s[mac_dest] = mac_val;
+    state.setS(s_dest, s_val);
+    state.setS(alu_dest, alu_val);
+    state.setS(mac_dest, mac_val);
     // 1870: on one dest the two write their OR.
-    if (mpy_dest != 0) state.s[mpy_dest] = if (x01 and mpy_dest == mac_dest) mac_val | mpy_val else mpy_val;
+    state.setS(mpy_dest, if (x01 and mpy_dest == mac_dest) mac_val | mpy_val else mpy_val);
 }
 
 /// The s slot: s<w6[15:12]> by mux w6[3:1] and sub-mux w5[24:23].  A fresh Y read through sub-mux 11

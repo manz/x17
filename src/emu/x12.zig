@@ -79,8 +79,8 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const a_val = aguXrEval(fn_a, x_a, y);
     // 2081 (kit 707): S[9] = 1 makes p<S[28:25]> that AGU's flag instead of the count's.
     const flag = if ((s >> 9) & 1 == 1) aguRFlag(state, head) else sx16(count) > 0;
-    if (dest_e != 0) state.e[dest_e] = e_val;
-    if ((s >> 21) & 0xF != 0) state.e[(s >> 21) & 0xF] = count;
+    state.setE(dest_e, e_val);
+    state.setE((s >> 21) & 0xF, count);
     if ((s >> 25) & 0xF != 0) state.p[(s >> 25) & 0xF] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
@@ -107,9 +107,9 @@ pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         3, 4, 5 => return RunError.UnknownForm,
         else => try agu10Eval(fn_op, x_val, y_val),
     };
-    if (dest_e != 0) state.e[dest_e] = v;
-    if (s_dest != 0) state.s[s_dest] = v;
-    if (dest_r != 0) state.r[dest_r] = v;
+    state.setE(dest_e, v);
+    state.setS(s_dest, v);
+    state.setR(dest_r, v);
 }
 
 test "a class-101 x12 stores X with S[9] set or clear (522, 2116)" {

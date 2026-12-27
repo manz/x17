@@ -123,6 +123,9 @@ slots read Y:0 for e index 0 (§505).
 - **Class bits.** Each non-head syllable's [31:29] is its class. Many forms dispatch on the
   (head low5, syllable classes) tuple. Some class bits are aliases (§551), and some are fields of
   a register index (§555, §556). The reference lists each form's accepted classes.
+- **Two slots, one register.** When two slots of one bundle write the same s, e or A register, it takes the OR of both
+  values (§2118, kit 740: 59 rows over ten opcodes). R is assumed to do the same; predicates are open. The assembler does
+  not warn, so give each slot its own destination unless the OR is what you want.
 
 ## 5. Pipeline and hazards
 

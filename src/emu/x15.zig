@@ -42,7 +42,7 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const p_a: u32 = (s >> 11) & 0xF;
     const p_v = plog((s >> 7) & 0xF, pReads(state, p_a), pReads(state, p_idx));
     if (y_on) state.putY(gpa, y_addr, try yData(state, (s >> 21) & 0xF, y_val)) catch return RunError.OutOfMemory;
-    if (dest_e != 0) state.e[dest_e] = (head >> 5) & 0xFFFF;
+    state.setE(dest_e, (head >> 5) & 0xFFFF);
     if (dest_p != 0) state.p[dest_p] = @intFromBool(p_v);
     if (dest_s == 0) return;
     const p_val: u8 = if (p_idx == 0) 0 else state.p[p_idx];
@@ -53,7 +53,7 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         4 => @as(u32, 1) ^ @as(u32, if (p_a == 0) 0 else state.p[p_a]),
         else => return,
     };
-    state.s[dest_s] = v;
+    state.setS(dest_s, v);
 }
 
 pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -66,17 +66,17 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const dest_s2: u32 = (s1 >> 7) & 0xF;
     // 1883: the whole class-05 word, m h[25:23] and # h[22:19] included.
     const v = try Slot.ofHead(state, head, s1 >> 3).value(state) orelse return;
-    if (dest_s != 0) state.s[dest_s] = v;
+    state.setS(dest_s, v);
     // 1883, 2083 (kits 657, 658, 717): s<S1[10:7]> by S1[24:22], D the word X:[A<{S1[2:0], h[31:30]}>].
     if (dest_s2 != 0) switch ((s1 >> 22) & 7) {
-        0, 1, 2 => state.s[dest_s2] = 0,
-        3 => state.s[dest_s2] = (loaded << 8) & M24,
-        4 => state.s[dest_s2] = (loaded << 7) & 0xFFFF, // 16 bits as the other load muxes: INFERRED
-        5 => state.s[dest_s2] = loaded,
-        6 => state.s[dest_s2] = (head >> 5) & 0xFFFF,
+        0, 1, 2 => state.setS(dest_s2, 0),
+        3 => state.setS(dest_s2, (loaded << 8) & M24),
+        4 => state.setS(dest_s2, (loaded << 7) & 0xFFFF), // 16 bits as the other load muxes: INFERRED
+        5 => state.setS(dest_s2, loaded),
+        6 => state.setS(dest_s2, (head >> 5) & 0xFFFF),
         // 123: the ALU's result.  0x22 under m 1 gives the slot none (kit 717); its other m are INFERRED.
         else => if ((head >> 5) & 0x3F != 0x22) {
-            state.s[dest_s2] = v;
+            state.setS(dest_s2, v);
         },
     };
     countE(state, s1);
@@ -87,7 +87,7 @@ fn countE(state: *State, s1: u32) void {
     const count = if ((s1 >> 19) & 1 == 1) (state.e[(s1 >> 11) & 0xF] -% 1) & 0xFFFF else 0;
     const dest_e = (s1 >> 15) & 0xF;
     const dest_p = (s1 >> 25) & 0xF;
-    if (dest_e != 0) state.e[dest_e] = count;
+    state.setE(dest_e, count);
     if (dest_p != 0) state.p[dest_p] = @intFromBool(sx16(count) > 0);
 }
 

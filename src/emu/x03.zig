@@ -40,7 +40,6 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
-const Puts = @import("puts.zig").Puts;
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -120,16 +119,15 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (y_store) state.putY(gpa, y_addr, try yData(state, (w5 >> 9) & 0xF, y_word)) catch return RunError.OutOfMemory;
     if ((w5 >> 21) & 1 == 1 and !y_store) state.yd = v.y;
     if (dst.p != 0) state.p[dst.p] = @intFromBool(flag);
-    var put = Puts{ .state = state };
-    put.e(dst.e, e_val);
-    put.e(dst.count, count);
-    put.r(dst.r, r_val);
-    put.a(dst.a, a_val);
-    put.a(dst.a2, a2_val);
-    put.s(dst.alu, alu_val);
-    put.s(dst.s, s_val);
-    if (hi) |w| put.s(w.dest, w.value);
-    if (lo) |w| put.s(w.dest, w.value);
+    state.setE(dst.e, e_val);
+    state.setE(dst.count, count);
+    state.setR(dst.r, r_val);
+    if (dst.a != 0) state.setA(dst.a, a_val);
+    if (dst.a2 != 0) state.setA(dst.a2, a2_val);
+    state.setS(dst.alu, alu_val);
+    state.setS(dst.s, s_val);
+    if (hi) |w| state.setS(w.dest, w.value);
+    if (lo) |w| state.setS(w.dest, w.value);
 }
 
 const Dests = struct {
