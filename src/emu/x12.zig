@@ -20,15 +20,6 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// tst (fact 84, 85, 375): p<S[28:25]> <- cond<head[25:21]>(A<head[30:26]> - #S[5:3]), the
-/// difference read as 16-bit signed.  The rows over all 32 conditions were measured on 15 A
-/// values with S[5:3] = 0; 1011: cond 30 (!=) against S[5:3] = 1, 4-7 is A != k (seven
-/// measured words).
-pub fn execTst(state: *State, bundle: []const u32) RunError!void {
-    if ((bundle[1] >> 25) & 0xF == 0) return RunError.UnknownForm; // p0 write: unmeasured
-    state.p[(bundle[1] >> 25) & 0xF] = @intFromBool(tstCondOf(state, bundle));
-}
-
 /// tst's condition (1974; 375, 1521): fn h[25:21] of A<h[30:26]>, R<h[16:13]> and #S[18:3].
 pub fn tstCondOf(state: *const State, bundle: []const u32) bool {
     const h = bundle[0];
@@ -101,6 +92,7 @@ pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
     const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
     // 2114 (kits 719, 720): x + 1 needs S1[20]; without it the unit gives 0.  The other steps by one are unmeasured there.
+    if (dest_e | s_dest | dest_r == 0) return;
     const steps = (s1 >> 20) & 1 == 1;
     const v = if (steps) try agu10Eval(fn_op, x_val, y_val) else switch (fn_op) {
         2 => 0,
@@ -123,8 +115,8 @@ test "a class-101 x12 stores X with S[9] set or clear (522, 2116)" {
     }
 }
 
-test "0x12 class 001 adds one to x only with S1[20] (2114)" {
-    for ([_]struct { s1: u32, e: u32 }{ .{ .s1 = 0x20200000, .e = 0 }, .{ .s1 = 0x20300000, .e = 0x1021 } }) |c| {
+test "0x12 class 001 adds one to x only with S1[20], a compare beside it or not (2114, 2121)" {
+    for ([_]struct { s1: u32, e: u32 }{ .{ .s1 = 0x20200000, .e = 0 }, .{ .s1 = 0x20300000, .e = 0x1021 }, .{ .s1 = 0x22280000, .e = 0 } }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
         state.e[2] = 0x1020;
