@@ -11700,7 +11700,7 @@ test "x16 with S1 class 100 beside S2 class 111 is st2: Y:[e1] <- s13, X:[A13] <
     try testing.expectEqual(@as(?u32, 0x4A4A), st.readX(0x14A4));
 }
 
-test "26a08694 9203a100 writes s5 <- R13, zero-extended (1251)" {
+test "26a08694 9203a100 writes s5 <- R13, zero-extended, and A19 (1251, 2117)" {
     for ([_]u32{ 0x300D, 0x8001, 0xFFFF, 0 }) |r| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
@@ -11708,6 +11708,7 @@ test "26a08694 9203a100 writes s5 <- R13, zero-extended (1251)" {
         st.s[5] = 0x523;
         try emu.executeBundle(testing.allocator, &st, &.{ 0x26A08694, 0x9203A100 });
         try testing.expectEqual(r, st.s[5]);
+        try testing.expectEqual(@as(u32, 0x434), st.a[19]);
         try testing.expectEqual(@as(u8, 0), st.p[1]);
     }
 }

@@ -652,9 +652,12 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
     if (sel == 3 and !x01) return (h >> 11) & 0xFFFF;
     // 1240, 1667, 1855: the ALU slot's result, whatever its dest; 0 with every ALU field 0.
     if (sel == 2 and !x01) return try wideAlu(state, bundle) & 0xFFFF;
+    if (sel == 1 and x01 and (w1 >> 11) & 7 == 0) return 0; // 2115
     if (sel == 1 and (w1 >> 11) & 7 == 4) return productLow(state.s[(w6 >> 24) & 0xF], state.s[(w6 >> 28) & 0xF], w1);
     // 0x00 with w5[4] = 0 reads yd, the last Y read, not a fresh word (550).
     if (!x01 and (w5 >> 4) & 1 == 0) return state.yd & M24;
+    // 2115 (kits 707, 731): 0x01's Y read is w5[13:12] = 1.  2 and 3 gave the word at e<w4[8:5]> without it (505).
+    if (sel == 0 and x01 and (w5 >> 12) & 3 == 0) return state.yd & M24;
     const ri: u32 = (w4 >> 5) & 0xF;
     const y = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
     // 1926: on 0x01 both are on the bus.  505 read the Y word beside a result of 0, kit 657 the result beside a Y word
@@ -785,6 +788,17 @@ fn kitMemory(state: *State) !void {
         const n: u32 = @intCast(k);
         try state.putY(testing.allocator, state.e[k], 0xA00 + n);
         try state.putX(testing.allocator, state.readA(n), 0xE0000 + n);
+    }
+}
+
+test "0x01's D is the last Y word with no Y read, and 0 under a multiplier in mode 0 (2115)" {
+    for ([_][3]u32{ .{ 0x299E8032, 0x02200910, 0 }, .{ 0x299EA032, 0x00200910, 0x5A5A } }) |w| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try kitMemory(&state);
+        state.yd = 0x5A5A;
+        try executeBundle(testing.allocator, &state, &.{ 0x30000001, w[0], 0x10000000, 0xC0038143, 0x0B300080, w[1], 0x96000000 });
+        try testing.expectEqual(w[2], state.e[4]);
     }
 }
 

@@ -176,14 +176,13 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     }
     if (bundle.len >= 2 and (bundle[1] >> 25) & 1 == 1) {
         if (bundle[1] >> 29 == 0b110) return execX14Agu(state, bundle);
-        // Class 111 and yagu keep head[31:29] 0 / 2.
+        // Class 111 keeps head[31:29] 0 / 2.
         // 891: head class 010 with a class-000 second and S[28:25] = 5 is its own A / s form;
         // ytst keeps the rest.
         if (head >> 29 == 0b010 and bundle[1] >> 29 == 0 and (bundle[1] >> 25) & 0xF == 5) return execX14A(gpa, state, bundle);
-        if (head & 0xA0000000 == 0) {
-            if (bundle[1] >> 29 == 0b100) return execYagu(state, bundle);
-            if (bundle[1] >> 30 == 0b11) return execYpair(state, bundle);
-        }
+        // 2117 (kit 695): head[29] is the top of yagu's A field.
+        if (head >> 31 == 0 and bundle[1] >> 29 == 0b100) return execYagu(state, bundle);
+        if (head & 0xA0000000 == 0 and bundle[1] >> 30 == 0b11) return execYpair(state, bundle);
     }
     if (bundle.len < 2) return byForm(gpa, state, bundle);
     const s_class: u32 = (bundle[1] >> 29) & 0x7;
@@ -191,12 +190,6 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (s_class == 0b000) return execYtst(gpa, state, bundle);
     if (s_class == 0b101) return execYrm(gpa, state, bundle);
     if (s_class >> 1 == 1) return execPc14(state, bundle);
-    // 1251: 26a08694 9203a100 (class-100 second) writes s<h[24:21]> = s5 <- R<S[16:13]> = R13,
-    // 16 bits, zero-extended; nothing else.  Only that word.
-    if (wordsEq(bundle[0..2], &.{ 0x26A08694, 0x9203A100 })) {
-        state.s[5] = state.r[13] & 0xFFFF;
-        return;
-    }
     return byForm(gpa, state, bundle);
 }
 
