@@ -308,7 +308,6 @@ test "40054e0f a25e0961: R1 <- 0x2A70, e12 + 1 (1438, 1442, mk219, mk227)" {
 
 test "026003f7 4283ca00 ..: e14 <- e10 - 1 (1446, mk235)" {
     var state = State{};
-    state.resume_after_wait = true; // mode 8, as 1026
     defer state.deinit(testing.allocator);
     state.e[10] = 4;
     try executeBundle(testing.allocator, &state, &.{ 0x026003F7, 0x4283CA00, 0x8C0A0AC0 });
@@ -667,7 +666,6 @@ test "840c3592 a0128510: A1 + 1, e10 <- e12; 02c02012 a0000003: A6 <- 0 (1422, 1
 
 test "026003f7 4283ca00 ..: s3 <- 0x1F, A1 + 1, e10 <- e12 (1421, 1435, mk214, mk224)" {
     var state = State{};
-    state.resume_after_wait = true; // mode 8, as 1026
     defer state.deinit(testing.allocator);
     state.s[3] = 0x1023;
     state.setA(1, 0x210);

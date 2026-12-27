@@ -334,13 +334,9 @@ fn execX17E(state: *State, bundle: []const u32) RunError!void {
     if (go.taken) x17EOffset(state, bundle);
 }
 
-/// Whether the word jumps.  1026: mode 8 of 00023a97 0086ca00 80030300 stops a kit but not a longer run, so play's
-/// wait reading (as 986) falls through it.  What releases it is unmeasured.
 fn x17EJump(state: *const State, bundle: []const u32) RunError!Jump {
-    const mode: u32 = (bundle[1] >> 20) & 0x1F;
-    if (mode == 8 and state.resume_after_wait) return .{ .taken = false };
     const k: u32 = (bundle[2] >> 12) & 0xF;
-    return jumpMode(mode, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
+    return jumpMode((bundle[1] >> 20) & 0x1F, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
 }
 
 /// The count slot's value.  Without S1[17], e0 gives 0 (kit 636) and 00600057 00048000 8a040300 steps up (1531): S1[15]
@@ -614,13 +610,12 @@ test "S2 class 100's other slots: s from an e, a count into p4, e0 with no count
     try testing.expectEqual(@as(u32, 0), state.e[2]);
 }
 
-test "x17e 00023a97 waits in play and writes e3 and e6 (fact 1026)" {
+test "x17e 00023a97 arms the halt deadline and writes e3 and e6 (1026, 2111)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.e[3] = 0x1030;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 }));
-    state.resume_after_wait = true;
     try executeBundle(testing.allocator, &state, &.{ 0x00023a97, 0x0086ca00, 0x80030300 });
+    try testing.expect(state.arm_now);
     try testing.expectEqual(@as(u32, 0x11D4), state.e[3]);
     try testing.expectEqual(@as(u32, 0x102F), state.e[6]);
 }

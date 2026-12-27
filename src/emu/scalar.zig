@@ -141,6 +141,7 @@ pub const Jump = struct { taken: bool, arms: bool = false };
 /// is a call or a return.
 ///   0, 16, 24 to 31 never; 1, 17 always; 2, 18, 20, 21 on p clear; 3, 19, 22, 23 on p set
 ///   (94, 982, 1248, 1871: kit 651)
+///   8 never, arming the halt deadline whatever p holds (2111)
 ///   12 on p clear and 15 on p set, both arming the halt deadline when taken (1004, 1247)
 ///   13 on p clear and 14 on p set, both arming it when not taken (1248, 1871)
 pub fn jumpMode(mode: u32, p: bool) ?Jump {
@@ -149,6 +150,7 @@ pub fn jumpMode(mode: u32, p: bool) ?Jump {
         1, 17 => .{ .taken = true },
         2, 18, 20, 21 => .{ .taken = !p },
         3, 19, 22, 23 => .{ .taken = p },
+        8 => .{ .taken = false, .arms = true },
         12 => .{ .taken = !p, .arms = !p },
         15 => .{ .taken = p, .arms = p },
         13 => .{ .taken = !p, .arms = p },
