@@ -100,10 +100,26 @@ pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const s_dest: u32 = (2 * s_low + s_hi) & 0xF;
     const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
     const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
-    const v = try agu10Eval(fn_op, x_val, y_val);
+    // 2114 (kits 719, 720): x + 1 needs S1[20]; without it the unit gives 0.  The other steps by one are unmeasured there.
+    const steps = (s1 >> 20) & 1 == 1;
+    const v = if (steps) try agu10Eval(fn_op, x_val, y_val) else switch (fn_op) {
+        2 => 0,
+        3, 4, 5 => return RunError.UnknownForm,
+        else => try agu10Eval(fn_op, x_val, y_val),
+    };
     if (dest_e != 0) state.e[dest_e] = v;
     if (s_dest != 0) state.s[s_dest] = v;
     if (dest_r != 0) state.r[dest_r] = v;
+}
+
+test "0x12 class 001 adds one to x only with S1[20] (2114)" {
+    for ([_]struct { s1: u32, e: u32 }{ .{ .s1 = 0x20200000, .e = 0 }, .{ .s1 = 0x20300000, .e = 0x1021 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[2] = 0x1020;
+        try executeBundle(testing.allocator, &state, &.{ 0x00040452, c.s1 });
+        try testing.expectEqual([2]u32{ c.e, c.e }, [2]u32{ state.e[2], state.r[1] });
+    }
 }
 
 test "tst reads A<hk> as 16-bit signed through fact 375's conditions" {

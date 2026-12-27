@@ -395,6 +395,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2111 (kits 652, 687): mode 8 of the plain jmp's table never jumps and arms the halt deadline, whatever p holds: 0x17 class 010 (S2[13:9]), 0x17 class 100 (what 1026 read as a wait) and 0x16 class 100, whose mode is S1[22:19], one bit more than 1869 had: its 12 and 15 arm too when they jump.  The plain jmp's own 8 falls through (kit 651); that it arms is INFERRED.
 # 2112 (kit 687, one word): 0x18 class 010 arms the halt deadline with w1[19:18] = 10, the pair class 000 has at w2[18:17]; 01 and 11 do not, 00 is unmeasured.
 # 2113 (kit 651): a plain jmp of mode 17 a few syllables after an arming word lifts the halt deadline.  Modes 16 to 31 INFERRED: 0x03's controls 0x10, 0x13 and 0x16 (2071) and 0x01's 0x16 (1900) lift it, 2 and 3 do not.
+# 2114 (kits 719, 720): 0x12 class 001's fn 2, x + 1, adds only with S1[20] = 1; with it clear e, s and R get 0, while fns 1 and 6 give their values.  3 to 5 there are OPEN.
 # x17 S2 class 110 (2100, kit 726): the X load gives 0 with S2[14] = 0.
 # 2078 (kit 714): a byte skip, or a second m 6 #1, first drops the bytes put back and not read yet; the position stays.  A skip of 0 drops none (INFERRED).
 # 2079 (kits 708, 709): the input is one queue: an arm (+0x98C) drops nothing, and a byte skip past a packet's end goes on into the next one.  1173 was measured across an engine reset.
