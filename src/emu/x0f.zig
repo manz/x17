@@ -131,7 +131,6 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     // 1522, 1903: A<head[29:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
     // a0002000 A10, 080268af a0088128 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
     const a_dest: u32 = (h >> 25) & 0x1F;
-    if (a_dest == 31) return RunError.UnknownForm;
     if (a_dest != 0) state.setA(a_dest, imm);
 }
 
@@ -182,7 +181,6 @@ pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     rimmWrite(state, bundle);
     // 869, 1903: A<head[29:25]> <- #head[20:5], after the store read its A.
     const dest_a: u32 = (bundle[0] >> 25) & 0x1F;
-    if (dest_a == 31) return RunError.UnknownForm;
     if (dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
 }
 

@@ -454,7 +454,7 @@ pub const Run = struct {
         const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
         state.jump_one_slot = false;
         state.pending_jmp_offset = null;
-        if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.call_pending_moves)
+        if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.return_pending)
             return r.queue(target, new_delay);
         state.jump_target = target;
         state.jump_delay = new_delay;
@@ -499,11 +499,7 @@ pub const Run = struct {
             state.link = r.i;
             state.call_pending = false;
         }
-        // 1202: a call or a return moves A26..A30.
-        if (state.call_pending_moves) {
-            state.a_undef |= State.a_call_moved;
-            state.call_pending_moves = false;
-        }
+        state.return_pending = false;
         try r.land();
         if (state.jump2_delay > 0) {
             state.jump_target = state.jump2_target;

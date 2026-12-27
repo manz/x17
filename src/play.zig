@@ -140,7 +140,7 @@ fn writeState(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, s
     try jsonArray(w, "s", &st.s);
     try jsonArray(w, "e", &st.e);
     try jsonArray(w, "R", &st.r);
-    try jsonArray(w, "A", &st.a);
+    try jsonArray(w, "A", &st.readAs());
     try jsonArray(w, "p", &st.p);
     try writeFlow(w, st);
     try jsonMem(gpa, w, "x", &st.x_mem);
@@ -207,7 +207,7 @@ pub const Tracer = struct {
     }
 
     fn regsOf(st: *const emu.State) Regs {
-        return .{ .s = st.s, .e = st.e, .r = st.r, .a = st.a, .p = st.p, .v = st.v };
+        return .{ .s = st.s, .e = st.e, .r = st.r, .a = st.readAs(), .p = st.p, .v = st.v };
     }
 
     fn active(self: *const Tracer) bool {
@@ -496,7 +496,7 @@ fn applyRegs(state: *emu.State, regs: []const RegSet) void {
         's' => state.s[r.idx] = r.value & 0xFFFFFF,
         'e' => state.e[r.idx] = r.value & 0xFFFF,
         'r' => state.r[r.idx] = r.value & 0xFFFF,
-        'a' => state.a[r.idx] = r.value & 0xFFFF,
+        'a' => state.presetA(@intCast(r.idx), r.value & 0xFFFF),
         'p' => state.p[r.idx] = @intFromBool(r.value != 0),
         else => {},
     };

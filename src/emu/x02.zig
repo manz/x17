@@ -331,7 +331,7 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             state.setA(dest_b, sum);
         } else {
             // 1232: fns 16-31 add y too, except 16 = (x >> 1) + y and 21 = x.
-            const y = state.a[(w3 >> 5) & 0x1F];
+            const y = state.readA((w3 >> 5) & 0x1F);
             const x = state.readA(w3 & 0x1F) & 0xFFFF;
             const v: u32 = switch (fn_op) {
                 16 => (x >> 1) +% y,

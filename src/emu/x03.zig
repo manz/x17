@@ -123,11 +123,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (dst.count != 0) state.e[dst.count] = if (dst.count == dst.e) e_val | count else count;
     if (dst.r != 0) state.r[dst.r] = r_val;
     if (dst.a != 0) state.setA(dst.a, a_val);
-    if (dst.a2 != 0) {
-        state.setA(dst.a2, if (dst.a2 == dst.a) a_val | a2_val else a2_val);
-        // 1201: an x03.agu pin of A31 is an address stx stores through.
-        if (dst.a2 == 31) state.a31_by = .agu;
-    }
+    if (dst.a2 != 0) state.setA(dst.a2, if (dst.a2 == dst.a) a_val | a2_val else a2_val);
     var put = SPut{ .state = state };
     put.word(dst.alu, alu_val);
     put.word(dst.s, s_val);

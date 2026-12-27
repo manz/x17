@@ -111,15 +111,12 @@ pub const State = struct {
     /// RetailOS's own player flow, not modelled.
     call4_base: usize = 0,
     link: ?usize = null,
-    /// 1202: a call or return moves A26..A30 to values not yet modelled.  Bit k set: A<k> has
-    /// not been written since; a bundle reading it refuses (UndefinedA).
-    a_undef: u32 = 0,
-    a_undef_read: ?u8 = null,
-    /// What last wrote A31: stx through it lands at that pin after x03.agu (1201) and at X:0
-    /// after lda (649); after any other write it stays refused.
-    a31_by: enum { other, agu, lda } = .other,
-    /// A call or return whose jump has not fired yet: A26..A30 move when it does (1202).
-    call_pending_moves: bool = false,
+    /// A return whose jump has not fired yet.
+    return_pending: bool = false,
+    /// Bit k set: A<k>, k = 25..31, was written by the bundle before this one, so this one reads that value (1907).
+    a_held: u32 = 0,
+    /// The same for the bundle running now, which the next one will see.
+    a_new: u32 = 0,
     /// The value the last X read left (fact 241).
     xd: u32 = 0,
     /// xd as it stood before the running bundle: the multiply's X (fact 161).
@@ -308,29 +305,38 @@ pub const State = struct {
     }
 
     /// Y words are 16 bits (700): a store keeps s[15:0], so only those bits read back.
-    /// A<i> as a slot reads it; notes a read of an A a call or return left undefined (1202).
-    /// The note writes through a const pointer: every State lives in mutable memory.
+    /// A<i> as a slot reads it.  A25..A31 are not registers (1907, kits 668, 673): a write to one is seen by the next bundle
+    /// alone, and any other read gives A<i-8> | A24.
     pub inline fn readA(self: *const State, i: anytype) u32 {
         const k: u5 = @intCast(i);
-        if (self.a_undef != 0) {
-            @branchHint(.cold);
-            if (self.a_undef >> k & 1 != 0) @constCast(self).a_undef_read = k;
-        }
-        return self.a[k];
+        if (k <= 24 or self.a_held >> k & 1 != 0) return self.a[k];
+        return self.a[k - 8] | self.a[24];
     }
 
     pub inline fn setA(self: *State, i: anytype, v: u32) void {
         const k: u5 = @intCast(i);
-        if (self.a_undef != 0) {
-            @branchHint(.cold);
-            self.a_undef &= ~(@as(u32, 1) << k);
-        }
-        if (k == 31) self.a31_by = .other;
+        if (k > 24) self.a_new |= @as(u32, 1) << k;
         self.a[k] = v;
     }
 
-    /// 1202: the A registers a call or return moves.
-    pub const a_call_moved: u32 = 0x1F << 26;
+    /// Sets A<k> from outside a program, so that the next bundle reads it.
+    pub fn presetA(self: *State, k: u5, v: u32) void {
+        self.a[k] = v;
+        if (k > 24) self.a_held |= @as(u32, 1) << k;
+    }
+
+    /// Every A as a slot would read it now.
+    pub fn readAs(self: *const State) [32]u32 {
+        var all: [32]u32 = undefined;
+        for (&all, 0..) |*v, k| v.* = self.readA(k);
+        return all;
+    }
+
+    /// The end of a bundle: what it wrote to A25..A31 is there for the next one, what the bundle before wrote is gone.
+    pub inline fn ageHighA(self: *State) void {
+        self.a_held = self.a_new;
+        self.a_new = 0;
+    }
 
     pub fn getY(self: *const State, addr: u32) ?u32 {
         if (!self.yMapped(addr)) {
@@ -850,8 +856,6 @@ pub const WriteLog = struct {
 
 pub const RunError = error{
     UnknownForm,
-    /// 1202: a read of A26..A30 after a call or return moved them, before a rewrite.
-    UndefinedA,
     LdiDestOpen, // ldi dest = 2..15 (marked OPEN in isa.toml)
     OutOfMemory,
     UnknownBundleLength,

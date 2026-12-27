@@ -2418,13 +2418,14 @@ test "alu.m 0x2B m 1 is unsigned min; 0x28 m 5 is max(#, b) (870, 871)" {
     }
 }
 
-test "x17 rsub op 0 writes #head[20:5] to A<{S1[2:0], head[31]}> (872)" {
+test "x17 rsub op 0 writes #head[20:5] to A<{S1[3:0], head[31]}> (872)" {
     const gpa = testing.allocator;
     for ([_]struct { h: u32 = 0x83629517, s1: u32 = 0x000000A7, s2: u32 = 0x20000008, a: u32 = 15, v: u32 = 0x14A8 }{
         .{},
         .{ .h = 0x03629517, .a = 14 }, // head[31]
         .{ .s1 = 0x000000A6, .a = 13 }, // S1[0]
         .{ .s1 = 0x000000A3, .a = 7 }, // S1[2]
+        .{ .s1 = 0x000000AF, .a = 31 }, // S1[3]
         .{ .h = 0x83629537, .v = 0x14A9 }, // head[5]
     }) |c| {
         var state = emu.State{};
@@ -2432,9 +2433,6 @@ test "x17 rsub op 0 writes #head[20:5] to A<{S1[2:0], head[31]}> (872)" {
         _ = try emu.runFrom(gpa, &state, &.{ c.h, c.s1, c.s2, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.v, state.a[c.a]);
     }
-    var state = emu.State{};
-    defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x83629517, 0x000000AF, 0x20000008, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16)); // S1[3]
 }
 
 test "x19k's s-slot AGU follows w2[25]; AGU10B fn 2 reads e<w2[7:4]> (871, 874)" {
@@ -3113,7 +3111,7 @@ test "mul13's head ALU slot and X store" {
         state.s[6] = 0x100;
         state.s[7] = 0x300;
         state.s[5] = 0x555;
-        state.a[25] = 0x340;
+        state.presetA(25, 0x340);
         const r = emu.runFrom(gpa, &state, &.{ c.h, c.sw, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         if (c.s7) |v| {
             _ = try r;
@@ -4889,7 +4887,7 @@ test "A16 and above through xld10 and x19aagu" {
     // xld10: A<4*S1[2:0] + h[31:30]> = A31 (own-xld10's shape with both fields maxed).
     var x = emu.State{};
     defer x.deinit(gpa);
-    x.a[31] = 0x330;
+    x.presetA(31, 0x330);
     try x.x_mem.put(gpa, 0x330, 0x777);
     _ = try emu.runFrom(gpa, &x, &.{ 0xC0A17DD0, 0x60640187, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0x777), x.s[3]);
@@ -6987,15 +6985,15 @@ test "an x02.v X read into s0 reaches no other slot (652)" {
     }
 }
 
-test "stx refuses A0 and A31 (649)" {
+test "stx refuses A0 (649)" {
     for ([_]u32{ 0, 31, 7 }) |k| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
-        st.a[k] = 0x123;
+        st.presetA(@intCast(k), 0x123);
         st.s[3] = 0x55;
         const w: u32 = 0x4030000A | (k << 11) | (3 << 16);
         const r = emu.runFrom(testing.allocator, &st, &.{ w, 0x00000017, 0x31308000, 0xA0000000 }, 0, 4);
-        if (k == 7) {
+        if (k != 0) {
             _ = try r;
             try testing.expectEqual(@as(?u32, 0x55), st.x_mem.get(0x123));
         } else try testing.expectError(emu.RunError.UnknownForm, r);

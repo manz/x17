@@ -34,7 +34,7 @@ pub fn execPc14(state: *State, bundle: []const u32) RunError!void {
     const s_dest = bits(h, 24, 21);
     const mux = bits(sw, 28, 27);
     if (s_dest != 0 and mux == 3) return RunError.UnknownForm;
-    const a_dest = try aDest(h, sw);
+    const a_dest = aDest(h, sw);
     const on = try slot.anyFlag(state, null) orelse return;
     const p_dest = bits(sw, 7, 4);
     if (s_dest != 0) state.s[s_dest] = if (mux == 0) @intFromBool(!on) else bits(h, 20, 5);

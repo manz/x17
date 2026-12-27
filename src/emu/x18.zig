@@ -292,7 +292,6 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest_s = bits(w1, 11, 8);
     const dest_r = bits(w3, 10, 7);
     const dest_a = bits(w1, 3, 0) << 1 | h >> 31;
-    if (dest_a == 31) return RunError.UnknownForm;
     const used = dest_s != 0 or (!w3_imm and (dest_r | dest_a) != 0);
     const alu = try slot.once(state, used) orelse return;
     const v = alu orelse 0;
@@ -349,7 +348,6 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const lo_dest: u32 = (w2 >> 12) & 0xF;
     const alu_dest: u32 = (w1 >> 8) & 0xF;
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    if (dest_a == 31) return RunError.UnknownForm;
     const a_val: u32 = if ((w2 >> 23) & 1 == 1) (h >> 5) & 0xFFFF else x18RSlot(state, w3);
     const x_lo_raw: u32 = state.s[w2 & 0xF] & 0xFFFF;
     const st_val: u32 = x_lo_raw;

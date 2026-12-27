@@ -135,7 +135,7 @@ pub fn class1(state: *State, bundle: []const u32) RunError!void {
     };
     const alu_dest = bits(s1, 22, 19);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
-    const a_dest = try aDest(h, s1);
+    const a_dest = aDest(h, s1);
     const p_val = rCond(bits(h, 24, 21), (state.r[bits(s2, 4, 1)] -% state.readA(bits(h, 30, 26))) & 0xFFFF);
     setS(state, alu_dest, alu orelse 0);
     if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));

@@ -107,7 +107,6 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // fn 10 read it takes the Y word instead, as R<S[28:25]> does (4154a670 48160000: A10 = R4 = the word, e3
     // <- y + i, under two seed sets and any p).
     const dest_a: u32 = (h >> 21) & 0x1F;
-    if (dest_a == 31) return RunError.UnknownForm;
     // 1959 (kit 687): and beside h[26] = 1 while S[17:16] = 10 reads it.
     const y_read = (sw >> 16) & 3 == 2;
     if (dest_a != 0) state.setA(dest_a, if (fn_read) v else if (y_read) (state.getY(x) orelse 0) & 0xFFFF else e_val);

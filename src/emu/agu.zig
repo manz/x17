@@ -20,11 +20,9 @@ const Agu10QOp = enum { x, y, q, neg_x, neg_y, q_inc, add, x_sub_y, zero, y_wrap
 /// 12 to 15 are y, -y, y + 1 and y - 1 brought towards 0..q once (wrapQ).
 const AGU10Q = [16]Agu10QOp{ .x, .y, .q, .neg_x, .neg_y, .q_inc, .add, .x_sub_y, .zero, .zero, .y, .y, .y_wrap, .neg_y_wrap, .y_wrap_inc, .y_wrap_dec };
 
-/// 1903 (kit 662): the A a two- or three-syllable word's second one names beside the head, {S[3:0], h[31]}.  A31 is not a plain
-/// register (649): refused.
-pub fn aDest(h: u32, s: u32) RunError!u32 {
-    const a = (s & 0xF) << 1 | h >> 31;
-    return if (a == 31) RunError.UnknownForm else a;
+/// 1903 (kit 662): the A a two- or three-syllable word's second one names beside the head, {S[3:0], h[31]}.
+pub fn aDest(h: u32, s: u32) u32 {
+    return (s & 0xF) << 1 | h >> 31;
 }
 
 /// v as a signed number, brought towards 0..q once: q added below 0, taken off from q on.

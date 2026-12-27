@@ -69,10 +69,9 @@ pub fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if ((head >> 9) & 1 == 0 and (k != 16 or dest_r != 0)) return RunError.UnknownForm;
     const xv: u32 = try stxValue(state, (head >> 16) & 0xF);
     // The X store through A0 lands at the previous bundle's immediate or result (649): refused.
-    // Through A31 as execStx (1201, 649).
     const xa: u32 = (head >> 11) & 0x1F;
     if (xa == 0) return RunError.UnknownForm;
-    state.putX(gpa, try stxAddr(state, xa), xv) catch return RunError.OutOfMemory;
+    state.putX(gpa, state.readA(xa), xv) catch return RunError.OutOfMemory;
     if ((head >> 9) & 1 == 0) return;
     if (k < 16) return RunError.UnknownForm;
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
@@ -109,7 +108,6 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
         const target: usize = state.call4_base + off_bits;
         state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
         state.call_pending = true;
-        state.call_pending_moves = true;
         return;
     }
     // p<{[29], [28:26]}> (fact 218).
@@ -132,7 +130,7 @@ pub fn returnToLink(state: *State) RunError!void {
     const back = state.link orelse return if (state.halted) {} else RunError.UnknownForm;
     state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
     state.link = null;
-    state.call_pending_moves = true;
+    state.return_pending = true;
 }
 
 pub const Jump = struct { taken: bool, arms: bool = false };
@@ -282,22 +280,8 @@ pub fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_idx: u32 = (head >> 11) & 0x1F;
     const src_s: u32 = (head >> 16) & 0xF;
     // Through A0 the store lands at the previous bundle's immediate or result (649): refused.
-    // Through A31 it lands at an x03.agu pin (1201) and at X:0 after lda A31 (649); A31 set
-    // any other way stays refused.
     if (a_idx == 0) return RunError.UnknownForm;
-    const addr: u32 = try stxAddr(state, a_idx);
-    try state.putX(gpa, addr, try stxValue(state, src_s));
-}
-
-/// The X address an stx through A<k> stores at: A<k>, or for A31 its x03.agu pin (1201), X:0
-/// after lda A31 (649), refused when anything else set it.
-fn stxAddr(state: *const State, k: u32) RunError!u32 {
-    if (k != 31) return state.readA(k);
-    return switch (state.a31_by) {
-        .agu => state.readA(31),
-        .lda => 0,
-        .other => RunError.UnknownForm,
-    };
+    try state.putX(gpa, state.readA(a_idx), try stxValue(state, src_s));
 }
 
 /// The value an stx or x02 store writes from s<src>; s0 is not 0 there (709, 1175, 1176, 2107: y_store.zig).
@@ -325,7 +309,6 @@ pub fn execAset0b(state: *State, head: u32) RunError!void {
     const dest_s: u32 = (head >> 26) & 0xF;
     const dest_r: u32 = (head >> 22) & 0xF;
     const dest_a: u32 = (head >> 15) & 0x1F;
-    if (dest_a == 31) return RunError.UnknownForm;
     const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & M24;
     // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
@@ -365,10 +348,7 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
     // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
     if (k == 0) {
-        const dest: u32 = (head >> 21) & 0x1F;
-        state.setA(dest, imm);
-        // 649: after lda A31 an stx through A31 lands at X:0 (whether lda sets A31 is OPEN).
-        if (dest == 31) state.a31_by = .lda;
+        state.setA((head >> 21) & 0x1F, imm);
         return;
     }
     // 882: class 011 (k = 8..15 under h[31:30] = 01) writes A<[25:21]> as well; the other
@@ -613,52 +593,35 @@ test "jmp mode 4 calls base + imm; a bare x00 control 5 returns past its delay b
     try testing.expectEqual(@as(u32, 0xBAC), state.s[13]);
 }
 
-test "a call and its return move A26..A30: a read before a rewrite refuses, A25 survives (fact 1202)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    state.a[25] = 0x301;
-    state.a[27] = 0x302;
-    state.s[5] = 5;
-    // q0 call to 12, q1, q2 delay; back at q3: stx through A25, then through A27.  q12 returns.
-    var prog: [32]u32 = @splat(0);
-    prog[0] = 0x4080000B | 12 << 5;
-    prog[1] = 0x40000005;
-    prog[2] = 0x40000005;
-    prog[3] = 0x4030000A | 25 << 11 | 5 << 16; // stx A25, s5
-    prog[4] = 0x4030000A | 27 << 11 | 5 << 16; // stx A27, s5
-    @memcpy(prog[12..19], &[_]u32{ 0, 0, 0, 5, 0, 0, 0 });
-    prog[19] = 0x40000005;
-    prog[20] = 0x40000005;
-    try testing.expectError(RunError.UndefinedA, runFrom(testing.allocator, &state, &prog, 0, 64));
-    try testing.expectEqual(@as(usize, 4), state.pc);
-    try testing.expectEqual(@as(?u32, 5), state.readX(0x301));
-    // A rewrite after the return makes A27 a plain register again.
-    const agu = try asm_mod.assembleOne("x03.agu A27, A0, #0x302, #0, A0");
-    try executeBundle(testing.allocator, &state, agu.slice());
-    try executeBundle(testing.allocator, &state, &.{prog[4]});
-    try testing.expectEqual(@as(?u32, 5), state.readX(0x302));
+test "A25..A31 hold a write for one bundle, then read as A<k-8> | A24 (1907, kits 668, 673)" {
+    for (25..32) |k| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.a[k - 8] = 0x801;
+        state.a[24] = 0x840;
+        state.s[5] = 5;
+        const n: u32 = @intCast(k);
+        const lda = 0x40000006 | n << 21 | 0x222 << 5;
+        const stx = 0x4030000A | n << 11 | 5 << 16;
+        try executeBundle(testing.allocator, &state, &.{lda});
+        try executeBundle(testing.allocator, &state, &.{stx});
+        try testing.expectEqual(@as(?u32, 5), state.readX(0x222));
+        try executeBundle(testing.allocator, &state, &.{stx});
+        try testing.expectEqual(@as(?u32, 5), state.readX(0x841));
+        // Any bundle between the write and the read is enough to lose it.
+        state.s[5] = 6;
+        try executeBundle(testing.allocator, &state, &.{lda});
+        try executeBundle(testing.allocator, &state, &.{0x40000005});
+        try executeBundle(testing.allocator, &state, &.{stx});
+        try testing.expectEqual(@as(?u32, 5), state.readX(0x222));
+        try testing.expectEqual(@as(?u32, 6), state.readX(0x841));
+    }
 }
 
-test "stx through A31 lands at an x03.agu pin (1201), at X:0 after lda (649), else refuses" {
+test "lda sets A1..A24, A16 included (fact 1202)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    state.s[1] = 0x5A1F;
-    const stx31: u32 = 0x4030000A | 31 << 11 | 1 << 16;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{stx31}));
-    const agu = try asm_mod.assembleOne("x03.agu A31, A0, #0x31F, #0, A0");
-    try executeBundle(testing.allocator, &state, agu.slice());
-    try executeBundle(testing.allocator, &state, &.{stx31});
-    try testing.expectEqual(@as(?u32, 0x5A1F), state.readX(0x31F));
-    try executeBundle(testing.allocator, &state, &.{0x40000006 | 31 << 21 | 0x25F << 5}); // lda A31, #0x25F
-    state.s[1] = 0x1234;
-    try executeBundle(testing.allocator, &state, &.{stx31});
-    try testing.expectEqual(@as(?u32, 0x1234), state.readX(0));
-}
-
-test "lda sets A1..A30, A16 included (fact 1202)" {
-    var state = State{};
-    defer state.deinit(testing.allocator);
-    for ([_]u32{ 5, 15, 16, 20, 26, 30 }) |n| {
+    for ([_]u32{ 5, 15, 16, 20, 24 }) |n| {
         state.a[n] = 0x111;
         const w = 0x40000006 | n << 21 | 0x222 << 5;
         try executeBundle(testing.allocator, &state, &.{w});

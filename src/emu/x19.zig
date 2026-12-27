@@ -203,7 +203,6 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const a_dest = bits(h, 29, 25);
     const step_dest = bits(w1, 26, 22);
     if (step_dest != 0 and (stores or fn3 == 21)) return RunError.UnknownForm;
-    if (a_dest == 31) return RunError.UnknownForm;
     const x_store: ?u32 = if (bits(w2, 13, 9) == 0b01101) state.s[bits(w2, 8, 5)] & M24 else null;
     const x_addr = state.readA(x_index);
     if (stores) state.putY(gpa, e_addr, try yData(state, (w2 & 1) << 3 | w1 >> 29, state.s[(w2 & 1) << 3 | w1 >> 29] & M24)) catch return RunError.OutOfMemory;
@@ -225,8 +224,8 @@ fn class3Mux(state: *State, bundle: []const u32, value: u32, x_index: u32) RunEr
         1 => return sx16To24(value),
         2 => return value,
         4, 5 => |mux| {
-            // 649: A0 and A31 are not plain address registers.
-            if (x_index == 0 or x_index == 31) return RunError.UnknownForm;
+            // 649: A0 is not a plain address register.
+            if (x_index == 0) return RunError.UnknownForm;
             const d = (state.readX(state.readA(x_index)) orelse 0) & M24;
             return if (mux == 4) shl7(d) else d;
         },

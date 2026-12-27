@@ -86,7 +86,7 @@ fn expectRows(list: []const Row) !void {
                 's' => state.s[k],
                 'e' => state.e[k],
                 'R' => state.r[k],
-                'A' => state.a[k],
+                'A' => state.readA(k),
                 else => state.p[k],
             };
             testing.expectEqual(try wanted(row, file, k), got) catch |e| {

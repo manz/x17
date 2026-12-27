@@ -592,7 +592,6 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             const target: usize = state.call_base + ((w1 >> 18) & 0x3FFF);
             state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
             state.call_pending = true;
-            state.call_pending_moves = true;
         },
         // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  1103:
         // the return empties the link.  2110 (kits 687, 688, 696): with no call open it lands on an
