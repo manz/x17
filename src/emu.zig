@@ -28,7 +28,6 @@ const mem = @import("emu/mem.zig");
 pub const Mem = mem.Mem;
 
 const bundle = @import("emu/bundle.zig");
-pub const empty_link = bundle.empty_link;
 pub const executeBundle = bundle.executeBundle;
 
 const run = @import("emu/run.zig");

@@ -23,7 +23,7 @@ const aluFlag = flags_zig.aluFlag;
 const pReads = flags_zig.pReads;
 
 const bundle_zig = @import("bundle.zig");
-const empty_link = bundle_zig.empty_link;
+const scalar_zig = @import("scalar.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
@@ -595,10 +595,9 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             state.call_pending_moves = true;
         },
         // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  1103:
-        // the return empties the link, and a return with the link empty lands at absolute
-        // 0x2FB (a second return after a call, a return with no call, after an engine reset;
-        // A and e seeds do not move it).
-        5 => if (!x01) returns(state),
+        // the return empties the link.  2110 (kits 687, 688, 696): with no call open it lands on an
+        // address left from before the program, not the same in every session (0x2FB in 1103's).
+        5 => if (!x01) try scalar_zig.returnToLink(state),
         // 759: 0x00 END: two delay slots run, then the normal halt; target fields inert, no link.
         6, 7 => {
             if (x01) return RunError.UnknownForm;
@@ -629,14 +628,6 @@ fn control(state: *State, bundle: []const u32) RunError!void {
         0, 0xC, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
         else => return RunError.UnknownForm,
     }
-}
-
-/// 911's return.
-fn returns(state: *State) void {
-    const back: usize = state.link orelse empty_link;
-    state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
-    state.link = null;
-    state.call_pending_moves = true;
 }
 
 /// 0x00's R<{w4[0], w3[31:29]}> by w5[22:21]: D, ten or three (1855).  Reads before this bundle's writes.

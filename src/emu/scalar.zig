@@ -126,9 +126,10 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (go.arms) state.arm_now = true;
 }
 
-/// Back past a call's two delay slots, emptying the link.
+/// Back past a call's two delay slots, emptying the link.  With no call open the target is unknown (2110): refused, but
+/// in the two bundles after a halt no jump is taken (2109).
 pub fn returnToLink(state: *State) RunError!void {
-    const back = state.link orelse return RunError.UnknownForm;
+    const back = state.link orelse return if (state.halted) {} else RunError.UnknownForm;
     state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
     state.link = null;
     state.call_pending_moves = true;

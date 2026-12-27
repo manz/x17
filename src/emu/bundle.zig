@@ -104,9 +104,6 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
     .{ "agu10r", @as(Handler, execAgu10r) },
 });
 
-/// Where an x00 control 5 return lands with no call in flight (fact 1103).
-pub const empty_link: usize = 0x2FB;
-
 pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     // 1381: the delay slot of a taken c0400668 runs, but its e writes do not land (the loop's
     // stores kept walking from the body's e3 on silicon; the slot's e3 only showed after the
