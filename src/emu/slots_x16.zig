@@ -133,7 +133,6 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const dest_a = bits(w1, 3, 0) << 1 | h >> 31;
     const dest_s = bits(h, 24, 21);
     const mux = bits(w1, 14, 12);
-    if (dest_a == 31) return RunError.UnknownForm;
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const flag: ?bool = if (p_dest == 0) null else try class6Flag(state, bundle, slot, alu) orelse return;
     const at = state.readA(bits(w2, 21, 17));

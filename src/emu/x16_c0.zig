@@ -44,7 +44,7 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
         .p = .{ true, p_on },
     };
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
-    const a_dest = try aDest(h, s1);
+    const a_dest = aDest(h, s1);
     const off = (s2 >> 9) & 0x7FFF;
     // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump, nor with S1[18] set (2084, kits 719,
     // 720).  What S1[18] does to another offset is unmeasured.

@@ -1305,7 +1305,7 @@ fn cmdRun(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !void 
     try printBank(out, "s regs", "s", &state.s);
     try printBank(out, "e regs", "e", &state.e);
     try printBank(out, "R regs", "R", &state.r);
-    try printBank(out, "A regs", "A", &state.a);
+    try printBank(out, "A regs", "A", &state.readAs());
     try printMemory(gpa, out, "Y mem", "Y", &state.y_mem);
     try printMemory(gpa, out, "X mem", "X", &state.x_mem);
 }

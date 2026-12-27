@@ -63,11 +63,24 @@ fn regMask(i: usize) u32 {
     return 0xFFFF;
 }
 
+/// A25..A31 hold a write for one bundle (1907).  They read as this once it is gone, so that losing it counts as a change and
+/// a nop there is not called idle; what a later read sees is A<k-8> and A24, which the probes find by themselves.
+const no_value: u32 = 0xFFFF_FFFF;
+
+fn heldA(st: *const emu.State, k: usize) u32 {
+    if (k > 24 and st.a_held >> @intCast(k) & 1 == 0) return no_value;
+    return st.a[k];
+}
+
+fn holdA(st: *emu.State, k: usize, v: u32) void {
+    if (v != no_value) st.presetA(@intCast(k), v) else st.a_held &= ~(@as(u32, 1) << @intCast(k));
+}
+
 fn getReg(st: *const emu.State, i: usize) u32 {
     if (i < off_e) return st.s[i];
     if (i < off_r) return st.e[i - off_e];
     if (i < off_a) return st.r[i - off_r];
-    if (i < off_p) return st.a[i - off_a];
+    if (i < off_p) return heldA(st, i - off_a);
     if (i < off_v) return st.p[i - off_p];
     if (i < reg_xd) return st.v[i - off_v];
     return switch (i) {
@@ -78,7 +91,7 @@ fn getReg(st: *const emu.State, i: usize) u32 {
 }
 
 fn setReg(st: *emu.State, i: usize, v: u32) void {
-    if (i < off_e) st.s[i] = v else if (i < off_r) st.e[i - off_e] = v else if (i < off_a) st.r[i - off_r] = v else if (i < off_p) st.a[i - off_a] = v else if (i < off_v) st.p[i - off_p] = @intCast(v & 1) else if (i < reg_xd) st.v[i - off_v] = v else switch (i) {
+    if (i < off_e) st.s[i] = v else if (i < off_r) st.e[i - off_e] = v else if (i < off_a) st.r[i - off_r] = v else if (i < off_p) holdA(st, i - off_a, v) else if (i < off_v) st.p[i - off_p] = @intCast(v & 1) else if (i < reg_xd) st.v[i - off_v] = v else switch (i) {
         reg_xd => st.xd = v,
         reg_yd => st.yd = v,
         else => st.z = v,
@@ -291,6 +304,7 @@ pub const Analyzer = struct {
         for (0..n_regs) |i| {
             if (!perturbable(i)) continue;
             const pre = getReg(st, i);
+            if (pre == no_value) continue;
             const mask = regMask(i);
             for ([_]u32{ 1, 0xA5A5A6 }) |pat| {
                 const pert = (pre ^ pat) & mask;
@@ -783,6 +797,24 @@ test "slots: probes find reads and writes, rank a drop, a fill and a blocked pai
         else => {},
     };
     try testing.expectEqual(@as(u4, 15), seen);
+}
+
+test "slots: a nop that ends A27's one-bundle value is not idle (1907)" {
+    const gpa = testing.allocator;
+    var an: Analyzer = .{ .gpa = gpa };
+    defer an.deinit();
+    var st: emu.State = .{};
+    defer st.deinit(gpa);
+    const words = try analyse(gpa,
+        \\        lda A27, #0x300
+        \\        alu s0, s0, s0, #0
+        \\        stx A27, s5
+        \\        x17.halt
+    , &an, &st);
+    defer gpa.free(words);
+    try testing.expect(an.info[1].writes.isSet(off_a + 27));
+    try testing.expect(an.info[2].reads.isSet(off_a + 19) and an.info[2].reads.isSet(off_a + 24));
+    try testing.expect(!an.info[2].reads.isSet(off_a + 27));
 }
 
 test "slots: a nop between a write and a read of one register may be spacing" {

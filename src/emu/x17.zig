@@ -188,7 +188,7 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         };
     }
     // 878, 1024: A<{S1[3:0], h[31]}> <- #h[20:5].
-    const dest_a = try aDest(h, s1);
+    const dest_a = aDest(h, s1);
     const p_dest: u32 = (s1 >> 4) & 0xF;
     const flag: ?bool = if (p_dest == 0) null else try slots.class5Flag(state, bundle) orelse return;
     if (dest_a != 0) state.setA(dest_a, imm);
@@ -258,7 +258,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     if (alu_v) |v| if (alu_dest != 0) {
         state.s[alu_dest] = v;
     };
-    const a_dest = try aDest(h, s1);
+    const a_dest = aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
     if (counts and (s2 >> 6) & 0xF != 0) state.e[(s2 >> 6) & 0xF] = count;

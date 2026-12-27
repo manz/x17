@@ -47,7 +47,7 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     const alu = if (used) try slot.value(state) orelse return else 0;
     const s_dest = bits(h, 24, 21);
     const s_val = if (s_dest == 0) 0 else try headMux(state, slot, mux, bits(h, 20, 5), if (used) alu else null) orelse return;
-    const a_dest = try aDest(h, sw);
+    const a_dest = aDest(h, sw);
     if (slot.code == 0x22 and slot.m == 2) {
         if (alu_dest != 0) return RunError.UnknownForm;
         if (slot.n == 2) try streamControl(state, slot.s[0], slot.s[1]);

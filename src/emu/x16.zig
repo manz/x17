@@ -90,7 +90,6 @@ pub fn x16Call(state: *State, bundle: []const u32) RunError!void {
     const target: usize = state.call_base + ((bundle[2] >> 9) & 0x1FFF);
     state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
     state.call_pending = true;
-    state.call_pending_moves = true;
 }
 
 pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -233,7 +232,7 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     // 1038, 1852, 1876 (kit 656, every bit flipped): the sum also goes to A<{S1[3:0], h[31]}>, whichever
     // value S1[24] gives R<S2[16:13]>, and #h[20:5] to e<S1[23:20]> (00200016 42046001 40000080: A2 <- A1 + R1;
     // 0101a016 c00c1000 400e6680: s8, R3 <- 0xD00).  It takes the wrapped sum too (1962, kit 687).
-    const a_dest = try aDest(h, s1);
+    const a_dest = aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 20) & 0xF != 0) state.e[(s1 >> 20) & 0xF] = imm;
 }
@@ -293,7 +292,7 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         .p = .{ true, pReads(state, s1 >> 24) },
     };
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
-    const a_dest = try aDest(h, s1);
+    const a_dest = aDest(h, s1);
     if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), try yData(state, src, state.s[src] & M24)) catch return RunError.OutOfMemory;
     if (mul_dest != 0) state.s[mul_dest] = @truncate((acc >> 24) & M24);
     if (low_dest != 0) state.s[low_dest] = @truncate(acc & M24);

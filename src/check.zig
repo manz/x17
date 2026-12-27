@@ -66,7 +66,7 @@ fn getReg(st: *const emu.State, b: Bank, i: usize) u32 {
         .s => st.s[i],
         .e => st.e[i],
         .r => st.r[i],
-        .a => st.a[i],
+        .a => st.readA(i),
         .p => st.p[i],
     };
 }

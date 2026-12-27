@@ -41,8 +41,6 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const s_dest: u32 = (s1 >> 8) & 0xF;
     const e_dest: u32 = (s1 >> 20) & 0xF;
     const a_dest: u32 = ((s1 & 0xF) << 1) | (h >> 31);
-    // A31 is not a plain register (649).
-    if (a_dest == 31) return RunError.UnknownForm;
     if ((s1 >> 18) & 1 == 0) state.arm_now = true;
     const load_dest: u32 = (h >> 21) & 0xF;
     const load = if (load_dest != 0) try loadValue(state, bundle) else 0;
