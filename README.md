@@ -3,28 +3,47 @@
 Part of [chikuma](https://chikuma.ringum.net/).
 
 Assembler, emulator and test rig for **sm1**, the audio decode engine in the
-iPod Classic 6G's Samsung S5L8702 SoC.  sm1 is an ARM-licensed block, not a Samsung
-DSP core: its PrimeCell ID reads designer ARM, part 0x902, which OpenOCD's part
-table names OptimoDE DESS, ARM's configurable VLIW data engine.
+iPod Classic 6G's Samsung S5L8702 SoC.
 
-The closest public document I found is ARM's patent on AudioDE, an audio engine derived from
-OptimoDE ([US 7,920,584](https://patents.google.com/patent/US7920584B2/en)).  It's more a map of
-the blocks and what they can do: I found no instruction encodings in it or anywhere else.  The
-encodings here were worked out from the programs in the iPod's firmware and from probe programs
-run on the real chip (docs/sm1/handbook.md).
-Rockbox calls the block sm1; the iPhone's drivers call it AMC.
+## Used by
 
-`src/isa.toml` is the one source of truth:
+- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3, ALAC and Opus decoders
+  written in x17 assembly, from the public specs and permissively licensed decoders, built and checked with `x17 image` and `x17 play`.
+- [RepriseOS extensions](https://github.com/RepriseOS/extensions): FLAC and 24-bit WAV/AIFF playback on the iPod classic.
+  The FLAC decoder, the rate halving and the dither that run on sm1 are written in x17 assembly and built with `x17 image`.
 
-- **Assembler** (`x17 asm`, `x17 image`): reads x17 source (`.sm`) and emits
-  an image of init passes, the decoder and its host data.  isa.toml is
-  embedded at compile time; a malformed table fails the build.
-- **Emulator** (`x17 run`, `x17 play`): checked against the values
-  read back from silicon probe runs, and run over a packet stream through a model of the host.
-- **Test rig**: codec repos run their images through `x17 play` in CI and diff
-  the PCM against a reference decode.
+## Quick start
 
-Codec authors write `.sm` files, commit them, and CI runs them.
+Needs Zig 0.17. Or take a binary from the [releases](https://github.com/manz/x17/releases).
+
+```sh
+zig build -Doptimize=ReleaseFast
+zig-out/bin/x17 run examples/labels.sm      # assemble it, run it, print the registers
+zig-out/bin/x17 asm examples/labels.sm      # its words, in hex
+cd examples/unit-test && zig build test     # a program with its own tests, to copy from
+```
+
+To write your own, start with [ASSEMBLY.md](ASSEMBLY.md) for the syntax and the
+[handbook](docs/sm1/handbook.md) for the machine. Its chapters 15 and 16 cover the emulator and writing tests.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `x17 asm` | assembles a `.sm` file and prints its words |
+| `x17 image` | assembles init passes, a decoder and their data into one image file |
+| `x17 run` | assembles a `.sm` file, runs it and prints the registers and memory it wrote |
+| `x17 play` | runs an image over a file of packets, as the iPod would, and writes the PCM |
+| `x17 disasm` | turns words back into source |
+| `x17 fmt` | formats `.sm` files; `--check` for CI |
+| `x17 export` | packs images, one per mode, for a host to load |
+| `x17 patch` | puts a halt at a chosen place in an image, to compare the emulator with the chip |
+| `x17 doc` | prints the instruction reference |
+
+[docs/cli.md](docs/cli.md) has the details and every flag of `play`.
+
+x17 is also a C library that stands in for the engine inside a machine emulator such as QEMU: see
+`include/x17.h`, `examples/device.c` and the handbook's chapter 14.
 
 ## Using in CI
 
@@ -45,6 +64,34 @@ To release, set the version in `build.zig.zon` (`0.1.0-b1` for tag `v0.1.0b1`), 
 `docs/releases/<tag>.md` and push the tag. `.github/workflows/release.yml`
 builds each binary, smoke-tests it on its own system and publishes them.
 
+## How far to trust it
+
+The emulator is checked against values read back from probe programs of our own on the chip
+(`src/silicon_gates.zig`). Where nothing was measured it stops rather than guess; the few behaviours
+that are inferred are marked so in the reference.
+A program that passes in x17 can still fail on an iPod: x17 doesn't model bus stalls, and its timing is a count of
+bundles.
+
+## About sm1
+
+sm1 is an ARM-licensed block, not a Samsung DSP core: its PrimeCell ID reads designer ARM, part 0x902, which
+OpenOCD's part table names OptimoDE DESS, ARM's configurable VLIW data engine.
+
+The closest public document I found is ARM's patent on AudioDE, an audio engine derived from
+OptimoDE ([US 7,920,584](https://patents.google.com/patent/US7920584B2/en)).  It's more a map of
+the blocks and what they can do: I found no instruction encodings in it or anywhere else.  The
+encodings here were worked out from the programs in the iPod's firmware and from probe programs
+run on the real chip ([handbook](docs/sm1/handbook.md)).
+
+Rockbox calls the block sm1; the iPhone's drivers call it AMC, a name first found in
+[munnerz's iPod touch 2G hardware listing](https://gist.github.com/munnerz/379924).
+
+### Origin
+
+The ISA was worked out from the programs in the firmware, then checked with probe programs
+of our own on the real chip; the numbered facts are kept in a private lab notebook.  The emulator
+started as a port of a Python model of the same facts.
+
 ## Layout
 
     build.zig / build.zig.zon
@@ -57,70 +104,11 @@ builds each binary, smoke-tests it on its own system and publishes them.
       host.zig              host model
       device.zig, capi.zig  the engine behind its registers, and its C interface (include/x17.h)
       play.zig              x17 play
+    examples/               small programs, a C host and a unit-test project
+    docs/cli.md             every command and flag
     docs/sm1/
       handbook.md           programmer's handbook
       reference.md          instruction reference (x17 doc)
-
-## Status
-
-- `x17 asm`: two-pass assembler, labels, `.const`, constant expressions,
-  branch targets, `.assert`, `.include`, macros, `.if` (ASSEMBLY.md).
-  `examples/labels.sm`, `examples/macros.sm`.
-- `x17 image`: init passes, the decoder at row 0x40, per-pass X/Y data and
-  the parameter block, written as one image file plus a JSON debug sidecar
-  (ASSEMBLY.md, Placement and layout).
-- `x17 run`: the emulator; `src/silicon_gates.zig` checks it against 383 probe
-  programs of our own, by the values read back from the chip.
-- `x17 play IMAGE.x17i -p PACKETS -o OUT.pcm`: runs an image as the host does,
-  init passes at q0 then each packet through `src/host.zig` from q256, and
-  writes the drained s16 PCM. Packets are a u32 LE length plus bytes, repeated.
-  An unmodelled form stops the run with its packet, pc and syllables;
-  `--trap-list` skips them as nops instead and ranks them by hits.
-  `--trace-sat` lists every q where an alu sub saturated on signed overflow,
-  with its hits: the places code that counts on a wrap goes wrong.
-  `--trace N` prints the first N bundles run, each with the registers and
-  predicates it changed and its X / Y reads and writes.
-  `--stop-at Q` (first decoder arrival at q; `--stop-skip K` runs through K
-  arrivals first) or `--stop-after N` (bundles) stops the run before that bundle; `--dump FILE` writes the state there, or
-  at any trap, as JSON: registers, predicates and every X / Y word written.
-  `--dump-after-packet N` stops once packet N's run has ended and its output
-  was drained, before packet N + 1 goes in, and dumps there.
-  `--len-y ADDR` (`--len-y-bits ADDR`) writes each packet's length in bytes
-  (bits) to Y:ADDR before that packet, for a program whose host passes it.
-  A run where packets went in, nothing came out and every run ended waiting
-  on the stream fails with exit 2: the program likely wants a host word.
-  `--p-entry BITS` sets p1..p15 before the first init pass (bit k = p<k>).
-  `--leftover-y BASE=FILE` / `--leftover-x BASE=FILE` put words a previous
-  image left in the SRAM before the first pass loads (the x17i's data and P
-  rows replace them where they overlap); `--poison-mem SEED` makes every word
-  nothing stored read as seeded junk, with the registers clean (`--poison`
-  dirties both).
-  `--after IMAGE=PACKETS` plays another image first and starts on the P, X
-  and Y words, registers and latches it left, as a host that loads the next
-  image does; `--clear-p` zeroes P's first 64 KB in between. `--unset-reads`
-  counts X / Y reads of words nothing stored, `--unset-list` lists each address
-  with the q that read it, and `--unset-stop` stops at the first.
-- `x17 export -o OUT.bin MODE=IMAGE.x17i...`: a host's run-list blob, one
-  image per configure mode: per pass, the runs a host's CPU uploads into the
-  engine's SRAM (P lane by lane, X / Y / param through the x17i's map or the
-  mode's view), with the decoder's entry q when it sits below row 0x40. The
-  format and the rules it refuses are in `src/export.zig`.
-- `x17 patch --halt-at Q -o OUT.x17i IN.x17i`: copies an image with
-  `x17.halt` and two nops over decoder q..q+4, for silicon halts that match a
-  `play --stop-at Q` dump. Q should start a bundle.
-- `x17 disasm`: decodes syllables back to source.
-- `x17 fmt`: canonical layout for .sm sources; `--check` in CI.
-- `include/x17.h`: x17 as a device for a machine emulator: registers, the caller's own SRAM, packets, the
-  interrupt line and runs in slices. `zig build lib -Doptimize=ReleaseFast` puts `libx17.a` and the header in
-  `zig-out`. The handbook's chapter 14 is the guide, and
-  `examples/device.c` a complete program.
-- `src/host.zig`: the host around a codec program, one packet per run:
-  parameter block, packet staging, the output ring drain and its owned-buffer
-  rule.  Interface facts are measured; packet reads and
-  clobbered regions are still named stubs.
-- `x17 run --profile N`: the hottest bundles with their source lines, from the
-  emulator's per-syllable profile (`State.profile`). Rate: one bundle of any form takes about 37.4 ns on silicon (26.7 M/s;
-  the sm1 clock itself is unread, so "one bundle per cycle" is inferred).
 
 ## Mnemonics
 
@@ -141,16 +129,3 @@ Two patterns:
 Every form row in `src/isa.toml` cites the number (`fact N`) of the lab-notebook
 fact behind it.  If a Samsung datasheet ever surfaces, mnemonics are
 fair game to rename.
-
-## Used by
-
-- [sosumi](https://github.com/manz/sosumi): clean-room AAC, MP3, ALAC and mono Opus decoders
-  written in x17 assembly, from the public specs and permissively licensed decoders, built and checked with `x17 image` and `x17 play`.
-- [RepriseOS extensions](https://github.com/RepriseOS/extensions): FLAC and 24-bit WAV/AIFF playback on the iPod classic.
-  The FLAC decoder, the rate halving and the dither that run on sm1 are written in x17 assembly and built with `x17 image`.
-
-## Origin
-
-The ISA was worked out from the programs in the firmware, then checked with probe programs
-of our own on the real chip; the numbered facts are kept in a private lab notebook.  The emulator
-started as a port of a Python model of the same facts.

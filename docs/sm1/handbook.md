@@ -1617,6 +1617,88 @@ where the guest resets the engine. It drops the queued bytes and keeps the regis
 `zig build regress-device -Doptimize=ReleaseFast` plays the decoder regression set through the device, by registers and
 SRAM bytes in slices of 997 bundles, and expects the same samples as `x17 play`.
 
+## 15. Using the emulator
+
+x17 runs programs without an iPod. This chapter says what a clean run proves, and which options find which mistakes.
+Every flag is in `docs/cli.md`.
+
+### What it does with a program
+
+- `x17 run FILE.sm` runs one program from q0 to its halt and prints what it changed. It has no host: no packets, and
+  memory starts empty.
+- `x17 play` runs an image with a model of the host: init passes, then one run per packet (chapter 11).
+
+Where nothing was measured it stops with `UnknownForm` and the pc; the few behaviours it infers are marked in the
+reference. A refusal isn't proof that the word is bad, only that nobody has seen what it does. Use another form, or measure it.
+
+### What a clean run doesn't prove
+
+- **Timing.** x17 counts bundles. Rank hot spots on the chip (chapter 10, Measuring).
+- **Leftovers.** On the chip nothing clears the registers, X, Y or P between programs. In x17 they start at 0 or
+  unset, unless you ask otherwise.
+- **The host.** `x17 play` models the packets and the output ring. Your firmware's own steps are not in it.
+
+A program that passes here still needs a run on the iPod.
+
+### Which option finds which mistake
+
+| Symptom on the iPod | Try |
+|---|---|
+| Works after a reset, fails after another decoder | `x17 play --after OTHER.x17i=PACKETS`: starts on the memory, registers and P that image left |
+| Wrong on the first packet only, or changes from boot to boot | `--poison 1`, then other seeds: the output must not change |
+| The same, and you want the place | `--unset-list`: every read of a word nothing stored, with its q |
+| Never completes | `x17 run` says when a halt never completes; for an image, `x17 play` stops with `NoStop`. Look at the two bundles after each halt (chapter 9, Halt after halt) |
+| A loud click where a sum overflows | `--trace-sat`: some ALU codes saturate and others wrap (chapter 7) |
+| Wrong samples from some point on | `--stop-at Q --dump FILE`, and `x17 patch --halt-at Q` for the same stop on the chip |
+
+`--after` needs the other image to use the same `--len-y` as yours.
+
+## 16. Testing a program
+
+Test a program the way it runs: assemble it, give it its inputs, run it to its halt and compare every bit of the
+result. `examples/unit-test` is a complete Zig project that does so, small enough to copy. Run it with `zig build test`
+from its folder. In your own project, `zig fetch --save git+https://github.com/manz/x17#v0.1.0b1` adds x17, and its
+modules "asm" and "emu" do the work:
+
+```zig
+const program = switch (try assembler.assembleFile(gpa, @embedFile("mix.sm"))) {
+    .ok => |syllables| syllables,
+    .err => return error.Assemble,
+};
+defer gpa.free(program);
+try state.y_mem.put(gpa, 0x40, a);
+try state.y_mem.put(gpa, 0x41, b);
+_ = try emu.runFrom(gpa, state, program, 0, 1000);
+try testing.expect(state.halted);
+return state.getX(0x100) orelse error.NothingStored;
+```
+
+### What to check
+
+- **That it halted.** `runFrom` also returns when the engine stops without completion, which hangs a host.
+  `state.halted` tells them apart.
+- **Exact results.** Compare with a reference written from the same integer steps, bit for bit. A tolerance hides a
+  wrong rounding until it grows.
+- **The edges of 24 bits.** Feed the largest and smallest values. An `alu` with code 0x10 (a - b) saturates on overflow, and
+  a plain add (code 14) wraps (§1209, §1241).
+- **Dirty starts.** `state.poisonWith(seed)` fills every register with junk and makes unset memory read as junk. The
+  result must not change.
+- **Unset reads.** Point `state.unset_reads` at an `emu.UnsetReads` and expect both counts to be 0.
+- **Bit readers.** Compare the position after the read as well as the value: a wrong count shows only at the next read.
+  Try a code that straddles a word, and the end of the packet.
+
+### From a routine to an image
+
+1. Test each routine alone, with inputs poked into memory.
+2. Test the built image too, init passes included, with `x17 play` or the module "play". A table loaded at the wrong
+   address doesn't show in a routine's test.
+3. Play it after every other image your host loads, with `--after`.
+4. Run it on the iPod, on the same packets, and compare the PCM.
+
+The emulator is far slower than the chip, so whole-decoder tests take a while. Build with `-Doptimize=ReleaseFast`, and
+split them into shards that run side by side. [sosumi](https://github.com/manz/sosumi) does all of this: see
+`dsp/harness.zig`, `dsp/test_runner.zig` and `dsp/test`.
+
 ## Appendix A. Undefined behaviour
 
 Programs must avoid all of these. The emulator refuses each one (`UnknownForm`) rather than

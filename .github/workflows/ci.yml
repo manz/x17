@@ -29,7 +29,7 @@ jobs:
       - name: Build
         run: zig build
       - name: Sources are formatted
-        run: zig-out/bin/x17 fmt --check examples/*.sm
+        run: zig-out/bin/x17 fmt --check examples/*.sm examples/unit-test/*.sm
       - name: Instruction reference is current
         run: zig-out/bin/x17 doc --check docs/sm1/reference.md
 
