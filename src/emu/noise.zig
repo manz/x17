@@ -57,14 +57,7 @@ const NoisePatch = struct {
 pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
     var t: NoisePatch = .{};
     const named = switch (bundle[0]) {
-        0x00000001,
-        0x4E000019,
-        0x38001801,
-        0x3897D001,
-        0x00000003,
-        0x00000002,
         0x0C600010,
-        => rateWords(&t, state, bundle),
         0x9C22A014,
         0x110518C3,
         0x0A028A8F,
@@ -98,43 +91,16 @@ pub fn noiseShaping(state: *const State, bundle: []const u32) ?NoisePatch {
     return if (named) t else null;
 }
 
-/// The rate index, the coefficients' pointer and the filter's first loads.
-fn rateWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
-    const s = &state.s;
-    const r = &state.r;
+/// The bands' pointers and the counts of a channel's coefficients.
+fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
+    const e = &state.e;
     // 1777 (kit 606): the block's words, each whole.
-    if (wordsEq(bundle, &.{ 0x00000001, 0x1BBAA01B, 0xE8020000, 0x00000143, 0x00000000, 0xC2000110, 0x21000000 })) {
-        // 00000001 1bbaa01b ..: e6 <- s1 * s2, twice the rate index on the route.
-        t.put(.e, 6, s[1] *% s[2]);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x38001801, 0x0002A585, 0xE8010000, 0x00000020, 0x00000000, 0xC3000910, 0x35001002 })) {
-        // 38001801 0002a585 ..: e10 <- s3 * s5, p4 clear (its test OPEN).
-        t.put(.e, 10, s[3] *% s[5]);
-        t.put(.p, 4, 0);
-        return true;
-    }
-    if (wordsEq(bundle, &.{ 0x3897D001, 0x0072A525, 0xD8010000, 0x0050002F, 0x00000000, 0xC2000920, 0x31000000 })) {
-        // 3897d001 0072a525 ..: e10 <- R7 + 0x12FA (the coefficients), A5 <- s1 * s3.  With p all 1 it jumped
-        // (OPEN).
-        t.own = true;
-        t.put(.e, 10, r[7] +% 0x12FA);
-        t.put(.a, 5, s[1] *% s[3]);
-        return true;
-    }
     if (wordsEq(bundle, &.{ 0x0C600010, 0x6184B860 })) {
         // 0c600010 6184b860: R7 and A6 <- 0.
         t.put(.r, 7, 0);
         t.put(.a, 6, 0);
         return true;
     }
-    return false;
-}
-
-/// The bands' pointers and the counts of a channel's coefficients.
-fn pointerWords(t: *NoisePatch, state: *const State, bundle: []const u32) bool {
-    const e = &state.e;
-    // 1777 (kit 606): the block's words, each whole.
     if (wordsEq(bundle, &.{ 0x9C22A014, 0x42000A12 })) {
         // 9c22a014 42000a12: A5 <- #0x1500.
         t.put(.a, 5, 0x1500);
