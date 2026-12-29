@@ -46,10 +46,7 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const h = bundle[0];
     const sw = bundle[1];
     // 1872: four stores, about 20 bundles, still run after it; what it writes is INFERRED to be the same.
-    if ((sw >> 18) & 1 == 0) {
-        if ((sw >> 19) & 1 == 0) return RunError.UnknownForm;
-        state.arm_now = true;
-    }
+    if ((sw >> 18) & 3 == 0) return RunError.UnknownForm;
     const x: u32 = state.e[(h >> 5) & 0xF];
     const y: u32 = state.r[(h >> 13) & 0xF];
     // h[26] = 0 (514): s[17:16] = 10 reads Y:[e<h[8:5]>] fresh (and latches it); s[17] = 0

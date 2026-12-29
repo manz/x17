@@ -43,6 +43,7 @@ const sx24 = num_zig.sx24;
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
+const jumpMode = @import("scalar.zig").jumpMode;
 const State = state_zig.State;
 
 const x00_zig = @import("x00.zig");
@@ -268,25 +269,21 @@ fn sValue(bundle: []const u32, v: Values) RunError!u32 {
     }
 }
 
-/// Jumps to q + sx11(w1[28:18]), two delay slots (329, 394, 679, 680, 682): w2[28:27] = 01 always; w2[28] = 1 on
-/// p<w5[17:14]>, p0 reading 1, taken when it equals w2[27] | w2[29] (1337, 1619, 1806).  p is read before the
-/// count writes it, so a loop on its own count sees it one pass late (675).
+/// Jumps to q + sx11(w1[28:18]), two delay slots (329, 394, 679, 680, 682), by w2[31:27], the plain jmp's mode, on
+/// p<w5[17:14]>, p0 reading 1 (1337, 1619, 1806, 2126).  p is read before the count writes it, so a loop on its own
+/// count sees it one pass late (675).
 fn control(state: *State, bundle: []const u32, p_dest: u32) RunError!void {
-    const w2 = bundle[2];
-    const by_p = (w2 >> 28) & 1 == 1;
-    const sense = ((w2 >> 27) | (w2 >> 29)) & 1 == 1;
-    if (!by_p) {
-        // w2[31:29] = 001 never came back (kit 648), 011 hung later beside w4 mode 5 (673); 902's 011 ran.
-        const class = w2 >> 29;
-        if (class == 1 or (class == 3 and (bundle[4] >> 11) & 7 == 5)) return RunError.UnknownForm;
-        if ((w2 >> 27) & 1 == 0) return;
-    }
+    const mode = bundle[2] >> 27;
     const k: u32 = (bundle[5] >> 14) & 0xF;
-    const taken = !by_p or (k == 0 or state.p[k] != 0) == sense;
-    if (by_p) state.shadow_jr = if (taken) .taken else .not_taken;
-    if (!taken) return;
+    const go = jumpMode(mode, k == 0 or state.p[k] != 0) orelse return RunError.UnknownForm;
+    const always = mode == 1 or mode == 17;
+    // 673: a row under mode 12 on p0, which does not jump, hung later beside w4 mode 5: not understood, refused.
+    if (mode == 12 and !go.taken and (bundle[4] >> 11) & 7 == 5) return RunError.UnknownForm;
+    if (go.arms) state.arm_now = true;
+    if (mode & 2 != 0) state.shadow_jr = if (go.taken) .taken else .not_taken;
+    if (!go.taken) return;
     const off = @as(i32, @bitCast(((bundle[1] >> 18) & 0x7FF) << 21)) >> 21;
-    if (off == 0 and (!by_p or k != p_dest or k == 0)) return RunError.RunawayProgram;
+    if (off == 0 and (always or k != p_dest or k == 0)) return RunError.RunawayProgram;
     state.pending_jmp_offset = off;
 }
 
