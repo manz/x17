@@ -11,6 +11,22 @@ const Mem = mem_zig.Mem;
 const run_zig = @import("run.zig");
 const UnknownHook = run_zig.UnknownHook;
 
+/// Words between an armer and the halt: the halt completes while they stay within the armer's
+/// limit (fact 484, 485: after an x18 armer 7 nops complete, and so do 5 nops and a
+/// two-word st pair, while 6 and the pair park). The unit may be cycles (OPEN).
+pub const DeadlineGap = struct {
+    limit: usize,
+    /// The arming bundle's own length.
+    armer: usize,
+    words: usize = 0,
+    /// Carried over a yield (2137): a halt inside it is then a plain one (OPEN: not measured on its own).
+    resumed: bool = false,
+
+    pub fn completes(g: DeadlineGap) bool {
+        return g.words <= g.limit;
+    }
+};
+
 /// The registers as an 0x17 that jumps to itself leaves them.
 pub const SelfLoop = struct { q: usize, s: [16]u32, e: [16]u32, r: [16]u32, a: [32]u32, p: [16]u8, bit: usize };
 
@@ -162,6 +178,8 @@ pub const State = struct {
     /// after that halt, where the next per-packet (+0x98C) arm resumes instead of +0x988's entry.
     /// A plain halt clears it; so does an engine reset.
     yield_at: ?usize = null,
+    /// The halt deadline as it stood at that yield (2137).
+    yield_gap: ?DeadlineGap = null,
     /// Set by an x17sty stop form (648, 667): the run ends after this bundle, no bundle after
     /// it runs and no completion rises.
     stop_now: bool = false,

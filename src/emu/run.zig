@@ -17,6 +17,7 @@ const wordsEq = num_zig.wordsEq;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
+const DeadlineGap = state_zig.DeadlineGap;
 const State = state_zig.State;
 
 const x0f_zig = @import("x0f.zig");
@@ -114,6 +115,8 @@ pub const Run = struct {
 
     /// A run about to enter at syllable `start`; null where fetch delivers nothing.
     pub fn begin(gpa: std.mem.Allocator, state: *State, syllables: []const u32, start: usize) ?Run {
+        const gap = state.yield_gap;
+        state.yield_gap = null;
         state.halted = false;
         state.silent_stop = false;
         state.stop_now = false;
@@ -136,6 +139,7 @@ pub const Run = struct {
             .lane0 = state.cur_lane,
             .i = start,
             .next_seq = start,
+            .since_armer = gap,
         };
     }
 
@@ -296,11 +300,12 @@ pub const Run = struct {
         state.since_st_wr = if (isStWr(slice)) 0 else state.since_st_wr +| 1;
         var yields = false;
         if (r.shadow == null) {
+            if (repeats(slice)) return RunError.UnknownForm;
             if (isHaltBundle(slice)) {
                 if (r.since_armer) |g| {
                     if (!g.completes()) return RunError.HaltDeadline;
                     // 1196: any halt inside an armed deadline is a yield.
-                    yields = true;
+                    yields = !g.resumed;
                 }
             } else if (state.arm_now) {
                 state.arm_now = false;
@@ -385,6 +390,9 @@ pub const Run = struct {
         state.halted = true;
         // 1196: after a yield the next +0x98C arm resumes here; after a plain halt, at the entry.
         state.yield_at = if (yields and state.jump_delay == 0) r.i else null;
+        // 2137: the deadline goes on counting where the next arm resumes.
+        state.yield_gap = if (state.yield_at != null) r.since_armer else null;
+        if (state.yield_gap) |*g| g.resumed = true;
         if (state.jump_delay > 0) {
             // A halt in a taken jump's delay slot (681): the target bundle runs once, then
             // the engine stops.  Measured with the halt in slot 1 (nothing after it) and
@@ -579,20 +587,6 @@ fn sameY(a: *const Mem, b: *const Mem) bool {
     return true;
 }
 
-/// Words between an armer and the halt: the halt completes while they stay within the armer's
-/// limit (fact 484, 485: after an x18 armer 7 nops complete, and so do 5 nops and a
-/// two-word st pair, while 6 and the pair park). The unit may be cycles (OPEN).
-const DeadlineGap = struct {
-    limit: usize,
-    /// The arming bundle's own length.
-    armer: usize,
-    words: usize = 0,
-
-    fn completes(g: DeadlineGap) bool {
-        return g.words <= g.limit;
-    }
-};
-
 /// 1900 (kit 659): a 0x01 word with control 0x16, the loop branch, lifts the halt deadline, taken or not, when it ends
 /// within this many syllables of the arming word's start: 27 ran on, 28 parked.  0x10's bcc does not lift it.
 const loop_branch_reach = 27;
@@ -652,6 +646,24 @@ fn nextField(bundle: []const u32) ?u2 {
         else => return null,
     };
     return @truncate(bundle[place[0]] >> place[1]);
+}
+
+/// 2130 (kit 742): 00 there on 0x18 classes 010 and 111 and 0x19 class 000 runs the bundle again and again, whatever p holds.
+fn repeats(bundle: []const u32) bool {
+    if (bundle.len != 4 or nextField(bundle) != 0b00) return false;
+    const class = bundle[3] >> 29;
+    return switch (bundle[0] & 0x1F) {
+        0x18 => class == 2 or class == 7,
+        0x19 => class == 0,
+        else => false,
+    };
+}
+
+test "00 for what follows repeats 0x18 classes 010 and 111 and 0x19 class 000, refused (2130)" {
+    for ([_][4]u32{ .{ 0x9E000018, 0x000485A1, 0x425EA1A1, 0x4081A061 }, .{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000 }, .{ 0x00A00019, 0x00042000, 0x12000000, 0x13D13801 } }) |w| {
+        try testing.expect(!repeats(&w));
+        try testing.expect(repeats(&.{ w[0], w[1] & ~@as(u32, 3 << 18), w[2], w[3] }));
+    }
 }
 
 fn isDeadlineArmer(bundle: []const u32) bool {
@@ -1189,6 +1201,27 @@ test "a halt in a continuing x17's deadline yields: the next decode arm resumes 
     // A pass-1 arm after a yield: undefined.
     _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
     try testing.expectError(RunError.ArmAfterYield, arm(gpa, &st, &prog, .pass1, 1000));
+}
+
+test "the halt deadline goes on counting where a yield resumes, and a loop branch there lifts it (2137, kit 708)" {
+    const gpa = testing.allocator;
+    const halt = (try asm_mod.assembleOne("x17.halt")).slice()[0..3].*;
+    for ([_]struct { second: u32, at: usize, ends: bool }{
+        .{ .second = 0x40000005, .at = 12, .ends = true },
+        .{ .second = 0x40000005, .at = 24, .ends = false },
+        .{ .second = 0x4000000B | 16 << 21, .at = 24, .ends = true },
+    }) |c| {
+        var prog: [0x40]u32 = @splat(0x40000005);
+        @memcpy(prog[0..3], &[_]u32{ 0x00000017, 0x31008000, 0x00000000 });
+        @memcpy(prog[3..6], &halt);
+        prog[8] = c.second;
+        @memcpy(prog[c.at..][0..3], &halt);
+        var st: State = .{};
+        defer st.deinit(gpa);
+        _ = try arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
+        const got = arm(gpa, &st, &prog, .{ .decode = 0 }, 1000);
+        if (c.ends) _ = try got else try testing.expectError(RunError.HaltDeadline, got);
+    }
 }
 
 test "every deadline armer yields; a cancelled x18 halts plainly (1196)" {

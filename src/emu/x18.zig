@@ -690,8 +690,8 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
-    // 2130: w1[19:18] = 00 leaves the program while p1 is set, how far and on which field's p unknown.
-    if (bits(w1, 19, 18) == 0 and pReads(state, bits(w3, 10, 7))) return RunError.UnknownForm;
+    // 2130: w1[19:18] = 00 on a set p repeats the bundle for ever, whatever w1[30:20] holds.
+    if (bits(w1, 19, 18) == 0 and pReads(state, bits(w1, 6, 3))) return RunError.UnknownForm;
     const xe_val: u32 = state.e[(w3 >> 25) & 0xF];
     const ysel: u32 = (w2 >> 21) & 3;
     const st_val: u32 = state.s[w2 & 0xF] & M24;
@@ -970,11 +970,29 @@ test "class 000's compare takes m from w1[14:12]: p3 <- s10 == 0 (2009)" {
     }
 }
 
-test "0x18 class 100 with w1[19:18] = 00 runs on while its p is clear and is refused while it is set (2130)" {
+test "0x18 class 100 with w1[19:18] = 00 runs on while p<w1[6:3]> is clear and is refused while it is set (2130)" {
     const w = [_]u32{ 0x40000018, 0x01F00111, 0x08700331, 0x84000080 };
     var state = State{};
     defer state.deinit(testing.allocator);
     try executeBundle(testing.allocator, &state, &w);
-    state.p[1] = 1;
+    state.p = @splat(1);
+    state.p[2] = 0;
+    try executeBundle(testing.allocator, &state, &w);
+    state.p[2] = 1;
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+}
+
+test "class 001 under code 0x20 writes flag 1 whatever it reads, but one bit's flag is that bit inverted (2133, kit 742)" {
+    for ([_]struct { n: u32, bits: u8, want: u8 }{
+        .{ .n = 3, .bits = 0x10, .want = 1 }, .{ .n = 3, .bits = 0x00, .want = 1 },
+        .{ .n = 0, .bits = 0x00, .want = 1 }, .{ .n = 0, .bits = 0x80, .want = 0 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.stream_on = true;
+        try state.stream.appendSlice(testing.allocator, &.{ c.bits, 0, 0, 0 });
+        const w = [_]u32{ 0x084211D8, 0x06088980 & ~@as(u32, 0xF << 7) | c.n << 7, 0x00000900, 0x25E08800 };
+        try executeBundle(testing.allocator, &state, &w);
+        try testing.expectEqual(c.want, state.p[bits(w[1], 14, 11)]);
+    }
 }

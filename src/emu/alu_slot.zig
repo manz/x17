@@ -146,11 +146,14 @@ pub const Slot = struct {
         return aluFlag(k.code, k.m, k.n, k.s, k.p);
     }
 
-    /// 0x18's flag: every code writes one (1953).  Code 0x20's is 1 when the bits it reads are 0.  `known` is the slot's
+    /// 0x18's flag: every code writes one (1953).  Code 0x20's is 1 (2133), but under # 0 the bit read, inverted.  `known` is the slot's
     /// value where it was taken already: the stream is read once.  null for a stream without bits.
     pub fn anyFlag(k: Slot, state: *State, known: ?u32) RunError!?bool {
         const a = k.s[0] & M24;
-        if (k.code == 0x20) return (known orelse try k.value(state) orelse return null) == 0;
+        if (k.code == 0x20) {
+            const read = known orelse try k.value(state) orelse return null;
+            return k.n != 0 or read == 0;
+        }
         // 1221: the and is not compared with 0 here while a is not 0 (three rows).  Not understood.
         if (k.code == 0x1D and k.m == 3 and k.n == 0 and a != 0) return true;
         // 2021 (kit 696): code 0x1F's is its logic being 0 here, seen under # 0; 0x17's is plog (2099).

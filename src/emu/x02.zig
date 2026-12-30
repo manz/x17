@@ -248,10 +248,10 @@ fn x02SlotFlag(state: *const State, bundle: []const u32) RunError!?bool {
     return aluFlag(code, (w5 >> 6) & 7, n, .{ state.s[(w4 >> 22) & 0xF], state.s[(w4 >> 26) & 0xF] }, .{ true, true });
 }
 
-/// Whether the word w5[31:30] picks is even: the third slot (1927), else the Y side, 0 without a fresh read (w5[12])
-/// whatever yd holds.  The other two sources are unmeasured here.
+/// Whether the word w5[31:30] picks is even: the third slot (1927), #h[26:11] (2135), the multiply's low half (INFERRED),
+/// or the Y side, 0 without a fresh read (w5[12]) whatever yd holds.
 fn x02Even(state: *const State, bundle: []const u32) RunError!bool {
-    if (bundle[5] >> 30 == 2) return try x02RFromX3(state, bundle) & 1 == 0;
+    if (bundle[5] >> 30 != 0) return try x02Source(state, bundle) & 1 == 0;
     return (bundle[5] >> 12) & 1 == 1 and x02YSide(state, bundle) & 1 == 0;
 }
 
@@ -822,5 +822,14 @@ test "the A compare's 23 is A > R unsigned, and R >= 0 on A0 (1979, kits 657, 68
         state.r[7] = c[2];
         try executeBundle(testing.allocator, &state, &.{ 0x00382802, 0x00000018, 0x05C46000, 0x18000000 | c[0], 0x0000C000, 0xC1E40800 });
         try testing.expectEqual(@as(u8, @intCast(c[3])), state.p[3]);
+    }
+}
+
+test "0x02's p is 1 where the immediate w5[31:30] = 3 picks is even (2135, kit 638)" {
+    for ([_]struct { head: u32, want: u8 }{ .{ .head = 0x000E0002, .want = 1 }, .{ .head = 0x000E0802, .want = 0 } }) |c| {
+        var state = State{};
+        defer state.deinit(std.testing.allocator);
+        try bundle_zig.executeBundle(std.testing.allocator, &state, &.{ c.head, 0x40000020, 0x86D0E001, 0x00100000, 0x00108000, 0xC0860600 });
+        try std.testing.expectEqual(c.want, state.p[7]);
     }
 }

@@ -505,7 +505,8 @@ unknown.
   continuing x17) (§98, §484). Miss it and about 20 more bundles run, then the engine parks (+0xA98 = 0x04C00002): completion
   never rises, and the next run wedges until a reset. Whether the deadline counts words or cycles is undefined. These arm it:
   - **A bundle whose "what next" bits read 10** (§2125). 01 there runs on, which is what the assembler writes, and so does 11. 00
-    makes the bundle a jump on 0x18 class 000 and 0x19 classes 001 and 110, probably on the others too (§2130):
+    makes the bundle a jump on 0x18 class 000 and 0x19 classes 001 and 110. On 0x18 classes 010, 100 and 111 and 0x19 class
+    000 the bundle repeats for ever, on class 100 only while p<w1[6:3]> is set (§2130):
 
     | Opcode | Class | Bits |
     |---|---|---|
@@ -525,7 +526,8 @@ unknown.
 - **Yield.** A halt inside an armed deadline is a yield, not an end (§1196), whichever word armed it. The next per-packet arm
   (+0x98C) then ignores +0x988's entry and resumes at the syllable after that halt; after a plain halt it starts at the
   entry. An engine reset clears a yield. So a program that must restart at its entry each packet ends with a plain halt, and
-  one that yields continues where it stopped.
+  one that yields continues where it stopped. The deadline goes on counting there (§2137): halt in time or lift it, or the
+  run stores a little and never completes.
   - A pass-1 arm (+0x984) after a yield is undefined: in most layouts it stores nothing and never completes. x17 refuses it
     (ArmAfterYield).
   - After a rop with h[31:30] = 00 the later stores land nowhere in Y:0x600..0x7FF: dropped or elsewhere (OPEN). With h[30] = 1
@@ -580,7 +582,7 @@ the bundle and its two slots run again while p is set as the pass begins (§1916
 **jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3, 8 and 12 to 31 are measured
 to follow this table; the others do something else there and are open. 0x16 class 100 has modes 8, 12 and 15 too, at
 S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w3[4:0] (§2126). 0x01's 5 returns as
-0x00's does (§2127, with a call open INFERRED).
+0x00's does (§2127).
 
 | Mode | Jumps | Arms the halt deadline |
 |---|---|---|
@@ -595,7 +597,8 @@ S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w
 | 15 | p set | when it jumps |
 | 4 | a call, whatever p holds | no |
 | 5, 6, 7 | a return, whatever p holds | no |
-| 9 to 11 | open: 9 always, 10 on p clear and 11 on p set land somewhere else | open |
+| 9, 10 | open: 9 always and 10 on p clear land somewhere else | open |
+| 11 | open on p set | when p is clear (§2132) |
 
 What the forms do beside their jump:
 
@@ -1192,9 +1195,10 @@ need the stream enabled, take bits MSB first, and wait when the packet runs out.
 | `alu.m sD, s0, s0, #0x20, #0x0, #n` | sD <- the next n + 1 bits, right-aligned | §1729 |
 | `alu.m sD, sT, s0, #0x22, #0x1, #0x3` | sD <- one variable-length symbol, by the table at X:[sT] | §1727 |
 | `alu.m s0, sA, s0, #0x22, #0x0, #0x1` | skips sA bits, 0 to 16 | §1829 |
-| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned, and keeps them in the history buffer; past the end the next read waits | §1829, §1987, §2077 |
+| `alu.m s0, sA, s0, #0x22, #0x0, #0x2`, or `#0x1, #0x2` | skips sA bytes, unsigned, and keeps them in the history buffer; past the end the next read waits, and so does reading the position | §1829, §1987, §2077, §2136 |
 | `alu.m s0, sA, s0, #0x22, #0x6, #0x1` | goes back to the first bit of the current byte, then puts the history buffer's last sA bytes in front of it | §2077, §2094 |
 | `alu.m sD, s0, s0, #0x22, #0x1, #0x0` | sD <- the error flags, below | §2077, §2087 |
+| `alu.m s0, sA, s0, #0x22, #0x3, #0x0` | clears the error flags sA names | §2138 |
 | `alu.m s0, s0, s0, #0x22, #0x7, #0x1` | goes back to the first bit of the current byte, and counts the position from there | §1829, §2080 |
 | `alu.m sD, sA, s0, #0x22, #0x2, #0x1` | sD <- the next sA bits, 0 to 16, left in the stream | §2086 |
 | `alu.m sD, sA, s0, #0x22, #0x4, #0x1` | the sA bits 16 further on, 0 to 8, left in the stream | §2086 |
@@ -1282,8 +1286,8 @@ each. So give the commonest symbols one step, and read signs and escapes with pl
 A unary read that takes L bits costs L + 2 bundle times, 3 to 9 for L from 1 to 7, whether a bit or its limit ends it (§2089).
 Peeks and bit skips take one like a plain read.
 
-**The error flags (§2087, §2090)** gather until the program writes 0 to control register 0, which clears those up to 0x20. What
-clears the others is open.
+**The error flags (§2087, §2090)** gather until the program writes 0 to control register 0, which clears those up to 0x20, or
+names them to `alu.m` code 0x22 under m 3, # 0 (§2138; measured on flag 1, the others inferred).
 
 | Flag | Set by |
 |---|---|
@@ -1725,7 +1729,7 @@ guessing.
   no length is observable (§1224).
 - Ops 0-3 of the x16 ALU (they wedge).
 - A jump issued while two others are in flight (§1591).
-- A `ret` with no call open, a call in another call's delay slots, and jmp modes 9 to 11.
+- A `ret` with no call open, a call in another call's delay slots, and jmp modes 9 and 10, and 11 on p set.
 - How pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.
