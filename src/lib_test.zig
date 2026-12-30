@@ -9295,7 +9295,7 @@ test "0x00 multiply mode 0 without w4[22] writes 0 and wins over the MAC slot (f
     try emu.executeBundle(gpa, &state, &.{ 0, 0, 9 << 18, 0, 0, 0, 0x24030000 });
     try testing.expectEqual(@as(u32, 0), state.s[3]);
     // Both slots name s4: the multiply slot's X word lands (w4[22], w4[18] = 0), the MAC write is lost.
-    try emu.executeBundle(gpa, &state, &.{ 0, 0, 9 << 18, 0, 1 << 22, 0, 0x24040400 });
+    try emu.executeBundle(gpa, &state, &.{ 0, 0, 9 << 18, 0, 1 << 22, 1 << 1, 0x24040400 });
     try testing.expectEqual(@as(u32, 0x777), state.s[4]);
 }
 

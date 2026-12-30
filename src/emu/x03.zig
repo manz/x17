@@ -35,6 +35,7 @@ const aluFlag = flags_zig.aluFlag;
 const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
+const bits = num_zig.bits;
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
@@ -65,8 +66,9 @@ pub const SWrite = struct { dest: u32, value: u32 };
 ///   p<w2[16:13]> <- by w4[15:14]: 0 the ALU slot's flag (1953), 1 the count > 0 (signed), 2 D even, 3 three's compare
 ///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[5], else three; A<w3[14:10]> <- three + (w5[8] ? #{w5[0], w4[31:17]} : A<w3[9:5]>)
-///   s<w4[6:3]> <- by w4[13:11]: 0 and 7 zero, 1 / 2 the word of w5[29:28] (0 #h[20:5], 1 three, 2 ten, 3 Y) signed / not, 3
-///     Y << 8, 4 Y << 7, 5 Y or X with w5[1], 6 #h[20:5]
+///   s<w4[6:3]> <- by w4[13:11]: 0 the ALU slot's flag negated, 7 its value (2145), 1 / 2 the word of w5[29:28] (0 #h[20:5],
+///     1 three, 2 ten, 3 Y) signed / not, 3
+///     Y << 8, 4 Y << 7, 5 Y, X for Y with w5[1], 6 #h[20:5]
 ///   s<h[18:15]> <- the ALU slot, or X with w5[3]; s<w2[12:9]> <- the product's high half, or X with w5[6];
 ///     s<w4[10:7]> <- its low half, or X with w5[7]
 ///   X:[A<{w1[2:0], h[31:30]}>] <- s<{w2[0], w1[31:29]}> with w5[19:18] = 3; Y:[e<w3[30:27]>] <- s<w5[12:9]> with
@@ -87,11 +89,14 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     defer state.wide_read = null;
     var v = try Values.of(state, bundle, y_addr, y_store);
     if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
-    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
+    const s_mode = (w4 >> 11) & 7;
+    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
 
     const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
-    const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
-        0 => if (state.wide_read) |taken| taken == 0 else try headFlag(state, bundle[0], w5 >> 14) orelse true,
+    // 2145: w4[16] negates it in the three words measured with w5[8] (kit 744), and not in the ten without (643, 648).
+    const flips = (w4 >> 16) & 1 == 1 and (w5 >> 8) & 1 == 1;
+    const flag: bool = dst.p != 0 and flips != switch ((w4 >> 14) & 3) {
+        0 => try slotFlag(state, bundle),
         1 => sx16(count) > 0,
         2 => (try v.d(state, bundle)) & 1 == 0,
         else => try threeFlag(state, bundle),
@@ -105,7 +110,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     };
     const a_val = if (dst.a != 0 and (w5 >> 5) & 1 == 1) try v.d(state, bundle) else v.three;
     const a2_val = if (dst.a2 != 0) secondStep(state, bundle, v.three) else 0;
-    const s_val = if (dst.s != 0) try sValue(bundle, v) else 0;
+    const s_val: u32 = if (dst.s == 0) 0 else if (s_mode == 0) @intFromBool(!try slotFlag(state, bundle)) else try sValue(bundle, v);
     const alu_val = if ((w5 >> 3) & 1 == 1) v.x else v.alu;
     const xf: u32 = (w5 >> 9) & 0xF;
     const hi: ?SWrite = if ((w5 >> 6) & 1 == 1) .{ .dest = (w2 >> 9) & 0xF, .value = v.x } else try productHigh(state, bundle, xf);
@@ -128,6 +133,12 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     state.setS(dst.s, s_val);
     if (hi) |w| state.setS(w.dest, w.value);
     if (lo) |w| state.setS(w.dest, w.value);
+}
+
+/// The ALU slot's flag, set by a code that makes none.
+fn slotFlag(state: *const State, bundle: []const u32) RunError!bool {
+    if (state.wide_read) |taken| return taken == 0;
+    return try headFlag(state, bundle[0], bundle[5] >> 14) orelse true;
 }
 
 const Dests = struct {
@@ -245,23 +256,26 @@ fn headWord(bundle: []const u32) u32 {
 fn sValue(bundle: []const u32, v: Values) RunError!u32 {
     const w5 = bundle[5];
     const mode: u32 = (bundle[4] >> 11) & 7;
-    const takes_y = mode == 3 or mode == 4 or (mode == 5 and (w5 >> 1) & 1 == 0) or ((mode == 1 or mode == 2) and (w5 >> 28) & 3 == 3);
+    const by_x = (w5 >> 1) & 1 == 1;
+    const word = if (by_x) v.x else v.y;
+    const takes_y = (mode >= 3 and mode <= 5 and !by_x) or ((mode == 1 or mode == 2) and (w5 >> 28) & 3 == 3);
     if (takes_y and v.y_store) return RunError.UnknownForm;
     switch (mode) {
-        0, 7 => return 0,
+        // 0 beside code 0 (648).
+        7 => return if (bits(bundle[0], 10, 5) == 0) 0 else v.alu,
         1, 2 => {
-            const word = switch ((w5 >> 28) & 3) {
+            const picked = switch ((w5 >> 28) & 3) {
                 1 => v.three,
                 // 519: fn 2 with e index 0 read 0x3422 here: OPEN.
                 2 => if ((bundle[1] >> 7) & 0xF == 2 and w5 >> 20 & 1 == 0 and (bundle[3] >> 23) & 0xF == 0) return RunError.UnknownForm else v.ten,
                 3 => v.y,
                 else => headWord(bundle),
             } & 0xFFFF;
-            return if (mode == 1) sx16To24(word) else word;
+            return if (mode == 1) sx16To24(picked) else picked;
         },
-        3 => return v.y << 8,
-        4 => return v.y << 7,
-        5 => return if ((w5 >> 1) & 1 == 1) v.x else v.y,
+        3 => return (word << 8) & M24,
+        4 => return (word << 7) & M24,
+        5 => return word,
         // whether the s gets bit 15 as a sign is OPEN
         else => return if (headWord(bundle) < 0x8000) headWord(bundle) else RunError.UnknownForm,
     }
@@ -328,6 +342,8 @@ const Product = struct {
             const half: i64 = if (m.w22) 1 << 23 else 0;
             return @truncate(@as(u64, @bitCast(std.math.clamp(acc + half, -(1 << 47), (1 << 47) - 1) >> 24)) & M24);
         }
+        // 2145: mode 0 is no product: 0, or 2 X with w1[17] alone.
+        if (m.mode == 0 and !m.w21 and !(m.integer and m.w23)) return if (m.integer and !m.w22) (m.xf << 1) & M24 else 0;
         if (m.integer) return if (m.mode == 0 and !m.w23) 0 else m.hiInteger(shifted(state, bundle)) catch |err| if (m.mode == 4) shifted(state, bundle) else err;
         return if (m.mode == 4 and !m.w23) m.product() else m.hiFraction();
     }

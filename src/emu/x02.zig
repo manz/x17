@@ -6,7 +6,7 @@ const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
-const agu10bEval = agu_zig.agu10bEval;
+const agu10qEval = agu_zig.agu10qEval;
 const aguFlag = agu_zig.aguFlag;
 const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
@@ -53,15 +53,14 @@ const productLow = x03_zig.productLow;
 pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!bool {
     const w4_mode: u32 = (bundle[4] >> 11) & 0x7;
     if (w4_mode == 6) {
-        if ((bundle[2] >> 9) & 0xF != 0) return RunError.UnknownForm;
         // 1980 (971, 1328, 1691, 1955): s<w4[6:3]> <- #{w1[2:0], h[31:11]}.
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
         const s_pre = state.s;
         state.setS(dest_s, (bundle[1] & 7) << 21 | bundle[0] >> 11);
-        // 2035 (kit 696): the multiply's low half runs beside it.
-        if ((bundle[4] >> 7) & 0xF != 0) try execX02Mpy(gpa, state, bundle, s_pre);
-        try execX02Ainc(gpa, state, bundle);
+        // 2035 (kit 696), 2145: the multiply runs beside it.
+        try execX02Mpy(gpa, state, bundle, s_pre);
         try execX02X3Pre(gpa, state, bundle, s_pre);
+        try execX02Ainc(gpa, state, bundle);
         return true;
     }
     if (w4_mode == 1) {
@@ -71,14 +70,9 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         // 1243: the third slot runs beside it (s9 <- s5 + s6 with code 0x0E; s8 <- 0 with code 0).
         try execX02X3Pre(gpa, state, bundle, s_pre);
         // 866: the w2 slot's X read runs here too, s<w2[12:9]> <- X:[A<w4[21:17]>] with w5[19];
-        // without it the slot writes 0, not the product (868's probe).
-        const dest_s: u32 = (bundle[2] >> 9) & 0xF;
-        if ((bundle[5] >> 19) & 1 == 1) {
-            try execX02Mpy(gpa, state, bundle, s_pre);
-        } else if ((bundle[1] >> 11) & 7 == 4) {
-            // 1929 (kit 681): with the multiply's own mode the product lands here too.
-            try execX02Mpy(gpa, state, bundle, s_pre);
-        } else if (dest_s != 0) state.setS(dest_s, 0);
+        // without it and under multiply mode 0 it writes 0 (868).
+        // 1929 (kit 681): and the product with the multiply's own mode.
+        try execX02Mpy(gpa, state, bundle, s_pre);
         try execX02Ainc(gpa, state, bundle);
         return true;
     }
@@ -92,8 +86,8 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         // 1167: the multiply reads s as it stood before the bundle, not the X read's new
         // value (an x02.vc loading s3 while multiplying s3 by s4 gave the old s3's product).
         try execX02Mpy(gpa, state, bundle, s_pre);
-        try execX02Ainc(gpa, state, bundle);
         try execX02X3Pre(gpa, state, bundle, s_pre);
+        try execX02Ainc(gpa, state, bundle);
         return true;
     }
     if (w4_mode == 0) {
@@ -103,8 +97,8 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         const dest_s: u32 = (bundle[4] >> 3) & 0xF;
         state.setS(dest_s, 0);
         try execX02Mpy(gpa, state, bundle, s_pre);
-        try execX02Ainc(gpa, state, bundle);
         try execX02X3Pre(gpa, state, bundle, s_pre);
+        try execX02Ainc(gpa, state, bundle);
         return true;
     }
     if (w4_mode == 2) {
@@ -212,16 +206,18 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
     // The count runs whatever p takes (1653: 00000062 00000040 .. steps e4).  From e0 beside another
     // p source the e takes the AGU's word instead (1929, kit 681: fn 0 of e0 gives 0; the word itself INFERRED).
     const selector = (w4 >> 14) & 3;
+    const w5_11 = (bundle[5] >> 11) & 1 == 1;
     const from = (w3 >> 23) & 0xF;
     c.count_dest = ((w4 & 7) << 1) | (w3 >> 31);
-    const counts = selector == 1 or from != 0;
+    const counts = w5_11 and (selector == 1 or from != 0);
     c.count = (if (counts) state.e[from] -% 1 else if (c.count_dest != 0) try x02Agu(state, bundle) else 0) & 0xFFFF;
     if (c.p_dest == 0) return;
     switch (selector) {
         0 => c.p_val = if (state.wide_read) |v| v == 0 else try x02SlotFlag(state, bundle) orelse true,
         1 => c.p_val = sx16(c.count) > 0,
         2 => c.p_val = try x02Even(state, bundle),
-        else => c.p_val = aguFlag(state, (w2 >> 22) & 0x1F, w3 & 0x1F, state.r[(bundle[5] >> 22) & 0xF]),
+        // 2145: of the wrapped sum, where the function wraps.
+        else => c.p_val = if (aguWraps((w2 >> 22) & 0x1F)) sx16(x02Sum(state, bundle)) > 0 else aguFlag(state, (w2 >> 22) & 0x1F, w3 & 0x1F, state.r[(bundle[5] >> 22) & 0xF]),
     }
 }
 
@@ -260,7 +256,7 @@ fn x02Agu(state: *const State, bundle: []const u32) RunError!u32 {
     const fn_op: u32 = (bundle[1] >> 7) & 0xF;
     const x: u32 = state.e[(bundle[3] >> 27) & 0xF];
     const y: u32 = state.r[(bundle[5] >> 22) & 0xF];
-    return if ((bundle[5] >> 11) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10bEval(fn_op, x, y);
+    return if ((bundle[5] >> 11) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10qEval(fn_op, x, y, state.e[(bundle[3] >> 23) & 0xF]);
 }
 
 /// The word w5[31:30] picks: 00 the Y side, 01 the multiply's low half (1242), 10 the third slot (594), 11 #h[26:11].
@@ -271,11 +267,25 @@ fn x02Source(state: *const State, bundle: []const u32) RunError!u32 {
         1 => {
             // s0 as a multiply input is not always 0 (1213): unmeasured here, refused.
             if ((w2 >> 1) & 0xF == 0 or (w2 >> 5) & 0xF == 0) return RunError.UnknownForm;
-            return productLow(state.s[(w2 >> 1) & 0xF], state.s[(w2 >> 5) & 0xF], bundle[1]) & 0xFFFF;
+            return (try productWord(state, bundle[1], state.s[(w2 >> 1) & 0xF], state.s[(w2 >> 5) & 0xF])) & 0xFFFF;
         },
         2 => return (try x02RFromX3(state, bundle)) & 0xFFFF,
         else => return (bundle[0] >> 11) & 0xFFFF,
     }
+}
+
+/// The low half by the mode w1[13:11]: 0 gives 0, and with w1[17] = 1 5 to 7 take X = xd << 8 in, as the high half does
+/// (2145).
+fn productWord(state: *const State, w1: u32, a: u32, b: u32) RunError!u32 {
+    const p = productLow(a, b, w1);
+    const x = state.xd_pre << 8;
+    return switch ((w1 >> 11) & 7) {
+        0 => 0,
+        5 => if ((w1 >> 17) & 1 == 1) p +% x else p,
+        6 => if ((w1 >> 17) & 1 == 1) p -% x else p,
+        7 => if ((w1 >> 17) & 1 == 1) x -% p else p,
+        else => p,
+    };
 }
 
 /// x02's Y-side source (fact 186, 545): Y:[e<w3[30:27]>] when w5[12], else yd, the last
@@ -346,7 +356,8 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre:
     const plo_dest: u32 = (bundle[4] >> 7) & 0xF;
     // 1955: w5[20] = 1 gives the low half's slot the X read.
     const low_x = (bundle[5] >> 20) & 1 == 1;
-    const x_word = if (reads_x or low_x) state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0 else 0;
+    // 2145: the X word is the last one read where w5[10:9] reads none (739).
+    const x_word = if (!reads_x and !low_x) 0 else if ((bundle[5] >> 9) & 3 == 1) state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0 else state.xd & M24;
     if (low_x and plo_dest != 0 and (reads_x or dest_s == 0)) {
         state.setS(dest_s, x_word);
         state.setS(plo_dest, x_word);
@@ -374,6 +385,12 @@ pub fn multiply(state: *const State, w1: u32, a: u32, b: u32) RunError!Pair {
         const w: u64 = @bitCast(sat48(mul1748(a, b)));
         return .{ .hi = @truncate((w >> 24) & M24), .lo = @truncate(w & M24) };
     }
+    const mode: u32 = (w1 >> 11) & 7;
+    const w17 = (w1 >> 17) & 1 == 1;
+    const latch = (state.xd_pre << 8) & M24;
+    // 2145 (kit 744): mode 0 gives 0, and w1[17:15] = 011 the two operands with X added in the product's place.
+    if (mode == 0) return .{ .hi = 0, .lo = 0 };
+    if (mode == 4 and (w1 >> 15) & 7 == 3) return .{ .hi = (a +% latch) & M24, .lo = (b +% latch) & M24 };
     const av: i64 = mpyOperand(a, b15 != b16);
     const bv: i64 = mpyOperand(b, b15 == 1);
     const prod: i64 = av * bv;
@@ -385,16 +402,15 @@ pub fn multiply(state: *const State, w1: u32, a: u32, b: u32) RunError!Pair {
     // 1 = a + X, 2 = a - X; 5 = P + X, 6 = P - X, 7 = X - P; otherwise P.
     // 756: w1[17] = 1 shifts modes 1 / 2's X right 24, X = sx16(xd[15:0]) << 8, so only the
     // sign survives; measured with w1[16:15] = 01 only.
-    const x24: i64 = @intCast((state.xd_pre << 8) & M24);
-    const mode: u32 = (w1 >> 11) & 7;
-    const w17 = (w1 >> 17) & 1 == 1;
+    const x24: i64 = @intCast(latch);
     if ((mode == 1 or mode == 2) and w17 and (w1 >> 15) & 3 != 1) return RunError.UnknownForm;
     const x_sh: i64 = @as(i64, sx16(state.xd_pre & 0xFFFF)) << 8;
     const r: i64 = switch (mode) {
         1 => @as(i64, sx24(a)) + if (w17) x_sh >> 24 else x24,
         2 => @as(i64, sx24(a)) + if (w17) (-x_sh) >> 24 else -x24,
-        5 => scaled + x24,
-        6 => scaled - x24,
+        // 2145: undoubled, the high half takes no X.
+        5 => if (w17) scaled else scaled + x24,
+        6 => if (w17) scaled else scaled - x24,
         7 => x24 - scaled,
         else => scaled,
     };
@@ -587,7 +603,7 @@ test "p by w4[15:14] and the count beside it (1889, kits 657, 658)" {
         state.e[6] = c.e6;
         state.p[2] = 1 - c.want;
         try state.putY(testing.allocator, 0x1000, c.y);
-        try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 2 << 13, 3 << 27 | 6 << 23, c.sel << 14 | 0x0800 | 2, 1 << 12 });
+        try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0, 2 << 13, 3 << 27 | 6 << 23, c.sel << 14 | 0x0800 | 2, 3 << 11 });
         try testing.expectEqual([2]u32{ c.want, c.e6 - 1 }, [2]u32{ state.p[2], state.e[4] });
     }
 }

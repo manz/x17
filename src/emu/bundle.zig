@@ -24,6 +24,8 @@ const execRli = scalar_zig.execRli;
 const execRop = scalar_zig.execRop;
 const execStx = scalar_zig.execStx;
 
+const sentWord = @import("s0_lanes.zig").sentWord;
+
 const slots_zig = @import("slots.zig");
 const executeSlots = slots_zig.executeSlots;
 
@@ -105,6 +107,8 @@ const named_forms = std.StaticStringMap(Handler).initComptime(.{
 });
 
 pub fn executeBundle(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    state.s0_last = state.s0_now;
+    state.s0_now = if (state.s0_asked and bundle.len != 0) sentWord(gpa, state, bundle) else null;
     state.wrote = .{ .on = true };
     // 1381: the delay slot of a taken c0400668 runs, but its e writes do not land (the loop's
     // stores kept walking from the body's e3 on silicon; the slot's e3 only showed after the

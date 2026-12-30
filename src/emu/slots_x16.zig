@@ -144,8 +144,12 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (bits(w2, 12, 9) != 0 or bits(w2, 27, 24) != 0) try execX18Mpy(state, bundle);
     if (bits(w2, 23, 22) == 3) state.putX(gpa, at, stored) catch return RunError.OutOfMemory;
     if (mux == 5) try execX18Xrd(gpa, state, bundle) else if (dest_s != 0) {
-        if (mux != 1 and mux != 2 and mux != 6) return RunError.UnknownForm;
-        state.setS(dest_s, bits(h, 20, 5));
+        state.setS(dest_s, switch (mux) {
+            // 2145: the ALU slot's flag negated.
+            0 => @intFromBool(!(try slot.anyFlag(state, alu) orelse return)),
+            1, 2, 6 => bits(h, 20, 5),
+            else => return RunError.UnknownForm,
+        });
     }
     if (alu_dest != 0) state.setS(alu_dest, alu.?);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);

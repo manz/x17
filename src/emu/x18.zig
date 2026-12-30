@@ -175,7 +175,8 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     const x_reg: u32 = (w3 >> 10) & 0xF;
     const xs_idx: u32 = ((w2 & 1) << 3) | (bundle[1] >> 29);
     const p_only = mode == 4 and !w23;
-    const uses_x = (hi_dest != 0 or lo_dest != 0) and !p_only;
+    const idle = mode == 0 and !integer and !w21 and !w23;
+    const uses_x = (hi_dest != 0 or lo_dest != 0) and !p_only and !idle;
     if (uses_x and (xs_idx == 0 or x_reg == 0) and state.xd > 0xFFFF) return RunError.UnknownForm;
     const m: Mac = .{
         .integer = integer,
@@ -198,7 +199,8 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
         return;
     }
     // 2020 (kit 696): with the multiply's fields clear and the X read on, s<w2[27:24]> takes the X word.
-    const loads = (w3 >> 18) & 0x7F == 0 and (w2 >> 22) & 3 == 1;
+    // 2145 (kit 744): with w3[2] the product runs beside it.
+    const loads = ((w3 >> 18) & 0x7F == 0 or (w3 >> 2) & 1 == 1) and (w2 >> 22) & 3 == 1;
     const lo: u32 = if (loads) (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24 else if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
     const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & M24;
     state.setS(lo_dest, lo);
@@ -236,7 +238,8 @@ pub fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const src_a: u32 = (w2 >> 17) & 0x1F;
     const a_val: u32 = if (src_a == 0) 0 else state.readA(src_a);
     // The X read returns all 24 bits (693, revising 692's 16-bit reading).
-    const v: u32 = state.readX(a_val) orelse 0;
+    // Without w2[23:22] = 01 it is the last one read (2145).
+    const v: u32 = if (bits(w2, 23, 22) == 1) state.readX(a_val) orelse 0 else state.xd;
     state.setS(dest_s, v);
 }
 
@@ -457,14 +460,17 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_r: u32 = (w3 >> 7) & 0xF;
     // Mux 011 (685, 686): w1[28] = 1 reads Y:[e<w3[28:25]>] and sets yd to it; w1[28] = 0 takes
     // yd.  Either way the slot gets [7:0] << 8, class 111's mux-3 rule (597).
-    const fresh3 = (w1 >> 12) & 7 == 3 and (w1 >> 28) & 1 == 1;
+    // 2145: not with w2[11].
+    const fresh3 = (w1 >> 12) & 7 == 3 and (w1 >> 28) & 1 == 1 and (w2 >> 11) & 1 == 0;
     const y3: u32 = if (fresh3) (state.getY(x_e_val) orelse 0) & M24 else state.yd & M24;
     const y_r_val: u32 = state.r[(w3 >> 11) & 0xF];
     const by_sum = (w2 >> 10) & 1 == 1;
     const mux: u32 = (w1 >> 12) & 7;
-    const uses_v = (dest_s != 0 and mux == 1) or (dest_r != 0 and !by_sum);
+    const uses_v = (dest_s != 0 and (mux == 1 or mux == 2)) or (dest_r != 0 and !by_sum);
     const v: u32 = if (uses_v) try agu10Eval((w1 >> 24) & 0xF, x_e_val, y_r_val) else 0;
     const xs_val: u32 = if (dest_s == 0) 0 else switch (mux) {
+        // 2145: the ALU slot's flag negated; code 0x0F's was set in the four words measured, its # not being known.
+        0 => if (bits(h, 30, 25) == 0x0F) 0 else return RunError.UnknownForm,
         1 => sx16To24(v),
         2 => v & 0xFFFF,
         3 => (y3 << 8) & M24,
@@ -494,6 +500,7 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const alu_dest: u32 = (w1 >> 8) & 0xF;
     const alu: u32 = if (alu_dest == 0) 0 else blk: {
         const code: u32 = (h >> 25) & 0x3F;
+        if (code == 0) break :blk 0;
         if (code != 0x0E and code != 0x0F) return RunError.UnknownForm;
         break :blk try slotAluOn(code, bits(w1, 17, 15), 0, true, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
     };
@@ -605,19 +612,23 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // 1853 (kits 638 to 640): the count; with w2[15] = 0 the AGU's value (2076, kit 706).
     const count: u32 = if ((w2 >> 15) & 1 == 1) (y -% 1) & 0xFFFF else eop;
     // 2073 (188 measured rows): w2[6] gives p the count's flag, else it is the ALU slot's.
-    const flag = if ((w2 >> 6) & 1 == 1) sx16(count) > 0 else try class0Slot(state, bundle).anyFlag(state, null) orelse return;
-    const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s: u32 = (h >> 21) & 0xF;
+    const counts = (w2 >> 6) & 1 == 1;
+    const uses_slot = !counts or (dest_s != 0 and bits(w1, 17, 15) == 0);
+    const slot_flag = if (uses_slot) try class0Slot(state, bundle).anyFlag(state, null) orelse return else false;
+    const flag = if (counts) sx16(count) > 0 else slot_flag;
+    const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
     // 1968: s<w1[21:18]> takes the X word whatever the mux gives s<h[24:21]>.
     const x_word: u32 = if (bits(w2, 14, 13) == 1) state.readX(state.readA(bits(w2, 12, 8))) orelse 0 else state.xd_pre;
     const src: u32 = if (dest_s == 0) 0 else switch ((w1 >> 15) & 7) {
-        0 => @intFromBool(!flag),
+        0 => @intFromBool(!slot_flag), // whatever w2[6] gives the p (2145)
         // 2041 (kit 696): the AGU's value under mux 1 too; signed as in 0x17's classes, INFERRED.
         1 => sx16To24(eop),
         2 => eop,
         7 => 0,
         6 => (h >> 5) & 0xFFFF, // 1853 (kit 638): not sign-extended
+        4 => shl7(x_word), // 2145
         5 => x_word,
         else => return RunError.UnknownForm,
     };

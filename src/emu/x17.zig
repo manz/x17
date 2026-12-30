@@ -26,6 +26,7 @@ const executeBundle = bundle_zig.executeBundle;
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
+const shl7 = num_zig.shl7;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
@@ -118,11 +119,10 @@ fn x17EOffset(state: *State, bundle: []const u32) void {
 
 /// S2 class 101.  S1[22:20] = 011 is the stop, with its S2[1] store.  Otherwise four slots, reads before writes (fact
 /// 410-413, own-x17st/-r/-e/-y).  Y:[e<S1[18:15]>] <- s<S1[27:24]>; R<S2[8:5]> and
-/// e<{S2[0], S1[31:29]}> <- #h[20:5]; with S1[28], s<h[24:21]> <- mux S2[3:1] of the Y word at
-/// e<S1[18:15]>: 0 gives 0, 2 the word, 6 its low byte << 8.  S1[22:20] = 010 runs the slots,
-/// two more bundles and stops unhalted (457, 465); S1[19], S1[22] and other S1[21] rows wedge;
-/// mux 2 sign-extends (414), mux 4 is the same word (436); S1[28] = 0 with mux 4 loads 0 in a plain program (490); muxes
-/// 1/3/5 are OPEN.
+/// e<{S2[0], S1[31:29]}> <- #h[20:5]; s<h[24:21]> <- by S2[4:2] (2145): 0 the slot's
+/// flag negated, 1 and 2 the Y word signed and not, 3 it << 8, 4 it << 7, 6 #h[20:5]; the Y word is the one at
+/// e<S1[18:15]> with S1[28], else the last one read.  S1[22:20] = 010 runs the slots, two more bundles and stops unhalted
+/// (457, 465); S1[19], S1[22] and other S1[21] rows wedge.
 /// 922: S2 class 101 with S1[22:19] = 0001 jumps q + sx15(S2[23:9]) after two delay
 /// bundles iff p8.  No flipped field moves the p (S1[28:25], S1[20] included): it is fixed for
 /// this selector, or encoded in it.
@@ -175,15 +175,14 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const ld_dest: u32 = (h >> 21) & 0xF;
     var ld_val: u32 = 0;
     if (ld_dest != 0) {
-        ld_val = switch ((s2 >> 1) & 7) {
-            0 => 0,
-            // mux 2 sign-extends, like ldy (414); mux 4 is the same word (436), its top byte
-            // unmeasured and taken as 2's
-            2, 4 => sx16To24(yv),
-            6 => (yv << 8) & M24,
-            5 => imm, // 1967 (kit 688, one word)
-            // 1024: mux 1 loads 0 (0xE209 in Y gave 0)
-            1 => 0,
+        // 2145: the s slot's mux of the other units, S2[4:2] (414, 436, 1024, 1967).
+        ld_val = switch ((s2 >> 2) & 7) {
+            0 => @intFromBool(!(try slots.class5Flag(state, bundle) orelse return orelse return RunError.UnknownForm)),
+            1 => sx16To24(yv),
+            2 => yv,
+            3 => (yv << 8) & M24,
+            4 => shl7(yv),
+            6 => imm,
             else => return RunError.UnknownForm,
         };
     }

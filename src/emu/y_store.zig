@@ -25,7 +25,7 @@ pub fn s0Word(state: *const State) RunError!u32 {
     const w = state.words_last;
     return switch (after(w)) {
         .latch => (state.xd_pre & 0xFFFF) << 8,
-        .sent => immediate(w) orelse if (sendsResult(w)) RunError.UnknownForm else 0,
+        .sent => immediate(w) orelse if (sendsResult(w)) state.s0_last orelse RunError.UnknownForm else 0,
         .open => RunError.UnknownForm,
     };
 }
@@ -46,6 +46,7 @@ fn after(w: [4]u32) After {
 
 /// 0x0B: the loads send, plog does not; the jumps are unmeasured.
 fn load0b(w: u32) After {
+    if (w >> 30 == 2) return .sent; // ldy.m
     const form = isa.classify(w) orelse return .open;
     if (std.mem.eql(u8, form.name, "plog")) return .latch;
     for ([_][]const u8{ "ldi", "ldi.k6", "ldy.m" }) |n| if (std.mem.eql(u8, form.name, n)) return .sent;
@@ -85,18 +86,16 @@ fn immediate(w: [4]u32) ?u32 {
     return if (i < 0x8000) i else null;
 }
 
-/// Whether the bundle may have sent s0 a result that is not 0: in these classes the kit read some back (a product's low
-/// half, a flag, an immediate, an address).  Which, by field, is not worked out, so a store right after one is refused,
-/// but for the words whose results all go to other registers.
+/// Whether the bundle may have sent s0 a result that is not 0: s0_lanes.zig then says which (2145).
 fn sendsResult(w: [4]u32) bool {
     return switch (w[0] & 0x1F) {
         // x03.tap0 with s0 as its multiplicand, w2[4:1]: a load whose product is 0 (709, 1175)
         0x03 => !(w[0] == 0x40000003 and w[1] & ~@as(u32, 0xF) == 0x6000 and w[2] & 0x1E == 0),
-        0x00...0x02, 0x04, 0x07, 0x0C => true,
+        0x00...0x02, 0x04, 0x07, 0x0B, 0x0C => true,
         // ldy and ldy.r: s<h[29:26]>; an X store sends nothing (735)
         0x0A => if (isa.classify(w[0])) |f| (w[0] >> 26) & 0xF == 0 and !std.mem.eql(u8, f.name, "stx") else true,
-        // rimm with s<h[24:21]> = s0: 1205 read part of its immediate there, 736 read 0
-        0x0F => w[1] >> 31 == 0 or (w[1] & 0x500000 != 0x500000 and (w[0] >> 21) & 0xF == 0),
+        // class 101 sends nothing, whatever s its head names (736)
+        0x0F => w[1] >> 31 == 0,
         0x10 => w[1] >> 29 == 1 or w[1] >> 29 == 5,
         0x16 => w[2] >> 29 == 5,
         // class 000: s<S2[13:10]> and s<S1[22:19]>
@@ -112,6 +111,7 @@ fn stored(before: []const u32, nops: usize) !?u32 {
     defer state.deinit(testing.allocator);
     state.xd = 0xE0004;
     state.e[7] = 0x1070;
+    try state.putY(testing.allocator, 0x1070, 0x1234);
     state.setA(5, 0x250);
     try state.putX(testing.allocator, 0x250, 0xE0005);
     if (before.len != 0) try executeBundle(testing.allocator, &state, before);
@@ -137,9 +137,9 @@ test "a store from s0 finds the latch or 0 by the class of the bundle before it 
     try testing.expectEqual(0, try stored(&.{ 0x809D1455, 0xA1600100 }, 0));
 }
 
-test "a store from s0 right after a bundle that may send it a result is refused (2107)" {
-    // ldy.r s0, e1, R13: the iPod stores the word it loaded
-    try testing.expectError(error.UnknownForm, stored(&.{0x4340022A}, 0));
+test "a store from s0 right after a load into s0 writes the word (2107, 2145)" {
+    // ldy.r s0, e7, R13
+    try testing.expectEqual(0x1234, try stored(&.{0x434002EA}, 0));
 }
 
 test "a store from s0 right after rli or lds into s0 writes the immediate (2107)" {

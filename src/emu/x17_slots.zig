@@ -242,6 +242,8 @@ pub fn class5Flag(state: *State, bundle: []const u32) RunError!??bool {
     const m = bits(s1, 14, 12);
     // Its a field is not known.
     if (code != 0x0E and code != 0x20 and (m == 0 or m == 1 or m == 5)) return RunError.UnknownForm;
+    // 2145: -b under # 6 is not at or below 0; the other # are OPEN.
+    if (code == 0x0D and m == 6) return if (bits(s1, 11, 8) == 6) false else RunError.UnknownForm;
     return flagOfB(state, code, m, bits(s1, 11, 8), 0, sReg(state, bits(bundle[2], 28, 25)));
 }
 
