@@ -1224,7 +1224,7 @@ follow each other with no gap, and sT keeps its value unless it is sD too (§182
 
 **LSB first (§2093).** Write 6 to register 1 for a format that fills each byte from its low bit, as Deflate and Vorbis do. The first
 bit read is then a value's lowest, for plain reads, peeks, unary codes and each step of a symbol. Choose the order when you
-first switch the stream on: bytes already taken in come out in neither order after a change, and x17 refuses one.
+first switch the stream on: after a later change, the 64 bits the chip already holds stay in the old order (§2141).
 
 **Counting and limiting bits (§1985, §2091).** The count in registers 5 and 4 goes down with every bit read or skipped, and on
 through 0: write a block's length there, and it reads what is left of it. Byte skips and going back to the byte's first bit do not count.
