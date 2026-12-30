@@ -11,7 +11,7 @@ const State = state_zig.State;
 
 pub const Leftover = struct {
     /// The registers and latches a run leaves the next one.
-    pub const kept = .{ "s", "e", "r", "a", "p", "v", "z", "xd", "yd", "link_left" };
+    pub const kept = .{ "s", "e", "r", "a", "p", "v", "z", "xd", "link_left" };
 
     sram: [memmap.sram_bytes]u8,
     regs: State,
