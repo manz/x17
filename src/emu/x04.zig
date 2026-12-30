@@ -26,6 +26,7 @@ const sx24 = num_zig.sx24;
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
+const jumpMode = @import("scalar.zig").jumpMode;
 const State = state_zig.State;
 
 const stream_zig = @import("stream.zig");
@@ -230,20 +231,14 @@ fn aluSlot(state: *State, bundle: []const u32) RunError!?u32 {
     return try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b) orelse RunError.UnknownForm;
 }
 
-/// w2[31:27] with 0x00's codes: 1 jumps, 2 and 12 jump with p<w1[6:3]> clear, 3 and 15 with it set (1534); q +
-/// sx11(w1[28:18]), two delay slots.  2012 (kit 688): 8 stops the kit's row where 0x03's armer does; the arm is the runner's.
+/// w2[31:27], the plain jmp's mode (1534, 2012, 2126), on p<w1[6:3]>: to q + sx11(w1[28:18]), two delay slots.
 fn control(state: *State, bundle: []const u32) RunError!void {
     const w1 = bundle[1];
     const k: u32 = (w1 >> 3) & 0xF;
     const set = k == 0 or state.p[k] != 0;
-    const taken = switch (bundle[2] >> 27) {
-        0, 8, 16 => false,
-        1 => true,
-        2, 12 => !set,
-        3, 15 => set,
-        else => return RunError.UnknownForm,
-    };
-    if (taken) state.pending_jmp_offset = @as(i32, @bitCast(((w1 >> 18) & 0x7FF) << 21)) >> 21;
+    const go = jumpMode(bundle[2] >> 27, set) orelse return RunError.UnknownForm;
+    if (go.arms) state.arm_now = true;
+    if (go.taken) state.pending_jmp_offset = @as(i32, @bitCast(((w1 >> 18) & 0x7FF) << 21)) >> 21;
 }
 
 test "x04's slots by field (1856, kit 643)" {

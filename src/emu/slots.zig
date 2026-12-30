@@ -8,7 +8,7 @@ const form_handlers = bundle_zig.form_handlers;
 
 const late_zig = @import("late.zig");
 const Late = late_zig.Late;
-const class2Jumps = late_zig.class2Jumps;
+const x17ModeJump = late_zig.x17ModeJump;
 const class3Jumps = late_zig.class3Jumps;
 
 const num_zig = @import("num.zig");
@@ -79,7 +79,7 @@ pub fn executeSlotsImpl(comptime full: bool, gpa: std.mem.Allocator, state: *Sta
 
 fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: []const u32, late: *Late(full)) RunError!void {
     if (class3Jumps(state, bundle)) late.add(.x17_jump);
-    if (try class2Jumps(state, bundle)) |jump| {
+    if (try x17ModeJump(state, bundle)) |jump| {
         if (jump.taken) late.add(.x17_jump);
         state.arm_now = jump.arms;
     }

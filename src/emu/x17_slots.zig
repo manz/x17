@@ -138,7 +138,7 @@ pub fn class1(state: *State, bundle: []const u32) RunError!void {
 ///   e<S1[19:16]> <- v, or with h[27] the ALU's code h[10:5] of s<S2[28:25]> under m S1[11:9] (0, 1 and 5 read an operand not found)
 ///   e<S1[15:12]> <- e<S1[4:1]> - 1, or v where that names e0
 ///   p<h[14:11]> <- the compare beside w with h[21], else what e<S1[15:12]> takes > 0 (1722, 2085)
-/// Its jump is class2Jumps (1873).
+/// Its jump is x17ModeJump (1873).
 pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];

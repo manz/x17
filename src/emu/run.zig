@@ -625,6 +625,35 @@ fn deadlineLimit(bundle: []const u32) ?usize {
     return if (isDeadlineArmer(bundle)) 7 else null;
 }
 
+/// The two bits that say what follows the bundle: 01 runs on, 10 arms the halt deadline, 11 runs on too.  Each opcode
+/// and class has them in its own place (2125).  Where they are the class's low bits, a class 010 or 110 is the class
+/// 001 or 101 word with the deadline armed.
+fn nextField(bundle: []const u32) ?u2 {
+    const last = bundle[bundle.len - 1];
+    const class = last >> 29;
+    const Place = struct { usize, u5 };
+    const place: Place = switch (bundle[0] & 0x1F) {
+        0x10 => if (bundle.len == 2 and (class == 2 or class == 3 or class == 5)) .{ 1, 18 } else return null,
+        0x11, 0x12, 0x13, 0x15 => if (bundle.len == 2) .{ 1, 29 } else return null,
+        0x14 => if (bundle.len == 2) .{ 1, 25 } else return null,
+        0x18 => if (bundle.len != 4) return null else switch (class) {
+            0 => .{ 2, 17 },
+            2, 4, 7 => .{ 1, 18 },
+            else => return null,
+        },
+        0x19 => if (bundle.len != 4) return null else switch (class) {
+            0, 1 => .{ 1, 18 },
+            2 => .{ 1, 26 },
+            3 => .{ 1, 27 },
+            4 => .{ 1, 14 },
+            6 => .{ 2, 29 },
+            else => return null,
+        },
+        else => return null,
+    };
+    return @truncate(bundle[place[0]] >> place[1]);
+}
+
 fn isDeadlineArmer(bundle: []const u32) bool {
     const low5 = bundle[0] & 0x1F;
     // S2 classes 000, 101 and 111 are the measured ones; a class-011 store's S1[15] is its e
@@ -636,17 +665,8 @@ fn isDeadlineArmer(bundle: []const u32) bool {
         return (cls == 0 or cls == 5 or cls == 7) and (bundle[1] >> 15) & 1 == 1;
     }
     if (low5 == 0x02 and bundle.len >= 6) return (bundle[2] >> 30) & 1 == 1;
-    // 483: x18 class 000 with w2[18] = 1 arms, and w2[17] = 1 cancels it.
-    if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 0) return bundle[2] & 0x60000 == 0x40000;
-    // 2112 (kit 687): and class 010, by w1[19:18].
-    if (low5 == 0x18 and bundle.len >= 4 and bundle[3] >> 29 == 2) return (bundle[1] >> 18) & 3 == 0b10;
-    // 2029 (kit 696): 0x19 class 010 has the same two bits at w1[27:26].
-    if (low5 == 0x19 and bundle.len >= 4 and bundle[3] >> 29 == 0b010) return (bundle[1] >> 26) & 3 == 0b10;
-    // 479; 0x04's by 2012 (kit 688).
-    if ((low5 == 0x03 or low5 == 0x04) and bundle.len >= 6) return bundle[2] >> 29 == 0b010;
-    // 1981 (kit 688): 9ce04813 40000a34's row stops where 0x02's armer's does.
-    if (low5 == 0x13 and bundle.len >= 2) return bundle[1] >> 29 == 0b010;
-    // 1983 (kit 688): so does 0x0E with S[18] = 0; with h[31] = 1 it does not (607).
+    if (nextField(bundle)) |next| return next == 0b10;
+    // 1983 (kit 688): so does 0x0E; with h[31] = 1 it does not (607).
     if (low5 == 0x0E and bundle.len >= 2) return bundle[0] >> 31 == 0 and (bundle[1] >> 18) & 1 == 0;
     // 479: lde with h[30] = 0 (lde.arm, A0000026) and rop with h[31] = 1 (882000E7, which x17
     // does not execute yet).
@@ -654,9 +674,6 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     // 1581 (kit 437): class 110's cc2c2107 does not arm (its kit halted c0000016 00040007 .. words later), so
     // only 479's class 100 does.
     if (bundle.len == 1 and low5 == 0x07 and bundle[0] >> 29 == 0b100) return true;
-    // 1821 (kit 619): 00000019 0002a370 ..; its w2[30:29] is 10 where 00000019 0002a370 ..'s 01 does not arm.
-    // Only that word.
-    if (wordsEq(bundle, &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 })) return true;
     return false;
 }
 
@@ -686,6 +703,43 @@ test "a jmp with a mode over 15 lifts the halt deadline (2113)" {
         const got = runLinear(testing.allocator, &state, &prog);
         if (lifts == 1) _ = try got else try testing.expectError(RunError.HaltDeadline, got);
     }
+}
+
+test "a bundle's two bits for what follows arm the halt deadline at 10 alone (2125)" {
+    const Case = struct { words: []const u32, at: usize, bit: u5 };
+    for ([_]Case{
+        .{ .words = &.{ 0x80A00010, 0xA80A0000 }, .at = 1, .bit = 18 },
+        .{ .words = &.{ 0x090101D1, 0x41841900 }, .at = 1, .bit = 29 },
+        .{ .words = &.{ 0x078081D5, 0xC40AA800 }, .at = 1, .bit = 29 },
+        .{ .words = &.{ 0x0E0288F4, 0x8406AF00 }, .at = 1, .bit = 25 },
+        .{ .words = &.{ 0x9C034359, 0x00080595, 0x52000110, 0x0000002C }, .at = 1, .bit = 18 },
+        .{ .words = &.{ 0x6A000019, 0x000A0215, 0x88EA2000, 0x21E50005 }, .at = 1, .bit = 18 },
+        .{ .words = &.{ 0x00000019, 0x0002A370, 0x42000082, 0xD4000900 }, .at = 2, .bit = 29 },
+    }) |c| {
+        for (0..4) |v| {
+            var w: [4]u32 = undefined;
+            @memcpy(w[0..c.words.len], c.words);
+            w[c.at] = w[c.at] & ~(@as(u32, 3) << c.bit) | @as(u32, @intCast(v)) << c.bit;
+            try testing.expectEqual(v == 2, deadlineLimit(w[0..c.words.len]) != null);
+        }
+    }
+}
+
+test "0x03, 0x04 and 0x17 class 001 jump by the plain jmp's mode, 12 and 15 arming (2126, kits 657, 671, 687)" {
+    const Case = struct { words: []const u32, p: u32, on: u8, off: i32 };
+    for ([_]Case{
+        .{ .words = &.{ 0x00000003, 0x00340000, 0x78940000, 0x0000180A, 0x00020000, 0x01820100 }, .p = 8, .on = 1, .off = 13 },
+        .{ .words = &.{ 0x150001C3, 0x00280018, 0x60000000, 0x18000000, 0x00000000, 0x8020A610 }, .p = 2, .on = 0, .off = 10 },
+        .{ .words = &.{ 0x609E4004, 0x0044053A, 0x60180000, 0x20000000, 0x00000000, 0x03040000 }, .p = 7, .on = 0, .off = 17 },
+        .{ .words = &.{ 0x00008797, 0x5509D007, 0x2203DE00 }, .p = 2, .on = 1, .off = 15 },
+    }) |c| for ([_]u8{ 0, 1 }) |p| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.p[c.p] = p;
+        try executeBundle(testing.allocator, &state, c.words);
+        try testing.expectEqual(p == c.on, state.arm_now);
+        try testing.expectEqual(if (p == c.on) @as(?i32, c.off) else null, state.pending_jmp_offset);
+    };
 }
 
 test "0x18 class 010 arms the halt deadline by w1[19:18] = 10 (2112)" {

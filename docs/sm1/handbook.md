@@ -501,20 +501,24 @@ unknown.
   head[20:5] for its shadow bundles: with head[20:5] = 0xFDFF a shadow `st1` through that e
   lands at Y:0xFDFF (§1262). A halt leaves no state of its own: yd reads 0 from reset and holds the last
   Y read (ldy sets it), and registers carry into the next arm (§1235, §1240).
-- **Halt deadline.** Certain bundles **arm** the engine: a continuing x17, x02 with w2[30], x18
-  with w2[18] or class 001 with w1[26] = 0 (§1882; it also writes e<w1[30:27]> <- #h[20:5], §1901), 0x16 class 111 with
-  S1[18] = 0 (its ALU op is S1[17:15] all the same, §1902), 0x18 class 010 with w1[19:18] = 10 (§2112), jmp modes 8 and
-  12 to 15 (table below; 0x16 class 100 has them at S1[22:19], §2111), x00 control 0x0F (§307-§314, §477-§483) and 0x10's ystm
-  with S[18] = 0 (§1872, kits 650, 651: about 20 bundles still run). Of the 0x17 words of
-  S2 class 000 only `x17.cont` arms (§2098). After one, the halt
-  must come within 7 nops (8 after a bare continuing x17) (§98, §484). Missing the deadline parks
-  the engine (+0xA98 = 0x04C00002), and the next run wedges until a reset. Whether the deadline is
-  counted in words or cycles is undefined. An x19 can arm too: 00000019 0002a370 42000082 d4000900
-  parks, and the same word with w2[30:29] = 01 instead of 10 does not (§1821). That w2[30] is the
-  arm bit, as in x02, is INFERRED. A class-010 x19 with w1[27:26] = 10 arms as well (§2029).
-- **0x03 and 0x04 with w2[31:29] = 010 arm it (§479, §2012); 0x03's w2[31:27] = 0x10, 0x13 or 0x16 lifts it, 2 and 3 do
-  not (§2071).**
-- **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
+- **Halt deadline.** Certain bundles **arm** the engine. After one, the halt must come within 7 nops (8 after a bare
+  continuing x17) (§98, §484). Miss it and about 20 more bundles run, then the engine parks (+0xA98 = 0x04C00002): completion
+  never rises, and the next run wedges until a reset. Whether the deadline counts words or cycles is undefined. These arm it:
+  - **A bundle whose "what next" bits read 10** (§2125). 01 there runs on, which is what the assembler writes, and so does 11:
+
+    | Opcode | Class | Bits |
+    |---|---|---|
+    | 0x0E (h[31] = 0), 0x10 classes 010, 011, 101 | | S[19:18] |
+    | 0x11, 0x12, 0x13, 0x15 | S[31] alone | S[30:29] |
+    | 0x14 | any | S[26:25] |
+    | 0x18 | 000 / 001 / 010, 100, 111 | w2[18:17] / w1[27:26] / w1[19:18] |
+    | 0x19 | 000, 001 / 010 / 011 / 100 / 110 | w1[19:18] / w1[27:26] / w1[28:27] / w1[15:14] / w2[30:29] |
+
+    So on 0x11, 0x13 and 0x15 a class 010 word is the class 001 word, armed, and 110 is 101, armed.
+  - **A jump** in mode 8, or in 12 to 15 as the table below says (§2111, §2126).
+  - A continuing x17 (of the 0x17 words of S2 class 000 only `x17.cont`, §2098), x02 with w2[30], and 0x16 class 111 with
+    S1[18] = 0, whose ALU op is S1[17:15] all the same (§1902).
+- **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). 0x03's modes 16, 19 and 22 do, 2 and 3 do not (§2071). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
 - **Yield.** A halt inside an armed deadline is a yield, not an end (§1196), whichever word armed it. The next per-packet arm
@@ -574,7 +578,7 @@ the bundle and its two slots run again while p is set as the pass begins (§1916
 
 **jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3, 8 and 12 to 31 are measured
 to follow this table; the others do something else there and are open. 0x16 class 100 has modes 8, 12 and 15 too, at
-S1[22:19] (§2111).
+S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w3[4:0] (§2126).
 
 | Mode | Jumps | Arms the halt deadline |
 |---|---|---|

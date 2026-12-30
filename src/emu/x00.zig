@@ -619,7 +619,7 @@ fn control(state: *State, bundle: []const u32) RunError!void {
         0xF => {
             const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
             if (state.p[c] == 0 and c != 0) return;
-            if (!state.resume_after_wait) return RunError.UnknownForm;
+            state.arm_now = true;
             if (state.packet_end_at == state.pc) {
                 state.end_pending = true;
                 return;
@@ -627,7 +627,15 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
             state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
         },
-        0, 0xC, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
+        // 2126: mode 12 jumps on p clear and arms the halt deadline.
+        0xC => {
+            const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
+            if (state.p[c] != 0 or c == 0) return;
+            state.arm_now = true;
+            const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
+            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+        },
+        0, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
         else => return RunError.UnknownForm,
     }
 }
@@ -688,9 +696,8 @@ test "x00 ctl 0x0F falls through on p clear; in play it jumps, or ends the packe
     var on = State{};
     defer on.deinit(testing.allocator);
     on.p[13] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &on, &b));
-    on.resume_after_wait = true;
     try executeBundle(testing.allocator, &on, &b);
+    try testing.expect(on.arm_now);
     try testing.expect(!on.end_pending);
     try testing.expectEqual(@as(?i32, 0x14), on.pending_jmp_offset);
     on.packet_end_at = on.pc;
