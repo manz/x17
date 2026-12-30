@@ -32,30 +32,12 @@ pub fn stSecond(w: u32) bool {
     return (w >> 29 == 0b001 or w >> 29 == 0b011) and w & 0x1F != 0x0F;
 }
 
-/// The st pairs 1384 measured (mk159): their e0 is OPEN.
-pub fn isSt1384(b: []const u32) bool {
-    // 1384 (mk159): these pairs alone.
-    return b.len == 2 and ((b[0] == 0x20029E8F and b[1] == 0x20658001) or
-        (b[0] == 0x20029EAF and b[1] == 0x20B38001) or (b[0] == 0x20029ECF and b[1] == 0x20F38001));
-}
-
 /// st (fact 21, 47, 65, 75): Y:[head[20:5]] <- the lane's V; a second
 /// syllable with [16:15] = 11 is a wr, Y:[e<[20:17]>] <- reg[25:21] (16 reads 0),
 /// its address read before st's own e1 <- [20:5].
 pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const head = bundle[0];
     const addr: u32 = (head >> 5) & 0xFFFF;
-    // 1384 (mk159): these pairs store Y:[e<w[20:17]>] <- s<w[24:21]> (e as it stood before the
-    // bundle) and write e9 <- the head address; e1 and e2 kept, nops between them change nothing.
-    // Their seconds have S[3:0] = 1 where the e1-writing st.wr has 0; whether that field picks
-    // e9, and what e0 does, is OPEN.  Only those words.
-    if (isSt1384(bundle)) {
-        const w = bundle[1];
-        const v: u32 = state.s[(w >> 21) & 0xF] & 0xFFFF;
-        state.putY(gpa, try yAddrE(state, (w >> 17) & 0xF), v) catch return RunError.OutOfMemory;
-        state.e[9] = addr;
-        return;
-    }
     // sel [22:21] (fact 21-22): before the store, 1 sets V2 and 2 sets
     // V1 and V3 to the previous store's address; 3 does nothing.
     switch ((head >> 21) & 3) {
@@ -104,7 +86,7 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
             if (!(w >> 29 == 1 and (w >> 15) & 3 == 0)) return RunError.UnknownForm;
         }
     }
-    // 1384, 1898 (kit 657): S[0] = 1 makes it e9.
+    // 1898 (kit 657): S[0] = 1 makes it e9; a class-001 second with it runs in execSte (2148).
     if (pair and bundle[1] & 1 == 1) {
         state.e[9] = addr;
         return;

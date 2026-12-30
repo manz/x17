@@ -23,7 +23,6 @@ const DeadlineGap = state_zig.DeadlineGap;
 const State = state_zig.State;
 
 const x0f_zig = @import("x0f.zig");
-const isSt1384 = x0f_zig.isSt1384;
 const isStWr = x0f_zig.isStWr;
 const stSecond = x0f_zig.stSecond;
 
@@ -569,7 +568,7 @@ fn updateE0(state: *State, b: []const u32) void {
         state.e0_known = true;
         return;
     }
-    if (low5 == 0x0F and b.len == 2 and h >> 29 == 1 and b[1] & 0xE0018000 == 0x20018000 and !isSt1384(b)) {
+    if (low5 == 0x0F and b.len == 2 and h >> 29 == 1 and b[1] & 0xE0018000 == 0x20018000 and b[1] & 1 == 0) {
         state.e0_known = true; // execStY wrote it (65)
         return;
     }
