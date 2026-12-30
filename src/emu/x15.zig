@@ -185,3 +185,10 @@ test "0x15 class 101's second s takes X, scaled X or #h[20:5], and its e counts 
         try testing.expectEqual([3]u32{ c.s2, c.e4, c.p4 }, [3]u32{ state.s[2], state.e[4], state.p[4] });
     }
 }
+
+test "0x15 class 011 loads its e as class 001 does (2147, kits 688, 693)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &.{ 0x00000315, 0x61FEA005 });
+    try testing.expectEqual(0x18, state.e[10]);
+}

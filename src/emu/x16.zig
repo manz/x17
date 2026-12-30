@@ -251,6 +251,7 @@ fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
             2 => ((state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) << 8) & M24,
             else => RunError.UnknownForm,
         },
+        7 => 0, // 2147
         6 => (bundle[0] >> 5) & 0xFFFF, // 1896: 1038's 0 was the immediate
         1 => sx16To24((bundle[0] >> 5) & 0xFFFF),
         2 => (bundle[0] >> 5) & 0xFFFF, // 2017 (kit 696): and without its sign
@@ -638,4 +639,13 @@ test "class 101 takes its stream bits once for s and p (2001)" {
     try state.stream.appendSlice(std.testing.allocator, &.{ 0x40, 0, 0, 0 });
     try execX16Agu2(&state, &.{ 0x00800416, 0x04102020, 0xA0068100 });
     try std.testing.expectEqual([2]usize{ 1, 1 }, [2]usize{ state.stream_bit, state.p[3] });
+}
+
+test "0x16 class 010's s slot gives 0 under S1[14:12] = 7 (2147, kit 672)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[5] = 0x291;
+    try executeBundle(testing.allocator, &state, &.{ 0x00B00016, 0x89FFF404, 0x40000005 });
+    try testing.expectEqual(0, state.s[5]);
+    try testing.expectEqual(0x8000, state.e[15]);
 }
