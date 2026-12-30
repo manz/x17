@@ -113,14 +113,14 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     // 948: S1[15:14] = 00 also jumps q + 4 * S1[12:0] after two delay bundles (a measured word skips a loop;
     // own-x10alu0's halt sits in a delay slot). 1698 (kit 564): taken only with p<S1[20:17]> set (0a0001d0
-    // 80a20017: p1, no other p matters); a field of 0 is unmeasured and taken as always.  A zero offset is
-    // unmeasured and does not jump, nor does S1[30:28] != 0. 1711: head[31:30] are the offset's low bits:
+    // 80a20017: p1, no other p matters); a field of 0 is unmeasured and taken as always.  A zero offset
+    // jumps to the word itself (2167).  S1[30:28] != 0 does not jump. 1711: head[31:30] are the offset's low bits:
     // with them all 8 such words measured land on an instruction, 7 without; measured on cd41a8d0 800203b4
     // and 09d91bb0 820203a6 (kit 573).
     const s1 = bundle[1];
     const ps = (s1 >> 17) & 0xF;
     const taken = ps == 0 or state.p[ps] != 0;
-    if ((s1 >> 29) & 3 == 0 and (s1 >> 14) & 3 == 0 and s1 & 0x1FFF != 0 and taken) state.pending_jmp_offset = @as(i32, @bitCast(((s1 & 0x1FFF) << 2 | h >> 30) << 17)) >> 17; // 1989
+    if ((s1 >> 29) & 3 == 0 and (s1 >> 14) & 3 == 0 and taken) state.pending_jmp_offset = @as(i32, @bitCast(((s1 & 0x1FFF) << 2 | h >> 30) << 17)) >> 17; // 1989
     // 1713 (kit 574): 00800410 with S1[15:14] = 01 reads one stream bit while p<S1[20:17]> is clear,
     // p<S1[28:25]> <- its negation (00800410 84044000 p2, 00800410 82024000 p1, 00800410 8a0a4000 p5); set,
     // it does nothing.

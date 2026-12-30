@@ -1100,8 +1100,8 @@ pub fn replayProgram(gpa: std.mem.Allocator, bytes: []const u8) ![]u32 {
         at += 8;
         if (at + len > bytes.len or len % 4 != 0) return error.BadFormat;
         const base: u32 = if (addr >= 0x22030000) 0x22030000 else 0x22020000;
-        if (addr < 0x22020000 or (addr - base) % 0x4000 != 0 or (addr - base) / 0x4000 > 3) return error.BadFormat;
-        const r: Run = .{ .q0 = if (base == 0x22030000) 0x4000 else 0, .lane = (addr - base) / 0x4000, .rows = bytes[at..][0..len] };
+        if (addr < 0x22020000 or addr % 8 != 0 or (addr - base) / 0x4000 > 3) return error.BadFormat;
+        const r: Run = .{ .q0 = (if (base == 0x22030000) @as(usize, 0x4000) else 0) + (addr - base) % 0x4000, .lane = (addr - base) / 0x4000, .rows = bytes[at..][0..len] };
         const rows = len / 4;
         if (rows != 0) end = @max(end, r.q0 + ((rows - 1) / 2) * 8 + r.lane * 2 + (rows - 1) % 2 + 1);
         try runs.append(gpa, r);
@@ -1182,12 +1182,11 @@ const Replay = struct {
     }
 
     /// A new run's state on the old memory and registers.  The host that ran the kits runs its init passes before each one, and
-    /// a kit then finds the flags and the Y latch at 0 (2159).
+    /// a kit then finds p2 set, the other flags clear and the Y latch at 0 (2159, 2166).
     fn fresh(self: *Replay, gpa: std.mem.Allocator) !void {
         var next: emu.State = .{};
         inline for (emu.Leftover.kept ++ .{ "x_mem", "y_mem", "poison" }) |f| std.mem.swap(@FieldType(emu.State, f), &@field(next, f), &@field(self.state, f));
-        next.p = (emu.State{}).p;
-        next.yd = 0;
+        next.p = .{ 1, 0, 1 } ++ @as([13]u8, @splat(0));
         self.state.deinit(gpa);
         self.state = next;
     }
@@ -1208,7 +1207,6 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try kit.state.putY(gpa, 6, 0x77);
     kit.state.a[17] = 5;
     kit.state.p[15] = 1;
-    kit.state.yd = 0x77;
     kit.state.link = 0x40;
     kit.state.link_left = 0x44;
     try kit.state.stream.appendSlice(gpa, "old");
@@ -1219,7 +1217,6 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try std.testing.expectEqual(@as(?u32, 0x77), kit.state.getY(6));
     try std.testing.expectEqual(@as(u32, 5), kit.state.a[17]);
     try std.testing.expectEqual(0, kit.state.p[15]); // 2159
-    try std.testing.expectEqual(0, kit.state.yd);
     try std.testing.expectEqual(@as(?usize, null), kit.state.link);
     try std.testing.expectEqual(@as(?usize, 0x44), kit.state.link_left);
     try std.testing.expectEqual(@as(usize, 0), kit.state.stream.items.len);

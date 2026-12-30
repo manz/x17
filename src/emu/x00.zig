@@ -473,10 +473,10 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
         return state.xd & 0xFFFF;
     }
     if (mode == 0) return 0;
-    // 2151, 2155 (kits 745, 747): beside mpyValue's b + X, a + X; 0110 measured on 0x01, 0100 on 0x00.
-    // 2163 (kit 749): 0111 too, on 0x00.
-    const top = (w1 >> 14) & 0xF;
-    if (mode == 4 and if (x01) top == 6 else (top == 4 or top == 7)) return sums.cut24(pa + (sums.addend(state, bundle, true) >> 24));
+    // 2165 (kit 750): the low half of the sum whose top half is mpyValue's.
+    if (!x01) return if (try sums.sumOf(state, bundle)) |v| v.low else RunError.UnknownForm;
+    // 2151 (kit 745): beside mpyValue's b + X, a + X.
+    if (mode == 4 and (w1 >> 14) & 0xF == 6) return sums.cut24(pa + (sums.addend(state, bundle, true) >> 24));
     // 755: w4[15:13] = 0 reads X_lo = xd << 8, not s0.
     // 2053 (kit 696): the field is four bits wide.
     const xl: u32 = (w4 >> 13) & if (x01) 7 else @as(u32, 0xF);
@@ -894,7 +894,7 @@ test "x00's D is the Y latch beside a Y store (2162, kit 749)" {
     try testing.expectEqual(0x77, state.r[2]);
 }
 
-test "x00's mode 4 adds X to a and to b under w1[17:14] = 0111 (2163, kit 749)" {
+test "x00's mode 4 adds X to a and to b under w1[17:14] = 0111 (2165, kit 749)" {
     var state = State{ .xd = 5 };
     defer state.deinit(testing.allocator);
     state.s[1] = 0x5A3C71;

@@ -63,7 +63,7 @@ const by_class = [_]*const [8]u8{
     "sss.s.s.", // 0x14
     ".s...s..", // 0x15
     "..ssssss", // 0x16
-    "sl.lssss", // 0x17
+    "slllssss", // 0x17
     "sls...s.", // 0x18
     "s.ss..l.", // 0x19
 };

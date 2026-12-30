@@ -64,6 +64,8 @@ pub fn armEntry(state: *State, syllables: []const u32, kind: Arm) RunError!usize
         .decode => |q| state.yield_at orelse q,
     };
     state.yield_at = null;
+    // 2166 (kit 750): the flags outlive the run before, the Y latch does not.
+    state.yd = 0;
     if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
     state.call4_base = entry;
@@ -467,11 +469,10 @@ pub const Run = struct {
             if (state.jump_delay > 0) try r.age();
             return;
         };
-        const target_i64: i64 = @as(i64, @intCast(at)) + off;
         // A target past the program only matters if the jump fires (948: a halt in the
         // delay slots stops first); it is checked there.
-        if (target_i64 < 0) return RunError.UnknownBundleLength;
-        const target: usize = @intCast(target_i64);
+        // 2164 (kit 750): below 0 it comes in at the other end of P.
+        const target: usize = @intCast(@mod(@as(i64, @intCast(at)) + off, memmap.p_syllables));
         const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
         state.jump_one_slot = false;
         state.pending_jmp_offset = null;
