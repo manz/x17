@@ -279,6 +279,8 @@ pub const State = struct {
     stream_left: u24 = 0,
     /// Whether a read past that count stops the stream: bit 0 of control register 1 (2091).
     stream_limited: bool = false,
+    /// The host gave the packet's length: the count limits reads whatever that switch holds (2091, kit 723).
+    stream_limited_by_host: bool = false,
     /// Whether reads take each byte's low bit first: bit 1 of control register 1 (2093).
     stream_lsb: bool = false,
     /// The order the stream was first switched on with: the bytes the chip has taken in stay in it.
@@ -434,6 +436,12 @@ pub const State = struct {
         if (self.unset_reads) |u| if (v == null or self.partlySet(.x, addr)) u.add(.x, addr, self.pc);
         if (v == null) return self.unsetWord(.x, addr);
         return v;
+    }
+
+    /// The host gives the length of the packet in `stream` (2091): it goes into the count of control registers 5 and 4.
+    pub fn limitStream(self: *State) void {
+        self.stream_limited_by_host = true;
+        self.stream_left = @truncate(self.stream.items.len * 8);
     }
 
     /// A dirty engine, as silicon leaves it for the next configure: every register a

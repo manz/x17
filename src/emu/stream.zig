@@ -24,7 +24,7 @@ fn stopped(state: *State, count: usize) bool {
         state.stream_flags |= flag_off;
         return true;
     }
-    if (state.stream_limited and count > state.stream_left) state.stream_flags |= flag_limit;
+    if ((state.stream_limited or state.stream_limited_by_host) and count > state.stream_left) state.stream_flags |= flag_limit;
     return state.stream_flags & flags_stop != 0;
 }
 
@@ -676,4 +676,17 @@ test "code 0x22 under m 3 #0 clears the error flags its a names, and reads go on
         try testing.expectEqual(c.flags, state.stream_flags);
         try testing.expectEqual(@as(?u32, c.read), streamBits(&state, 8));
     }
+}
+
+test "a length the host gave limits reads with the program's switch off (2091, kit 723)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try state.stream.appendSlice(testing.allocator, &.{ 0xA5, 0x5A });
+    state.limitStream();
+    try streamControl(&state, 1, 4);
+    try testing.expectEqual(@as(?u32, 0xA5), streamBits(&state, 8));
+    try testing.expectEqual(@as(u32, 8), state.stream_left);
+    try streamControl(&state, 4, 0);
+    try testing.expectEqual(@as(?u32, 0), streamBits(&state, 8));
+    try testing.expectEqual(@as(u32, 1), state.stream_flags);
 }
