@@ -59,19 +59,18 @@ pub const SWrite = struct { dest: u32, value: u32 };
 ///   ten = fn w1[10:7] of e<w3[30:27]>, R<w5[25:22]>: AGU10 with w5[20], else AGU10Q with q = e<w3[26:23]>
 ///   three = aguXrEval[w2[26:22]](A<w3[4:0]>, R<w5[25:22]>), fns 6 to 11 modulo R<w3[18:15]>, stepped8 with w5[8]
 ///   Y = Y:[e<w3[30:27]>] with w5[21], else yd; X = X:[A<{w1[2:0], h[31:30]}>] with w5[19:18] = 1, else xd
-///   D by w5[31:30]: 0 Y, 1 the product's low half, 2 the ALU slot
+///   D by w5[31:30]: 0 Y, 1 the product's low half, 2 the ALU slot, 3 #h[20:5]
 ///   e<w1[6:3]> <- D with w5[4], else ten
 ///   e<{w4[2:0], w3[31]}> <- the count: e<w3[26:23]> - 1 with w5[20] (another function in fns 12 to 15), else ten
 ///   p<w2[16:13]> <- by w4[15:14]: 0 the ALU slot's flag (1953), 1 the count > 0 (signed), 2 D even, 3 three's compare
 ///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[5], else three; A<w3[14:10]> <- three + (w5[8] ? #{w5[0], w4[31:17]} : A<w3[9:5]>)
-///   s<w4[6:3]> <- by w4[13:11]: 0 and 7 zero, 1 / 2 the word of w5[29:28] (1 three, 2 ten, 3 Y) signed / not, 3
-///     Y << 8, 4 Y << 7, 5 Y or X with w5[1]
+///   s<w4[6:3]> <- by w4[13:11]: 0 and 7 zero, 1 / 2 the word of w5[29:28] (0 #h[20:5], 1 three, 2 ten, 3 Y) signed / not, 3
+///     Y << 8, 4 Y << 7, 5 Y or X with w5[1], 6 #h[20:5]
 ///   s<h[18:15]> <- the ALU slot, or X with w5[3]; s<w2[12:9]> <- the product's high half, or X with w5[6];
 ///     s<w4[10:7]> <- its low half, or X with w5[7]
 ///   X:[A<{w1[2:0], h[31:30]}>] <- s<{w2[0], w1[31:29]}> with w5[19:18] = 3; Y:[e<w3[30:27]>] <- s<w5[12:9]> with
 ///     w5[21] and w5[13] (902)
-/// One source is not understood: s mode 6, w5[29:28] = 0 and w5[31:30] = 3 all read 0x1D00 in the kit; refused.
 pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -185,7 +184,7 @@ const Values = struct {
             0 => if (v.y_store) RunError.UnknownForm else v.y,
             1 => (try lowHalf(state, bundle, (bundle[5] >> 9) & 0xF)) & 0xFFFF,
             2 => v.alu & 0xFFFF,
-            else => RunError.UnknownForm,
+            else => headWord(bundle),
         };
     }
 };
@@ -245,6 +244,11 @@ fn countOf(state: *const State, bundle: []const u32, ten: u32) u32 {
     } & 0xFFFF;
 }
 
+/// #h[20:5] (2142).
+fn headWord(bundle: []const u32) u32 {
+    return (bundle[0] >> 5) & 0xFFFF;
+}
+
 fn sValue(bundle: []const u32, v: Values) RunError!u32 {
     const w5 = bundle[5];
     const mode: u32 = (bundle[4] >> 11) & 7;
@@ -258,14 +262,15 @@ fn sValue(bundle: []const u32, v: Values) RunError!u32 {
                 // 519: fn 2 with e index 0 read 0x3422 here: OPEN.
                 2 => if ((bundle[1] >> 7) & 0xF == 2 and w5 >> 20 & 1 == 0 and (bundle[3] >> 23) & 0xF == 0) return RunError.UnknownForm else v.ten,
                 3 => v.y,
-                else => return RunError.UnknownForm,
+                else => headWord(bundle),
             } & 0xFFFF;
             return if (mode == 1) sx16To24(word) else word;
         },
         3 => return v.y << 8,
         4 => return v.y << 7,
         5 => return if ((w5 >> 1) & 1 == 1) v.x else v.y,
-        else => return RunError.UnknownForm,
+        // whether the s gets bit 15 as a sign is OPEN
+        else => return if (headWord(bundle) < 0x8000) headWord(bundle) else RunError.UnknownForm,
     }
 }
 
@@ -482,5 +487,19 @@ test "x03's D, the ALU slot here, goes where w5[5:4] send it; R takes D, ten, th
         try executeBundle(testing.allocator, &state, &word648(6, 5, 0, 2 << 30 | c.r << 26 | c.mux << 4));
         try testing.expectEqual(c.want, [3]u32{ state.e[3], state.r[1], state.readA(7) });
         try testing.expectEqual(@as(u32, 0x946), state.s[7]);
+    }
+}
+
+test "0x03's immediate is #h[20:5], for D and the s slot (2142, kit 648)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    // R1 <- D
+    try executeBundle(testing.allocator, &state, &.{ 0x1403A003, 0x00000318, 0x014E0064, 0x20080004, 0, 0xC1800000 });
+    try testing.expectEqual(@as(u32, 0x1D00), state.r[1]);
+    // s6 by mode 1 and by mode 6
+    for ([_]u32{ 0x0830, 0x3030 }) |w4| {
+        state.s[6] = 0;
+        try executeBundle(testing.allocator, &state, &.{ 0x1403A003, 0x00000302, 0x00800000, 0x20000004, w4, 0x01A00000 });
+        try testing.expectEqual(@as(u32, 0x1D00), state.s[6]);
     }
 }
