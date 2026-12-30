@@ -130,6 +130,8 @@ pub const State = struct {
     /// RetailOS's own player flow, not modelled.
     call4_base: usize = 0,
     link: ?usize = null,
+    /// What the link register holds: the last call's return point, which a return leaves there and the next run starts with.
+    link_left: ?usize = null,
     /// A return whose jump has not fired yet.
     return_pending: bool = false,
     /// Bit k set: A<k>, k = 25..31, was written by the bundle before this one, so this one reads that value (1907).

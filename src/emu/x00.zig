@@ -581,9 +581,8 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
             state.call_pending = true;
         },
-        // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  1103:
-        // the return empties the link.  2110 (kits 687, 688, 696): with no call open it lands on an
-        // address left from before the program, not the same in every session (0x2FB in 1103's).  2127: 0x01's too.
+        // 911: 0x00 control 5 returns to the link after two delay bundles, 0x01's too (2127).  With no call open it
+        // is the last call's, of this run or an earlier one (2157).
         5 => try scalar_zig.returnToLink(state),
         // 759: 0x00 END: two delay slots run, then the normal halt; target fields inert, no link.
         6, 7 => {

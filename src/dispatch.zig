@@ -1076,6 +1076,8 @@ const replay_params = clap.parseParamsComptime(
     \\--limit                  the host gave the stream's length: reads past its bits stop (2091)
     \\--after <str>...         run this .bin first; the kit starts on the memory, registers and program words it left
     \\--poison <usize>         start dirty: registers and unstored X / Y words read as junk from this seed; a cell that changes with it reads something the kit never set
+    \\--link <str>            where a return with no call open lands: a program address an earlier run left (2110)
+    \\--xd <str>              the last X word read before the kit starts (2153)
     \\<str>                    replay-list .bin (kitlib.program's output)
     \\
 );
@@ -1118,7 +1120,7 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     var parsed = try parseVerb(&replay_params, gpa, args, "replay", out, &iter);
     defer parsed.deinit();
     const path = parsed.positionals[0] orelse {
-        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--limit] [--after KIT.bin]... [--poison SEED] <kit.bin>\n");
+        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--limit] [--after KIT.bin]... [--poison SEED] [--link Q] [--xd WORD] <kit.bin>\n");
         return;
     };
     const steps = parsed.args.steps orelse 200000;
@@ -1132,6 +1134,8 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     }
     try kit.load(gpa, path, parsed.args.stream);
     if (parsed.args.limit != 0) kit.state.limitStream();
+    if (parsed.args.link) |q| kit.state.link_left = try std.fmt.parseInt(usize, q, 0);
+    if (parsed.args.xd) |x| kit.state.xd = try std.fmt.parseInt(u24, x, 0);
     for (0..read) |i| _ = kit.state.y_mem.remove(readout + @as(u32, @intCast(i)));
     kit.run(gpa, steps) catch |e| {
         if (e == error.RunawayProgram) std.debug.print("out of steps at q 0x{x}\n", .{kit.state.pc});
@@ -1201,6 +1205,7 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try kit.state.putY(gpa, 6, 0x77);
     kit.state.a[17] = 5;
     kit.state.link = 0x40;
+    kit.state.link_left = 0x44;
     try kit.state.stream.appendSlice(gpa, "old");
     kit.state.poison = 7;
     try kit.fresh(gpa);
@@ -1209,6 +1214,7 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try std.testing.expectEqual(@as(?u32, 0x77), kit.state.getY(6));
     try std.testing.expectEqual(@as(u32, 5), kit.state.a[17]);
     try std.testing.expectEqual(@as(?usize, null), kit.state.link);
+    try std.testing.expectEqual(@as(?usize, 0x44), kit.state.link_left);
     try std.testing.expectEqual(@as(usize, 0), kit.state.stream.items.len);
 }
 
