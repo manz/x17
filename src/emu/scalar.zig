@@ -149,6 +149,8 @@ pub fn jumpMode(mode: u32, p: bool) ?Jump {
         2, 18, 20, 21 => .{ .taken = !p },
         3, 19, 22, 23 => .{ .taken = p },
         8 => .{ .taken = false, .arms = true },
+        // 2132: 11 arms while p is clear; where it goes with p set is OPEN.
+        11 => if (p) null else .{ .taken = false, .arms = true },
         12 => .{ .taken = !p, .arms = !p },
         15 => .{ .taken = p, .arms = p },
         13 => .{ .taken = !p, .arms = p },

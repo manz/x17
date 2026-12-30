@@ -552,39 +552,15 @@ fn mpy01(state: *const State, w1: u32, xs: i64, product: i64) RunError!u32 {
     return @truncate(@as(u64, @bitCast(std.math.clamp(r, -0x800000, 0x7FFFFF))) & M24);
 }
 
-/// Control w3[4:0]: jumps, calls, returns, the END and the parks.
+/// Control w3[4:0], the plain jmp's modes (2126, 2132) on p<w4[31:28]>, 0x01's on p<w1[6:3]> (946, 1870), to
+/// q + sx15({w2[0], w1[31:18]}) after two delay slots (575); 6 and 7 are the END.
 fn control(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
-    const w2 = bundle[2];
     const w3 = bundle[3];
-    const w4 = bundle[4];
-    const w5 = bundle[5];
-    const w6 = bundle[6];
     const x01 = h & 0x1F == 0x01;
     const ctl: u32 = w3 & 0x1F;
     switch (ctl) {
-        // q + sx15({w2[0], w1[31:18]}), two delay slots, no link (575, retracting 572-574).
-        // 772 (retracting 578's hidden state): condition c = w4[31:28] tests p<c> (p0 reads 1),
-        // measured under control 3 only; other controls keep c = 0.
-        1, 3, 0xE, 0x11, 0x13, 0x16, 0x17 => {
-            // 946, 1870: 0x01 reads its condition from w1[6:3] (w4 inert), same sense as 0x00: p3 and p4 under
-            // control 0x16 (kit 651).
-            const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
-            // 882: ctl 1 jumps whatever c holds.  1919 (kit 657): 0x00's control 0x16 tests p<c> too, and offset 0 runs the
-            // bundle and its two slots again (00001060 00000018 .., 0x901 passes from e8 = 0x900).
-            if (!x01 and c != 0 and ctl != 3 and ctl != 1 and ctl != 0x16) return RunError.UnknownForm;
-            const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
-            if (ctl == 1 or state.p[c] != 0) state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
-        },
-        // 881: 0x00 ctl 2 is the same relative jump taken when p<w4[31:28]> is 0 (p0 reads 1,
-        // never taken); delay slots and any link are unmeasured, run as ctl 1/3's.
-        // 946: 0x01 takes c from w1[6:3], same sense.
-        2 => {
-            const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
-            const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
-            if (state.p[c] == 0) state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
-        },
         // 888: a call: two delay bundles, then the target; 911's return comes back after the
         // delay bundles.  1042: a call with a link still open replaces it (one link register:
         // a call taken after another's leaves the first return point unrun); a call in
@@ -605,39 +581,32 @@ fn control(state: *State, bundle: []const u32) RunError!void {
             if (x01) return RunError.UnknownForm;
             state.end_pending = true;
         },
-        // 315 (768, retracting 761): 0x08 / 0x0D fall through and park the next arm.  A bare 0x08
-        // in an otherwise empty bundle wedged (230): refused.
-        8, 0xD => {
-            if (x01) return RunError.UnknownForm;
-            if (w1 | w2 | w4 | w5 | w6 | (h & ~@as(u32, 0x1F)) | (w3 & ~@as(u32, 0x1F)) == 0) return RunError.UnknownForm;
-            state.next_arm_parks = true;
-        },
-        // 1857 (kit 646, 1534): control 3's jump, taken on p<w4[31:28]> set, that also arms the halt deadline.
-        // Alone it stops 32 syllables on (987's park, the signature of 0x18's arming word), so a flat run
-        // refuses it.  Play runs it, but for the one at packet_end_at, which ends the packet as ctl 6's END.
-        // Kit 651: 0x01 falls through on p<w1[6:3]> clear, and leaves the kit when set.
-        0xF => {
-            const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
-            if (state.p[c] == 0 and c != 0) return;
-            state.arm_now = true;
-            if (state.packet_end_at == state.pc) {
-                state.end_pending = true;
-                return;
-            }
-            const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
-            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
-        },
-        // 2126: mode 12 jumps on p clear and arms the halt deadline.
-        0xC => {
-            const c: u32 = if (x01) (w1 >> 3) & 0xF else w4 >> 28;
-            if (state.p[c] != 0 or c == 0) return;
-            state.arm_now = true;
-            const f15: u32 = ((w2 & 1) << 14) | ((w1 >> 18) & 0x3FFF);
-            state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
-        },
-        0, 0x18, 0x10, 0x12, 0x14, 0x15, 0x19, 0x1A, 0x1C => {},
-        else => return RunError.UnknownForm,
+        else => try modeJump(state, bundle, ctl, if (x01) (w1 >> 3) & 0xF else bundle[4] >> 28),
     }
+}
+
+fn modeJump(state: *State, bundle: []const u32, ctl: u32, c: u32) RunError!void {
+    // 230: a bare 0x08 wedged: nothing halts it in time.
+    if (ctl == 8 and allZero(bundle)) return RunError.UnknownForm;
+    const go = scalar_zig.jumpMode(ctl, c == 0 or state.p[c] != 0) orelse return RunError.UnknownForm;
+    if (go.arms) state.arm_now = true;
+    // 315, 768: the run after one that fell through 8 or 0xD is abnormal.
+    if (ctl == 8 or (ctl == 0xD and !go.taken)) state.next_arm_parks = true;
+    if (!go.taken) return;
+    // 1857: the one at packet_end_at ends the packet as control 6 does.
+    if (ctl == 0xF and state.packet_end_at == state.pc) {
+        state.end_pending = true;
+        return;
+    }
+    const f15: u32 = ((bundle[2] & 1) << 14) | ((bundle[1] >> 18) & 0x3FFF);
+    state.pending_jmp_offset = @as(i32, @bitCast(f15 << 17)) >> 17;
+}
+
+/// Nothing in the bundle but its opcode and its control.
+fn allZero(bundle: []const u32) bool {
+    var any = (bundle[0] | bundle[3]) & ~@as(u32, 0x1F);
+    for ([_]usize{ 1, 2, 4, 5, 6 }) |i| any |= bundle[i];
+    return any == 0;
 }
 
 /// 0x00's R<{w4[0], w3[31:29]}> by w5[22:21]: D, ten or three (1855).  Reads before this bundle's writes.

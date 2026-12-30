@@ -236,7 +236,7 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
         const jump = (try x17ModeJump(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })).?;
         try testing.expectEqual(p == 1, jump.taken); // to itself
     }
-    for ([_]u32{ 4, 5, 6, 7, 9, 10, 11 }) |mode| {
+    for ([_]u32{ 4, 5, 6, 7, 9, 10 }) |mode| {
         const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | mode << 9 };
         try testing.expectError(RunError.UnknownForm, x17ModeJump(&state, &w));
     }

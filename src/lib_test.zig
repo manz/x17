@@ -651,7 +651,7 @@ test "x18 class 111 X-slot muxes 3, 4 and 5 read lanes of Y:[e]" {
         defer state.deinit(gpa);
         try state.y_mem.put(gpa, 0x700, 0x12AB);
         state.e[3] = 0x700;
-        _ = try emu.runFrom(gpa, &state, &.{ 0x00400018, c.mux << 12, 0x00200000, 0xE6000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+        _ = try emu.runFrom(gpa, &state, &.{ 0x00400018, 1 << 18 | c.mux << 12, 0x00200000, 0xE6000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.want, state.s[2]);
     }
 }
@@ -672,7 +672,7 @@ test "x18 class 111 mux 3 takes yd << 8 unless w2[22:21] = 01 (fact 597)" {
         try state.y_mem.put(gpa, 0x700, 0x12B6);
         state.e[3] = 0x700;
         state.yd = c.yd;
-        const r = emu.runFrom(gpa, &state, &.{ 0x00400018, c.mux << 12, c.w2, 0xE6000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+        const r = emu.runFrom(gpa, &state, &.{ 0x00400018, 1 << 18 | c.mux << 12, c.w2, 0xE6000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         if (c.want) |v| {
             _ = try r;
             try testing.expectEqual(v, state.s[2]);
@@ -4004,7 +4004,7 @@ test "x00's jump controls take sx15({w2[0], w1[31:18]}) (fact 575, 772)" {
         .{ .ctl = 0x17, .w1 = 0x3FFF << 18, .w2 = 1, .off = -1 },
         .{ .ctl = 3, .w1 = 0x0C << 18, .w4 = 1 << 28, .off = null }, // 772: p1 = 0, not taken
         .{ .ctl = 1, .w1 = 0x0C << 18, .w4 = 1 << 28, .off = 12 }, // 882: control 1 ignores c
-        .{ .ctl = 0xE, .w1 = 0x0C << 18, .w4 = 1 << 28, .off = null }, // condition under control 0xE: unmeasured
+        .{ .ctl = 0xE, .w1 = 0x0C << 18, .w4 = 1 << 28, .off = null }, // 2132: p1 = 0, not taken
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -4012,10 +4012,10 @@ test "x00's jump controls take sx15({w2[0], w1[31:18]}) (fact 575, 772)" {
         if (c.off) |o| {
             try r;
             try testing.expectEqual(@as(?i32, o), state.pending_jmp_offset);
-        } else if (c.ctl == 3) {
+        } else {
             try r;
             try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
-        } else try testing.expectError(error.UnknownForm, r);
+        }
     }
 }
 
@@ -5628,7 +5628,7 @@ test "x18 class 111 muxes 4 and 5 fresh reads set yd too (after fact 597)" {
         try state.y_mem.put(gpa, 0x700, 0x12B6);
         state.e[3] = 0x700;
         state.yd = 0xA050;
-        _ = try emu.runFrom(gpa, &state, &.{ 0x00400018, k[0] << 12, 0x00200000, 0xE6000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+        _ = try emu.runFrom(gpa, &state, &.{ 0x00400018, 1 << 18 | k[0] << 12, 0x00200000, 0xE6000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(k[1], state.s[2]);
         try testing.expectEqual(@as(u32, 0x12B6), state.yd); // the raw word, not the lane
     }
@@ -7640,7 +7640,7 @@ test "x18 class 010 X mux 011: Y << 8 setting yd with w1[28] = 1, yd << 8 with 0
         st.e[9] = 0x80;
         try st.y_mem.put(testing.allocator, 0x40, 0x0A33);
         try st.y_mem.put(testing.allocator, 0x80, 0x0A99);
-        const prog = [_]u32{ 0x00A00018, c.w1, 0x00000000, 0x40000001 | (c.e << 25) } ++ halt;
+        const prog = [_]u32{ 0x00A00018, c.w1 | 1 << 18, 0x00000000, 0x40000001 | (c.e << 25) } ++ halt;
         const r = emu.runFrom(testing.allocator, &st, &prog, 0, 8);
         if (c.want) |v| {
             _ = try r;
@@ -7654,7 +7654,7 @@ test "x18 class 010 X mux 011: Y << 8 setting yd with w1[28] = 1, yd << 8 with 0
     st.e[3] = 0x40;
     st.e[5] = 0x99;
     try st.y_mem.put(testing.allocator, 0x40, 0x0A33);
-    const prog = [_]u32{ 0x00A00018, 0x10003000, 0, 0x40000001 | (3 << 25), 0x00C00018, 0x00003000, 0, 0x40000001 | (5 << 25) } ++ halt;
+    const prog = [_]u32{ 0x00A00018, 0x10043000, 0, 0x40000001 | (3 << 25), 0x00C00018, 0x00043000, 0, 0x40000001 | (5 << 25) } ++ halt;
     _ = try emu.runFrom(testing.allocator, &st, &prog, 0, 8);
     try testing.expectEqual(@as(u32, 0x0A3300), st.s[6]);
 }
@@ -9357,10 +9357,14 @@ test "0x00 jump control 3 is taken iff p<w4[31:28]>, code 0 always (fact 772)" {
         const taken = c == 0 or pv == 1;
         try testing.expectEqual(@as(u32, if (taken) 0x77 else 0), state.e[1]);
     };
-    // Other jump controls with a nonzero condition stay unmeasured.
-    var state = emu.State{};
-    defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0, 16 << 18, 0, 0xE, 0xD0000000, 0, 0 }));
+    // 2132 (kit 644): with p clear all of these run on; 0xB and 0xE arm the halt deadline.
+    for ([_]struct { u32, bool }{ .{ 0xB, true }, .{ 0xE, true }, .{ 0xF, false }, .{ 0x13, false }, .{ 0x1F, false } }) |c| {
+        var state = emu.State{};
+        defer state.deinit(gpa);
+        try emu.executeBundle(gpa, &state, &.{ 0, 16 << 18, 0, c[0], 0xD0000000, 0, 0 });
+        try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
+        try testing.expectEqual(c[1], state.arm_now);
+    }
 }
 
 test "alu head shifts asr / asrrs / lsr over every count (fact 774); clr 0x22 with modifiers (775)" {
