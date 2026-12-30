@@ -87,8 +87,8 @@ pub fn execX16HdMul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
 }
 
 /// 923, 924: x16 with S1[23:21] = 001, S2[31] = 1 and S2[29] = 0 calls the arm's base (928) +
-/// S2[21:9] after two delay bundles, linking past them.  Its other
-/// slots are unmeasured; an open link is replaced (1042).
+/// S2[21:9] after two delay bundles, linking past them; an open link
+/// is replaced (1042).  Class 100's slots run beside it (2160), class 110's are unmeasured.
 pub fn x16Call(state: *State, bundle: []const u32) RunError!void {
     if (state.call_pending) return RunError.UnknownForm;
     const target: usize = state.call_base + ((bundle[2] >> 9) & 0x1FFF);
@@ -361,12 +361,19 @@ fn x16Jump(state: *const State, s1: u32) RunError!Jump {
 ///   a jump to q + sx15(S2[23:9]) after two delay bundles, by x16Jump; S1[22:19] = 6 with offset 0 is the END, as
 ///   0x00's control 6 (1996: 80025036 01300000 80000000 never came back in kit 687, p set or clear)
 pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
     const s1 = bundle[1];
     const off: u32 = (bundle[2] >> 9) & 0x7FFF;
     const go: Jump = if (off != 0 or (s1 >> 22) & 1 == 1) try x16Jump(state, s1) else .{ .taken = false };
     if (off == 0 and (s1 >> 19) & 0xF == 6) state.end_pending = true;
     if (go.arms) state.arm_now = true;
+    if (go.taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    return x16Agu100Slots(state, bundle);
+}
+
+/// Class 100's slots, beside its jump or its call (1659, 2160).
+pub fn x16Agu100Slots(state: *State, bundle: []const u32) RunError!void {
+    const h = bundle[0];
+    const s1 = bundle[1];
     const alu_dest: u32 = (s1 >> 25) & 0xF;
     const r_dest: u32 = (s1 >> 11) & 0xF;
     const e_dest: u32 = ((s1 & 7) << 1) | (h >> 31);
@@ -383,7 +390,6 @@ pub fn execX16Agu100(state: *State, bundle: []const u32) RunError!void {
         5 => 0xFFFF,
         else => |f| if (X16_FN100[f]) |d| (state.e[(s1 >> 15) & 0xF] +% @as(u32, @bitCast(@as(i32, d)))) & 0xFFFF else 0,
     };
-    if (go.taken) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
     state.setS(step_dest, step);
     state.setR(r_dest, word);
     state.setE(e_dest, word);
@@ -648,4 +654,13 @@ test "0x16 class 010's s slot gives 0 under S1[14:12] = 7 (2147, kit 672)" {
     try executeBundle(testing.allocator, &state, &.{ 0x00B00016, 0x89FFF404, 0x40000005 });
     try testing.expectEqual(0, state.s[5]);
     try testing.expectEqual(0x8000, state.e[15]);
+}
+
+test "0x16 class 100's call runs the class's slots (2160, kit 749)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[1] = 0x1010;
+    try executeBundle(testing.allocator, &state, &.{ 0x00200016, 0x00208000, 0x803EDF00 });
+    try testing.expect(state.call_pending);
+    try testing.expectEqual(0x1010, state.s[1]);
 }

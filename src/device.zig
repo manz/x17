@@ -70,10 +70,11 @@ pub const Device = struct {
     }
 
     /// An engine reset: ends a run, a wait or a wedge, and drops the stream and a yield (1194, 1196).  The registers
-    /// and the descriptor table stay (the table 1864).
+    /// and the descriptor table stay (the table 1864), and so do the X latch and the link register, which outlive even a
+    /// host's whole configure (2153, 2157).
     pub fn reset(self: *Device) void {
         const old = self.state;
-        self.state = .{ .live = old.live, .map = old.map, .s = old.s, .e = old.e, .r = old.r, .a = old.a, .p = old.p, .v = old.v, .z = old.z, .resume_after_wait = true };
+        self.state = .{ .live = old.live, .map = old.map, .s = old.s, .e = old.e, .r = old.r, .a = old.a, .p = old.p, .v = old.v, .z = old.z, .xd = old.xd, .link_left = old.link_left, .resume_after_wait = true };
         self.state.stream = old.stream;
         self.state.stream.clearRetainingCapacity();
         self.* = .{ .gpa = self.gpa, .state = self.state, .entry = self.entry, .bundles = self.bundles };
@@ -225,8 +226,12 @@ test "an instruction x17 doesn't know stops the device at its q with a reason, u
     try testing.expectEqual(@as(u32, 1), d.q);
     try testing.expectEqualStrings("UnknownForm", d.reason.?);
     try testing.expect(!d.irq());
+    d.state.xd = 0x0E000F;
+    d.state.link_left = 0x166;
     d.reset();
     try testing.expectEqual(Phase.idle, d.phase);
+    try testing.expectEqual(0x0E000F, d.state.xd);
+    try testing.expectEqual(0x166, d.state.link_left);
 }
 
 test "a running engine takes no arm, and the latch at +0x400 only sets during a run (1194, 1254)" {
