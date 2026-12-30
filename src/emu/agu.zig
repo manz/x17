@@ -162,6 +162,19 @@ pub fn agu10Eval(fn_op: u32, x: u32, y: u32) RunError!u32 {
     return r;
 }
 
+/// What the count slot takes beside AGU10's fn, from its own e (`q`) and the R (`y`): q - 1, but in fns 12 to 15 y, `ten`,
+/// y >> 1 and q + (y >> 1) (1860 on 0x03; 2143 on 0x01 and 0x17).
+pub fn countStep(fn_op: u32, q: u32, y: u32, ten: u32) u32 {
+    const half = (y & 0xFFFF) >> 1;
+    return switch (fn_op & 0xF) {
+        12 => y,
+        13 => ten,
+        14 => half,
+        15 => q +% half,
+        else => q -% 1,
+    } & 0xFFFF;
+}
+
 /// agu_xr (fact 338, 385): the x19mac A slot and the 0x0C R form.
 /// agu_xr's once-only wrap (fact 566-568): with M = R<k>, a sum >= M becomes sum - M and
 /// a negative one (16-bit signed) sum + M.  k = 0 (no wrap) needs no case: R0 reads 0.

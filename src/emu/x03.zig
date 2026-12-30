@@ -234,14 +234,7 @@ fn countOf(state: *const State, bundle: []const u32, ten: u32) u32 {
     const w5 = bundle[5];
     if ((w5 >> 20) & 1 == 0) return ten;
     const q = state.e[(bundle[3] >> 23) & 0xF];
-    const y = state.r[(w5 >> 22) & 0xF] & 0xFFFF;
-    return switch ((bundle[1] >> 7) & 0xF) {
-        12 => y,
-        13 => ten,
-        14 => y >> 1,
-        15 => q +% (y >> 1),
-        else => q -% 1,
-    } & 0xFFFF;
+    return agu_zig.countStep((bundle[1] >> 7) & 0xF, q, state.r[(w5 >> 22) & 0xF], ten);
 }
 
 /// #h[20:5] (2142).

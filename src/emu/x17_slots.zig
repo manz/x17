@@ -60,7 +60,8 @@ fn yWord(state: *const State, a: u32) u32 {
 ///     AGU10 with S1[29], else AGU10Q with q the count's source (2098, kits 726 to 728)
 ///   s<S2[13:10]> by S2[9:7], signed 16 bits: 0, 1, 4 and 5 v, 3 Y:[x], 2, 6 and 7 zero (2103, kits 730 to 732)
 ///   s<S1[22:19]> <- the ALU: code h[10:5], m S2[16:14], # S1[26:23], s<S1[18:15]>, s<S2[28:25]>, steered by p<S1[6:3]>
-///   e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 with S1[29], else v; v + i under fn 12 to 15 (2098)
+///   e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 with S1[29], else v; v + i under fn 12 to 15 (2098), but counting
+///     R >> 1 + i under 14 and that e + (R >> 1) under 15 (2143)
 ///   p<S2[20:17]> <- that count > 0 with S2[6], else the ALU's flag
 pub fn class0(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -86,10 +87,9 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
         3 => sx16To24(yWord(state, x)),
         else => 0,
     };
-    const count = (src -% 1) & 0xFFFF;
+    const halves = counts and fn_op >= 14; // 2143
+    const count = if (halves) (agu_zig.countStep(fn_op, src, y, v) +% if (fn_op == 14) i else 0) & 0xFFFF else (src -% 1) & 0xFFFF;
     const e_dest = bits(s2, 5, 2);
-    // 2098: counting fn 14 and 15 write something else there.
-    if (e_dest != 0 and counts and fn_op >= 14) return RunError.UnknownForm;
     const p_dest = bits(s2, 20, 17);
     // 2102 (kit 729): with S1[27] = 0 and p<S1[6:3]> set only x17.cont came back.
     if ((s1 >> 27) & 1 == 0 and s1 >> 16 != 0x3100 and slot.p[1]) return RunError.UnknownForm;
@@ -100,7 +100,7 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
     state.setS(s_dest, s_val);
     state.setE(bits(s1, 2, 0) << 1 | h >> 31, v);
     state.setR(bits(s1, 14, 11), v);
-    state.setE(e_dest, if (fn_op >= 12) (v +% i) & 0xFFFF else if (counts) count else v);
+    state.setE(e_dest, if (halves) count else if (fn_op >= 12) (v +% i) & 0xFFFF else if (counts) count else v);
     setP(state, p_dest, flag);
 }
 
@@ -350,4 +350,16 @@ test "class 010's flag follows the count's own register, whatever h[20] (2085)" 
         try testing.expectEqual(want, state.p[2]);
         try testing.expectEqual((e -% 1) & 0xFFFF, state.e[3]);
     };
+}
+
+test "class 000's counting fns 14 and 15 halve the R (2143, kit 727)" {
+    for ([_][2]u32{ .{ 0x28000703, 0x1857 }, .{ 0x28000783, 0x2842 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[7] = 0x1070;
+        state.e[4] = 0x1040;
+        state.r[5] = 0x3005;
+        try class0(&state, &.{ 0x2802A817, c[0], 0x00E00021 });
+        try testing.expectEqual([2]u32{ 0x3005, c[1] }, [2]u32{ state.e[6], state.e[8] });
+    }
 }
