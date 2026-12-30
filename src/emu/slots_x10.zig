@@ -203,7 +203,7 @@ pub fn runX15(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         const s_class: u32 = (bundle[1] >> 29) & 0x7;
         // Class 111 runs as 101 (2083, kit 707).
         if (s_class == 0b101 or s_class == 0b111) return execX15Alu(gpa, state, bundle);
-        if (s_class == 0b001) return execX15Pt(gpa, state, bundle);
+        if (s_class == 0b001 or s_class == 0b011) return execX15Pt(gpa, state, bundle); // 011: 2147
     }
     return byForm(gpa, state, bundle);
 }
