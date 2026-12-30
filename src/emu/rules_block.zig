@@ -57,13 +57,6 @@ pub fn ringAndEscape(gpa: std.mem.Allocator, state: *State, bundle: []const u32,
 
 /// 1670 to 1699: registers and flags written beside the generic decode.
 pub fn countsBeside(state: *State, bundle: []const u32, late: *Late(true)) RunError!bool {
-    // 1670 (kit 542): 40800236 00046200 e0250034 writes s4 <- #h[20:5] = 0x11 and s2 <- 0, both frames, p 0
-    // and 1; whether s2's 0 is a load is OPEN.  Only that word.
-    if (wordsEq(bundle, &.{ 0x40800236, 0x00046200, 0xE0250034 })) {
-        state.s[4] = (bundle[0] >> 5) & 0xFFFF;
-        state.s[2] = 0;
-        return true;
-    }
     // 1671 (kit 542): 80000016 17040005 40016000 also steps A11 by 1.  Only that word.
     if (wordsEq(bundle, &.{ 0x80000016, 0x17040005, 0x40016000 })) late.put(.a11_1671, (state.readA(11) +% 1) & 0xFFFF);
     return false;

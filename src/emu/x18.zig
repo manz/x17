@@ -690,6 +690,8 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
+    // 2130: w1[19:18] = 00 leaves the program while p1 is set, how far and on which field's p unknown.
+    if (bits(w1, 19, 18) == 0 and pReads(state, bits(w3, 10, 7))) return RunError.UnknownForm;
     const xe_val: u32 = state.e[(w3 >> 25) & 0xF];
     const ysel: u32 = (w2 >> 21) & 3;
     const st_val: u32 = state.s[w2 & 0xF] & M24;
@@ -952,7 +954,7 @@ test "without the count classes 000 and 100 give both e slots one value of two e
         try executeBundle(testing.allocator, &state, &.{ 0x40000018, f << 26 | 7 << 22, 0x00020031, 0x04000000 });
         try testing.expectEqual([2]u32{ want, want }, [2]u32{ state.e[7], state.e[12] });
         state.e[2] = 0x1020;
-        try executeBundle(testing.allocator, &state, &.{ 0x40000018, 0x00000003 | f << 7, 0x00000740, 0x84000000 });
+        try executeBundle(testing.allocator, &state, &.{ 0x40000018, 0x00040003 | f << 7, 0x00000740, 0x84000000 });
         try testing.expectEqual([2]u32{ want, want }, [2]u32{ state.e[6], state.e[7] });
     }
 }
@@ -966,4 +968,13 @@ test "class 000's compare takes m from w1[14:12]: p3 <- s10 == 0 (2009)" {
         try executeBundle(testing.allocator, &state, &.{ 0x1A000018, 0x00202635, 0x00022A00, 0x00209050 });
         try testing.expectEqual(c[1], state.p[3]);
     }
+}
+
+test "0x18 class 100 with w1[19:18] = 00 runs on while its p is clear and is refused while it is set (2130)" {
+    const w = [_]u32{ 0x40000018, 0x01F00111, 0x08700331, 0x84000080 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &w);
+    state.p[1] = 1;
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
 }
