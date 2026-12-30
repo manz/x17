@@ -17,6 +17,7 @@ const M24 = num_zig.M24;
 const sx16 = num_zig.sx16;
 
 const state_zig = @import("state.zig");
+const s0Word = @import("y_store.zig").s0Word;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
@@ -44,12 +45,11 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const dest_a: u32 = 2 * (s & 0xF) + (head >> 31);
     const src_r: u32 = (head >> 13) & 0xF;
     // fact 522, 2116 (kit 695): S[10] and S[8] also store X:[A<S[19:15]>] <- sx24 s<S[7:4]>, the address
-    // read before this bundle's A write.  Source index 0 is OPEN (neither s0 nor a constant).
+    // read before this bundle's A write.  From s0 it writes what every store from s0 does (2107, INFERRED here).
     if ((s >> 8) & 5 == 5) {
         const src_s: u32 = (s >> 4) & 0xF;
-        if (src_s == 0) return RunError.UnknownForm;
         const addr: u32 = state.readA((s >> 15) & 0x1F);
-        state.putX(gpa, addr, state.s[src_s] & M24) catch return RunError.OutOfMemory;
+        state.putX(gpa, addr, if (src_s == 0) try s0Word(state) else state.s[src_s] & M24) catch return RunError.OutOfMemory;
     }
     // 1542, 1850: e<h[12:9]> <- AGU10 fn h[20:17] of e<h[8:5]> and R<h[16:13]> (02cd35f2 a0100001: e10 <- R9 + e15,
     // fn 6; 14402492 a0100001: e2 <- e4, fn 0; 0003d812 a0110580: e12 <- R14, fn 1).

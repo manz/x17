@@ -30,7 +30,7 @@ pub const X01Units = struct {
     ten: RunError!u32,
     /// x19's A slot: agu3 of x and i; its register operand is INFERRED to be R<h[30:27]>.
     three: u32,
-    /// e<w4[4:1]> - 1 with w5[11], else ten.  Row 15 disturbs the count (kit 650): refused.
+    /// The count of e<w4[4:1]> with w5[11], else ten; fn 15 adds half the R to it (2143, kit 650).
     count: RunError!u32,
 
     pub fn of(state: *const State, bundle: []const u32) X01Units {
@@ -43,7 +43,8 @@ pub const X01Units = struct {
             0, 8, 10, 11, 14 => agu10IEval(fn_e, state.e[(w4 >> 5) & 0xF], state.r[(h >> 27) & 0xF], imm),
             else => x01Table(state, h, w4, bundle[5], fn_e, imm),
         };
-        const counted: RunError!u32 = if (fn_e == 15) RunError.UnknownForm else (state.e[(w4 >> 1) & 0xF] -% 1) & 0xFFFF;
+        const q = state.e[(w4 >> 1) & 0xF];
+        const counted: u32 = if (fn_e == 15) agu_zig.countStep(15, q, state.r[(h >> 27) & 0xF], 0) else (q -% 1) & 0xFFFF;
         return .{
             .ten = ten,
             .three = agu3Eval(bundle[2] >> 27, xOf(state, bundle), state.r[(h >> 27) & 0xF], immOf(bundle)),
@@ -113,11 +114,16 @@ pub const X01Beside = struct {
                 (units.three +% state.readA((w3 >> 10) & 0x1F)) & 0xFFFF,
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
                 0 => setsP(state, bundle),
-                1 => sx16(try units.count) > 0,
+                1 => if ((bundle[1] >> 7) & 0xF == 15 and (w5 >> 11) & 1 == 1) try flag15(state, bundle) else sx16(try units.count) > 0,
                 3 => aguFlagImm(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(bundle[0] >> 27) & 0xF], i),
                 else => null,
             },
         };
+    }
+
+    /// 2143: a count under fn 15 left a clear flag clear; a set one is unmeasured.
+    fn flag15(state: *const State, bundle: []const u32) RunError!?bool {
+        return if (state.p[(bundle[2] >> 14) & 0xF] == 0) null else RunError.UnknownForm;
     }
 
     fn eDest(bundle: []const u32) u32 {

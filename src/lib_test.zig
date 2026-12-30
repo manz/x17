@@ -1633,12 +1633,12 @@ const PnCase = struct {
 };
 
 test "aset12 with S[10:8] = 101 also stores s at X:[A], the address read before the A write" {
-    // fact 522: X:[A<S[19:15]>] <- sx24 s<S[7:4]>; source index 0 is OPEN.
+    // fact 522: X:[A<S[19:15]>] <- sx24 s<S[7:4]>; from s0 the last X word << 8 (2107).
     const gpa = testing.allocator;
-    for ([_]struct { xa: u32, src: u32, want: ?u32 }{
-        .{ .xa = 10, .src = 7, .want = 0x300 },
-        .{ .xa = 17, .src = 7, .want = 0x500 },
-        .{ .xa = 10, .src = 0, .want = null },
+    for ([_]struct { xa: u32, src: u32, at: u32, want: u32 }{
+        .{ .xa = 10, .src = 7, .at = 0x300, .want = 0x823456 },
+        .{ .xa = 17, .src = 7, .at = 0x500, .want = 0x823456 },
+        .{ .xa = 10, .src = 0, .at = 0x300, .want = 0x700 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -1647,12 +1647,10 @@ test "aset12 with S[10:8] = 101 also stores s at X:[A], the address read before 
         state.r[3] = 0x345;
         state.s[7] = 0x823456;
         const s1: u32 = 0xA0000000 | c.xa << 15 | 5 << 8 | c.src << 4 | 5;
-        const r = emu.runFrom(gpa, &state, &.{ 0x02C00012 | 3 << 13, s1, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-        if (c.want) |addr| {
-            _ = try r;
-            try testing.expectEqual(@as(?u32, 0x823456), state.readX(addr));
-            try testing.expectEqual(@as(u32, 0x345), state.a[10]);
-        } else try testing.expectError(error.UnknownForm, r);
+        state.xd = 7;
+        _ = try emu.runFrom(gpa, &state, &.{ 0x02C00012 | 3 << 13, s1, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+        try testing.expectEqual(@as(?u32, c.want), state.readX(c.at));
+        try testing.expectEqual(@as(u32, 0x345), state.a[10]);
     }
 }
 

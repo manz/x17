@@ -57,18 +57,20 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
 }
 
 fn xWord(state: *State) RunError!u32 {
-    const xi = state.x16_xi orelse return RunError.UnknownForm;
+    const xi = state.x16_xi orelse return state.xd & M24;
     return (state.readX(if (xi == 0) 0 else state.readA(xi)) orelse 0) & M24;
 }
 
-/// S1[14:12]: 2 the last Y word, 3 the X word's low byte << 8, 5 the X word, 6 #h[20:5], 7 0.
+/// S1[14:12]: 1 and 7 0, 2 the last Y word, 3 the X word << 8, 4 the X word << 7, 5 the X word, 6 #h[20:5].  The X word is the
+/// one loaded, or without a load the last one (2144, kit 719).
 fn word(state: *State, h: u32, s1: u32) RunError!u32 {
     return switch ((s1 >> 12) & 7) {
         2 => state.yd,
         3 => (try xWord(state) << 8) & M24,
+        4 => (try xWord(state) << 7) & M24,
         5 => try xWord(state),
         6 => (h >> 5) & 0xFFFF,
-        7 => 0,
+        1, 7 => 0,
         else => RunError.UnknownForm,
     };
 }
@@ -104,4 +106,15 @@ test "class 000's X word and ALU value into one s are ORed (2084, kit 720)" {
     try state.putX(testing.allocator, 0x270, 0xE0007);
     try @import("bundle.zig").executeBundle(testing.allocator, &state, &.{ 0x00200016, 0x01005100, 0x00000078 });
     try testing.expectEqual(@as(u32, 0xE0007), state.s[1]);
+}
+
+test "class 000's s word: 0, the X word << 7, and the last X word without a load (2144, kit 719)" {
+    for ([_][3]u32{ .{ 0x01051B51, 0x16000038, 0 }, .{ 0x01054B51, 0x16000038, 0x180 }, .{ 0x01055B51, 0x16000030, 0xE0007 } }) |c| {
+        var state = State{ .xd = 0xE0007 };
+        defer state.deinit(testing.allocator);
+        state.setA(3, 0x230);
+        try state.putX(testing.allocator, 0x230, 0xE0003);
+        try execX16C0(&state, &.{ 0xC6A08F36, c[0], c[1] });
+        try testing.expectEqual(c[2], state.s[5]);
+    }
 }
