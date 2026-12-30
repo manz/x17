@@ -25,7 +25,7 @@ fn stopped(state: *State, count: usize) bool {
         return true;
     }
     if ((state.stream_limited or state.stream_limited_by_host) and count > state.stream_left) state.stream_flags |= flag_limit;
-    return state.stream_flags & flags_stop != 0;
+    return state.stream_ended or state.stream_flags & flags_stop != 0;
 }
 
 /// The next `count` stream bits, right-aligned, MSB first (783) or, switched so, LSB first (2093); 0 where they can't be read (`stopped`), and
@@ -42,7 +42,9 @@ pub fn streamBits(state: *State, count: usize) ?u32 {
         const b = state.stream_bit;
         const byte = state.stream.items[b >> 3];
         const at: u3 = @intCast(b & 7);
-        v = if (state.stream_lsb) v | @as(u32, (byte >> at) & 1) << @intCast(i) else v << 1 | ((byte >> (7 - at)) & 1);
+        const low_first = if (b < state.stream_held_to) state.stream_held_lsb else state.stream_lsb;
+        const bit: u32 = (byte >> if (low_first) at else 7 - at) & 1;
+        v = if (state.stream_lsb) v | bit << @intCast(i) else v << 1 | bit;
         state.stream_bit += 1;
     }
     return v;
@@ -94,10 +96,10 @@ pub fn streamControl(state: *State, a: u32, b: u32) RunError!void {
     switch (a & 0x1F) {
         0 => state.stream_flags = (state.stream_flags & ~flags_written) | (b & flags_written),
         1 => {
+            try holdOrder(state, b & 2 != 0);
             state.stream_on = b & 4 != 0;
-            state.stream_lsb = b & 2 != 0;
             state.stream_limited = b & 1 != 0;
-            if (state.stream_on) try keepOrder(state);
+            state.stream_switched = state.stream_switched or state.stream_on;
         },
         2, 3 => state.stream_regs[(a & 0x1F) - 2] = @truncate(b),
         4 => state.stream_left = (state.stream_left & 0xFF0000) | @as(u16, @truncate(b)),
@@ -107,15 +109,21 @@ pub fn streamControl(state: *State, a: u32, b: u32) RunError!void {
     }
 }
 
-/// Bytes the chip took in before a change of order come out in neither (kit 715): refused.
-fn keepOrder(state: *State) RunError!void {
-    const now: @TypeOf(state.stream_order) = if (state.stream_lsb) .lsb else .msb;
-    if (state.stream_order != null and state.stream_order != now) return RunError.UnknownForm;
-    state.stream_order = now;
+/// A change of order on a stream already on (2141, kits 715, 723, 725): the four words the chip holds, from the one the
+/// position is in, stay in the old order.  A second change before they are used up is measured at the same place alone.
+fn holdOrder(state: *State, lsb: bool) RunError!void {
+    if (lsb == state.stream_lsb) return;
+    if (state.stream_on or state.stream_switched) {
+        const to = (state.stream_bit & ~@as(usize, 15)) + 64;
+        if (state.stream_bit >= state.stream_held_to) {
+            state.stream_held_lsb = state.stream_lsb;
+            state.stream_held_to = to;
+        } else if (to != state.stream_held_to) return RunError.UnknownForm;
+    }
+    state.stream_lsb = lsb;
 }
 
-/// Control register a as code 0x22 under m 3 #2 reads it, the stream on or off (1984, 2092, kits 687, 725).  6 to 9 show
-/// the first four words of the input, and 13 and 14 read 8 and 5 after five bits: how those move is unmeasured.
+/// Control register a as code 0x22 under m 3 #2 reads it, the stream on or off (1984, 2092, kits 687, 725).
 pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
     // 1984 (kit 687): 0x8F5DA1 read 4 as well; which bits name the register is OPEN.
     if (a & 0x1F == 1)
@@ -125,8 +133,38 @@ pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
         2, 3 => state.stream_regs[a - 2],
         4 => state.stream_left & 0xFFFF,
         5 => state.stream_left >> 16,
-        6...9, 13, 14 => RunError.UnknownForm,
+        6...9, 13, 14 => inputStatus(state, a),
         else => 0,
+    };
+}
+
+/// Control registers 6 to 9, the first four words of the input, 13, 8, and 14, the bits taken (2140, kits 691, 721).  Measured
+/// inside the first word alone: how they move past it is OPEN, and refused.
+fn inputStatus(state: *const State, a: u32) RunError!u32 {
+    const queued = state.stream.items;
+    if (!state.stream_on or state.stream_ended or state.stream_lsb or state.stream_bit >= 16 or queued.len < 8) return RunError.UnknownForm;
+    if (a == 13) return 8;
+    if (a == 14) return @intCast(state.stream_bit);
+    const at = 2 * (a - 6);
+    return @as(u32, queued[at]) << 8 | queued[at + 1];
+}
+
+/// Code 0x22 m 4 #0 on a live stream (2139, kits 721, 722): an odd a stops it, position 0 and flag 0x40.
+fn endStream(state: *State, a: u32) void {
+    if (!state.stream_on or a & 1 == 0) return;
+    state.stream_ended = true;
+    state.stream_flags |= flag_ended;
+}
+
+/// The flag code 0x22 m 7 #2 sets on a live stream (2086, kits 721, 722), 0 for none; the pairs a, b not measured are refused.
+fn flagOf72(a: u32, b: u32) RunError!u32 {
+    return switch (a) {
+        2, 5 => if (a == 2 and b != 1 or b > 3 or b == 2) RunError.UnknownForm else flag_register,
+        0 => if (b == 3) 0x200 else if (b == 0) 0 else RunError.UnknownForm,
+        1 => if (b == 1 or b == 3) 0 else RunError.UnknownForm,
+        9 => if (b == 1 or b == 3) 0 else RunError.UnknownForm,
+        16 => if (b == 0) 0 else RunError.UnknownForm,
+        else => RunError.UnknownForm,
     };
 }
 
@@ -154,11 +192,11 @@ fn tooWide(state: *State, a: u32, most: u32) bool {
 ///   m 2 #1   the next a bits, left in the stream;  m 4 #1 the a bits 16 further on, a up to 8
 ///   m 2 #2   control register a <- b;  m 3 #2 reads it
 ///   m 3 #3   a unary code: streamUnary(a, b)
-///   m 4 #0   nothing for an even a; an odd one stops the stream (flag 0x40): refused
+///   m 4 #0   nothing for an even a; an odd one stops the stream (endStream)
 ///   m 6 #0   the bits taken so far, 16 bits of them, skipped bytes left out
 ///   m 6 #1   the history buffer's last a bytes again, before the rest of the stream (putBack)
 ///   m 7 #1   back to the byte's first bit, and the position counts from there (2080, kits 708, 722)
-///   m 7 #2   flag 0x80 or 0x200 for some a and b (kit 722): refused
+///   m 7 #2   flag 0x80 or 0x200 for some a and b (flagOf72)
 /// null while the stream has too few bits.
 pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
     const a = s[0] & M24;
@@ -173,6 +211,7 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
         0x32 => return try streamStatus(state, a),
         0x33 => return streamUnary(state, a, @intCast(s[1] & 1)),
         0x60 => {
+            if (state.stream_ended) return 0;
             // 2136: after a byte skip past the last queued byte the position waits, as a read does.
             if (state.stream_on and state.stream_bit > state.stream.items.len * 8) {
                 state.stream_starved = true;
@@ -180,9 +219,11 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
             }
             return @intCast((state.stream_bit -% state.stream_skipped) & 0xFFFF);
         },
-        0x40 => if (state.stream_on and a & 1 != 0) return RunError.UnknownForm,
+        0x40 => endStream(state, a),
         0x41 => return if (tooWide(state, a, 8)) 0 else code20(state, 4, a),
-        0x72 => if (state.stream_on) return RunError.UnknownForm,
+        0x72 => if (state.stream_on) {
+            state.stream_flags |= try flagOf72(a, s[1] & M24);
+        },
         0x71 => {
             state.stream_bit &= ~@as(usize, 7);
             state.stream_skipped = state.stream_bit;
@@ -206,6 +247,7 @@ const flag_limit: u32 = 1;
 const flag_width: u32 = 4;
 const flag_history: u32 = 8;
 const flag_off: u32 = 0x20;
+const flag_ended: u32 = 0x40;
 const flag_register: u32 = 0x80;
 const flag_symbol: u32 = 0x400;
 const flag_unary: u32 = 0x800;
@@ -623,9 +665,25 @@ test "LSB first, every read takes the low bits first (2093, kit 725)" {
     }
 }
 
-test "a stream can't change its order once it has been on (kit 715)" {
-    var state = State{};
+test "a change of order leaves the 64 bits the chip holds in the old one (2141, kits 715, 725)" {
+    var state = try streamState(0, &.{ 0x4E, 0xD3, 0x5E, 0xB0, 0xF7, 0xD6, 0xED, 0x48, 0xB5, 0x7B, 0x9C });
+    defer state.deinit(testing.allocator);
+    _ = streamBits(&state, 5);
+    try control(&state, 1, 6);
+    // bits 5 to 20 high bit first, the value reversed
+    try testing.expectEqual(@as(?u32, 0xD65B), streamBits(&state, 16));
+    try testing.expectEqual(@as(?u32, 0x786B), streamBits(&state, 16));
+    state.stream_bit = 64;
+    try testing.expectEqual(@as(?u32, 0x7BB5), streamBits(&state, 16));
+}
+
+test "changing the order there and back between reads changes nothing (2141, kit 723)" {
+    var state = try streamState(0, &.{ 0x4E, 0xD3, 0x5E, 0xB0, 0xF7, 0xD6, 0xED, 0x48 });
+    defer state.deinit(testing.allocator);
+    _ = streamBits(&state, 5);
+    try control(&state, 1, 6);
     try control(&state, 1, 4);
+    try testing.expectEqual(@as(?u32, 0xDA6B), streamBits(&state, 16));
     try testing.expectError(RunError.UnknownForm, control(&state, 1, 6));
 }
 
@@ -689,4 +747,37 @@ test "a length the host gave limits reads with the program's switch off (2091, k
     try streamControl(&state, 4, 0);
     try testing.expectEqual(@as(?u32, 0), streamBits(&state, 8));
     try testing.expectEqual(@as(u32, 1), state.stream_flags);
+}
+
+test "an odd a under code 0x22 m 4 #0 stops the stream (2139, kits 721, 722)" {
+    var state = try streamState(0, &.{ 0xA5, 0x5A, 0x12, 0x34 });
+    defer state.deinit(testing.allocator);
+    try testing.expectEqual(@as(?u32, 0), try streamCode22(&state, 4, 0, .{ 16, 0 }));
+    try testing.expectEqual(@as(?u32, 0xA), streamBits(&state, 4));
+    try testing.expectEqual(@as(?u32, 0), try streamCode22(&state, 4, 0, .{ 5, 0 }));
+    try testing.expectEqual(@as(u32, 0x40), state.stream_flags);
+    try testing.expectEqual(@as(?u32, 0), try streamCode22(&state, 6, 0, .{ 0, 0 }));
+    try testing.expectEqual(@as(?u32, 0), streamBits(&state, 8));
+}
+
+test "control registers 6 to 9, 13 and 14 show the input (2140, kit 691)" {
+    var state = try streamState(0, &.{ 0x87, 0x35, 0x44, 0xE2, 0xEC, 0x23, 0xB9, 0xC7 });
+    defer state.deinit(testing.allocator);
+    _ = streamBits(&state, 5);
+    for ([_][2]u32{ .{ 6, 0x8735 }, .{ 7, 0x44E2 }, .{ 9, 0xB9C7 }, .{ 13, 8 }, .{ 14, 5 } }) |c| {
+        try testing.expectEqual(c[1], try streamStatus(&state, c[0]));
+    }
+    _ = streamBits(&state, 11);
+    try testing.expectError(RunError.UnknownForm, streamStatus(&state, 6));
+}
+
+test "code 0x22 m 7 #2 flags the pairs measured (2086, kit 722)" {
+    var state = try streamState(0, &.{0xA5});
+    defer state.deinit(testing.allocator);
+    _ = try streamCode22(&state, 7, 2, .{ 9, 3 });
+    try testing.expectEqual(@as(u32, 0), state.stream_flags);
+    _ = try streamCode22(&state, 7, 2, .{ 5, 1 });
+    _ = try streamCode22(&state, 7, 2, .{ 0, 3 });
+    try testing.expectEqual(@as(u32, 0x280), state.stream_flags);
+    try testing.expectError(RunError.UnknownForm, streamCode22(&state, 7, 2, .{ 3, 0 }));
 }

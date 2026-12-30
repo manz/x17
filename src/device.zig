@@ -127,6 +127,7 @@ pub const Device = struct {
     fn dropStream(self: *Device) void {
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
+        self.state.stream_held_to = 0;
         self.state.stream_skipped = 0;
         self.state.stream_back_end = 0;
     }

@@ -283,8 +283,11 @@ pub const State = struct {
     stream_limited_by_host: bool = false,
     /// Whether reads take each byte's low bit first: bit 1 of control register 1 (2093).
     stream_lsb: bool = false,
-    /// The order the stream was first switched on with: the bytes the chip has taken in stay in it.
-    stream_order: ?enum { msb, lsb } = null,
+    /// Whether the program has switched the stream on through control register 1.
+    stream_switched: bool = false,
+    /// The 64 bits the chip holds keep the order they came in with (2141): up to this bit, `stream_held_lsb` says which.
+    stream_held_to: usize = 0,
+    stream_held_lsb: bool = false,
     /// The last bytes the byte skips passed over, and where the next goes (2077).  The chip keeps them in X, from control
     /// register 2; how they pack into its words is OPEN, so they are not there.
     stream_history: [max_history]u8 = @splat(0),
@@ -293,6 +296,8 @@ pub const State = struct {
     stream_back_end: usize = 0,
     /// The stream's error flags.
     stream_flags: u32 = 0,
+    /// Code 0x22 m 4 #0 stopped the stream (2139): every read gives 0 from there on.
+    stream_ended: bool = false,
     /// Set when a read found too few bits queued: the run stops at that read, which runs
     /// again once the host queues more (784).
     stream_starved: bool = false,
@@ -314,9 +319,11 @@ pub const State = struct {
 
     /// Take the bytes already read out of the front of the stream.
     pub fn dropRead(self: *State) void {
-        const read = @min(self.stream_bit / 8, self.stream.items.len);
+        // whole 16-bit words: holdOrder counts from the word the position is in
+        const read = @min(self.stream_bit / 8, self.stream.items.len) & ~@as(usize, 1);
         self.stream.replaceRangeAssumeCapacity(0, read, &.{});
         self.stream_bit -= 8 * read;
+        self.stream_held_to -|= 8 * read;
         self.stream_skipped -%= 8 * read;
         self.stream_back_end -|= read;
     }

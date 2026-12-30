@@ -150,9 +150,10 @@ pub const Host = struct {
         self.state.stream_on = false;
         self.state.stream_limited = false;
         self.state.stream_lsb = false;
-        self.state.stream_order = null;
+        self.state.stream_switched = false;
         self.state.stream.clearRetainingCapacity();
         self.state.stream_bit = 0;
+        self.state.stream_held_to = 0;
         self.state.stream_skipped = 0;
         self.state.stream_back_end = 0;
         self.state.stream_starved = false;
@@ -206,6 +207,7 @@ pub const Host = struct {
         if (self.restart_each) {
             self.state.stream.clearRetainingCapacity();
             self.state.stream_bit = 0;
+            self.state.stream_held_to = 0;
             self.state.stream_skipped = 0;
             self.state.stream_back_end = 0;
         }
@@ -214,6 +216,7 @@ pub const Host = struct {
         if (self.resume_at != null) {
             self.state.stream.clearRetainingCapacity();
             self.state.stream_bit = 0;
+            self.state.stream_held_to = 0;
             self.state.stream_skipped = 0;
             self.state.stream_back_end = 0;
         }
