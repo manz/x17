@@ -631,8 +631,9 @@ What the forms do beside their jump:
   x17 refuses that return when it saw no call (`x17 replay --link` gives the address), and a call in another call's delay
   slots, which is unmeasured.
 - A25..A31 hold a write for one bundle only (chapter 3, §1907).
-- **What a run starts with.** The flags and the last Y word read are 0. The other registers, the last X word read and
-  the link register are what the run before left (§2159, §2153, §2157).
+- **What a run starts with.** The registers, the last X word read and the link register are what the run before left (§2153,
+  §2157). Set the flags and read Y before you use them: they were 0 after a host's init passes, and nobody has
+  measured them after a plain arm (§2159).
 
 ### Loops
 

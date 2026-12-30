@@ -1181,10 +1181,13 @@ const Replay = struct {
         try self.state.stream.appendSlice(gpa, data);
     }
 
-    /// A new run's state on the old memory and registers.
+    /// A new run's state on the old memory and registers.  The host that ran the kits runs its init passes before each one, and
+    /// a kit then finds the flags and the Y latch at 0 (2159).
     fn fresh(self: *Replay, gpa: std.mem.Allocator) !void {
         var next: emu.State = .{};
         inline for (emu.Leftover.kept ++ .{ "x_mem", "y_mem", "poison" }) |f| std.mem.swap(@FieldType(emu.State, f), &@field(next, f), &@field(self.state, f));
+        next.p = (emu.State{}).p;
+        next.yd = 0;
         self.state.deinit(gpa);
         self.state = next;
     }
