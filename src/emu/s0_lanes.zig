@@ -80,7 +80,7 @@ pub fn sentWord(gpa: std.mem.Allocator, state: *const State, bundle: []const u32
     for (lanes) |l| {
         if (l.dest(bundle) != 0) continue;
         if (l.unseen) return 0;
-        if (bundle[0] & 0x1F == 0x0F and bundle[0] >> 29 == 1) return null; // st.y's is not known
+        if (bundle[0] & 0x1F == 0x0F and bundle[0] >> 29 == 1 and (bundle.len == 1 or bundle[1] & 1 == 0)) return null; // st.y's is not known
         var words: [8]u32 = undefined;
         @memcpy(words[0..bundle.len], bundle);
         const spare = @ctz(~taken);

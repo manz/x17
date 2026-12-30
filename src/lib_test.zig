@@ -12613,7 +12613,7 @@ test "the 000180ee x18 sets p2 from the e11 it leaves (1383, mk158)" {
     }
 }
 
-test "the 1384 st pairs store at e<w[20:17]> and write e9 <- the head address (mk159)" {
+test "0x0F pairs of e9 store at e<w[20:17]> and write e9 <- the head address (mk159)" {
     const gpa = testing.allocator;
     const w1 = [_]u32{ 0x20029E8F, 0x20658001 };
     const w2 = [_]u32{ 0x20029EAF, 0x20B38001 };
