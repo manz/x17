@@ -362,6 +362,8 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
     if (y_on) try state.putY(gpa, y_addr, y_val);
     if (x_on) try state.putX(gpa, x_addr, x_val);
+    // 2153 (kit 745): the X unit's read stays in the latch whether a slot takes it or not.
+    if ((w5 >> xe) & 3 == 1 and !state.x_read_now) state.latchX(x_addr);
     state.setR(r_dest, r_val);
     // 842: this selector makes the rest of the run execute each bundle twice.
     if (!x01 and (w2 >> 14) & 0xF == 1 and (w4 >> 1) & 0xF == 2 and (w5 >> 3) & 1 == 1) state.x00_double = true;
@@ -393,15 +395,15 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     if (x01 and src == 3 and (w5 >> 12) & 1 == 1) return (x00D(state, w4, w5 >> 8, yd_new) << 8) & M24;
     // INFERRED from 0x00's: mux 4 is it << 7.  The bundles measured (2147) load s13, which no kit reads back.
     if (x01 and src == 4) return ((x00D(state, w4, w5 >> 8, yd_new) & 0xFFFF) << 7) & M24;
-    if (x01 and op != 2 and !(sub == 2 and (src == 1 or src == 2))) return RunError.UnknownForm;
     const sub_val: u32 = switch (sub) {
-        0 => imm,
-        // 1950: 0x00 reads the address sum, 1 with every field 0.
-        1 => if (x01) 1 else X00Units.of(state, bundle).three,
+        // 2152 (kit 746): on 0x01 #h[20:5], as its D.
+        0 => if (x01) (h >> 5) & 0xFFFF else imm,
+        // 1950, 2152: the address sum.
+        1 => if (x01) x01_zig.X01Units.of(state, bundle).three else X00Units.of(state, bundle).three,
         // 0x01 (508, 509): rows 10/11 are y + i, y - i (y = R<head[30:27]>, i = head[26:11]).
         // The rest is w5[11] = 1: AGU10 (x = e<w4[8:5]>), 0: 234's table (512).
         2 => if (x01) try x01Table(state, h, w4, w5, op, imm) else try X00Units.of(state, bundle).ten,
-        3 => if (x01) return RunError.UnknownForm else x00D(state, w4, w5, yd_new),
+        3 => if (x01) try dValue(state, bundle) else x00D(state, w4, w5, yd_new),
         else => unreachable,
     };
     return switch (src) {
@@ -409,7 +411,7 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
         0 => @intFromBool(!setsP(state, bundle)),
         7 => 0,
         // 726, 729: sub-mux D sign-extends on mux 1, zero-extends on mux 2.
-        1 => if (sub == 3 or (sub != 0 and !x01)) sx16To24(sub_val) else sub_val,
+        1 => if (sub != 0) sx16To24(sub_val) else sub_val,
         2 => sub_val,
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
@@ -467,6 +469,8 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
         return state.xd & 0xFFFF;
     }
     if (mode == 0) return 0;
+    // 2151 (kit 745): beside mpyValue's b + X, a + X.
+    if (x01 and mode == 4 and (w1 >> 14) & 0xF == 6) return sum(&.{ pa, latched(state) });
     // 755: w4[15:13] = 0 reads X_lo = xd << 8, not s0.
     // 2053 (kit 696): the field is four bits wide.
     const xl: u32 = (w4 >> 13) & if (x01) 7 else @as(u32, 0xF);
@@ -518,7 +522,9 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
         const a = state.s[(w6 >> 24) & 0xF];
         return (if (mode == 1) a +% latch else a -% latch) & M24;
     }
-    if (x01) return mpy01(state, w1, xs, pa * pb);
+    // 2151 (kit 745): mode 4 under w1[17:16] = 01 is b + X with s<w2[13:10]> added, no product.
+    if (mode == 4 and (w1 >> 16) & 3 == 1 and ((w1 >> 14) & 1 == 0 or latched(state) == 0)) return sum(&.{ pb, xs, latched(state) });
+    if (x01) return mpy01(state, w1, xs, pa * pb, pb);
     // 1990 (kit 688): mode 4 is the product alone, w1[14] inert.
     if (mode != 4 and (w1 >> 14) & 1 == 0) return RunError.UnknownForm;
     const p = productHigh(w1, pa * pb);
@@ -546,14 +552,43 @@ fn productHigh(w1: u32, product: i64) i64 {
     return (product + half) >> 23;
 }
 
+/// The last X word read, as a multiply adds it.
+fn latched(state: *const State) i64 {
+    return @intCast((state.xd << 8) & M24);
+}
+
+/// The same at 48 bits: bits 23 to 16 are the top of the low half (INFERRED from one X word, 0xB5B5B5).
+fn latched48(state: *const State) i64 {
+    return latched(state) << 24 | @as(i64, (state.xd >> 16) & 0xFF) << 16;
+}
+
+fn rounded(v: i64) u32 {
+    return @truncate(@as(u64, @bitCast((v + (1 << 23)) >> 24)) & M24);
+}
+
+fn sum(terms: []const i64) u32 {
+    var total: i64 = 0;
+    for (terms) |t| total += t;
+    return @truncate(@as(u64, @bitCast(total)) & M24);
+}
+
 /// 0x01's product (496, 507, 1870, 1875: kit 655, 24-bit operands of both signs), saturated to 24 bits: mode 4 the
 /// product alone, 5 to 7 with X, 0 writes 0.  w1[17] shifts 24 without rounding; else 23, rounded with w1[15].
 /// X is s<w2[13:10]> with w1[14], else xd << 8 whatever that index.  w1[16] (kit 650: s15) is OPEN.
-fn mpy01(state: *const State, w1: u32, xs: i64, product: i64) RunError!u32 {
+fn mpy01(state: *const State, w1: u32, xs: i64, product: i64, b: i64) RunError!u32 {
     const mode: u32 = (w1 >> 11) & 7;
+    // 2151 (kit 745): w1[17:14] = 0110 works at 48 bits and rounds: 0 gives -X, 5 b - X, 6 and 7 the product + X.
+    if ((w1 >> 14) & 0xF == 6) return switch (mode) {
+        0 => rounded(-latched48(state)),
+        5 => rounded((b << 24) - latched48(state)),
+        6, 7 => rounded((product << 1) + latched48(state)),
+        else => RunError.UnknownForm,
+    };
     if (mode == 0) return 0;
     const own_x = (w1 >> 14) & 1 == 1;
-    if (!own_x or mode == 4) if ((w1 >> 16) & 1 != 0) return RunError.UnknownForm;
+    // 2151: w1[17:15] = 111 was a small positive product: shifted out, whatever w1[16] does to the operands' signs.
+    const small = mode == 4 and (w1 >> 17) & 1 == 1 and product >= 0 and product < 1 << 24;
+    if ((!own_x or mode == 4) and (w1 >> 16) & 1 != 0) return if (small) 0 else RunError.UnknownForm;
     const p = productHigh(w1, product);
     const x: i64 = if (own_x) xs else sx24((state.xd << 8) & M24);
     const r: i64 = switch (mode) {
@@ -772,7 +807,7 @@ test "0x01 multiplies 24-bit operands and saturates (fact 1875)" {
         state.s[3] = 0x323;
         state.xd = c.xd;
         const p: i64 = @as(i64, sx24(c.a)) * sx24(c.b);
-        try testing.expectEqual(c.want, try mpy01(&state, c.w1, 0x323, p));
+        try testing.expectEqual(c.want, try mpy01(&state, c.w1, 0x323, p, sx24(c.b)));
     }
 }
 
@@ -822,4 +857,26 @@ test "0x01's control 5 returns to an open call's link and is refused without one
     try executeBundle(testing.allocator, &state, &ret);
     try testing.expectEqual(@as(?i32, 0x30), state.pending_jmp_offset);
     try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &ret));
+}
+
+test "an X read no slot takes is still the next multiply's X (2153, kit 745)" {
+    // Mode 4 under w1[17:15] = 011 is s11 + X; w5[10:9] = 01 reads X:[A0].
+    const word = [_]u32{ 0x28001001, 0x0001A580, 0x2800C000, 0xA00100E0, 0x00FE0C0C, 0x40200900, 0xB8080000 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.s[11] = 0xB23;
+    try state.putX(testing.allocator, 0, 0x040005);
+    var reads = word;
+    reads[5] |= 1 << 9;
+    try executeBundle(testing.allocator, &state, &reads);
+    try testing.expectEqual(@as(u32, 0xB23), state.s[8]);
+    try executeBundle(testing.allocator, &state, &word);
+    try testing.expectEqual(@as(u32, 0x500 + 0xB23), state.s[8]);
+    // An unset word nobody takes is no unset read.
+    var unset: state_zig.UnsetReads = .{};
+    state.unset_reads = &unset;
+    state.a[1] = 0x77;
+    reads[2] = reads[2] & ~(@as(u32, 0x1F) << 18) | 1 << 18;
+    try executeBundle(testing.allocator, &state, &reads);
+    try testing.expectEqual(@as(usize, 0), unset.x);
 }

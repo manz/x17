@@ -77,7 +77,7 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         try execX02Ainc(gpa, state, bundle);
         return true;
     }
-    if (w4_mode == 5 or w4_mode == 3) {
+    if (w4_mode >= 3 and w4_mode <= 5) {
         // Slots are VLIW; all slot inputs latch before any write
         // commits (fact 182/184 / own-x02x3, own-x02coll).
         // Snapshot s-regs so x3 reads pre-slot values.
@@ -91,8 +91,7 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         try execX02Ainc(gpa, state, bundle);
         return true;
     }
-    // 2146: mode 4 changes nothing without an s of its own (kit 681); what it loads is OPEN.
-    if (w4_mode == 0 or (w4_mode == 4 and (bundle[4] >> 3) & 0xF == 0)) {
+    if (w4_mode == 0) {
         // The third slot runs here too (fact 549, own-x02t3), and the w2 slot with its low half (1891).
         const s_pre = state.s;
         // 1929 (kit 681): s<w4[6:3]> takes 0 in this mode.
@@ -385,22 +384,33 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre:
 /// The two halves of a multiply: 0x02's s<w2[12:9]> and s<w4[10:7]>, 0x18 class 100's s<w3[16:13]> and s<w2[15:12]>.
 pub const Pair = struct { hi: u32, lo: u32 };
 
+fn halves(w: u64) Pair {
+    return .{ .hi = @truncate((w >> 24) & M24), .lo = @truncate(w & M24) };
+}
+
 /// 0x02's multiplier (156, 161, 185, 1891), which 0x18's class 100 shares (197, 1904): a and b by the fields of w1.
 pub fn multiply(state: *const State, w1: u32, a: u32, b: u32) RunError!Pair {
     const b15: u32 = (w1 >> 15) & 1;
     const b16: u32 = (w1 >> 16) & 1;
     // 1891 (kit 658), 1748, 1759: w1[17:15] = 000 is the 48-bit product 2ab of signed operands, saturated and cut (not
     // rounded) into the two halves.
-    if ((w1 >> 15) & 7 == 0 and (w1 >> 11) & 7 == 4) {
-        const w: u64 = @bitCast(sat48(mul1748(a, b)));
-        return .{ .hi = @truncate((w >> 24) & M24), .lo = @truncate(w & M24) };
-    }
     const mode: u32 = (w1 >> 11) & 7;
     const w17 = (w1 >> 17) & 1 == 1;
     const latch = (state.xd_pre << 8) & M24;
-    // 2145 (kit 744): mode 0 gives 0, and w1[17:15] = 011 the two operands with X added in the product's place.
+    if ((w1 >> 15) & 7 == 0 and mode >= 4 and mode <= 6) {
+        // 2151 (kit 745): modes 5 and 6 take X in at the high half, before the cut.
+        const x48 = @as(i64, sx24(latch)) << 24;
+        const doubled = mul1748(a, b);
+        return halves(@bitCast(sat48(switch (mode) {
+            4 => doubled,
+            5 => doubled + x48,
+            else => doubled - x48,
+        })));
+    }
+    // 2145 (kit 744): mode 0 gives 0, and w1[17:16] = 01 the two operands with X added in the product's place, the low
+    // half carrying into the high one (2151, kit 745: 010).
     if (mode == 0) return .{ .hi = 0, .lo = 0 };
-    if (mode == 4 and (w1 >> 15) & 7 == 3) return .{ .hi = (a +% latch) & M24, .lo = (b +% latch) & M24 };
+    if (mode == 4 and (w1 >> 16) & 3 == 1) return halves((@as(u64, a & M24) << 24) + (b & M24) + (@as(u64, latch) << 24) + latch);
     const av: i64 = mpyOperand(a, b15 != b16);
     const bv: i64 = mpyOperand(b, b15 == 1);
     const prod: i64 = av * bv;
@@ -539,6 +549,12 @@ fn x02RFromX3(state: *const State, bundle: []const u32) RunError!u32 {
         try x02X3Value(bundle, state.s);
 }
 
+/// The w4 slot's X word.  739: w5[10:9] gates the read: 01 reads X memory; 00 / 10 / 11 (the store, 730) give xd.
+fn xSide(state: *State, bundle: []const u32) u32 {
+    if ((bundle[5] >> 9) & 3 != 1) return state.xd;
+    return state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0;
+}
+
 /// x02's w4 slot, s<w4[6:3]> <- by mode w4[13:11] (fact 186, 187, 191, 545, 548): 101
 /// memory, X:[A<w4[21:17]>] when w5[14], else the Y side; 001 / 010 by the w5[29:28] override:
 /// 00 #head[26:11] (sign-extended under 001), 10 x01's T[w1[10:7]] (a =
@@ -557,13 +573,12 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         // Measured fresh (w5[12]) with w5[29:28] = 00 and w5[14] = 0; 1055, 1056's words are two of them.
         if ((w5 >> 12) & 1 == 0 or (w5 >> 28) & 3 != 0 or (w5 >> 14) & 1 == 1) return RunError.UnknownForm;
         break :blk (x02YSide(state, bundle) & 0xFFFF) << 8;
+    } else if (mode == 4) blk: {
+        // 2151 (kit 745): 100 is it << 7, 0 without the fresh read, or the X word << 7 with w5[14], as 101 has it.
+        const word = if ((w5 >> 14) & 1 == 1) xSide(state, bundle) else if ((w5 >> 12) & 1 == 1) x02YSide(state, bundle) else 0;
+        break :blk (word & 0xFFFF) << 7;
     } else if (mode == 5) blk: {
-        if ((w5 >> 14) & 1 == 1) {
-            // 739: w5[10:9] gates the read: 01 reads X memory; 00 / 10 / 11 (the store, 730) give xd.
-            if ((w5 >> 9) & 3 != 1) break :blk state.xd;
-            break :blk state.readX(state.readA((w4 >> 17) & 0x1F)) orelse 0;
-        }
-        break :blk x02YSide(state, bundle);
+        break :blk if ((w5 >> 14) & 1 == 1) xSide(state, bundle) else x02YSide(state, bundle);
     } else switch ((w5 >> 28) & 3) {
         // 1249: mode 1's head[26:11] lands sign-extended (head fffff802 gave 0xFFFFFF).
         // 2026 (kit 696): and mode 2 without its sign.
@@ -867,4 +882,23 @@ test "0x02's p is 1 where the immediate w5[31:30] = 3 picks is even (2135, kit 6
         try bundle_zig.executeBundle(std.testing.allocator, &state, &.{ c.head, 0x40000020, 0x86D0E001, 0x00100000, 0x00108000, 0xC0860600 });
         try std.testing.expectEqual(c.want, state.p[7]);
     }
+}
+
+test "w4 mode 4 is the fresh Y word << 7 (2151, kit 745)" {
+    for ([_]struct { w5: u32, want: u32 }{ .{ .w5 = 0, .want = 0 }, .{ .w5 = 1 << 12, .want = 0x0A07 << 7 }, .{ .w5 = 1 << 14, .want = 0x0123 << 7 } }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[7] = 0x40;
+        state.xd = 0x040123;
+        try state.putY(testing.allocator, 0x40, 0x0A07);
+        try executeBundle(testing.allocator, &state, &.{ 0x00000002, 0x2000, 0, 0x38000000, 4 << 11 | 5 << 3, c.w5 });
+        try testing.expectEqual(c.want, state.s[5]);
+    }
+}
+
+test "w1[17:16] = 01 adds X to both operands as one 48-bit sum (2151, kit 745)" {
+    var state = State{};
+    state.xd_pre = 0xB5B5B5;
+    const pair = try multiply(&state, 0x12000, 0x123457, 0x7FFE0B);
+    try testing.expectEqual([2]u32{ 0xC7E958, 0x35B30B }, [2]u32{ pair.hi, pair.lo });
 }

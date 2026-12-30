@@ -1062,10 +1062,10 @@ test "0x01 multiply mode 4 and the s slot's AGU10 rows" {
 
 test "the 0x01 s slot's sub-mux 10: AGU10 under 509's w5, 234's table under own-x01st's" {
     // fact 509 base (R5 = 0x1000, e1 = 0x100, e2 = 0x10, i = 2), 16 of 16 (own-x01agu:
-    // t = 7 gives 0xF100); with own-x01st's w5 01003600, t = 2 gives b = 0x10.  w3's R slot
+    // t = 7 gives 0xF100, read at 16 bits; kit 746 has it sign-extended); with own-x01st's w5 01003600, t = 2 gives b = 0x10.  w3's R slot
     // (dest R5, same fn field) is cleared: its fns past 8/10/11/14 are unmodelled.
     const gpa = testing.allocator;
-    const want = [16]u32{ 0x0100, 0x1000, 0x0101, 0x1001, 0x00FF, 0x0FFF, 0x1100, 0xF100, 0x0002, 0x0000, 0x1002, 0x0FFE, 0x1000, 0x1100, 0x1000, 0x1000 };
+    const want = [16]u32{ 0x0100, 0x1000, 0x0101, 0x1001, 0x00FF, 0x0FFF, 0x1100, 0xFFF100, 0x0002, 0x0000, 0x1002, 0x0FFE, 0x1000, 0x1100, 0x1000, 0x1000 };
     for (0..17) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);
