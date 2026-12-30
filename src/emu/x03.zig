@@ -304,7 +304,7 @@ const Product = struct {
         const a = state.s[(w2 >> 1) & 0xF];
         const b = state.s[(w2 >> 5) & 0xF];
         const p: u64 = @as(u64, a & M24) * (b & M24);
-        const latch = (state.xd << 8) & M24;
+        const latch = (state.xd_pre << 8) & M24;
         const m = Mac{
             .integer = integer,
             .w21 = (w1 >> 14) & 1 == 1,

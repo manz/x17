@@ -133,7 +133,7 @@ pub fn streamStatus(state: *const State, a: u32) RunError!u32 {
 /// Whether code 0x22 under m and # works the stream (streamCode22); under the others it gives 0.  Only #[1:0] counts (2086, kit 721).
 pub fn code22Streams(m: u32, n: u32) bool {
     return switch (m << 4 | (n & 3)) {
-        0x01, 0x02, 0x10, 0x12, 0x13, 0x20, 0x21, 0x22, 0x32, 0x33, 0x40, 0x41, 0x60, 0x61, 0x71, 0x72 => true,
+        0x01, 0x02, 0x10, 0x12, 0x13, 0x20, 0x21, 0x22, 0x30, 0x32, 0x33, 0x40, 0x41, 0x60, 0x61, 0x71, 0x72 => true,
         else => false,
     };
 }
@@ -150,6 +150,7 @@ fn tooWide(state: *State, a: u32, most: u32) bool {
 ///   both put the skipped bytes in the history buffer
 ///   m 1 #0   the error flags;  m 2 #0 sets those of a[11:0]
 ///   m 1 #3   a symbol by the table at X:a
+///   m 3 #0   clears the error flags of a[11:0] (2138)
 ///   m 2 #1   the next a bits, left in the stream;  m 4 #1 the a bits 16 further on, a up to 8
 ///   m 2 #2   control register a <- b;  m 3 #2 reads it
 ///   m 3 #3   a unary code: streamUnary(a, b)
@@ -166,11 +167,19 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
         0x10 => return state.stream_flags,
         0x13 => return streamVlc(state, a),
         0x20 => state.stream_flags |= a & 0xFFF,
+        0x30 => state.stream_flags &= ~(a & 0xFFF),
         0x21 => return if (tooWide(state, a, 16)) 0 else peekBits(state, a),
         0x22 => try streamControl(state, a, s[1]),
         0x32 => return try streamStatus(state, a),
         0x33 => return streamUnary(state, a, @intCast(s[1] & 1)),
-        0x60 => return @intCast((state.stream_bit -% state.stream_skipped) & 0xFFFF),
+        0x60 => {
+            // 2136: after a byte skip past the last queued byte the position waits, as a read does.
+            if (state.stream_on and state.stream_bit > state.stream.items.len * 8) {
+                state.stream_starved = true;
+                return null;
+            }
+            return @intCast((state.stream_bit -% state.stream_skipped) & 0xFFFF);
+        },
         0x40 => if (state.stream_on and a & 1 != 0) return RunError.UnknownForm,
         0x41 => return if (tooWide(state, a, 8)) 0 else code20(state, 4, a),
         0x72 => if (state.stream_on) return RunError.UnknownForm,
@@ -639,5 +648,32 @@ test "control registers past 5 take nothing, and 6 to 21 set a flag (2087, 2092)
         try control(&state, a, 9);
         try testing.expectEqual(flags, state.stream_flags);
         try testing.expectEqual(@as(u24, 0), state.stream_left);
+    }
+}
+
+test "the position waits after a byte skip past the last queued byte, a negative one too (2136, kit 623)" {
+    for ([_]struct { a: u32, waits: bool }{ .{ .a = 4, .waits = false }, .{ .a = 5, .waits = true }, .{ .a = 0xFFFFFF, .waits = true } }) |c| {
+        var state = State{ .stream_on = true };
+        defer state.deinit(testing.allocator);
+        try state.stream.appendSlice(testing.allocator, &.{ 1, 2, 3, 4 });
+        try testing.expect(try streamCode22(&state, 0, 2, .{ c.a, 0 }) != null);
+        try testing.expect(!state.stream_starved);
+        const got = try streamCode22(&state, 6, 0, .{ 0, 0 });
+        try testing.expectEqual(c.waits, got == null);
+        try testing.expectEqual(c.waits, state.stream_starved);
+    }
+}
+
+test "code 0x22 under m 3 #0 clears the error flags its a names, and reads go on (2138, kit 716)" {
+    for ([_]struct { a: u32, flags: u32, read: u32 }{
+        .{ .a = 0, .flags = 1, .read = 0 }, .{ .a = 2, .flags = 1, .read = 0 },
+        .{ .a = 8, .flags = 1, .read = 0 }, .{ .a = 1, .flags = 0, .read = 0xA5 },
+    }) |c| {
+        var state = State{ .stream_on = true, .stream_flags = 1 };
+        defer state.deinit(testing.allocator);
+        try state.stream.appendSlice(testing.allocator, &.{ 0xA5, 0, 0 });
+        _ = try streamCode22(&state, 3, 0, .{ c.a, 0 });
+        try testing.expectEqual(c.flags, state.stream_flags);
+        try testing.expectEqual(@as(?u32, c.read), streamBits(&state, 8));
     }
 }
