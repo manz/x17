@@ -148,7 +148,8 @@ fn tenOf(state: *const State, bundle: []const u32, y: u32) RunError!u32 {
 fn countOf(state: *const State, bundle: []const u32, dest: u32, v: Values) RunError!u32 {
     if ((bundle[5] >> 24) & 1 == 1) return (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
     const ten = try v.or0(dest, v.ten);
-    return if (dest != 0 and (bundle[1] >> 7) & 0xF == 12) (ten +% 1) & 0xFFFF else ten;
+    // 2131: fns 12 to 15 add #h[26:11] here, as on 0x17 (2098) and 0x19.
+    return if (dest != 0 and (bundle[1] >> 7) & 0xF >= 12) (ten +% (bundle[0] >> 11)) & 0xFFFF else ten;
 }
 
 fn three(state: *const State, w2: u32, w3: u32, y: u32) u32 {
@@ -285,6 +286,20 @@ test "x04's slots by field (1856, kit 643)" {
             .p => state.p[c.k],
         };
         try testing.expectEqual(c.v, got);
+    }
+}
+
+test "x04's count slot adds the immediate under fns 12 to 15 (2131, kits 687, 696)" {
+    for ([_]struct { h: u32, w1: u32, want: u32 }{
+        .{ .h = 0x08C28004, .w1 = 0x3FD1A780, .want = 0x2960 }, // R1 - 1 + 0x1850
+        .{ .h = 0x08000804, .w1 = 0x00000600, .want = 0x1112 }, // R1 + 1
+    }) |c| {
+        var state = State{};
+        defer state.deinit(std.testing.allocator);
+        state.r[1] = 0x1111;
+        state.e[8] = 0x900;
+        try execX04Agu(std.testing.allocator, &state, &.{ c.h, c.w1, 0, 0x40000000, 5, 0 });
+        try std.testing.expectEqual(c.want, state.e[10]);
     }
 }
 
