@@ -151,6 +151,8 @@ pub fn jumpMode(mode: u32, p: bool) ?Jump {
         8 => .{ .taken = false, .arms = true },
         // 2132: 11 arms while p is clear; where it goes with p set is OPEN.
         11 => if (p) null else .{ .taken = false, .arms = true },
+        // 2146: 10 arms while p is set; where it goes with p clear is OPEN.
+        10 => if (p) .{ .taken = false, .arms = true } else null,
         12 => .{ .taken = !p, .arms = !p },
         15 => .{ .taken = p, .arms = p },
         13 => .{ .taken = !p, .arms = p },
@@ -783,4 +785,9 @@ test "rop's R is 16 bits: 408600c7 R2 <- -e6 (kit 660)" {
     state.e[6] = 0x1060;
     try execRop(std.testing.allocator, &state, 0x408600C7);
     try std.testing.expectEqual(@as(u32, 0xEFA0), state.r[2]);
+}
+
+test "jump mode 10 falls through and arms the halt deadline while p is set (2146)" {
+    try testing.expectEqual(Jump{ .taken = false, .arms = true }, jumpMode(10, true).?);
+    try testing.expectEqual(null, jumpMode(10, false));
 }

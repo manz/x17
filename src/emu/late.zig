@@ -18,6 +18,7 @@ const bundle_zig = @import("bundle.zig");
 const scalar_zig = @import("scalar.zig");
 const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
+const returnToLink = scalar_zig.returnToLink;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -97,14 +98,21 @@ pub fn class3Jumps(state: *const State, bundle: []const u32) bool {
 
 /// 1873: a 0x17 bundle whose S2 is of class 1 or 2 jumps to the same q + sx11(S2[24:14]) by S2[13:9], the plain jmp's
 /// mode, on p<{S2[0], S1[31:29]}> as it was before the bundle, a selector of 0 reading as set (kit 652: 0 to 3
-/// and 12 to 31, and every p; 8 by 2111).  Modes 4 to 7 and 9 to 11 do something else and are refused.
-pub fn x17ModeJump(state: *const State, bundle: []const u32) RunError!?Jump {
+/// and 12 to 31, and every p; 8 by 2111).  Mode 5 returns (2146); 4, 6, 7, 9 and 11 do something else and are refused.
+pub fn x17ModeJump(state: *State, bundle: []const u32) RunError!?Jump {
     // 2126 (kits 687, 693): class 001 jumps the same way.
     if (bundle.len != 3 or bundle[0] & 0x1F != 0x17 or (bundle[2] >> 29 != 2 and bundle[2] >> 29 != 1)) return null;
     // 1916 (kits 247 to 249, 374): an offset of 0 loops over this bundle and its two slots.
     if ((bundle[2] >> 9) & 0xFFFF == 0) return null;
     const k: u32 = (bundle[2] & 1) << 3 | bundle[1] >> 29;
-    return jumpMode((bundle[2] >> 9) & 0x1F, k == 0 or state.p[k] != 0) orelse RunError.UnknownForm;
+    const on = k == 0 or state.p[k] != 0;
+    const mode = (bundle[2] >> 9) & 0x1F;
+    // 2146 (kit 652): 5 returns with p clear and falls through with it set.
+    if (mode == 5) {
+        if (!on) try returnToLink(state);
+        return .{ .taken = false };
+    }
+    return jumpMode(mode, on) orelse RunError.UnknownForm;
 }
 
 fn class3Jump(state: *State, bundle: []const u32) void {
@@ -236,9 +244,19 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
         const jump = (try x17ModeJump(&state, &.{ 0x00000017, 0x36030080, 0x40002C06 })).?;
         try testing.expectEqual(p == 1, jump.taken); // to itself
     }
+    // p2 is clear and no call is open: 5 has nowhere to return to.
     for ([_]u32{ 4, 5, 6, 7, 9, 10 }) |mode| {
         const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | mode << 9 };
         try testing.expectError(RunError.UnknownForm, x17ModeJump(&state, &w));
     }
+    state.link = 0x40;
+    const back = [_]u32{ 0x00000017, 0x56000180, 0x40040AEA };
+    state.p[2] = 1;
+    try testing.expect(!(try x17ModeJump(&state, &back)).?.taken);
+    try testing.expectEqual(null, state.pending_jmp_offset);
+    state.p[2] = 0;
+    _ = try x17ModeJump(&state, &back);
+    try testing.expectEqual(0x40, state.pending_jmp_offset);
+    try testing.expectEqual(null, state.link);
     try testing.expect((try x17ModeJump(&state, &.{ 0x00000017, 0x16000180, 0x400406EA })).?.taken); // no p named
 }

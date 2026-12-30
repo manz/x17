@@ -90,7 +90,8 @@ pub fn execX02Mode(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
         try execX02Ainc(gpa, state, bundle);
         return true;
     }
-    if (w4_mode == 0) {
+    // 2146: mode 4 changes nothing without an s of its own (kit 681); what it loads is OPEN.
+    if (w4_mode == 0 or (w4_mode == 4 and (bundle[4] >> 3) & 0xF == 0)) {
         // The third slot runs here too (fact 549, own-x02t3), and the w2 slot with its low half (1891).
         const s_pre = state.s;
         // 1929 (kit 681): s<w4[6:3]> takes 0 in this mode.
@@ -540,6 +541,7 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const w4 = bundle[4];
     const w5 = bundle[5];
     const mode: u32 = (w4 >> 11) & 7;
+    const dest_s: u32 = (w4 >> 3) & 0xF;
     const e_src: u32 = state.e[(w3 >> 27) & 0xF];
     const v: u32 = if (mode == 3) blk: {
         // 1881 (kit 658, three words, both frames): 011 is the Y side << 8, a 16-bit word as a 24-bit fraction.
@@ -570,7 +572,6 @@ fn execX02Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         else => if (mode == 1 and (w5 >> 12) & 1 == 1) sx16To24(x02YSide(state, bundle)) else x02YSide(state, bundle),
     };
     // Read into s0, the word reaches no other slot of the bundle: s0 stays 0 (fact 652).
-    const dest_s: u32 = (w4 >> 3) & 0xF;
     state.setS(dest_s, v);
 }
 
