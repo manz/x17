@@ -393,7 +393,8 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     const op: u32 = (w1 >> 7) & 0xF;
     if (x01 and src == 0) return 0;
     // 1870: 0x01's mux 3 is the fresh Y word << 8, as 0x00's; w5[12] is 0x00's w5[4].
-    if (x01 and src == 3 and (w5 >> 12) & 1 == 1) return (x00D(state, w4, w5 >> 8, yd_new) << 8) & M24;
+    // Without that read the latch, INFERRED: the three words that have it (2158) load s14, which no kit reads back.
+    if (x01 and src == 3) return (x00D(state, w4, w5 >> 8, yd_new) << 8) & M24;
     // INFERRED from 0x00's: mux 4 is it << 7.  The bundles measured (2147) load s13, which no kit reads back.
     if (x01 and src == 4) return ((x00D(state, w4, w5 >> 8, yd_new) & 0xFFFF) << 7) & M24;
     const sub_val: u32 = switch (sub) {
@@ -623,7 +624,8 @@ fn rValue(state: *State, bundle: []const u32, units: X00Units) RunError!u32 {
         0 => dValue(state, bundle),
         1 => try units.ten,
         2 => units.three,
-        else => RunError.UnknownForm,
+        // 2158: one word, kits 661 and 688.
+        else => 0,
     };
 }
 
