@@ -156,6 +156,13 @@ pub const State = struct {
     /// The first four words of the running bundle, and of the one before it: a store from s0 depends on them (2107).
     words_now: [4]u32 = .{ 0x40000005, 0, 0, 0 },
     words_last: [4]u32 = .{ 0x40000005, 0, 0, 0 },
+    /// The next bundle may store from s0, so what the running one sends s0 is worked out (2145).
+    s0_asked: bool = true,
+    /// What the running bundle, and the one before it, sent s0; null where it was not worked out.
+    s0_now: ?u32 = null,
+    s0_last: ?u32 = null,
+    /// A copy that runs one bundle for its result: its stores do not land.
+    dry: bool = false,
     /// The Y read latch yagu loads (fact 100, 105, 110).
     yd: u32 = 0,
     /// Set when runLinear met a stop; a run without one is a wedge on silicon.
@@ -468,7 +475,7 @@ pub const State = struct {
     }
 
     pub fn putX(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
-        if (!self.xMapped(addr)) return;
+        if (self.dry or !self.xMapped(addr)) return;
         if (self.live) |m| return self.liveStore(m, .x, addr, v);
         if (self.write_log) |l| l.add(.x, addr, self.x_mem.get(addr));
         try self.x_mem.put(gpa, addr, self.xCellValue(addr, v));
@@ -484,7 +491,7 @@ pub const State = struct {
     }
 
     pub fn putY(self: *State, gpa: std.mem.Allocator, addr: u32, v: u32) error{OutOfMemory}!void {
-        if (!self.yMapped(addr)) return;
+        if (self.dry or !self.yMapped(addr)) return;
         if (self.live) |m| return self.liveStore(m, .y, addr, v);
         if (self.write_log) |l| l.add(.y, addr, self.y_mem.get(addr));
         try self.y_mem.put(gpa, addr, self.yCellValue(addr, v));

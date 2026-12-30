@@ -30,7 +30,7 @@ pub const X01Units = struct {
     ten: RunError!u32,
     /// x19's A slot: agu3 of x and i; its register operand is INFERRED to be R<h[30:27]>.
     three: u32,
-    /// The count of e<w4[4:1]> with w5[11], else ten; fn 15 adds half the R to it (2143, kit 650).
+    /// The count of e<w4[4:1]> with w5[11], else ten; fn 15 adds half the R to it (2143, kit 650), 14 gives half the R + # (2145).
     count: RunError!u32,
 
     pub fn of(state: *const State, bundle: []const u32) X01Units {
@@ -44,10 +44,15 @@ pub const X01Units = struct {
             else => x01Table(state, h, w4, bundle[5], fn_e, imm),
         };
         const q = state.e[(w4 >> 1) & 0xF];
-        const counted: u32 = if (fn_e == 15) agu_zig.countStep(15, q, state.r[(h >> 27) & 0xF], 0) else (q -% 1) & 0xFFFF;
+        const y = state.r[(h >> 27) & 0xF];
+        const counted: u32 = switch (fn_e) {
+            14 => (agu_zig.countStep(14, q, y, 0) +% imm) & 0xFFFF, // 2145
+            15 => agu_zig.countStep(15, q, y, 0),
+            else => (q -% 1) & 0xFFFF,
+        };
         return .{
             .ten = ten,
-            .three = agu3Eval(bundle[2] >> 27, xOf(state, bundle), state.r[(h >> 27) & 0xF], immOf(bundle)),
+            .three = agu3Eval(bundle[2] >> 27, xOf(state, bundle), state.r[(h >> 27) & 0xF], if ((bundle[5] >> 8) & 1 == 1) immOf(bundle) else 0), // 2145
             .count = if ((bundle[5] >> 11) & 1 == 1) counted else ten,
         };
     }

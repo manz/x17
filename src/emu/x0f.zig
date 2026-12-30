@@ -218,15 +218,19 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // w1[2:1]: 1 R<h[28:25]> (R1 / R3 / R12 / R11 seeds landed in s5), 2 e<w1[8:5]> read before
         // the e write (old e5 / e3).  Mux 3 is unmeasured here: no s write.
         const hs: u32 = (bundle[0] >> 21) & 0xF;
-        // Index 0 names no source: 552's 4060246f 20060004 (mux 2, e0) kept s3.
         const ri: u32 = (bundle[0] >> 25) & 0xF;
         const ei: u32 = (w1 >> 5) & 0xF;
         const mux_v: ?u32 = switch ((w1 >> 1) & 3) {
             1 => if (ri != 0) state.r[ri] else null,
-            2 => if (ei != 0) state.e[ei] else null,
+            // 2145 (kit 744): 0 from e0 beside the store (552's kept the s without one); w1[3] gives e<w1[20:17]>, w1[4] 0, and w1[9] is OPEN.
+            2 => if (hs != 0 and w1 & 0x200 != 0) return RunError.UnknownForm else switch ((w1 >> 3) & 3) {
+                0 => if (ei != 0) state.e[ei] else if ((w1 >> 15) & 3 == 3) 0 else null,
+                1 => state.e[(w1 >> 17) & 0xF],
+                else => 0,
+            },
             // 1958: mux 0 is e<w1[20:17]>.
-            0 => if ((w1 >> 17) & 0xF != 0) state.e[(w1 >> 17) & 0xF] else null,
-            else => null,
+            0 => if ((w1 >> 3) & 3 != 0) 0 else if ((w1 >> 17) & 0xF != 0) state.e[(w1 >> 17) & 0xF] else null,
+            else => if (hs != 0) return RunError.UnknownForm else null,
         };
         state.setE(dest, (bundle[0] >> 5) & 0xFFFF);
         if (hs != 0) if (mux_v) |v| {
@@ -234,6 +238,9 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         };
         return;
     }
+    // 2145: under mux 2 e<w1[8:5]>, as with an e.
+    const ei = (w1 >> 5) & 0xF;
+    if ((w1 >> 1) & 3 == 2 and ei != 0) return state.setS((bundle[0] >> 21) & 0xF, state.e[ei]);
     state.setS((bundle[0] >> 21) & 0xF, (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF);
 }
 
@@ -327,7 +334,7 @@ test "0000000f a0205828 clears R11 and e5 (1410, mk188)" {
     try testing.expectEqual(@as(u32, 0x1030), state.r[3]);
 }
 
-test "an s0 store right after rimm or after an x02 store refuses (1205, 2107)" {
+test "an s0 store writes 0 right after rimm, and after an x02 store what that one sent (2107, 2145)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.a[2] = 0x300;
@@ -335,12 +342,13 @@ test "an s0 store right after rimm or after an x02 store refuses (1205, 2107)" {
     const stx0: u32 = 0x4030000A | 2 << 11;
     const rimm = try asm_mod.assembleOne("rimm R5, #0x1234");
     try executeBundle(testing.allocator, &state, rimm.slice());
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &.{stx0}));
+    try executeBundle(testing.allocator, &state, &.{stx0});
+    try testing.expectEqual(0, state.getX(0x300));
     const pks5 = try asm_mod.assembleOne("x02.vs s0, A2, A2, A0, A2, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #5, #0, #0, R0");
     const pks0 = try asm_mod.assembleOne("x02.vs s0, A2, A2, A0, A2, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #0, #0, #0, R0");
     try executeBundle(testing.allocator, &state, pks5.slice());
     try testing.expectEqual(@as(?u32, 0x7ABCDE), state.readX(0x300));
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, pks0.slice()));
+    try executeBundle(testing.allocator, &state, pks0.slice());
     try executeBundle(testing.allocator, &state, (try asm_mod.assembleOne("alu s0, s0, s0, #0")).slice());
     try executeBundle(testing.allocator, &state, pks0.slice());
 }

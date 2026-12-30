@@ -438,7 +438,8 @@ fn xRead(w5: u32) bool {
 /// is measured inside 16 bits only.
 fn factor(state: *const State, x01: bool, k: u32) i64 {
     const v = state.s[k & 0xF];
-    return if (x01) sx16(v) else sx24(v);
+    _ = x01;
+    return sx24(v);
 }
 
 /// The MAC row's s<w6[11:8]>, or the X word or xd in its place (w4[23]).
@@ -501,14 +502,20 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
     // X:[A<w2[22:18]>] (408's address, read by the bundle itself) when w4[18] = 0, else
     // Y:[e<w4[8:5]>] with w5[4]; yd (w5[4] = 0) is unmeasured.
     if (!x01 and mode == 0 and (w4 >> 22) & 1 == 1) {
-        if ((w4 >> 18) & 1 == 0) return state.readX(state.readA((w2 >> 18) & 0x1F)) orelse 0;
+        if ((w4 >> 18) & 1 == 0) return xOrLatch(state, bundle, xRead(w5));
         if ((w5 >> 4) & 1 == 0) return RunError.UnknownForm;
         return (state.getY(state.e[(w4 >> 5) & 0xF]) orelse 0) & 0xFFFF;
     }
     // 1870: 0x01 loads X:[A<w2[22:18]>] there with w5[6], whatever the mode.
-    if (x01 and (w5 >> 6) & 1 == 1) return (state.readX(state.readA((w2 >> 18) & 0x1F)) orelse 0) & M24;
-    // 762: 0x00 mode 0 without w4[22] writes 0; product and X unused.
-    if (!x01 and mode == 0) return 0;
+    if (x01 and (w5 >> 6) & 1 == 1) return xOrLatch(state, bundle, (w5 >> 9) & 3 == 1);
+    // 762: 0x00 mode 0 without w4[22] writes 0; product and X unused.  2145: with w1[17] alone it is 2 X.
+    if (!x01 and mode == 0) return if ((w1 >> 15) & 7 == 4) @truncate(@as(u64, @bitCast(xs * 2)) & M24) else 0;
+    // 2145: a + X and a - X.
+    if (!x01 and mode < 3 and (w1 >> 14) & 1 == 0) {
+        const latch = (state.xd << 8) & M24;
+        const a = state.s[(w6 >> 24) & 0xF];
+        return (if (mode == 1) a +% latch else a -% latch) & M24;
+    }
     if (x01) return mpy01(state, w1, xs, pa * pb);
     // 1990 (kit 688): mode 4 is the product alone, w1[14] inert.
     if (mode != 4 and (w1 >> 14) & 1 == 0) return RunError.UnknownForm;
@@ -522,6 +529,12 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
         else => return RunError.UnknownForm,
     };
     return @truncate(@as(u64, @bitCast(r)) & M24);
+}
+
+/// X:[A<w2[22:18]>] where the bundle's X unit reads, else the last X word read (2145).
+fn xOrLatch(state: *State, bundle: []const u32, reads: bool) u32 {
+    if (!reads) return state.xd & M24;
+    return (state.readX(state.readA((bundle[2] >> 18) & 0x1F)) orelse 0) & M24;
 }
 
 /// The high half both words take: w1[17] shifts 24 and never rounds (2047, kit 696), else 23, rounded with w1[15].

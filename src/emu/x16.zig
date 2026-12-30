@@ -29,6 +29,7 @@ const pReads = flags_zig.pReads;
 const num_zig = @import("num.zig");
 const mac_zig = @import("mac.zig");
 const M24 = num_zig.M24;
+const bits = num_zig.bits;
 const asrRound = num_zig.asrRound;
 const in24 = num_zig.in24;
 const lsr24 = num_zig.lsr24;
@@ -45,6 +46,8 @@ const scalar_zig = @import("scalar.zig");
 const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
 const yAddrE = run_zig.yAddrE;
+
+const x02_zig = @import("x02.zig");
 
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
@@ -143,15 +146,15 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const s2 = bundle[2];
     var slot = Slot.ofHead16(state, bundle);
     slot.p[0] = pReads(state, s2 >> 9);
-    const w = try x16Agu2Slot(state, bundle, slot);
     const dest_r: u32 = (s2 >> 13) & 0xF;
     const dest_e: u32 = (s1 >> 22) & 0xF;
     const v = if (dest_r | dest_e != 0) try x16Agu2Step(state, bundle) else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
     const alu = try slot.once(state, alu_dest != 0) orelse return;
+    const w = try x16Agu2Slot(state, bundle, if (slot.streams()) (alu orelse 1) == 0 else slot.wholeFlag());
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
-    const prod = headMul(h, state.s[(s1 >> 1) & 0xF], state.s[(s2 >> 2) & 0xF]);
+    const prod = try headMul(state, h, s1, state.s[(s1 >> 1) & 0xF], state.s[(s2 >> 2) & 0xF]);
     x16Agu2Flag(state, slot, (s2 >> 17) & 0xF, alu);
     state.setS(mul_dest, prod);
     state.setS(alu_dest, alu orelse 0);
@@ -160,12 +163,10 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     state.setE(dest_e, v);
 }
 
-/// a * b >> 23 (698), rounded with h[30], 0 without h[28] (121).
-fn headMul(h: u32, a: u32, b: u32) u32 {
-    if ((h >> 28) & 1 == 0) return 0;
-    const prod: i64 = @as(i64, sx24(a)) * sx24(b);
-    const bias: i64 = if ((h >> 30) & 1 == 1) @as(i64, 1) << 22 else 0;
-    return @as(u32, @truncate(@as(u64, @bitCast((prod + bias) >> 23)))) & M24;
+/// 0x02's multiplier (2145, kit 744): mode h[28:26], and {S1[0], h[31:30]} for its w1[17:15].
+fn headMul(state: *const State, h: u32, s1: u32, a: u32, b: u32) RunError!u32 {
+    const signs = (s1 & 1) << 2 | h >> 30;
+    return (try x02_zig.multiply(state, signs << 15 | bits(h, 28, 26) << 11, a, b)).hi;
 }
 
 /// 1923, 1962 (kits 680, 687): p<S2[20:17]> <- the ALU slot's flag, plog's a = p<S2[12:9]>, b = p<S1[8:5]>, p0 reading 1.
@@ -177,7 +178,7 @@ fn x16Agu2Flag(state: *State, slot: Slot, dest: u32, alu: ?u32) void {
 }
 
 /// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
-fn x16Agu2Slot(state: *State, bundle: []const u32, slot: Slot) RunError!struct { dest: u32, val: u32 } {
+fn x16Agu2Slot(state: *State, bundle: []const u32, flag: ?bool) RunError!struct { dest: u32, val: u32 } {
     const s1 = bundle[1];
     const s2 = bundle[2];
     const mux: u32 = (s1 >> 15) & 7;
@@ -186,7 +187,7 @@ fn x16Agu2Slot(state: *State, bundle: []const u32, slot: Slot) RunError!struct {
     const dest: u32 = (s1 >> 9) & 0xF;
     const v: u32 = switch (mux) {
         // 610, 2016 (kit 696): the complement of the ALU slot's flag, as 0x17's class 111 (1999).
-        0 => if (dest == 0) 0 else @intFromBool(!(slot.wholeFlag() orelse return RunError.UnknownForm)),
+        0 => if (dest == 0) 0 else @intFromBool(!(flag orelse return RunError.UnknownForm)),
         1 => try x16Agu2Step(state, bundle),
         // 638: Y:[x][7:0] << 8; no gate seen (not swept).
         3 => ((state.getY(x) orelse 0) << 8) & M24,

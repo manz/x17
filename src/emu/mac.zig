@@ -85,7 +85,8 @@ pub const Mac = struct {
             5 => b -% m.xf,
             else => p,
         } else switch (m.mode) {
-            // 713: the field went to hi and lo is P (modes 5, 6); mode 3 is +X (719).
+            // 713: the field went to hi and lo is P (modes 5, 6); mode 3 is +X (719), 0 no product (2145).
+            0 => 0,
             3 => m.xf,
             5, 6 => p,
             else => return RunError.UnknownForm,
@@ -124,7 +125,7 @@ pub const Mac = struct {
         }) & M24;
         // w3[21] = 0 with a field: no X term (712, 713); w3[21] = 1: hi +- the index X (714).
         if (m.mode != 5 and m.mode != 6) return RunError.UnknownForm;
-        if (!m.w21) return if (m.field) p else RunError.UnknownForm;
+        if (!m.w21) return p; // with no field too (2145)
         // 2052 (kit 696): the two X are one 48-bit number here too, so the low half carries.
         const low: i64 = if (m.field) m.xf & M24 else 0;
         const x = (@as(i64, sx24(m.xi)) << 24) + low;
