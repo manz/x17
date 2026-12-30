@@ -120,9 +120,9 @@ pub fn runX18(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 }
 
 /// Class 110 (1968): the ALU slot and its flag, the multiply, s<h[24:21]> by w1[14:12] (5 X:[A<w2[21:17]>], 1, 2 and 6
-/// #h[20:5]) or X:[A<w2[21:17]>] <- s<{w2[0], w1[31:29]}> (599), and A<{w1[3:0], h[31]}> <- #h[20:5] (345).  With an
-/// offset other than 0 it jumps to q + sx11(w1[28:18]) on p<w2[31:28]> as it was (470, 1684, 2007: the three bits above name
-/// the stored s, and kits 688 and 695 leave the word that has both while p is set).
+/// #h[20:5]) or X:[A<w2[21:17]>] <- s<{w2[0], w1[31:29]}> (599), and A<{w1[3:0], h[31]}> <- #h[20:5] (345).  With
+/// w3[0] = 0 it jumps to q + sx11(w1[28:18]), offset 0 too, on p<w2[31:28]> as it was, p0 always (178, 470, 1684, 2007, 2150:
+/// the three bits above the offset name the stored s).
 fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
@@ -138,7 +138,7 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const at = state.readA(bits(w2, 21, 17));
     const off = sx11(bits(w1, 28, 18));
     const jumps_on = bits(w2, 31, 28);
-    if (off != 0 and jumps_on != 0 and state.p[jumps_on] == 1) state.pending_jmp_offset = off;
+    if (bundle[3] & 1 == 0 and (jumps_on == 0 or state.p[jumps_on] == 1)) state.pending_jmp_offset = off;
     const stored = state.s[(w2 & 1) << 3 | w1 >> 29] & M24;
     // The multiply beside the X read reads xd before the read sets it (689).
     if (bits(w2, 12, 9) != 0 or bits(w2, 27, 24) != 0) try execX18Mpy(state, bundle);
@@ -464,6 +464,15 @@ test "x18 1e200018 accumulates on s12, adds s7 + s10 and loads s1 through A8 (fa
     try testing.expectEqual(@as(u32, 0xC23), state.s[7]);
     try testing.expectEqual(@as(u32, 0x1146), state.s[10]);
     try testing.expectEqual(@as(u32, 0xFDA9), state.s[1]);
+}
+
+test "0x18 class 110 with w3[0] = 0 and offset 0 jumps to itself, with w3[0] = 1 it runs on (2150, kit 744)" {
+    for ([_]?i32{ 0, null }, 0..) |want, on| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        try executeBundle(testing.allocator, &state, &.{ 0x1EC01818, 0x00005771, 0x004413E2, 0xC0500048 | @as(u32, @intCast(on)) });
+        try testing.expectEqual(want, state.pending_jmp_offset);
+    }
 }
 
 test "0x18 class 110 jumps q - 0x4D on p1 beside its X store (2007, kits 688, 695)" {

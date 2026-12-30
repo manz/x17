@@ -645,6 +645,7 @@ fn nextField(bundle: []const u32) ?u2 {
         0x14 => if (bundle.len == 2) .{ 1, 25 } else return null,
         0x18 => if (bundle.len != 4) return null else switch (class) {
             0 => .{ 2, 17 },
+            1 => .{ 1, 26 },
             2, 4, 7 => .{ 1, 18 },
             else => return null,
         },
@@ -661,15 +662,25 @@ fn nextField(bundle: []const u32) ?u2 {
     return @truncate(bundle[place[0]] >> place[1]);
 }
 
-/// 2130 (kit 742): 00 there on 0x18 classes 010 and 111 and 0x19 class 000 runs the bundle again and again, whatever p holds.
+/// 2130 (kit 742): 00 there on 0x18 classes 001 (2150), 010 and 111 and 0x19 class 000 runs the bundle again and again, whatever p holds.
 fn repeats(bundle: []const u32) bool {
     if (bundle.len != 4 or nextField(bundle) != 0b00) return false;
     const class = bundle[3] >> 29;
     return switch (bundle[0] & 0x1F) {
-        0x18 => class == 2 or class == 7,
+        0x18 => class == 1 or class == 2 or class == 7,
         0x19 => class == 0,
         else => false,
     };
+}
+
+test "S2 class 101 with the p8 jump arms the halt deadline as the bare continuing x17 does (2150, kit 658)" {
+    try testing.expectEqual(@as(?usize, 8), deadlineLimit(&.{ 0x00021697, 0x31088000, 0xA1D5DC02 }));
+    try testing.expectEqual(@as(?usize, null), deadlineLimit(&.{ 0x00021697, 0x31080000, 0xA1D5DC02 }));
+}
+
+test "00 for what follows repeats 0x18 class 001, refused (2150, kit 666)" {
+    try testing.expect(repeats(&.{ 0x04000418, 0, 0x40B88000, 0x20000001 }));
+    try testing.expect(!repeats(&.{ 0x04000418, 0x04000000, 0x40B88000, 0x20000001 }));
 }
 
 test "00 for what follows repeats 0x18 classes 010 and 111 and 0x19 class 000, refused (2130)" {
@@ -685,8 +696,9 @@ fn isDeadlineArmer(bundle: []const u32) bool {
     // field's low bit and does not arm (479).
     if (low5 == 0x17 and bundle.len >= 3) {
         const cls = bundle[2] >> 29;
-        // 1897, 2098 (kits 131, 657, 727, 728): in classes 000 and 101 only x17.cont does, whose S1[31:16] is 0x3100.
-        if (cls != 7 and bundle[1] >> 16 != 0x3100) return false;
+        // 1897, 2098 (kits 131, 657, 727, 728): in classes 000 and 101 only x17.cont does, whose S1[31:16] is 0x3100,
+        // or 0x3108 with the p8 jump of 922 (2150, kit 658).
+        if (cls != 7 and bundle[1] >> 16 & ~@as(u32, 8) != 0x3100) return false;
         return (cls == 0 or cls == 5 or cls == 7) and (bundle[1] >> 15) & 1 == 1;
     }
     if (nextField(bundle)) |next| return next == 0b10;
