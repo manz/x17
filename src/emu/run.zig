@@ -518,6 +518,7 @@ pub const Run = struct {
         if (state.jump_delay > 0) return;
         if (state.call_pending) {
             state.link = r.i;
+            state.link_left = r.i;
             state.call_pending = false;
         }
         state.return_pending = false;

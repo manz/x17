@@ -124,10 +124,10 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (go.arms) state.arm_now = true;
 }
 
-/// Back past a call's two delay slots, emptying the link.  With no call open the target is unknown (2110): refused, but
-/// in the two bundles after a halt no jump is taken (2109).
+/// Back past a call's two delay slots.  With no call open it goes where the last one returned, in this run or one before
+/// (2157), refused where x17 saw none; in the two bundles after a halt no jump is taken (2109).
 pub fn returnToLink(state: *State) RunError!void {
-    const back = state.link orelse return if (state.halted) {} else RunError.UnknownForm;
+    const back = state.link orelse if (state.halted) return else state.link_left orelse return RunError.UnknownForm;
     state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
     state.link = null;
     state.return_pending = true;
@@ -709,6 +709,18 @@ test "a jmp mode 4 call lands at the arm's base + imm and replaces an open link 
     try executeBundle(testing.allocator, &state, &.{0x4083dc2b});
     try testing.expect(state.call_pending);
     try testing.expectEqual(@as(?i32, 0x100 + 0x1EE1 - 0x2BC), state.pending_jmp_offset);
+}
+
+test "a return with no call open goes where the last call's went (2157)" {
+    var state = State{ .pc = 0x100 };
+    defer state.deinit(testing.allocator);
+    try testing.expectError(RunError.UnknownForm, returnToLink(&state));
+    state.link_left = 0x166;
+    for (0..2) |_| {
+        state.pending_jmp_offset = null;
+        try returnToLink(&state);
+        try testing.expectEqual(@as(?i32, 0x66), state.pending_jmp_offset);
+    }
 }
 
 test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
