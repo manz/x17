@@ -34,6 +34,7 @@ const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
@@ -52,6 +53,7 @@ pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // h[26] = 0 (514): s[17:16] = 10 reads Y:[e<h[8:5]>] fresh (and latches it); s[17] = 0
     // gives the stale latch.  h[26] = 1 with the store on: s[20] = 0 is AGU10B, 1 AGU10.
     const store_on = (sw >> 16) & 3 == 3;
+    state.sendIdleCount();
     const i: u32 = ((sw & 0xFFF) << 4) | (h >> 28);
     // 2010 (kits 657, 672, 687, 688; replaces 868 and 1945): with the store on and h[27:26] = 0, e<h[12:9]> takes fn
     // h[20:17] of x, R<h[16:13]> and i: AGU10 with S[20], else AGU10B, 8, 10 and 11 naming i in both.  h[27] = 1 (a Y
@@ -145,6 +147,7 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     const flag = if ((s1 >> 25) & 0xF == 0) null else try headFlag(state, h, ps);
     const v = try headAlu(state, h, ps);
     state.setR(dest, v & 0xFFFF);
+    state.sendE0(v);
     if (flag) |f| state.p[(s1 >> 25) & 0xF] = @intFromBool(f);
     // 846: the head word's own s dest takes it too (s15 <- s12 << 2 measured).
     state.setS((h >> 15) & 0xF, v);
@@ -197,7 +200,11 @@ pub fn execXld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const v: u32 = state.readX(addr) orelse 0;
     // 1959 (kit 687): R<S[14:11]> as the pair's.
     const rd: u32 = (s1 >> 11) & 0xF;
-    if (rd != 0) state.setR(rd, try pairValue(state, head, s1));
+    if (rd != 0) {
+        const word = try pairValue(state, head, s1);
+        state.setR(rd, word);
+        if ((s1 >> 15) & 0x1F == 0x0C) state.sendE0(word);
+    }
     state.setS(dest_s_x, v);
     state.setS(dest_s2, imm16);
     // 930: e<S[6:3]> <- head[20:5], as the [7] = 0 pair's (835); 130's "S[6:3] inert" saw no e.
@@ -265,6 +272,7 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.setE(dest_e, (head >> 5) & 0xFFFF);
     if (low) |r| state.setS((s1 >> 3) & 0xF, r);
     state.yd = v; // 571
+    state.sendE0(addr);
 }
 
 /// yld10's ALU slot (1861, 1945): s<S[6:3]> <- code h[30:25] of a = s<S[15:12]> and b = s<S[21:18]>, m S[11:9], the
@@ -280,7 +288,7 @@ fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
 fn pairValue(state: *State, head: u32, s1: u32) RunError!u32 {
     if ((s1 >> 15) & 1 == 1) return (head >> 5) & 0xFFFF;
     const code: u32 = (s1 >> 16) & 0xF;
-    if (code == 6) return (state.getY(state.e[(s1 >> 25) & 0xF]) orelse 0) & M24;
+    if (code == 6) return state.loadY(state.e[(s1 >> 25) & 0xF]);
     const writes = (s1 >> 11) & 0xF != 0 or (s1 >> 3) & 0xF != 0;
     if (code == 5 or (writes and (code != 4 or (head >> 25) & 0x1F != 0))) return RunError.UnknownForm;
     return 0;
@@ -315,6 +323,7 @@ pub fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     // 61648002, A11 <- 0x19EE with e0 left 0).
     const e_dest: u32 = (s1 >> 3) & 0xF;
     state.setE(e_dest, imm_or_y);
+    if ((s1 >> 15) & 0x1F == 0x0C) state.sendE0(imm_or_y);
     // 1305, 1307: h[29:25] = 0 is unmeasured, and 00800050 62466800 leaves A0 at 0: it loads no A.
     const a_idx: u32 = (head >> 25) & 0x1F;
     if (a_idx != 0) state.setA(a_idx, if ((s1 >> 16) & 0xF == 6 and (s1 >> 15) & 1 == 0) imm_or_y else imm);
@@ -394,8 +403,8 @@ pub fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const count: u32 = (state.e[count_from] -% 1) & 0xFFFF;
     const dest_e: u32 = (s1 & 1) << 3 | head >> 29;
     const posts = dest_e != 0 or (fn_op == 0 and x_idx == 0);
-    if (dest_r != 0 or dest_e != 0) {
-        const v = try agu10Eval(fn_op, x_val, y_val);
+    {
+        const v = try sentTo(dest_r | dest_e, agu10Eval(fn_op, x_val, y_val));
         state.setE(dest_e, v & 0xFFFF);
         state.setR(dest_r, if (posts and (s1 >> 20) & 1 == 0) imm else v);
     }

@@ -17,6 +17,7 @@ const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
@@ -40,13 +41,13 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // AGU half.  dest_R == 0 AND dest_e == 0 means noop.
     const agu_dest_r: u32 = (s1 >> 25) & 0xF;
     const agu_dest_e: u32 = (s1 >> 9) & 0xF;
-    if (agu_dest_r != 0 or agu_dest_e != 0) {
+    {
         const fn_op: u32 = (s1 >> 17) & 0xF;
         const x_idx: u32 = (s1 >> 21) & 0xF;
         const y_idx: u32 = (s1 >> 13) & 0xF;
         const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
         const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
-        const v = try agu10Eval(fn_op, x_val, y_val);
+        const v = try sentTo(agu_dest_r | agu_dest_e, agu10Eval(fn_op, x_val, y_val));
         state.setR(agu_dest_r, v);
         state.setE(agu_dest_e, v);
     }

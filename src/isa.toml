@@ -439,6 +439,25 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2166 (kit 750, three rows armed twice): the flags outlive a halt and the next arm; the Y latch is 0 after them.
 # 2167 (kit 750, one row): 0x10 class 100's jump with offset 0 goes to the word itself and never ends.
 # 2168 (kit 750, one row): 0x17 class 010 leaves an X store from s0 the X latch << 8 (2107).
+# 2169 (kits 751 to 753; replaces 1853's open mux): 0x18 class 000's s mux w1[17:15] = 7 is the ALU slot's value, its codes 0, 2, 3 and 5
+# shifting the sum by 24 - #: 0 right and signed, 2 right with the sum's carry (25 bits), 3 and 5 left.  Code 0x3B gives 7FC0 with m 0, 7F80
+# with 1, 7F with 5 and else 0, whatever #, a and b.
+# 2170 (kits 751, 752, 23 rows): on 0x18 class 000 w2[7] with w2[16] = 0 loads Y:[e<w3[28:25]>] into the Y latch instead of storing there.
+# 2171 (kits 752, 753, 550 rows of every unit): e0 reads what the bundle before sent to an e destination of 0, the address unit's word first,
+# then the counter's.  A counter that names no register sends e0 - 1.  A word that loads Y into an e, or stores Y beside an immediate for an
+# e, sends its Y address where that e is not e0.  0x10 class 100 and 0x18 classes 001 and 011 send what goes to their R, 0x0F class 001
+# AGU10B[w1[4:1]] of its e and R, or the counter with w1[9]; 0x19 class 010 s<w2[21:18]> + s<w2[23:20]> under code 0.  Where no slot sends one it is
+# #h[20:5] on the units without an address unit, else 0 (a NOP: 0).
+# 2172 (kit 752, 16 rows): on 0x04 the flag of ALU code 0x20 is the lowest bit read, inverted, so s mux 0 on s0 sends that bit.
+# 2173 (kit 752): every Y read leaves its word in the Y latch, whatever slot takes it (571 had them one by one); a store in the same 0x17 class 101
+# word leaves 0.
+# 2174 (kits 753, 754, 102 rows; takes in 2145 and 2152): 0x0F class 001's address unit is fn w1[4:1] of x = e<w1[20:17]> and y = R<h[28:25]>: AGU10
+# with w1[9], else AGU10Q with q = e<w1[8:5]>.  s<h[24:21]> takes it; e0 too, or with w1[9] the count of q.
+# 2175 (kits 752 to 754, 200 rows; takes in 2042): 0x18 class 001's e<w2[3:0]> is e<w2[7:4]> - 1 with h[21], else AGU10Q[w1[31:28]] of e<w3[28:25]>,
+# R<w3[14:11]> and e<w2[7:4]>, which is what R<w3[10:7]> takes too.  w1[19] without w2[11] reads Y:[e<w3[28:25]>] into the Y latch.
+# 2176 (kits 753, 754, 110 rows; takes in 745 to 747): 0x18 class 001's multiply-add by w2[30:28], X = s<h[25:22]>, P the product, Q the pair {s<w2[23:20]>,
+# s<w2[19:16]>}: 0 nothing, 1 X + Q, 2 Q - X, 3 X, 4 P, 5 X + P, 6 P - X, 7 X - P.  w3[2:0]: 0 truncates, 1 rounds, 5 halves P's sums, 3 takes Q for P.
+# X was 0 under 1, 2, 3, 6 and 7: its signs there are those of 1968's modes, INFERRED.
 # 2160 (kit 749, two rows): 0x16 class 100's call runs the class's slots too: 00200016 00208000 803edf00 calls and copies e1 into s1.
 # 2161 (kit 749, five rows): 0x00's X store from s0 writes what the other units' do (2107): the X latch << 8 after a nop.
 # 2162 (kits 672, 731, 749): 0x00's D is a fresh Y word only with w5[5:4] = 01.  Under 11 the Y unit stores and D is the last Y word read.
@@ -478,7 +497,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x18 class 011 codes 0x36-0x39 (645): 0x36/37/38 op 2 shr/rshr/lsr(a, b); op 3 at n = 2 shr(a, -b) (0x37 rounding it), n < 2 a; op 4 at n = 2 as op 2, n < 2 a; op 6 rot24(a, b), 0x36/37 rotating a | (a < 0).  0x39: n < 2 shlz(a, b) (0 for b < 0); n = 2 op 3 asrz (sign of a for b < 0), others lsrz (0 for b < 0).  |b| <= 12 (also for 644's b shifts).  The head's load slot: s<head[24:21]> <- Y:[e<w3[28:25]>]; a Y word at or above 0x8000, or a dest shared with the slot dest or operands, is refused.  own-x18rot, own-x18b/s/l/m (re-pinned words)
 # x18 class 101 (201): w2[30:29] = 00 -> branch if p<{w3[2:0], w2[31]}> (0 = always) by sext(w1[28:18]), 2 delay slots; 10 wedges (OPEN).  own-x18br101, own-x18br101-not, own-x18br101-e
 # x18 class 101 (744): in the branch form w1[18] is only bit 0 of sext(w1[28:18]); odd offsets land like even ones, and not taken every decoded slot still writes.  Only w2[30:29] = 10 (wedges, 201) stays unknown.  own-x18br101odd
-# x18 class 001 multiply (745, 746): s<w2[15:12]> <- s<w2[19:16]> * s<w2[23:20]>, signed 24-bit, w3[0] = 1 rounds >> 23, 0 truncates (as class 010, 684; class 010's operands are signed too, 1912); w3[2:0] = 101 >> 24, 100 unsigned 24 x unsigned 24 >> 24 truncated (747, class 100's).  w1[27:26] = 00 repeats it for ever (2150, refused); the e slot writes either way.  own-x18q23c1  1882 (kit 658): w1[27:26] = 10 is the halt-deadline arm, not a wedge.
+# 2176 has the whole of it: x18 class 001 multiply (745, 746): s<w2[15:12]> <- s<w2[19:16]> * s<w2[23:20]>, signed 24-bit, w3[0] = 1 rounds >> 23, 0 truncates (as class 010, 684; class 010's operands are signed too, 1912); w3[2:0] = 101 >> 24, 100 unsigned 24 x unsigned 24 >> 24 truncated (747, class 100's).  w1[27:26] = 00 repeats it for ever (2150, refused); the e slot writes either way.  own-x18q23c1  1882 (kit 658): w1[27:26] = 10 is the halt-deadline arm, not a wedge.
 # x02 third slot (182): s<{w5[1:0], w4[31:30]}> <- (a op w5[8:6] b) << w5[5:2], a = s<w4[25:22]>, b = s<w4[29:26]>; ops a+b, b-a, b, b+1, b-1, a-b, -b, |b|; w5[16] X read.  own-x02x3
 # x02 s<w4[10:7]> (183): the w2 multiply's low half, (P << (w1[17] ? 0 : 1))[15:0]; mode 000 0; w5[20] X read.  own-x02plo
 # x02 (1167): x3 add / sub / and run inside x02.vs, ainc, agu and aa beside their own slots; the mode-5 multiply reads s before the bundle's X read writes it.
@@ -846,10 +865,10 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # x17.ms.stop, x17.ms with S1[22:20] = 010 (fact 457, 463, 465): the four slots, two shadow bundles, then a stop with no halt for
 # the poll.  A Y store in shadow slot 1 is lost, one in slot 2 took e0 from slot 1's word (466; slot-1 loss OPEN, x17 refuses
 # shadow stores); S1[27:24] = 0 stored s1 (refused).  own-x17mswedge-2, own-x17mswedge-sh, own-x17mswedge-8
-# e0 as an address entry (fact 65, 466, 468, 470, 473): not a register.  ldi, lde e0, a 0x05 alu/movb (a nop with
-# [20:5] = 0 gives 0), the st pair and a pc14 pair loading an immediate (s<h[24:21]> != s0) set it to their [20:5]; an x19alu
-# and an lde e<k != 0> (k = 7 measured) or lde.arm (480) leave it, and an explicit e0 write does not pin it.  No general rule: x17 sets it per
-# measured form and refuses a Y address read through e0 after anything else.  own-sty0imm, own-sty0nop, own-sty0x19
+# e0 as an address entry (fact 65, 466, 468, 470, 473): not a register.  It reads what the bundle before sent it (2171); lde e<k != 0>
+# (k = 7 measured), lde.arm (480) and an x19alu leave it, and an explicit e0 write does not pin it.  x17 refuses a Y address read
+# through e0 but behind the measured setters: ldi, lde e0, a 0x05 alu/movb, the st pair and a pc14 pair loading an immediate
+# (s<h[24:21]> != s0), all their [20:5].  own-sty0imm, own-sty0nop, own-sty0x19
 # Class 011's branch form (1997) runs every slot whatever R it writes; with w3[2] its p is the AGU's compare whatever the code (1998).
 # 0x17 class 110 steps an A above 15 too (2002).  0x16 class 101 takes stream bits once (2001).
 # The A AGU's fn 21 reverses the sum's low R<k> bits (2003, INFERRED: every R measured was over 10, where nothing reverses): 0x18 class 010, k = w2[27:24]; 0x17 class 110, k = S2[5:2]; 0x14, k = S[22:19].

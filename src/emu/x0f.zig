@@ -19,6 +19,7 @@ const yAddrE = run_zig.yAddrE;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 /// st paired with its wr second ([31:29] = 001 or 011, [16:15] = 11; 899).
 pub fn isStWr(slice: []const u32) bool {
@@ -105,7 +106,7 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     const imm: u32 = (h >> 5) & 0xFFFF;
     // Read before the writes.
     const e_dest: u32 = (sw >> 3) & 0xF;
-    const e_val: u32 = if (e_dest != 0) try eSlot(state, sw, imm) else 0;
+    const e_val: u32 = try sentTo(e_dest, eSlot(state, sw, imm));
     const dest_s: u32 = (h >> 21) & 0xF;
     if (loadsY(sw) and dest_s != 0) state.setS(dest_s, ((state.getY(state.e[(sw >> 15) & 0xF]) orelse 0) << 8) & M24);
     rimmWrite(state, bundle);
@@ -158,7 +159,7 @@ pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const v: u32 = state.s[(sw >> 25) & 0xF] & M24;
     state.putX(gpa, state.readA(a_idx), v) catch return RunError.OutOfMemory;
     const e_dest: u32 = (sw >> 3) & 0xF;
-    const e_val = if (e_dest != 0) try eSlot(state, sw, (bundle[0] >> 5) & 0xFFFF) else 0;
+    const e_val = try sentTo(e_dest, eSlot(state, sw, (bundle[0] >> 5) & 0xFFFF));
     state.setE(e_dest, e_val);
     rimmWrite(state, bundle);
     // 869, 1903: A<head[29:25]> <- #head[20:5], after the store read its A.
@@ -202,20 +203,15 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const hs: u32 = (bundle[0] >> 21) & 0xF;
         const ri: u32 = (bundle[0] >> 25) & 0xF;
         const ei: u32 = (w1 >> 5) & 0xF;
-        const mux_v: ?u32 = switch ((w1 >> 1) & 3) {
-            1 => if (ri != 0) state.r[ri] else null,
-            // 2145 (kit 744): 0 from e0 beside the store (552's kept the s without one); w1[3] gives e<w1[20:17]>, w1[4] 0.
-            // 2152 (kit 746): and w1[9] e<w1[20:17]> + 1.
-            2 => if (w1 & 0x218 == 0x200) (state.e[(w1 >> 17) & 0xF] +% 1) & 0xFFFF else switch ((w1 >> 3) & 3) {
-                0 => if (ei != 0) state.e[ei] else if ((w1 >> 15) & 3 == 3) 0 else null,
-                1 => state.e[(w1 >> 17) & 0xF],
-                else => 0,
-            },
-            // 1958: mux 0 is e<w1[20:17]>.
-            0 => if ((w1 >> 3) & 3 != 0) 0 else if ((w1 >> 17) & 0xF != 0) state.e[(w1 >> 17) & 0xF] else null,
-            // 2152 (kit 746): mux 3 is -e<w1[20:17]>, or 1 with w1[9], whatever w1[8:5] and the R.
-            else => if (hs != 0 and w1 & 0x18 != 0) return RunError.UnknownForm else if (w1 & 0x200 != 0) 1 else (0 -% state.e[(w1 >> 17) & 0xF]) & 0xFFFF,
+        // Its value is the address unit's (2145, 2152, 2174); the operands no field names keep the s (552).
+        const names = switch ((w1 >> 1) & 0xF) {
+            0 => (w1 >> 17) & 0xF != 0,
+            1 => ri != 0,
+            2 => w1 & 0x200 != 0 or ei != 0 or (w1 >> 15) & 3 == 3,
+            else => true,
         };
+        const mux_v: ?u32 = if (names) try steStep(state, bundle) else null;
+        state.sendE0(try steSent(state, bundle));
         state.setE(dest, (bundle[0] >> 5) & 0xFFFF);
         if (hs != 0) if (mux_v) |v| {
             state.setS(hs, v);
@@ -226,6 +222,25 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const ei = (w1 >> 5) & 0xF;
     if ((w1 >> 1) & 3 == 2 and ei != 0) return state.setS((bundle[0] >> 21) & 0xF, state.e[ei]);
     state.setS((bundle[0] >> 21) & 0xF, (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF);
+}
+
+/// The address unit of a class-001 second (2174, kit 753): fn w1[4:1] of x = e<w1[20:17]> and y = R<h[28:25]>, AGU10 with
+/// w1[9], else AGU10Q with q = e<w1[8:5]>.
+fn steStep(state: *const State, bundle: []const u32) RunError!u32 {
+    const w1 = bundle[1];
+    const fn_op = (w1 >> 1) & 0xF;
+    const x = state.e[(w1 >> 17) & 0xF];
+    const y = state.r[(bundle[0] >> 25) & 0xF];
+    if ((w1 >> 9) & 1 == 1) return if (fn_op == 8) 0 else agu_zig.agu10ImmEval(fn_op, x, y, 0);
+    return agu_zig.agu10qEval(fn_op, x, y, state.e[(w1 >> 5) & 0xF]);
+}
+
+/// What it sends e0 (2171, kit 753): that value, or with w1[9] the count of e<w1[8:5]>.
+fn steSent(state: *const State, bundle: []const u32) RunError!u32 {
+    const w1 = bundle[1];
+    const step = try sentTo(0, steStep(state, bundle));
+    if ((w1 >> 9) & 1 == 0) return step;
+    return agu_zig.countStep((w1 >> 1) & 0xF, state.e[(w1 >> 5) & 0xF], state.r[(bundle[0] >> 25) & 0xF], step);
 }
 
 /// 0x0F with a class-011 second (fact 757): e<{w1[0], head[31:29]}> <- #head[20:5]; when

@@ -137,6 +137,12 @@ pub const Slot = struct {
         return try k.value(state) orelse return null;
     }
 
+    /// What a slot without a destination has on its bus, where the value is known; for one off the stream.
+    pub fn idle(k: Slot, state: *State) u32 {
+        if (k.streams()) return 0;
+        return (k.value(state) catch null) orelse 0;
+    }
+
     /// The flag of the wrapped difference; class 111 reads the whole one (one overflowing word each).
     pub fn flag(k: Slot) ?bool {
         return aluFlag(k.code, k.m, k.n, k.s, k.p);

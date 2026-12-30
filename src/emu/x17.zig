@@ -200,7 +200,8 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const e_dest: u32 = ((s2 & 1) << 3) | (s1 >> 29);
     state.setE(e_dest, imm);
     state.setS(ld_dest, ld_val);
-    if ((s1 >> 28) & 1 == 1) state.yd = yv; // the fresh read sets yd (571)
+    // The fresh read sets yd (571); a store in its place leaves 0 there (2173).
+    if ((s1 >> 28) & 1 == 1) state.yd = if (st_src != 0) 0 else yv;
 }
 
 /// S2 class 110's address layout: S1[13] set, S1[14] clear, and S1[17:15] 5 for the X load, 2 for the sum (2058) or 0.  Every word measured has it but x17xld's own (141, 528).
@@ -260,7 +261,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const a_dest = aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     if ((s1 >> 22) & 0x1F != 0) state.setA((s1 >> 22) & 0x1F, second);
-    if (counts and (s2 >> 6) & 0xF != 0) state.setE((s2 >> 6) & 0xF, count);
+    if (counts) state.setE((s2 >> 6) & 0xF, count);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
 }
 

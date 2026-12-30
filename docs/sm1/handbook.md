@@ -83,11 +83,12 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 
 **Latches**, readable through slot muxes:
 
-- **yd**: a 16-bit Y-read latch. Measured to set it: yld10, x03, x02's R-slot Y side, x16alu's
-  mux Y read, the x17 class-101 fresh read, x19aagu's byte load (§565, §571) and x00's s-slot
-  sub-mux 11 fresh read (after §595), x18 class 111's muxes 3-5 fresh read (after §597), and x03's override-11 fresh read (after §602). Y stores don't
-  (§550). Other forms are unmeasured, and so is the timing within one bundle: don't read yd in
+- **yd**: a 16-bit Y-read latch. Every Y read sets it, whichever slot takes the word (§571, §2173),
+  and 0x18 class 000 can load it alone (§2170). Y stores don't (§550), but one in the same 0x17
+  class-101 word as a read leaves 0. The timing within one bundle is unmeasured: don't read yd in
   the bundle that refreshes it.
+- **e0**: a bus, not a register. For one bundle it reads what the bundle before sent to an e
+  destination of 0, or that bundle's `#h[20:5]`, or 0 (§2171). Don't keep anything in it.
 - **xd**: the last X read (§161).
 - **xa**: the X-store address, used before its own bundle updates it (§90).
 - **ax**: the dual-load X address (§58).

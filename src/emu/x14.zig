@@ -21,6 +21,7 @@ const sx16To24 = num_zig.sx16To24;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 /// pc14, low5 0x14 with a class-010 or class-011 second (1972; replaces 107, 380, 381, 464, 478, 486, 487, 1275 and 1356): the ALU
 /// slot's flag, code h[30:25], m S[14:12], # S[11:8], b s<S[22:19]>, into p<S[7:4]>; s<h[24:21]> <- by S[28:27]: 0 the flag
@@ -56,6 +57,7 @@ pub fn execYrm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     state.setS(dest_s, imm);
     state.setR(dest_r, v);
     state.setE(dest_e, v);
+    state.sendIdleCount();
 }
 
 const AGU14_F = [16]?u8{ 0, 1, 2, null, 4, 5, 6, 7, 9, 9, 1, 1, 1, 6, 1, 1 };
@@ -84,6 +86,7 @@ pub fn execYagu(state: *State, bundle: []const u32) RunError!void {
     }
     const e_dest: u32 = if ((sw >> 8) & 1 == 1) (sw >> 9) & 0xF else k;
     state.setE(e_dest, v);
+    state.sendIdleCount();
     state.setR(sw & 0xF, v);
     // 1308: A<h[29:25]> <- #h[20:5], 1305's pair field (0b000094 8ac00d08: A5 <- 4).  A0 is left out: unmeasured.
     const a_dest: u32 = (h >> 25) & 0x1F;
@@ -117,7 +120,7 @@ pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
     const x: u32 = state.e[(h >> 5) & 0xF];
     const y: u32 = state.r[(h >> 13) & 0xF];
     const e_dest: u32 = (h >> 9) & 0xF;
-    const e_val: u32 = if (e_dest == 0) 0 else if ((sw >> 18) & 1 == 1) yWord(state, x) else try tenOf(h, sw, x, y);
+    const e_val: u32 = if ((sw >> 18) & 1 == 1) yWord(state, x) else try sentTo(e_dest, tenOf(h, sw, x, y));
     const s_dest: u32 = ((sw & 7) << 1) | (h >> 31);
     const s_val: u32 = if (s_dest == 0) 0 else switch ((sw >> 27) & 3) {
         0 => 0,
@@ -135,6 +138,7 @@ pub fn execX14Agu(state: *State, bundle: []const u32) RunError!void {
     const a_val = (agu_zig.reversedStep(state, fn_a, three, (sw >> 19) & 0xF) +% state.readA((sw >> 8) & 0x1F)) & 0xFFFF;
     const r_dest: u32 = (sw >> 13) & 0xF;
     state.setE(e_dest, e_val);
+    state.sendIdleCount();
     state.setS(s_dest, s_val);
     if (a_dest != 0) state.setA(a_dest, a_val);
     state.setR(r_dest, three & 0xFFFF);
@@ -248,7 +252,8 @@ pub fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const p_dest: u32 = (s1 >> 11) & 0xF;
     const src_e: u32 = (s1 >> 21) & 0xF;
     const addr: u32 = state.e[src_e];
-    const yv: u32 = state.getY(addr) orelse 0;
+    const yv: u32 = state.loadY(addr);
+    state.sendE0(yv);
     const v: u8 = if ((yv & 1) == 0) 1 else 0;
     if (p_dest != 0) state.p[p_dest] = v;
 }
@@ -278,7 +283,8 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     }
     state.setS(dest_s, s_val);
     // 2015 (kits 657, 696): with field 0 the word is the immediate, where S[28:27] picks it (one even and one odd).
-    const word = if (src_e != 0) state.getY(addr_e) orelse 0 else if ((s1 >> 27) & 3 == 2) (head >> 5) & M24 else 0;
+    const word = if (src_e != 0) state.loadY(addr_e) else if ((s1 >> 27) & 3 == 2) (head >> 5) & M24 else 0;
+    if (src_e != 0) state.sendE0(word);
     if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
     // 2048 (kit 696): A<h[29:25]> takes the word p tests; seen with a Y read, INFERRED with the immediate.
     const dest_a: u32 = (head >> 25) & 0x1F;

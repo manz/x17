@@ -46,6 +46,7 @@ const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const jumpMode = @import("scalar.zig").jumpMode;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const x00_zig = @import("x00.zig");
 const condAlu = x00_zig.condAlu;
@@ -92,7 +93,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const s_mode = (w4 >> 11) & 7;
     if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
 
-    const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
+    const count = countOf(state, bundle, v.ten);
     // 2151 (kit 745): w4[16:14] is the mux; 4 sets the p, 5 and 6 are 1 and 2, and 7 clears it
     // (kits 648, 744).
     const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
@@ -101,7 +102,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         2 => (try v.d(state, bundle)) & 1 == 0,
         else => (w4 >> 16) & 1 == 0 and try threeFlag(state, bundle),
     };
-    const e_val = if (dst.e != 0 and (w5 >> 4) & 1 == 1) try v.d(state, bundle) else v.ten;
+    const e_val = if ((w5 >> 4) & 1 == 1) try sentTo(dst.e, v.d(state, bundle)) else v.ten;
     const r_val = if (dst.r == 0) 0 else switch ((w5 >> 26) & 3) {
         0 => try v.d(state, bundle),
         1 => v.ten,

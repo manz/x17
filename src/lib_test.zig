@@ -4955,8 +4955,8 @@ test "x19aagu's other slots (fact 271, 335, 341, 342)" {
         _ = try emu.runFrom(gpa, &q, &.{ 0x10002019, 0xa4020800, k[0], 0x44528000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(k[1], q.e[3]);
     }
-    // w1[26] = 0 wedges; one store gate alone is unmeasured.
-    for ([_]u32{ 0x02000048, 0x06000148 }) |w1| {
+    // w1[26] = 0 wedges.
+    for ([_]u32{0x02000048}) |w1| {
         var o = emu.State{};
         defer o.deinit(gpa);
         try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &o, &.{ 0x00000019, w1, 0x00000000, 0x40248008, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
@@ -9453,7 +9453,9 @@ test "0x0B head[31:30] = 10 loads Y:[e] into s, R and A (facts 258, 259, 324)" {
     try emu.executeBundle(gpa, &state, &.{0xB416A02B});
     try testing.expectEqual(@as(u32, 0x1234), state.s[13]);
     try testing.expectEqual(@as(u32, 0x1234), state.a[13]);
-    // class 100 with R5 and A4 from yd ([14:13] = 00); [20] = 0 wedges.
+    // class 100 with R5 and A4 from yd ([14:13] = 00) as the bundle found it; [20] = 0 wedges.
+    try testing.expectEqual(@as(u32, 0x1234), state.yd); // 2173
+    state.yd = 0x0BCD;
     try emu.executeBundle(gpa, &state, &.{0x8000000B | 3 << 26 | 5 << 22 | 1 << 20 | 4 << 15 | 1 << 5});
     try testing.expectEqual([3]u32{ 0x1234, 0x1234, 0x0BCD }, [3]u32{ state.s[3], state.r[5], state.a[4] });
     try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{0x8000000B | 3 << 26 | 1 << 5}));

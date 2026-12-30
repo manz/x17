@@ -51,8 +51,8 @@ fn setP(state: *State, k: u32, v: ?bool) void {
     };
 }
 
-fn yWord(state: *const State, a: u32) u32 {
-    return (state.getY(a) orelse 0) & M24;
+fn yWord(state: *State, a: u32) u32 {
+    return state.loadY(a);
 }
 
 /// S2 class 000:
@@ -150,7 +150,7 @@ pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const fn_w = bits(h, 26, 22);
     const a = state.readA(h >> 28);
     const w = aguXrEval(fn_w, a, y);
-    const counted = if (bits(s1, 4, 1) == 0) v else (state.e[bits(s1, 4, 1)] -% 1) & 0xFFFF;
+    const counted = if (bits(s1, 4, 1) == 0 and (s1 >> 28) & 1 == 0) v else (state.e[bits(s1, 4, 1)] -% 1) & 0xFFFF;
     const e_dest = bits(s1, 19, 16);
     const m = bits(s1, 11, 9);
     const takes_alu = (h >> 27) & 1 == 1;
@@ -198,10 +198,11 @@ pub fn class3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const used = alu_dest != 0 or (e_alu and e_dest != 0) or (r_alu and r_dest != 0);
     const t = try slot.once(state, used) orelse return orelse 0;
     const port = bits(s2, 12, 11);
-    if (port == 2) state.yd = yWord(state, x);
+    if (port == 2) _ = yWord(state, x);
     if (port == 3) state.putY(gpa, x, try yStored(state, (s2 & 1) << 3 | s1 >> 29)) catch return RunError.OutOfMemory;
     state.setS(alu_dest, t);
     state.setE(e_dest, if (mode < 4) v else if (e_alu) t else state.yd);
+    if (mode >= 4) state.sendE0(v) else state.sendIdleCount();
     state.setR(r_dest, if (r_alu) t else if (mode & 2 != 0) v else state.yd);
 }
 
@@ -230,6 +231,7 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
         else => return RunError.UnknownForm,
     };
     state.setE(bits(s2, 11, 8), if ((s1 >> 18) & 1 == 1) imm else v);
+    if ((s1 >> 18) & 1 == 1) state.sendE0(v);
     state.setS(s_dest, s_val);
     if (bits(h, 29, 25) != 0) state.setA(bits(h, 29, 25), w);
 }
@@ -285,7 +287,8 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const s_dest = bits(s1, 10, 7);
     const port = bits(s2, 4, 3);
     const alu = try slot.once(state, t_dest | e_dest | r_dest != 0) orelse return;
-    const t = alu orelse 0;
+    const pointer = state.e[bits(s2, 24, 21)];
+    const t = alu orelse if (e_dest == 0) slot.idle(state) else 0;
     const mux = bits(s1, 30, 28);
     const flag: ?bool = if (p_dest == 0 and (s_dest == 0 or mux != 0)) null else class7Flag(slot, alu);
     const s_val: u32 = if (s_dest == 0) 0 else switch (mux) {
@@ -296,9 +299,10 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         else => return RunError.UnknownForm,
     };
     if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], try yStored(state, bits(s2, 2, 0) << 1 | s1 >> 31)) catch return RunError.OutOfMemory;
-    if (port == 1) state.yd = yWord(state, state.e[bits(s2, 24, 21)]);
+    if (port == 1) _ = yWord(state, state.e[bits(s2, 24, 21)]);
     state.setS(t_dest, t);
     state.setE(e_dest, t);
+    state.sendE0(pointer);
     state.setR(r_dest, t);
     state.setS(s_dest, s_val);
     setP(state, p_dest, flag);

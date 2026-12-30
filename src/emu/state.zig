@@ -36,6 +36,11 @@ const max_history = 512;
 /// While a bundle runs (`on`), a bit for each register of a bank it has written.
 const Wrote = struct { on: bool = false, s: u32 = 0, e: u32 = 0, r: u32 = 0, a: u32 = 0 };
 
+/// What a slot sends its destination: one with no value here fails only where a register takes it.
+pub fn sentTo(dest: u32, v: RunError!u32) RunError!u32 {
+    return v catch |e| if (dest == 0) 0 else e;
+}
+
 pub const State = struct {
     /// When set, profile[i] counts the bundles run that start at syllable i.
     profile: ?[]u64 = null,
@@ -267,6 +272,8 @@ pub const State = struct {
     bundles_total: u64 = 0,
     /// Whether e0, the address entry, is known (fact 466, 468): see updateE0.
     e0_known: bool = false,
+    /// What the running bundle sends e0 (2171).
+    e0_sent: ?u32 = null,
 
     /// When set, counts X / Y reads of addresses nothing has written (compat runs).
     unset_reads: ?*UnsetReads = null,
@@ -361,8 +368,18 @@ pub const State = struct {
         if (k != 0) self.s[k] = (v & 0xFFFFFF) | self.earlier(&self.wrote.s, @intCast(k), self.s[k]);
     }
 
+    /// The first word on its way to e0 is the one e0 reads (2171).
+    pub inline fn sendE0(self: *State, v: u32) void {
+        if (self.e0_sent == null) self.e0_sent = v & 0xFFFF;
+    }
+
+    /// An e counter that names no register counts e0 down.
+    pub inline fn sendIdleCount(self: *State) void {
+        self.sendE0(self.e[0] -% 1);
+    }
+
     pub inline fn setE(self: *State, k: u32, v: u32) void {
-        if (k != 0) self.e[k] = (v & 0xFFFF) | self.earlier(&self.wrote.e, @intCast(k), self.e[k]);
+        if (k == 0) self.sendE0(v) else self.e[k] = (v & 0xFFFF) | self.earlier(&self.wrote.e, @intCast(k), self.e[k]);
     }
 
     pub inline fn setR(self: *State, k: u32, v: u32) void {
@@ -401,6 +418,12 @@ pub const State = struct {
         self.a_held = self.a_new;
         self.a_new = 0;
         self.wrote = .{};
+    }
+
+    /// Y:[addr], 24 bits, left in the Y latch as every unit's Y read does (571, 2173).
+    pub fn loadY(self: *State, addr: u32) u32 {
+        self.yd = (self.getY(addr) orelse 0) & 0xFF_FFFF;
+        return self.yd;
     }
 
     pub fn getY(self: *const State, addr: u32) ?u32 {

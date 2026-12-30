@@ -18,6 +18,7 @@ const sx16 = num_zig.sx16;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const x00_zig = @import("x00.zig");
 const dValue = x00_zig.dValue;
@@ -110,8 +111,8 @@ pub const X01Beside = struct {
         const on_e = (w5 >> 4) & 1 == 1;
         const on_a = (w5 >> 5) & 1 == 1;
         return .{
-            .e = if (e_dest == 0) 0 else if (on_e) try dValue(state, bundle) else try units.ten,
-            .count = if ((bundle[4] >> 9) & 0xF == 0) 0 else try units.count,
+            .e = try sentTo(e_dest, if (on_e) dValue(state, bundle) else units.ten),
+            .count = try sentTo((bundle[4] >> 9) & 0xF, units.count),
             .a = if ((w3 >> 20) & 0x1F != 0 and on_a) try dValue(state, bundle) else units.three,
             .a2 = if ((w3 >> 15) & 0x1F == 0)
                 0

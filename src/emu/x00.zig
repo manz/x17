@@ -39,6 +39,7 @@ const yData = @import("y_store.zig").yData;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const alu_slot_zig = @import("alu_slot.zig");
 const Slot = alu_slot_zig.Slot;
@@ -126,8 +127,9 @@ const X00Beside = struct {
                 else => aguFlag(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(w4 >> 24) & 0xF]),
             },
         };
-        if ((bundle[1] >> 3) & 0xF != 0) r.e = if ((w4 >> 20) & 1 == 1) d else try units.ten;
-        if ((w4 >> 9) & 0xF != 0) r.count = try units.count;
+        const e_dest = (bundle[1] >> 3) & 0xF;
+        r.e = if (on_e) d else if ((w4 >> 20) & 1 == 1) dValue(state, bundle) catch 0 else try sentTo(e_dest, units.ten);
+        r.count = try sentTo((w4 >> 9) & 0xF, units.count);
         return r;
     }
 

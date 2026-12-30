@@ -41,6 +41,7 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_p: u32 = (s >> 25) & 0xF;
     const p_a: u32 = (s >> 11) & 0xF;
     const p_v = plog((s >> 7) & 0xF, pReads(state, p_a), pReads(state, p_idx));
+    if (y_on and dest_e != 0) state.sendE0(y_addr);
     if (y_on) state.putY(gpa, y_addr, try yData(state, (s >> 21) & 0xF, y_val)) catch return RunError.OutOfMemory;
     state.setE(dest_e, (head >> 5) & 0xFFFF);
     if (dest_p != 0) state.p[dest_p] = @intFromBool(p_v);
@@ -88,7 +89,7 @@ fn countE(state: *State, s1: u32) void {
     const count = if ((s1 >> 19) & 1 == 1) (state.e[(s1 >> 11) & 0xF] -% 1) & 0xFFFF else 0;
     const dest_e = (s1 >> 15) & 0xF;
     const dest_p = (s1 >> 25) & 0xF;
-    state.setE(dest_e, count);
+    if (dest_e != 0) state.setE(dest_e, count);
     if (dest_p != 0) state.p[dest_p] = @intFromBool(sx16(count) > 0);
 }
 
