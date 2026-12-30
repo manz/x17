@@ -98,10 +98,7 @@ fn x02Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     if (!try takeStream(state, thirdSlot(state, bundle))) return true;
     defer state.wide_read = null;
     const common = try x02Common(state, bundle);
-    // 1893: w2[27] jumps, q + sx11(w1[28:18]) (1808's word; kit 638: of w2's bits only that one, with offset 0, kept
-    // the program from ending).  Which p it goes by is OPEN.
-    const jump = (bundle[1] >> 18) & 0x7FF;
-    if ((bundle[2] >> 27) & 1 == 1) state.pending_jmp_offset = @as(i32, @bitCast(jump << 21)) >> 21;
+    try x02_zig.control(state, bundle);
     const handled = try execX02Mode(gpa, state, bundle);
     try common.apply(gpa, state);
     return handled;

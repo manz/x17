@@ -689,7 +689,6 @@ fn isDeadlineArmer(bundle: []const u32) bool {
         if (cls != 7 and bundle[1] >> 16 != 0x3100) return false;
         return (cls == 0 or cls == 5 or cls == 7) and (bundle[1] >> 15) & 1 == 1;
     }
-    if (low5 == 0x02 and bundle.len >= 6) return (bundle[2] >> 30) & 1 == 1;
     if (nextField(bundle)) |next| return next == 0b10;
     // 1983 (kit 688): so does 0x0E; with h[31] = 1 it does not (607).
     if (low5 == 0x0E and bundle.len >= 2) return bundle[0] >> 31 == 0 and (bundle[1] >> 18) & 1 == 0;
