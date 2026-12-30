@@ -87,6 +87,7 @@ test {
     _ = @import("emu/x03.zig");
     _ = @import("emu/x04.zig");
     _ = @import("emu/x0e.zig");
+    _ = @import("emu/x00_sum.zig");
     _ = @import("emu/x0f.zig");
     _ = @import("emu/x10.zig");
     _ = @import("emu/x11.zig");

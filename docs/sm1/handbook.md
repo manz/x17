@@ -458,7 +458,7 @@ even (open on 0x01), 3 the compare.
 - **s slots of 0x03 and 0x04.** s<w4[6:3]> is by w4[13:11]: 1 (signed) or 2 the word of w5[29:28], which is 1 three, 2 ten, 3 the Y
   word. 3 is a word << 8 and 4 the same << 7: the Y word on 0x03, D on 0x04. 5 is the X word with w5[1] on 0x03, else the Y word,
   and on 0x04 with w5[14], else the last X word read. That word is whatever the X unit last read, taken by a slot or not,
-  and it outlives the run: a multiply that adds X without a read of its own sees the previous program's (§2153). On 0x04 the ALU slot goes to s<{w5[1:0], w4[31:30]}>. Both multiplies add a pair
+  and it outlives the run: a multiply that adds X without a read of its own sees the previous program's (§2153). 0x00's modes 3 to 7 are 48-bit sums that saturate; with w6[0] the p says whether the result fitted (§2154, §2156). On 0x04 the ALU slot goes to s<{w5[1:0], w4[31:30]}>. Both multiplies add a pair
   whose low half is s<w5[12:9]> (§1928).
 - **s slots of 0x01.** s<w6[19:16]> takes X:[A<w2[22:18]>] with w5[6], and s<w6[15:12]> the Y word << 8 with w6[3:1] = 3.
 - **The word 0x19 reads** is X:[A<w2[21:17]>] with w3[1] (loaded with w2[23:22] = 1), else Y:[e<w3[28:25]>] (loaded with w2[26] = 1,

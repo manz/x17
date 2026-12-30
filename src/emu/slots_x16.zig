@@ -151,6 +151,8 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
             else => return RunError.UnknownForm,
         });
     }
+    // 2156 (kit 748): the X unit's read stays in the latch whether a slot takes it or not, as 2153's.
+    if (mux != 5 and bits(w2, 23, 22) == 1) state.latchX(at);
     if (alu_dest != 0) state.setS(alu_dest, alu.?);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));
