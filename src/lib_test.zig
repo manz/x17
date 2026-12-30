@@ -2127,7 +2127,10 @@ test "x16 b16 writes #head[20:5] to e<S1[23:20]> and A<2*S1[3:0] + head[31]> (85
         .{ .s1 = 0xE0851C00, .e = 8 }, // S1[20] cleared
         .{ .s1 = 0xE0151C00, .e = 1 }, // S1[23] cleared
         .{ .s2 = 0xF8947100, .ev = 0 }, // S2[17] cleared
-        .{ .s2 = 0xF8867100, .ev = 0 }, // S2[20] cleared
+        .{ .s2 = 0xF8867100, .ev = 0xFD94 }, // S2[20] cleared: e4 through the AGU (2128)
+        .{ .s2 = 0xF8827100, .ev = 0xFD94 },
+        .{ .s2 = 0xF88A7100, .ev = 0xFD94 },
+        .{ .s2 = 0xF88E7100, .ev = 0xFD94 },
         .{ .h = h | 0x80000000, .a = 1 },
         .{ .s1 = 0xE0951C02, .a = 4 },
     }) |c| {

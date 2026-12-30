@@ -504,7 +504,8 @@ unknown.
 - **Halt deadline.** Certain bundles **arm** the engine. After one, the halt must come within 7 nops (8 after a bare
   continuing x17) (§98, §484). Miss it and about 20 more bundles run, then the engine parks (+0xA98 = 0x04C00002): completion
   never rises, and the next run wedges until a reset. Whether the deadline counts words or cycles is undefined. These arm it:
-  - **A bundle whose "what next" bits read 10** (§2125). 01 there runs on, which is what the assembler writes, and so does 11:
+  - **A bundle whose "what next" bits read 10** (§2125). 01 there runs on, which is what the assembler writes, and so does 11. 00
+    makes the bundle a jump on 0x18 class 000 and 0x19 classes 001 and 110, probably on the others too (§2130):
 
     | Opcode | Class | Bits |
     |---|---|---|
