@@ -204,15 +204,17 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         const ei: u32 = (w1 >> 5) & 0xF;
         const mux_v: ?u32 = switch ((w1 >> 1) & 3) {
             1 => if (ri != 0) state.r[ri] else null,
-            // 2145 (kit 744): 0 from e0 beside the store (552's kept the s without one); w1[3] gives e<w1[20:17]>, w1[4] 0, and w1[9] is OPEN.
-            2 => if (hs != 0 and w1 & 0x200 != 0) return RunError.UnknownForm else switch ((w1 >> 3) & 3) {
+            // 2145 (kit 744): 0 from e0 beside the store (552's kept the s without one); w1[3] gives e<w1[20:17]>, w1[4] 0.
+            // 2152 (kit 746): and w1[9] e<w1[20:17]> + 1.
+            2 => if (w1 & 0x218 == 0x200) (state.e[(w1 >> 17) & 0xF] +% 1) & 0xFFFF else switch ((w1 >> 3) & 3) {
                 0 => if (ei != 0) state.e[ei] else if ((w1 >> 15) & 3 == 3) 0 else null,
                 1 => state.e[(w1 >> 17) & 0xF],
                 else => 0,
             },
             // 1958: mux 0 is e<w1[20:17]>.
             0 => if ((w1 >> 3) & 3 != 0) 0 else if ((w1 >> 17) & 0xF != 0) state.e[(w1 >> 17) & 0xF] else null,
-            else => if (hs != 0) return RunError.UnknownForm else null,
+            // 2152 (kit 746): mux 3 is -e<w1[20:17]>, or 1 with w1[9], whatever w1[8:5] and the R.
+            else => if (hs != 0 and w1 & 0x18 != 0) return RunError.UnknownForm else if (w1 & 0x200 != 0) 1 else (0 -% state.e[(w1 >> 17) & 0xF]) & 0xFFFF,
         };
         state.setE(dest, (bundle[0] >> 5) & 0xFFFF);
         if (hs != 0) if (mux_v) |v| {
@@ -344,4 +346,21 @@ test "080268af a0088128 writes e5 <- e1 + 1 and 88004804 00000581 .. steps e5 do
     try testing.expectEqual(@as(u32, 0x1011), state.e[5]);
     try executeBundle(testing.allocator, &state, &.{ 0x88004804, 0x00000581, 0x0000C000, 0xCAE00000, 0x00004002, 0x03000000 });
     try testing.expectEqual(@as(u32, 0x1010), state.e[5]);
+}
+
+test "class 001's s muxes 2 and 3 step and negate e<w1[20:17]> (2152, kit 746)" {
+    for ([_]struct { low: u32, want: u32 }{
+        .{ .low = 2 << 1, .want = 0 },
+        .{ .low = 2 << 1 | 3 << 5, .want = 0x860 },
+        .{ .low = 2 << 1 | 1 << 9, .want = 0x961 },
+        .{ .low = 3 << 1, .want = 0xF6A0 },
+        .{ .low = 3 << 1 | 1 << 9, .want = 1 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.e[3] = 0x860;
+        state.e[11] = 0x960;
+        try execSte(testing.allocator, &state, &.{ 0x4060000F, 1 << 29 | 3 << 15 | 11 << 17 | c.low });
+        try testing.expectEqual(c.want, state.s[3]);
+    }
 }

@@ -48,9 +48,10 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const p_val: u8 = if (p_idx == 0) 0 else state.p[p_idx];
     const v: u32 = switch (lut) {
         1 => p_val, // identity
-        0 => @as(u32, 1) ^ p_val, // not
+        0 => if (p_idx == 0) 0 else @as(u32, 1) ^ p_val, // not; p0 reads as set (2151, kit 745)
         // 1959 (kit 687): not p<S[14:11]>.
         4 => @as(u32, 1) ^ @as(u32, if (p_a == 0) 0 else state.p[p_a]),
+        2 => 0, // 2151 (kit 745, one word)
         else => return,
     };
     state.setS(dest_s, v);

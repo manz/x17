@@ -114,6 +114,9 @@ fn fits(code: u32, m: u32, n: u32, s: [2]u32, p: [2]bool) ?bool {
         0x2F => inRange(shiftBy(n & 7, amount(n, a))),
         0x38 => if (m == 0) sx24(b) >= 0 else if (m == 2) true else null,
         0x03, 0x04, 0x09, 0x0A, 0x14, 0x15, 0x18, 0x1C, 0x23, 0x28, 0x29, 0x39...0x3C => true,
+        // 2152 (kit 746: one pair of operands, m 0 and 2, # 0, 5 and 12).
+        0x24...0x27, 0x2A...0x2D, 0x33...0x37, 0x3D...0x3F => if (m & 5 == 0) true else null,
+        0x30...0x32 => if (m & 5 == 0) false else null,
         else => null,
     };
 }
@@ -145,7 +148,7 @@ test "an ALU slot's flag is plog's on code 0x0E, ptst's on 0x0B and 0x0D" {
     try testing.expectEqual(@as(?bool, true), aluFlag(0x0E, 0, 8, .{ 0, 0 }, .{ true, false }));
     try testing.expectEqual(@as(?bool, false), aluFlag(0x0B, 2, 11, .{ 0, 0x423 }, .{ true, true }));
     try testing.expectEqual(@as(?bool, true), aluFlag(0x0D, 1, 3, .{ 1, 0x800000 }, .{ true, true }));
-    try testing.expectEqual(@as(?bool, null), aluFlag(0x24, 0, 0, .{ 0, 0 }, .{ true, true }));
+    try testing.expectEqual(@as(?bool, null), aluFlag(0x21, 0, 0, .{ 0, 0 }, .{ true, true }));
 }
 
 test "an ALU slot's flag tells whether the result fits 24 bits signed (2096, kit 727)" {

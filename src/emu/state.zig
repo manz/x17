@@ -771,6 +771,14 @@ pub const State = struct {
         self.x_read_now = true;
         return v;
     }
+
+    /// A read no slot of the bundle takes (2153): into the latch alone, so an unset word there is not reported.
+    pub fn latchX(self: *State, addr: u32) void {
+        const watch = self.unset_reads;
+        self.unset_reads = null;
+        defer self.unset_reads = watch;
+        _ = self.readX(addr);
+    }
 };
 
 /// The SRAM P, X and Y share under a map (facts 1186, 1191).

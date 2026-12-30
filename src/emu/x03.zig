@@ -63,7 +63,7 @@ pub const SWrite = struct { dest: u32, value: u32 };
 ///   D by w5[31:30]: 0 Y, 1 the product's low half, 2 the ALU slot, 3 #h[20:5]
 ///   e<w1[6:3]> <- D with w5[4], else ten
 ///   e<{w4[2:0], w3[31]}> <- the count: e<w3[26:23]> - 1 with w5[20] (another function in fns 12 to 15), else ten
-///   p<w2[16:13]> <- by w4[15:14]: 0 the ALU slot's flag (1953), 1 the count > 0 (signed), 2 D even, 3 three's compare
+///   p<w2[16:13]> <- by w4[16:14]: 0 the ALU slot's flag (1953), 4 set, 1 / 5 the count > 0 (signed), 2 / 6 D even, 3 three's compare, 7 clear
 ///   R<w3[22:19]> <- by w5[27:26]: 0 D, 1 ten, 2 three, 3 ten | three
 ///   A<w2[21:17]> <- D with w5[5], else three; A<w3[14:10]> <- three + (w5[8] ? #{w5[0], w4[31:17]} : A<w3[9:5]>)
 ///   s<w4[6:3]> <- by w4[13:11]: 0 the ALU slot's flag negated, 7 its value (2145), 1 / 2 the word of w5[29:28] (0 #h[20:5],
@@ -93,13 +93,13 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
 
     const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
-    // 2145: w4[16] negates it in the three words measured with w5[8] (kit 744), and not in the ten without (643, 648).
-    const flips = (w4 >> 16) & 1 == 1 and (w5 >> 8) & 1 == 1;
-    const flag: bool = dst.p != 0 and flips != switch ((w4 >> 14) & 3) {
-        0 => try slotFlag(state, bundle),
+    // 2151 (kit 745): w4[16:14] is the mux; 4 sets the p, 5 and 6 are 1 and 2, and 7 clears it
+    // (kits 648, 744).
+    const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
+        0 => (w4 >> 16) & 1 == 1 or try slotFlag(state, bundle),
         1 => sx16(count) > 0,
         2 => (try v.d(state, bundle)) & 1 == 0,
-        else => try threeFlag(state, bundle),
+        else => (w4 >> 16) & 1 == 0 and try threeFlag(state, bundle),
     };
     const e_val = if (dst.e != 0 and (w5 >> 4) & 1 == 1) try v.d(state, bundle) else v.ten;
     const r_val = if (dst.r == 0) 0 else switch ((w5 >> 26) & 3) {
@@ -510,5 +510,22 @@ test "0x03's immediate is #h[20:5], for D and the s slot (2142, kit 648)" {
         state.s[6] = 0;
         try executeBundle(testing.allocator, &state, &.{ 0x1403A003, 0x00000302, 0x00800000, 0x20000004, w4, 0x01A00000 });
         try testing.expectEqual(@as(u32, 0x1D00), state.s[6]);
+    }
+}
+
+test "w4[16:14] picks p: 4 sets it, 7 clears it, 5 and 6 are 1 and 2 (2151, kits 648 and 745)" {
+    // The count of e5 into e2, by 1: 0 is not above 0, 5 is.
+    for ([_]struct { e5: u16, mux: u32, want: u8 }{
+        .{ .e5 = 1, .mux = 4, .want = 1 },
+        .{ .e5 = 1, .mux = 5, .want = 0 },
+        .{ .e5 = 6, .mux = 5, .want = 1 },
+        .{ .e5 = 6, .mux = 7, .want = 0 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(std.testing.allocator);
+        state.e[5] = c.e5;
+        state.p[3] = 1 - c.want;
+        try execX03(std.testing.allocator, &state, &.{ 0x00000003, 0, 0x01406000, 0x02800000, c.mux << 14 | 1, 0x00100000 });
+        try std.testing.expectEqual(c.want, state.p[3]);
     }
 }
