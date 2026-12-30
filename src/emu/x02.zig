@@ -257,7 +257,7 @@ pub fn control(state: *State, bundle: []const u32) RunError!void {
 /// or the Y side, 0 without a fresh read (w5[12]) whatever yd holds.
 fn x02Even(state: *const State, bundle: []const u32) RunError!bool {
     if (bundle[5] >> 30 != 0) return try x02Source(state, bundle) & 1 == 0;
-    return (bundle[5] >> 12) & 1 == 1 and x02YSide(state, bundle) & 1 == 0;
+    return x02YSide(state, bundle) & 1 == 0;
 }
 
 /// The e / R slot's AGU: w5[11] picks the table, fn w1[10:7] of e<w3[30:27]> and R<w5[25:22]>.
