@@ -578,7 +578,8 @@ the bundle and its two slots run again while p is set as the pass begins (§1916
 
 **jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3, 8 and 12 to 31 are measured
 to follow this table; the others do something else there and are open. 0x16 class 100 has modes 8, 12 and 15 too, at
-S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w3[4:0] (§2126).
+S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w3[4:0] (§2126). 0x01's 5 returns as
+0x00's does (§2127, with a call open INFERRED).
 
 | Mode | Jumps | Arms the halt deadline |
 |---|---|---|

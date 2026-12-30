@@ -598,8 +598,8 @@ fn control(state: *State, bundle: []const u32) RunError!void {
         },
         // 911: 0x00 control 5 under a call returns to the link after two delay bundles.  1103:
         // the return empties the link.  2110 (kits 687, 688, 696): with no call open it lands on an
-        // address left from before the program, not the same in every session (0x2FB in 1103's).
-        5 => if (!x01) try scalar_zig.returnToLink(state),
+        // address left from before the program, not the same in every session (0x2FB in 1103's).  2127: 0x01's too.
+        5 => try scalar_zig.returnToLink(state),
         // 759: 0x00 END: two delay slots run, then the normal halt; target fields inert, no link.
         6, 7 => {
             if (x01) return RunError.UnknownForm;
@@ -829,4 +829,13 @@ test "0x01's D beside a Y store is the ALU's value alone, here five stream bits 
     state.stream_on = true;
     try executeBundle(testing.allocator, &state, &.{ 0xC094C401, 0x4D2C050C, 0x00000100, 0xC0000003, 0x0001C121, 0x04003800, 0x00000000 });
     try testing.expectEqual(@as(u32, 2), state.r[14]);
+}
+
+test "0x01's control 5 returns to an open call's link and is refused without one (2127, kit 672)" {
+    const ret = [_]u32{ 0x00000001, 0x00000000, 0x00000000, 0x00000005, 0x00000000, 0x00000000, 0x00000000 };
+    var state = State{ .link = 0x40, .pc = 0x10 };
+    defer state.deinit(testing.allocator);
+    try executeBundle(testing.allocator, &state, &ret);
+    try testing.expectEqual(@as(?i32, 0x30), state.pending_jmp_offset);
+    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &ret));
 }
