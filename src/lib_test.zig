@@ -8969,7 +8969,7 @@ test "x18 class-101 branch: w1[18] is only the offset's bit 0 (fact 744)" {
     }
 }
 
-test "x18 class-001 multiply rounds on w3[0]; w1[26] = 0 keeps it (facts 745, 747, 1882)" {
+test "x18 class-001 multiply rounds on w3[0]; w1[27:26] = 10 keeps it (facts 745, 747, 1882)" {
     const gpa = testing.allocator;
     // 04000418 04000000 40B88000 2000000x: s8 <- s8 * s11 (mode P), product / 2^23 = 64.63.
     for ([_]struct { w1: u32 = 0x04000000, w3lo: u32, want: u32 }{
@@ -8977,8 +8977,7 @@ test "x18 class-001 multiply rounds on w3[0]; w1[26] = 0 keeps it (facts 745, 74
         .{ .w3lo = 0, .want = 0x40 },
         .{ .w3lo = 5, .want = 0x20 },
         .{ .w3lo = 4, .want = 0xFF4333 }, // 747: unsigned x unsigned >> 24
-        .{ .w1 = 0x00000000, .w3lo = 1, .want = 0x41 }, // arms the deadline, which this halt is inside
-        .{ .w1 = 0x08000000, .w3lo = 1, .want = 0x41 },
+        .{ .w1 = 0x08000000, .w3lo = 1, .want = 0x41 }, // arms the deadline, which this halt is inside
     }) |k| {
         var state = emu.State{};
         defer state.deinit(gpa);

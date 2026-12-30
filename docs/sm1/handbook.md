@@ -505,8 +505,8 @@ unknown.
   continuing x17) (§98, §484). Miss it and about 20 more bundles run, then the engine parks (+0xA98 = 0x04C00002): completion
   never rises, and the next run wedges until a reset. Whether the deadline counts words or cycles is undefined. These arm it:
   - **A bundle whose "what next" bits read 10** (§2125). 01 there runs on, which is what the assembler writes, and so does 11. 00
-    makes the bundle a jump on 0x18 class 000 and 0x19 classes 001 and 110. On 0x18 classes 010, 100 and 111 and 0x19 class
-    000 the bundle repeats for ever, on class 100 only while p<w1[6:3]> is set (§2130):
+    makes the bundle a jump on 0x18 class 000 and 0x19 classes 001 and 110. On 0x18 classes 001, 010, 100 and 111 and 0x19
+    class 000 the bundle repeats for ever, on class 100 only while p<w1[6:3]> is set (§2130, §2150):
 
     | Opcode | Class | Bits |
     |---|---|---|
@@ -795,7 +795,7 @@ nothing.
 | 011 | code h[30:25], m w1[17:15], # w2[9:6], a s<w1[7:4]>, b s<w2[5:2]>, p<w2[26:23]> and p<w2[31:28]>, into s<w1[11:8]>, R<w3[10:7]> and A<{w1[3:0], h[31]}>, flag p<w2[17:14]> | s<h[24:21]> by mux w1[14:12]: 0 the flag's complement, 1 Y signed, 2 and 5 Y, 6 #h[20:5]; Y is at e<w3[28:25]> | w3[5:4] = 11 with w2[22] = 0 stores s<w2[13:10]> at X:[A<w2[21:18]>]; a jump |
 | 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]>, in mode 2 its operands are a pair themselves and that pair is subtracted (§2054) |
 | 101 | code h[30:25], m w1[17:15], # w2[7:4], a s<w1[7:4]>, b s<w3[6:3]>, p<{w3[2:0], w2[31]}>, into s<w1[11:8]> | s<h[24:21]> by mux w1[14:12]: 1 the R value signed, 2 the R value, 6 #h[20:5]; A<{w1[3:0], h[31]}> <- Y with w2[24], else the sum | e<{w2[0], w1[31:29]}> <- w2[27:25]: 0 i, 1 0, 2 R + i, 3 R - i, 4 to 7 R, with i = w2[23:8] and R = R<w3[14:11]>; a jump |
-| 110 | code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, flag p<w2[16:13]> | s<h[24:21]> by mux w1[14:12]: 5 the X word, 1, 2 and 6 #h[20:5] | a multiply with both halves (w3[20:18] its mode); w2[23:22] = 11 stores s<{w2[0], w1[31:29]}> at X:[A<w2[21:17]>]; a jump, q + sx11(w1[28:18]) on p<w2[31:28]> (§2007) |
+| 110 | code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, flag p<w2[16:13]> | s<h[24:21]> by mux w1[14:12]: 5 the X word, 1, 2 and 6 #h[20:5] | a multiply with both halves (w3[20:18] its mode); w2[23:22] = 11 stores s<{w2[0], w1[31:29]}> at X:[A<w2[21:17]>]; with w3[0] = 0 a jump, q + sx11(w1[28:18]) on p<w2[31:28]> (§2007), offset 0 too, where it repeats for ever (§2150) |
 | 111 | code h[30:25], m w1[17:15], # w3[14:11], a s<w1[7:4]>, b s<w2[19:16]>, into s<w1[11:8]> | the Y word at e<w3[28:25]> into s<h[24:21]>, by lane; e<w2[11:8]> <- e<w2[7:4]> - 1 | the MAC, mode w3[6:4], on s<w2[27:24]>, s<w2[31:28]> and s<w1[31:28]>, into s<w3[3:0]> |
 
 - **What x17 refuses.** Classes 100 and 111 name no steering predicate that is known, so a code that reads one is refused
