@@ -443,7 +443,7 @@ carry the same units, which run in every one of them and read everything before 
 | an R register | R<{w4[0], w3[31:29]}> | R<{w4[0], w3[31:29]}> | R<w3[22:19]> | R<w3[22:19]> | R<w3[10:7]> |
 | takes, by | w5[22:21] | w5[22:21] | w5[27:26] | w5[27:26] | w2[31]: 0 ten, 1 three |
 | a p | p<w2[17:14]> | p<w2[17:14]> | p<w2[16:13]> | p<w2[16:13]> | p<w2[30:27]> |
-| takes, by | w5[31:30] | w5[31:30] | w4[16:14]: 4 set, 5 and 6 as 1 and 2, 7 clear (§2151) | w4[15:14] | w3[0]: 0 count > 0, 1 the compare |
+| takes, by | w5[31:30]; w6[0] for the sum's fit (§2154) | w5[31:30] | w4[16:14]: 4 set, 5 and 6 as 1 and 2, 7 clear (§2151) | w4[15:14] | w3[0]: 0 count > 0, 1 the compare |
 
 The R takes 0 D, 1 ten, 2 three, 3 ten OR three (open on 0x00). The p takes 0 the ALU slot's flag, 1 count > 0 (signed), 2 D is
 even (open on 0x01), 3 the compare.
