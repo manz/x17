@@ -1204,6 +1204,8 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try kit.state.putX(gpa, 5, 0x123456);
     try kit.state.putY(gpa, 6, 0x77);
     kit.state.a[17] = 5;
+    kit.state.p[15] = 1;
+    kit.state.yd = 0x77;
     kit.state.link = 0x40;
     kit.state.link_left = 0x44;
     try kit.state.stream.appendSlice(gpa, "old");
@@ -1213,6 +1215,8 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try std.testing.expectEqual(@as(?u32, 0x123456), kit.state.getX(5));
     try std.testing.expectEqual(@as(?u32, 0x77), kit.state.getY(6));
     try std.testing.expectEqual(@as(u32, 5), kit.state.a[17]);
+    try std.testing.expectEqual(0, kit.state.p[15]); // 2159
+    try std.testing.expectEqual(0, kit.state.yd);
     try std.testing.expectEqual(@as(?usize, null), kit.state.link);
     try std.testing.expectEqual(@as(?usize, 0x44), kit.state.link_left);
     try std.testing.expectEqual(@as(usize, 0), kit.state.stream.items.len);

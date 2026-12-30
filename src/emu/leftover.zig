@@ -10,8 +10,8 @@ const state_zig = @import("state.zig");
 const State = state_zig.State;
 
 pub const Leftover = struct {
-    /// The registers and latches a run leaves the next one.
-    pub const kept = .{ "s", "e", "r", "a", "p", "v", "z", "xd", "yd", "link_left" };
+    /// The registers and latches a run leaves the next one.  The flags and the Y latch start at 0 (2159, kit 749).
+    pub const kept = .{ "s", "e", "r", "a", "v", "z", "xd", "link_left" };
 
     sram: [memmap.sram_bytes]u8,
     regs: State,

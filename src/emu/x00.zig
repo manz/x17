@@ -33,6 +33,7 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const s0Word = @import("y_store.zig").s0Word;
 const yData = @import("y_store.zig").yData;
 
 const state_zig = @import("state.zig");
@@ -342,7 +343,8 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const y_val: u32 = if (y_on and x01) try yData(state, y_src, state.s[y_src] & M24) else state.s[y_src] & M24; // 2124
     const x_addr: u32 = state.readA((w2 >> 18) & 0x1F);
     const x_src: u32 = (w2 >> 10) & 0xF;
-    const x_val: u32 = if (x01 and x_src == 0) (state.xd << 8) & M24 else state.s[x_src] & M24;
+    // 2161: 0x00's store from s0 writes what the other units' do.
+    const x_val: u32 = if (x_src != 0) state.s[x_src] & M24 else if (x01) (state.xd << 8) & M24 else if (x_on) try s0Word(state) else 0;
 
     const alu_dest: u32 = (w6 >> 4) & 0xF;
     const alu_val: u32 = if (alu_dest == 0) 0 else blk: {
@@ -472,7 +474,9 @@ fn macValue(state: *State, bundle: []const u32, x_addr: u32) RunError!u32 {
     }
     if (mode == 0) return 0;
     // 2151, 2155 (kits 745, 747): beside mpyValue's b + X, a + X; 0110 measured on 0x01, 0100 on 0x00.
-    if (mode == 4 and (w1 >> 14) & 0xF == if (x01) @as(u32, 6) else 4) return sums.cut24(pa + (sums.addend(state, bundle, true) >> 24));
+    // 2163 (kit 749): 0111 too, on 0x00.
+    const top = (w1 >> 14) & 0xF;
+    if (mode == 4 and if (x01) top == 6 else (top == 4 or top == 7)) return sums.cut24(pa + (sums.addend(state, bundle, true) >> 24));
     // 755: w4[15:13] = 0 reads X_lo = xd << 8, not s0.
     // 2053 (kit 696): the field is four bits wide.
     const xl: u32 = (w4 >> 13) & if (x01) 7 else @as(u32, 0xF);
@@ -651,7 +655,7 @@ pub fn dValue(state: *const State, bundle: []const u32) RunError!u32 {
         else => return (h >> @as(u5, if (x01) 5 else 11)) & 0xFFFF,
     }
     // A fresh Y word with 0x00's w5[4] (550) or with 0x01's w5[13:12] = 1 alone (2115, 2123), else yd, the last one read.
-    const fresh = if (x01) (w5 >> 12) & 3 == 1 else (w5 >> 4) & 1 == 1;
+    const fresh = if (x01) (w5 >> 12) & 3 == 1 else (w5 >> 4) & 3 == 1; // 2162: 11 stores
     if (!fresh) return state.yd & M24;
     const ri: u32 = (w4 >> 5) & 0xF;
     return (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
@@ -870,4 +874,32 @@ test "x00's w6[0] makes the p tell whether the sum fits 24 bits, but under w5[31
         try testing.expectEqual(c.s1, state.s[1]);
         try testing.expectEqual(c.s8, state.s[8]);
     }
+}
+
+test "x00's X store from s0 writes the X latch << 8 after a nop (2161, kit 749)" {
+    var state = State{ .xd = 0x0E000F };
+    defer state.deinit(testing.allocator);
+    state.a[8] = 0x140;
+    try executeBundle(testing.allocator, &state, &.{0x40000005});
+    try executeBundle(testing.allocator, &state, &.{ 0, 0, 8 << 18, 0, 0, 3 << 1, 0 });
+    try testing.expectEqual(0x000F00, state.getX(0x140));
+}
+
+test "x00's D is the Y latch beside a Y store (2162, kit 749)" {
+    var state = State{ .yd = 0x77 };
+    defer state.deinit(testing.allocator);
+    state.e[14] = 0x9C0;
+    try state.putY(testing.allocator, 0x9C0, 0xD0E);
+    try executeBundle(testing.allocator, &state, &.{ 0, 0, 0, 2 << 29, 14 << 5, 3 << 4, 0 });
+    try testing.expectEqual(0x77, state.r[2]);
+}
+
+test "x00's mode 4 adds X to a and to b under w1[17:14] = 0111 (2163, kit 749)" {
+    var state = State{ .xd = 5 };
+    defer state.deinit(testing.allocator);
+    state.s[1] = 0x5A3C71;
+    state.s[4] = 0xE90A37;
+    try executeBundle(testing.allocator, &state, &.{ 0, 0x0001E022, 0xC0114001, 0, 0x17, 0x560A0080, 0x41FF2C0A });
+    try testing.expectEqual(0x5A4171, state.s[12]);
+    try testing.expectEqual(0xE90F37, state.s[15]);
 }

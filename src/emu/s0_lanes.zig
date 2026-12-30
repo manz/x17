@@ -115,6 +115,7 @@ fn ranAlone(gpa: std.mem.Allocator, state: *const State, words: []const u32, k: 
 pub inline fn storesS0(w: *const [6]u32) bool {
     const h = w[0];
     return switch (h & 0x1F) {
+        0x00 => bits(w[2], 13, 10) == 0 and bits(w[5], 2, 1) == 3,
         0x01 => bits(w[4], 16, 13) == 0 and bits(w[5], 13, 12) == 3,
         0x03 => bits(w[5], 12, 9) == 0 and w[5] & 0x202000 == 0x202000,
         0x04 => bits(w[5], 12, 9) == 0 and w[5] & 0x2002000 == 0x2002000,
