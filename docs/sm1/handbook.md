@@ -518,7 +518,7 @@ unknown.
 
     So on 0x11, 0x13 and 0x15 a class 010 word is the class 001 word, armed, and 110 is 101, armed.
   - **A jump** in mode 8, or in 12 to 15 as the table below says (§2111, §2126).
-  - A continuing x17 (of the 0x17 words of S2 class 000 only `x17.cont`, §2098), x02 with w2[30], and 0x16 class 111 with
+  - A continuing x17 (of the 0x17 words of S2 class 000 only `x17.cont`, §2098), x02 with w2[31:27] = 8 (§2149), and 0x16 class 111 with
     S1[18] = 0, whose ALU op is S1[17:15] all the same (§1902).
 - **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). 0x03's modes 16, 19 and 22 do, 2 and 3 do not (§2071). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
@@ -712,8 +712,8 @@ its count (§1853).
   A<h[29:25]> takes the immediate; 1 is the immediate.
 - **0x02 writes one word to three places (§1890).** w5[31:30] picks it: 00 the Y side, 01 the product's low half, 10 the
   third slot, 11 #head[26:11]. R<w3[22:19]> takes it with w5[27:26] = 00, e<w1[6:3]> with w5[17], A<w2[21:17]> with w5[18].
-- **0x02 jumps too (§1893):** w2[27] = 1 is a jump to q + the signed w1[28:18]. Do not set it by accident: with offset 0
-  the bundle runs forever. Its p is open.
+- **0x02 jumps too (§1893, §2149):** w2[31:27] is the plain jmp's mode, to q + the signed w1[28:18]. It has no p field: the p
+  reads set. Do not set mode 1 by accident: with offset 0 the bundle runs forever.
 - **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
 - **Step beside an immediate (§1898).** 0x14 with S class 101 writes R<S[3:0]> and e<S[12:9]> <- fn S[20:17] of e<S[24:21]>
   and R<S[16:13]> while s<h[24:21]> takes #h[20:5].

@@ -36,6 +36,7 @@ const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
 const scalar_zig = @import("scalar.zig");
+const jumpMode = scalar_zig.jumpMode;
 const stxValue = scalar_zig.stxValue;
 
 const state_zig = @import("state.zig");
@@ -243,6 +244,14 @@ fn x02SlotFlag(state: *const State, bundle: []const u32) RunError!?bool {
     const n = (w5 >> 2) & 0xF;
     if (code == 0x0E and n < 9) return RunError.UnknownForm;
     return aluFlag(code, (w5 >> 6) & 7, n, .{ state.s[(w4 >> 22) & 0xF], state.s[(w4 >> 26) & 0xF] }, .{ true, true });
+}
+
+/// w2[31:27], the plain jmp's mode (1893, 2149: kits 638, 744), to q + sx11(w1[28:18]) after two delay slots.  No field names
+/// its p: it reads set, as p0 does.  Under 4, a call by that table, the iPod did not come back; 4 to 7 are refused.
+pub fn control(state: *State, bundle: []const u32) RunError!void {
+    const go = jumpMode(bundle[2] >> 27, true) orelse return RunError.UnknownForm;
+    if (go.arms) state.arm_now = true;
+    if (go.taken) state.pending_jmp_offset = @as(i32, @bitCast(((bundle[1] >> 18) & 0x7FF) << 21)) >> 21;
 }
 
 /// Whether the word w5[31:30] picks is even: the third slot (1927), #h[26:11] (2135), the multiply's low half (INFERRED),
@@ -667,12 +676,21 @@ test "w5[16] with a read gives the third slot the X word (1892, kit 601)" {
     try testing.expectEqual(@as(u32, 0x0E0007), state.s[6]);
 }
 
-test "w2[27] jumps by w1[28:18] (1893, kit 638)" {
-    for ([_]struct { on: u32, off: u32, want: ?i32 }{ .{ .on = 1, .off = 0x7F0, .want = -16 }, .{ .on = 1, .off = 0, .want = 0 }, .{ .on = 0, .off = 5, .want = null } }) |c| {
+test "w2[31:27] jumps by w1[28:18] under the plain jmp's modes, on a p that reads set (1893, 2149)" {
+    for ([_]struct { mode: u32, off: u32 = 5, want: ?i32 = null, arms: bool = false }{
+        .{ .mode = 0 },
+        .{ .mode = 1, .off = 0x7F0, .want = -16 },
+        .{ .mode = 2 },
+        .{ .mode = 8, .arms = true },
+        .{ .mode = 17, .off = 0, .want = 0 },
+        .{ .mode = 18 },
+        .{ .mode = 20 },
+    }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
-        try executeBundle(testing.allocator, &state, &.{ 0x00000002, c.off << 18, c.on << 27, 0, 0x0800, 0 });
+        try executeBundle(testing.allocator, &state, &.{ 0x00000002, c.off << 18, c.mode << 27, 0, 0x0800, 0 });
         try testing.expectEqual(c.want, state.pending_jmp_offset);
+        try testing.expectEqual(c.arms, state.arm_now);
     }
 }
 
