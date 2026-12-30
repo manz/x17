@@ -754,7 +754,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const x_val: u32 = if (dest_x == 0) 0 else blk: {
         // 2055 (kit 696): 6 is #h[20:5], without its sign as class 000's.
         if (bits(w3, 12, 10) == 6) break :blk bits(h, 20, 5);
-        if (bits(w3, 12, 10) == 0) break :blk 0; // kit 704
+        if (bits(w3, 12, 10) == 0 or bits(w3, 12, 10) == 7) break :blk 0; // kit 704; 2146
         if (ysel != 1 or ((w3 >> 10) & 7) != 3) return RunError.UnknownForm;
         break :blk ((state.getY(xe_val) orelse 0) << 8) & M24;
     };
