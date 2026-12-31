@@ -295,6 +295,7 @@ pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_s: u32 = dest_k - 16;
     const addr: u32 = try yAddrE(state, src_e);
     const raw: u32 = (state.getY(addr) orelse 0) & M24;
+    state.feedA0(raw); // 2207
     // Sign-extends the 16-bit word (fact 409, own-ldysx).
     state.setS(dest_s, sx16To24(raw));
     state.setR(dest_r, raw);
@@ -373,7 +374,6 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const k: u32 = (head >> 26) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     state.head_imm_now = true;
-    if ((head >> 21) & 0x1F == 0) state.feedA0(imm); // lda of another A leaves something else there (2206)
     // k = 0 loads A<[25:21]> instead (fact 51, 829); with k = 1..7, [25:21] is ignored (59, 829).
     // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
     // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
@@ -447,7 +447,6 @@ pub fn execLdi(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_k: u32 = (head >> 21) & 0x1F;
     const imm: u32 = (head >> 5) & 0xFFFF;
     state.head_imm_now = true;
-    state.feedA0(imm);
     if (dest_k < 16) {
         // isa.toml: "16..31 = source k-16 (32 of 32), 0 = address entry 0,
         // 1 = source 1; 2..15 OPEN".  The model only commits to 16..31 so

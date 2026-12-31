@@ -99,7 +99,6 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 /// low5 0x0F, S class 101 without S[22] & S[20]: rimmWrites alone (127).
 pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     state.head_imm_now = true;
-    state.feedA0(bundle[0] >> 5);
     rimmWrites(state, bundle);
 }
 

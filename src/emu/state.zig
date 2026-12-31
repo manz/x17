@@ -692,7 +692,8 @@ pub const State = struct {
     fn unsetWord(self: *const State, sp: memmap.Space, a: u32) ?u32 {
         if (self.left == null and self.poison == null and self.fill == null) return null;
         const all: u32 = if (sp == .x) 0xFFFFFF else 0xFFFF;
-        if (self.map == null) if (self.fill) |b| return @as(u32, b) * 0x010101 & all;
+        // Mode 0 has no X from 0x1C00 on: it reads 0 there (653).
+        if (self.map == null) if (self.fill) |b| return if (sp == .x and a >= 0x1C00) 0 else @as(u32, b) * 0x010101 & all;
         const t = &(self.map orelse return junk(self.poison orelse return null, if (sp == .x) .x else .y, a) & all);
         const c = memmap.cell(t, sp, a) orelse return null;
         var w: u32 = 0;
