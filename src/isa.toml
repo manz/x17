@@ -463,6 +463,9 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 1 and 2 Q, 3 Q + x, 4 and 5 ab with only b signed, only a; 6 and 7 ab unsigned, signed.  4: unsigned ab under mode 4, the rest open.  2, 6 and 7 saw one X.
 # 2177 (kits 690, 696, 752, 756 to 758; takes in 1940 and 2015): on 0x14 classes 000 and 001 the word p<w1[14:11]> tests and A<h[29:25]> takes and
 # e0 is sent is h[20:5] with w1[10], else Y:[e<w1[24:21]>], e0 included, with w1[16], else 0.  The read fills the Y latch either way.
+# 2178 (kits 614, 674, 38 rows): a br (0x08) not taken, 15 or 23 syllables ahead, lifts an armed halt deadline; one 1 ahead does not.  Named by elimination:
+# it is the only opcode the lifting runs share that no hung run holds.  Where between 1 and 15 it turns, and back jumps, are OPEN.
+# The reach of a lifting branch (1900) is counted along the program: a loop between the two does not use it up.
 # 2160 (kit 749, two rows): 0x16 class 100's call runs the class's slots too: 00200016 00208000 803edf00 calls and copies e1 into s1.
 # 2161 (kit 749, five rows): 0x00's X store from s0 writes what the other units' do (2107): the X latch << 8 after a nop.
 # 2162 (kits 672, 731, 749): 0x00's D is a fresh Y word only with w5[5:4] = 01.  Under 11 the Y unit stores and D is the last Y word read.

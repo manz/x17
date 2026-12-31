@@ -324,12 +324,12 @@ pub const Run = struct {
                 }
             } else if (state.arm_now) {
                 state.arm_now = false;
-                r.since_armer = .{ .limit = 7, .armer = slice.len };
+                r.since_armer = .{ .limit = 7, .at = r.i };
             } else if (deadlineLimit(slice)) |limit| {
-                r.since_armer = .{ .limit = limit, .armer = slice.len };
+                r.since_armer = .{ .limit = limit, .at = r.i };
             } else if (r.since_armer) |*g| {
                 g.words += slice.len;
-                if (isLoopBranch(slice) and g.armer + g.words <= loop_branch_reach) r.since_armer = null;
+                if (isLoopBranch(slice) and g.reach(r.i + slice.len) <= loop_branch_reach) r.since_armer = null;
             }
         }
         return yields;
@@ -627,6 +627,7 @@ const loop_branch_reach = 27;
 /// controls 0x10, 0x13 and 0x16 lift it, 2 and 3 do not (2071, kit 698; offset 0).  2113 (kit 651): so does the plain
 /// jmp with a mode over 15 (17 measured).
 fn isLoopBranch(bundle: []const u32) bool {
+    if (bundle.len == 1 and bundle[0] & 0x1F == 0x08) return farBr(bundle[0]);
     if (bundle.len == 1) return bundle[0] & 0x1F == 0x0B and bundle[0] >> 30 == 1 and (bundle[0] >> 25) & 1 == 1;
     if (bundle.len == 6) return bundle[0] & 0x1F == 0x03 and switch (bundle[2] >> 27) {
         0x10, 0x13, 0x16 => true,
@@ -639,6 +640,18 @@ fn isLoopBranch(bundle: []const u32) bool {
         0x01 => control == 0x16,
         else => false,
     };
+}
+
+/// 2178 (kits 614, 674): a not taken br 15 or 23 syllables ahead lifts it, one 1 ahead does not.  Where it turns is OPEN.
+fn farBr(w: u32) bool {
+    const ahead: i11 = @bitCast(@as(u11, @truncate(w >> 11)));
+    return ahead >= 15;
+}
+
+test "a br far ahead lifts the halt deadline, a near one does not (2178)" {
+    try testing.expect(isLoopBranch(&.{0x08007808}));
+    try testing.expect(isLoopBranch(&.{0x0400B808}));
+    try testing.expect(!isLoopBranch(&.{0x08000808}));
 }
 
 /// Bundles that arm the halt deadline, with their limit: an x17 with S1[15] = 1 that does not
