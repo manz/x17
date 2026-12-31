@@ -128,7 +128,7 @@ fn class1Mac(state: *State, bundle: []const u32) RunError!void {
     const sum = switch (form) {
         0, 1 => t.first(mode),
         2, 3 => t.second(mode, form == 3),
-        else => t.whole(mode, form) orelse return RunError.UnknownForm,
+        else => t.whole(mode, form),
     };
     // The second table's modes that take the X below the pair do not round.
     const rounds = form == 1 or (form == 3 and mode != 0 and mode != 4 and mode != 5);
@@ -183,13 +183,22 @@ const Terms = struct {
         };
     }
 
-    /// w3[2], the product not doubled: form 4 unsigned (747, mode 4 only), 5 signed; 6 and 7 have one operand signed under modes
+    /// w3[2], the product not doubled: form 4 unsigned with X unsigned (kits 761, 762), 5 signed; 6 and 7 have one operand signed under modes
     /// 4 and 5, b and a, and under 6 and 7 none and both.
-    fn whole(t: Terms, mode: u32, form: u32) ?i64 {
+    fn whole(t: Terms, mode: u32, form: u32) i64 {
         const unsigned = @as(i64, t.a) * t.b;
         const p = t.signed();
         const x: i64 = sx24(t.x);
-        if (form == 4) return if (mode == 4) unsigned else null;
+        if (form == 4) return switch (mode) {
+            0 => (1 << 24) + @as(i64, t.a) - t.x, // 1 where X <= a, else 0
+            1 => t.pair() + t.x,
+            2 => t.pair() - t.x,
+            3 => t.x,
+            4 => unsigned,
+            5 => unsigned + t.x,
+            6 => unsigned - t.x,
+            else => t.x - unsigned,
+        };
         if (form == 5) return switch (mode) {
             0, 3 => 0,
             1 => t.pair() + x,
@@ -1191,5 +1200,19 @@ test "0x18 class 001 counts with h[21], and multiplies and adds by w2[30:28] (21
         st.s[6] = 0x200000;
         try execX18C1(gpa, &st, &.{ 0x00000018 | 1 << 22 | c.counts << 21, 1 << 26, c.mode << 28 | 6 << 20 | 5 << 16 | 7 << 12 | 4 << 4 | 3, 1 << 29 | 2 << 25 | c.form });
         try std.testing.expectEqual([2]u32{ c.e, c.s }, [2]u32{ st.e[3], st.s[7] });
+    }
+}
+
+test "class 001's form 4 is unsigned, and under mode 0 tells whether X <= a (2176, kits 761, 762)" {
+    const Case = struct { a: u32, b: u32, x: u32, want: [8]u32 };
+    for ([_]Case{
+        .{ .a = 0xB2370F, .b = 0x46E9D3, .x = 0x5A3C71, .want = .{ 1, 0x46E9D4, 0x46E9D3, 0, 0x315DD5, 0x315DD5, 0x315DD4, 0xCEA22B } },
+        .{ .a = 0x8F5DA1, .b = 0xC1E54B, .x = 0xE90A37, .want = .{ 0, 0xC1E54C, 0xC1E54A, 0, 0x6C95FF, 0x6C9600, 0x6C95FE, 0x936A01 } },
+    }) |c| {
+        const terms: Terms = .{ .a = c.a, .b = c.b, .x = c.x };
+        for (c.want, 0..) |want, mode| {
+            const sum: u64 = @bitCast(terms.whole(@intCast(mode), 4));
+            try testing.expectEqual(want, @as(u32, @truncate(sum >> 24)) & M24);
+        }
     }
 }
