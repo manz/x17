@@ -1,6 +1,7 @@
 //! The slots of a bundle: the word-exact rules, then the decode by the head's low 5 bits.
 
 const std = @import("std");
+const a0_bus = @import("a0_bus.zig");
 const isa = @import("isa");
 
 const bundle_zig = @import("bundle.zig");
@@ -85,7 +86,7 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
     }
     if (bundle.len != 0) {
         keepWords(state, bundle);
-        stepA0(state, bundle[0]);
+        stepA0(state, bundle);
     }
     if (full and try beforeAll(gpa, state, bundle, late)) return;
     // s0 always reads 0 and a write to it is discarded (fact 438).
@@ -118,26 +119,15 @@ inline fn keepWords(state: *State, bundle: []const u32) void {
     state.words_now = .{ bundle[0], if (bundle.len > 1) bundle[1] else 0, if (bundle.len > 2) bundle[2] else 0, if (bundle.len > 3) bundle[3] else 0 };
 }
 
-/// The A0 bus moves on with every bundle.  It carries h[20:5], a number there or not (2206, 2207); the A AGU of 0x12, ldy, stx
-/// and lda put something else on it as they run.
-inline fn stepA0(state: *State, head: u32) void {
+/// The A0 bus moves on with every bundle.
+inline fn stepA0(state: *State, bundle: []const u32) void {
     state.a0_prev = state.a0_now;
     state.a0_known = state.a0_fed;
     state.a0_fed = false;
     state.a0_now = 0;
     state.a0_compared = state.a0_compared_now;
     state.a0_compared_now = 0;
-    if (carriesField(head)) state.feedA0(head >> 5);
-}
-
-/// The words measured to leave h[20:5] there (2207, kits 833 and 835); for the others it is OPEN.
-inline fn carriesField(head: u32) bool {
-    return switch (@as(u5, @truncate(head))) {
-        0x05, 0x08, 0x0D, 0x0F, 0x12 => true,
-        0x06 => (head >> 21) & 0x1F == 0, // with an A of its own it is lda's (2208), or OPEN beside an e
-        0x0B => head >> 30 == 3, // ldi
-        else => false,
-    };
+    if (a0_bus.left(state, bundle)) |v| state.feedA0(v);
 }
 
 /// The latches one bundle hands the next.

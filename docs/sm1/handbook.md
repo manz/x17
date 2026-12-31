@@ -55,14 +55,15 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   Y:0x2E80..0x2EFF is one 32-bit host word per address: a store keeps s[23:0] in bytes 0..2 and
   leaves byte 3 untouched, so the host masks or sign-extends it (§656). 128 24-bit samples per
   fill.
-- **A0 is a bus (§2206 to §2208).** A load or store through A0 goes where the bundle before says, for that one bundle;
+- **A0 is a bus (§2206 to §2209).** A load or store through A0 goes where the bundle before says, for that one bundle;
   behind a nop that is X:0. The bus carries the bundle's bits h[20:5], whether it uses them as a number or not: `ldi
   s8, #0x344` gives X:0x344, and `alu s0, s6, s7, #0xe` gives X:0x18E. Four words put something else there: an `agua`
   step (0x12 class 101) its new address, whichever A takes it, `ldy` the word it read, `stx` 0, and `lda` of any other
-  A 1, whatever its number (§2208; a 0x18 class 110 load through A0 gives 0 there). So `x A0, s10` right behind a step
-  of A6 stores at the stepped A6: leave a nop between them if you mean X:0. In an `agua` sum A0 is always 0, and a
-  compare on A0 does not read the bus either. Behind words not measured, x17 refuses `stx`, 0x0F and 0x12 stores
-  through A0 and lets a load read X:0.
+  A 1, whatever its number (§2208; a 0x18 class 110 load through A0 gives 0 there). A wider word whose address slot
+  runs leaves that slot's sum, whether an A takes it or not, and an idle slot 1; the classes without one leave h[20:5]
+  (§2209 lists them). So `x A0, s10` right behind a step of A6 stores at the stepped A6: leave a nop between them if
+  you mean X:0. In an `agua` sum A0 is always 0, and a compare on A0 does not read the bus either. Behind words not
+  measured, x17 refuses `stx`, 0x0F and 0x12 stores through A0 and lets a load read X:0.
   `x03.acp An, A0, ...` right after a head immediate may read A0 as that immediate (§1206,
   inferred): x17 refuses its #0 form (A0 feeds it) right after lde, ldi or rimm. The #1 form
   (a Y read) matches x17 after lde at 0, 1 and 2 nops.
