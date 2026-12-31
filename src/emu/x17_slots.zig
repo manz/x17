@@ -28,6 +28,9 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -58,12 +61,12 @@ fn yWord(state: *State, a: u32) u32 {
 /// S2 class 000:
 ///   v = fn S1[10:7] of x = e<S2[24:21]>, y = R<h[30:27]>, i = #h[26:11], into e<{S1[2:0], h[31]}> and R<S1[14:11]>:
 ///     AGU10 with S1[29], else AGU10Q with q the count's source (2098, kits 726 to 728)
-///   s<S2[13:10]> by S2[9:7], signed 16 bits: 0, 1, 4 and 5 v, 3 Y:[x], 2, 6 and 7 zero (2103, kits 730 to 732)
+///   s<S2[13:10]> by S2[9:7], signed 16 bits: v, or with S2[8] the Y word read, or the last one (2198)
 ///   s<S1[22:19]> <- the ALU: code h[10:5], m S2[16:14], # S1[26:23], s<S1[18:15]>, s<S2[28:25]>, steered by p<S1[6:3]>
 ///   e<S2[5:2]> <- e<{S2[1:0], S1[31:30]}> - 1 with S1[29], else v; v + i under fn 12 to 15 (2098), but counting
 ///     R >> 1 + i under 14 and that e + (R >> 1) under 15 (2143)
 ///   p<S2[20:17]> <- that count > 0 with S2[6], else the ALU's flag
-pub fn class0(state: *State, bundle: []const u32) RunError!void {
+pub fn class0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
@@ -81,11 +84,14 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
         .s = .{ sReg(state, bits(s1, 18, 15)), sReg(state, bits(s2, 28, 25)) },
         .p = .{ true, pOn(state, bits(s1, 6, 3)) },
     };
+    // The port (2198): S2[7] reads Y:[x], and with S2[9] too it stores there.  No field names an s for it: it stored 0.
+    if (bits(s2, 7, 7) == 1) if (bits(s2, 9, 9) == 0) {
+        _ = yWord(state, x);
+    } else state.putY(gpa, x, try yStored(state, 0)) catch return RunError.OutOfMemory;
     const s_dest = bits(s2, 13, 10);
     const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s2, 9, 7)) {
         0, 1, 4, 5 => sx16To24(v),
-        3 => sx16To24(yWord(state, x)),
-        else => 0,
+        else => sx16To24(state.yd & 0xFFFF),
     };
     const halves = counts and fn_op >= 14; // 2143
     const count = if (halves) (agu_zig.countStep(fn_op, src, y, v) +% if (fn_op == 14) i else 0) & 0xFFFF else (src -% 1) & 0xFFFF;
@@ -228,7 +234,7 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
         0 => imm,
         1 => w,
         2 => if ((s1 >> 19) & 1 == 0) sx16To24(v) else v & 0xFFFF,
-        else => return RunError.UnknownForm,
+        else => if ((s1 >> 19) & 1 == 0) sx16To24(state.yd & 0xFFFF) else state.yd & 0xFFFF, // 2198
     };
     state.setE(bits(s2, 11, 8), if ((s1 >> 18) & 1 == 1) imm else v);
     if ((s1 >> 18) & 1 == 1) state.sendE0(v);
@@ -236,32 +242,18 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
     if (bits(h, 29, 25) != 0) state.setA(bits(h, 29, 25), w);
 }
 
-/// S2 class 101's p<S1[7:4]> (1967): the flag of code h[30:25], m S1[14:12], # S1[11:8], b s<S2[28:25]>.  Where it
-/// reads a and its predicates is not known: refused.  The outer null is a stream without bits.
-pub fn class5Flag(state: *State, bundle: []const u32) RunError!??bool {
+/// S2 class 101's ALU slot, of which the flag goes to p<S1[7:4]> (1967) and s<h[24:21]>'s mux takes both (2198): code h[30:25],
+/// m S1[14:12], # S1[11:8], a s<S2[23:20]> (kit 810), b s<S2[28:25]>.
+pub fn class5Slot(state: *const State, bundle: []const u32) Slot {
     const s1 = bundle[1];
-    const code = bits(bundle[0], 30, 25);
-    const m = bits(s1, 14, 12);
-    // Its a field is not known.
-    if (code != 0x0E and code != 0x20 and (m == 0 or m == 1 or m == 5)) return RunError.UnknownForm;
-    // 2145: -b under # 6 is not at or below 0; the other # are OPEN.
-    if (code == 0x0D and m == 6) return if (bits(s1, 11, 8) == 6) false else RunError.UnknownForm;
-    return flagOfB(state, code, m, bits(s1, 11, 8), 0, sReg(state, bits(bundle[2], 28, 25)));
-}
-
-/// S2 class 110's p<S1[7:4]> beside no count (1967): the flag of the head's code, m, # and a (2037), b s<S2[28:25]>.
-pub fn class6Flag(state: *State, bundle: []const u32) RunError!??bool {
-    const h = bundle[0];
-    return flagOfB(state, bits(h, 10, 5), bits(h, 25, 23), bits(h, 22, 19), sReg(state, bits(h, 14, 11)), sReg(state, bits(bundle[2], 28, 25)));
-}
-
-fn flagOfB(state: *State, code: u32, m: u32, n: u32, a: u32, b: u32) RunError!??bool {
-    if (code == 0x20) {
-        const slot: Slot = .{ .code = code, .m = m, .n = n, .s = .{ 0, b }, .p = .{ true, true } };
-        return @as(?bool, (try slot.value(state) orelse return null) == 0);
-    }
-    if (code == 0x0E and n < 9) return RunError.UnknownForm;
-    return @as(?bool, aluFlag(code, m, n, .{ a, b }, .{ true, true }) orelse return RunError.UnknownForm);
+    const s2 = bundle[2];
+    return .{
+        .code = bits(bundle[0], 30, 25),
+        .m = bits(s1, 14, 12),
+        .n = bits(s1, 11, 8),
+        .s = .{ sReg(state, bits(s2, 23, 20)), sReg(state, bits(s2, 28, 25)) },
+        .p = .{ true, true },
+    };
 }
 
 /// S2 class 111:
@@ -289,17 +281,15 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const alu = try slot.once(state, t_dest | e_dest | r_dest != 0) orelse return;
     const pointer = state.e[bits(s2, 24, 21)];
     const t = alu orelse if (e_dest == 0) slot.idle(state) else 0;
+    if (port == 1) _ = yWord(state, state.e[bits(s2, 24, 21)]);
     const mux = bits(s1, 30, 28);
     const flag: ?bool = if (p_dest == 0 and (s_dest == 0 or mux != 0)) null else class7Flag(slot, alu);
     const s_val: u32 = if (s_dest == 0) 0 else switch (mux) {
         0 => @intFromBool(!(flag orelse return RunError.UnknownForm)),
-        1 => sx16To24(yWord(state, state.e[bits(s2, 24, 21)])),
-        2 => yWord(state, state.e[bits(s2, 24, 21)]),
         6 => wideImm(h),
-        else => return RunError.UnknownForm,
+        else => try sMux(state, mux, slot, alu, .{ .half = state.yd, .word = state.xd, .imm = 0 }) orelse return,
     };
     if (port == 3) state.putY(gpa, state.e[bits(s2, 24, 21)], try yStored(state, bits(s2, 2, 0) << 1 | s1 >> 31)) catch return RunError.OutOfMemory;
-    if (port == 1) _ = yWord(state, state.e[bits(s2, 24, 21)]);
     state.setS(t_dest, t);
     state.setE(e_dest, t);
     state.sendE0(pointer);
@@ -327,7 +317,7 @@ test "class 000's s takes the 16-bit step signed, and its count reads e0 as 0 (2
         state.r[12] = 0xFFFF;
         state.e[0] = 0x167E;
         state.p[15] = @intCast(1 - mux);
-        try class0(&state, &.{ 0xE74C11D7, 0x28002D03, 0x001E1000 | @as(u32, @intCast(mux)) << 6 });
+        try class0(testing.allocator, &state, &.{ 0xE74C11D7, 0x28002D03, 0x001E1000 | @as(u32, @intCast(mux)) << 6 });
         try testing.expectEqual([4]u32{ 0xFFE981, 0xE981, 0xE981, @intCast(1 - mux) }, [4]u32{ state.s[4], state.e[7], state.r[5], state.p[15] });
     }
 }
@@ -365,7 +355,7 @@ test "class 000's counting fns 14 and 15 halve the R (2143, kit 727)" {
         state.e[7] = 0x1070;
         state.e[4] = 0x1040;
         state.r[5] = 0x3005;
-        try class0(&state, &.{ 0x2802A817, c[0], 0x00E00021 });
+        try class0(testing.allocator, &state, &.{ 0x2802A817, c[0], 0x00E00021 });
         try testing.expectEqual([2]u32{ 0x3005, c[1] }, [2]u32{ state.e[6], state.e[8] });
     }
 }

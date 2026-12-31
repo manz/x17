@@ -38,8 +38,7 @@ pub fn otherHalf(k: Slot, state: *State) RunError!?u32 {
         },
         0x1A, 0x1B => @as(u32, @truncate(@as(u64, @bitCast(alu_zig.smallWord(operands(k), k.code, k.n))))) & M24,
         // The stream's bits go through the slot, and this is the adder beside them.
-        0x20 => if (try k.value(state) == null) null else (k.s[1] +% k.n +% 1) & M24,
-        0x21, 0x22 => if (try k.value(state) == null) null else (k.s[0] +% k.s[1]) & M24,
+        0x20, 0x21, 0x22 => if (try k.value(state) == null) null else besideStream(k),
         0x39 => try byRegister(k),
         0x3A => ofB(k),
         0x3B => floatTop(k),
@@ -51,6 +50,11 @@ pub fn otherHalf(k: Slot, state: *State) RunError!?u32 {
         ),
         else => k.value(state),
     };
+}
+
+/// The half beside the stream's bits: b + # + 1 with code 0x20, else a + b.
+pub fn besideStream(k: Slot) u32 {
+    return (k.s[1] +% if (k.code == 0x20) k.n +% 1 else k.s[0]) & M24;
 }
 
 fn operands(k: Slot) alu_zig.Operands {

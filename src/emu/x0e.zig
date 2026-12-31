@@ -18,6 +18,9 @@ const shl7 = num_zig.shl7;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -42,10 +45,10 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     if (bits(sw, 19, 18) == 0 and try unknownFlow(state, h, sw, slot)) return RunError.UnknownForm;
     const mux = bits(sw, 14, 12);
     const alu_dest = bits(sw, 11, 8);
-    const used = alu_dest != 0 or mux == 7 or slot.code == 0x20;
+    const used = alu_dest != 0 or slot.streams();
     const alu = if (used) try slot.value(state) orelse return else 0;
     const s_dest = bits(h, 24, 21);
-    const s_val = if (s_dest == 0) 0 else try headMux(state, slot, mux, bits(h, 20, 5), if (used) alu else null) orelse return;
+    const s_val = if (s_dest == 0) 0 else try sMux(state, mux, slot, if (used) alu else null, .{ .half = bits(h, 20, 5), .word = state.xd, .imm = bits(h, 20, 5) }) orelse return;
     const a_dest = aDest(h, sw);
     if (slot.code == 0x22 and slot.m == 2) {
         if (alu_dest != 0) return RunError.UnknownForm;
@@ -66,24 +69,6 @@ fn unknownFlow(state: *State, h: u32, sw: u32, slot: Slot) RunError!bool {
     var clear = slot;
     clear.p[1] = false;
     return try clear.value(state) != try slot.value(state);
-}
-
-/// S[14:12]: 0 the slot's flag negated, 1, 2 and 6 the immediate, signed (1255), 3 to 5 the X word << 8, << 7 (16 bits) and
-/// as it is, 7 the ALU's value.
-fn headMux(state: *State, slot: Slot, mux: u32, imm: u32, alu: ?u32) RunError!?u32 {
-    switch (mux) {
-        0 => return @intFromBool(!(try slot.anyFlag(state, alu) orelse return null)),
-        1, 2, 6 => return sx16To24(imm),
-        7 => return alu,
-        else => {},
-    }
-    const xi = state.x16_xi orelse return RunError.UnknownForm;
-    const d = state.readX(state.readA(xi & 0x1F)) orelse 0;
-    return switch (mux) {
-        3 => (d << 8) & M24,
-        4 => shl7(d),
-        else => d,
-    };
 }
 
 test "ld0e code 0x1C: s9 <- s9 & 7, A11 <- 0x18B1 (fact 913)" {

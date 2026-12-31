@@ -838,12 +838,12 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 
 | S2 class | Address step | ALU slot | Beside them |
 |---|---|---|---|
-| 000 | v = AGU10[S1[10:7]] of e<S2[24:21]>, R<h[30:27]>, #h[26:11], into e<{S1[2:0], h[31]}>, R<S1[14:11]> and s<S2[13:10]> | code h[10:5], m S2[16:14], # S1[26:23], a s<S1[18:15]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]>, flag p<S2[20:17]> | a count, e<S2[5:2]>; S2[9:7] = 3 loads Y:[x] instead of v into the s, signed (§2103): mask it for a word of 0x8000 or more |
+| 000 | v = AGU10[S1[10:7]] of e<S2[24:21]>, R<h[30:27]>, #h[26:11], into e<{S1[2:0], h[31]}>, R<S1[14:11]> and s<S2[13:10]> | code h[10:5], m S2[16:14], # S1[26:23], a s<S1[18:15]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]>, flag p<S2[20:17]> | a count, e<S2[5:2]>; S2[7] reads Y:[x], and S2[8] puts that word instead of v into the s, signed (§2103, §2198): mask it for a word of 0x8000 or more. With S2[7] and S2[9] it stores 0 there |
 | 001 | none | code S1[28:23], m S1[14:12], # S1[11:8], a s<S1[18:15]>, b s<S2[28:25]>, p<{S2[0], S1[31:29]}>, into s<S1[22:19]> | A<{S1[3:0], h[31]}> and R<S2[8:5]> <- #h[20:5]; p<S1[7:4]> <- cond h[24:21] of R<S2[4:1]> - A<h[30:26]> |
 | 010 | v = function S1[27:24] of e<S1[8:5]>, R<S2[4:1]>, into s<S1[23:20]>, e<S1[19:16]>, R<S2[8:5]>; w = function h[26:22] of A<h[31:28]> and the same R, into A<h[19:15]>, and into the R with h[20] | with h[27], code h[10:5], m S1[11:9], b s<S2[28:25]>, into e<S1[19:16]> | a count, e<S1[15:12]>; p<h[14:11]>; a jump |
 | 011 | v = AGU10[S1[10:7]] of e<S1[18:15]>, R<h[30:27]>, #h[26:11] | code h[10:5], m S2[10:8], # S1[26:23], a s<S2[7:4]>, b s<S2[28:25]>, p<S1[6:3]>, into s<S1[22:19]> | S2[12:11] = 10 loads Y:[e<S1[18:15]>], 11 stores s<{S2[0], S1[31:29]}> there; S2[3:1] picks v, the ALU or the Y word for e<{S1[2:0], h[31]}> and R<S1[14:11]>; a jump |
 | 100 | v = function S2[28:25] of e<S2[7:4]>, R<{S2[1:0], S1[31:30]}>, into e<S2[11:8]>; w = function S2[24:20] of A<S1[29:25]> and the same R, into A<h[29:25]> | none | #h[20:5] into e<S2[11:8]> with S1[18]; s<h[24:21]> takes the immediate, w or v by S2[3:2]; a count; a jump |
-| 101 | none | a flag only: code h[30:25], m S1[14:12], # S1[11:8], b s<S2[28:25]>, into p<S1[7:4]> (§1967) | the halt; Y load and store at e<S1[18:15]>; #h[20:5] into R<S2[8:5]>, e<{S2[0], S1[31:29]}> and A<{S1[3:0], h[31]}> |
+| 101 | none | a flag only: code h[30:25], m S1[14:12], # S1[11:8], a s<S2[23:20]>, b s<S2[28:25]>, into p<S1[7:4]> (§1967, §2198) | the halt; Y at e<S1[18:15]>, a load into s<h[24:21]> by mux S2[4:2], or a store of s<S1[27:24]> with S1[28] and S2[1]; #h[20:5] into R<S2[8:5]>, e<{S2[0], S1[31:29]}> and A<{S1[3:0], h[31]}> |
 | 110 | w = function S2[24:20] of A<h[30:26]>, R<S1[21:18]>, into A<{S1[3:0], h[31]}>; w + A<S1[12:8]> into A<S1[26:22]> | the one-syllable word: code h[10:5], m h[25:23], # h[22:19], a s<h[14:11]>, b s<S2[28:25]>, into s<h[18:15]>, flag p<S1[7:4]> | s<S2[13:10]> by S1[17:15]: 5 the X word, 2 w (§2058); a count with S1[28], whose flag takes the p with S1[27] |
 | 111 | none | code h[10:5], m S1[13:11], # S1[23:20], a s<S1[19:16]>, b s<S2[28:25]>, p<S2[12:9]> and p<S2[8:5]>, into s<S1[27:24]>, e<S1[6:3]>, R<S2[16:13]>, flag p<S2[20:17]> | S2[4:3] = 01 loads Y:[e<S2[24:21]>], 11 stores s<{S2[2:0], S1[31]}> there; s<S1[10:7]> by mux S1[30:28] (§1999) |
 
@@ -866,6 +866,34 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
   | 0x3C, by `#` | 0, 1 the sum; 10 the sum saturated; 5 its sign; 2, 6 b; 12 b - a; 7 that saturated; else 0 |
   | the rest | the ALU's value again |
 
+- **One load mux (§2198).** An s slot beside the ALU slot picks what it writes with three bits, and they mean the same on every
+  unit: 0 the ALU slot's flag negated, 1 the unit's value signed from 16 bits, 2 that value bare, 3 the word << 8, 4 the
+  word's low 16 bits << 7, 5 the word, 6 the immediate `#h[20:5]`, 7 the ALU slot's other half. With the port off, the word
+  is the last one that bank read, so a second load of the same cell needs no address.
+
+  | Unit | Mux | Value (1, 2) | Word (3, 4, 5) | Port |
+  |---|---|---|---|---|
+  | 0x0E | `put` | `#h[20:5]` | last X | none |
+  | 0x16 class 000 | `put` | last Y | X | S2[3] reads |
+  | 0x16 class 010 | `put` | immediate | Y | S2[12:11] = 2 reads |
+  | 0x16 class 011 | `agu` | address step | Y | S2[12:11] = 2 reads |
+  | 0x16 class 101 | `put` | address step | Y | S2[7:6] = 1 reads, 3 stores |
+  | 0x16 class 111 | `put` | Y | X with S2[19], else Y | Y: S2[18] on, S2[16] stores; X: S2[14:13] = 1 reads |
+  | 0x17 class 101 | `ld` | Y | Y | S1[28] on, S2[1] stores |
+  | 0x17 class 110 | S1[17:15] | address step | X | S2[14] reads |
+  | 0x17 class 111 | S1[30:28] | Y | last X | Y: S2[4:3] = 1 reads, 3 stores |
+  | 0x18 class 010 | `put` | address step | Y | w1[28] reads |
+  | 0x18 class 011 | w1[14:12] | Y | Y | w3[6] reads |
+  | 0x18 class 100 | `put` | immediate | Y | w2[22:21] = 1 reads |
+  | 0x18 class 101 | w1[14:12] | R step | Y | w2[24] reads |
+  | 0x18 class 110 | w1[14:12] | immediate | X | w2[23:22] = 1 reads, 3 stores |
+  | 0x18 class 111 | `put` | immediate | Y | reads |
+  | 0x19 class 000 | w1[14:12] | address step | X with w3[1], else Y | see chapter 8 |
+  | 0x19 class 011 | w1[17:15] | Y with w2[4], else address step | X | w2[12] on, w2[11] stores |
+  | 0x19 class 100 | w2[3:1] | Y | X | Y: w2[12:11] = 2 reads, 3 stores; X: w2[10:9] = 1 reads |
+  | 0x19 class 111 | w3[12:10] | Y | Y | w3[2:1] = 1 reads, 3 stores |
+
+  0x19 class 011 has no ALU slot, so its 0 and 7 give 0. 0x17 class 000 has no mux: S2[8] picks the Y word, signed, over v.
 - **The stream.** In classes 000 and 111 codes 0x20 and 0x22 read the stream as the one-syllable ALU does (chapter 11).
 
 ### One multiplier (§2191)
@@ -943,8 +971,8 @@ table of address units.
 |---|---|---|---|
 | 001 | none | AGU10[w1[4:1]] of e<w3[28:25]>, R<h[28:25]>, #w2[30:15], or the Y word at e<w3[28:25]> with w2[5], into e<{w1[0], h[31:29]}> and s<h[24:21]>; X:[A<w2[10:6]>] into s<w1[23:20]> with w2[12:11] = 10 | R<w1[16:13]> <- the Y word (w2[3]) or #h[20:5] (w2[14]); p<w1[12:9]> <- compare w3[24:20]; a jump, q + w1[31:24] on p<w1[8:5]> |
 | 010 | none | t = function w3[24:20] of A<w3[19:15]>, R<h[30:27]>, into A<w1[20:16]>; t + i into A<w1[7:3]> with w1[25]; Y << 8 into s<w2[30:27]> | function w1[31:28] of e<w3[28:25]> into R<w1[14:11]> and e<w2[3:0]>; p<w2[17:14]> <- compare w3[24:20]; w1[8] and w1[10] store s<w1[24:21]> at X:[A<w2[26:22]>] |
-| 011 | none | t = function w3[24:20] of A<w3[19:15]>, R<w1[21:18]>, into A<h[29:25]>; t + i into A<w1[26:22]>; s<h[24:21]> by w1[17:15]: 0 and 7 zero, 1 t signed, 2 t, 4 X << 7, 5 X | AGU10[w1[10:7]] into R<w1[14:11]>; the Y port at e<w3[28:25]>, into e<w1[6:3]> or from s<{w2[0], w1[31:29]}>; an X store of s<w2[8:5]> |
-| 100 | code h[10:5], m w1[13:11], # w1[23:20], a s<w1[19:16]>, b s<w2[21:18]>, p<w1[6:3]>, into s<w1[27:24]> | X:[A<w2[26:22]>] into s<w2[7:4]>; s<w2[30:27]> by w2[3:1]: 0 zero, 1 Y signed, 4 X << 7, 5 X | AGU10[w1[10:7]] into e<{w1[2:0], h[31]}>; p<w2[17:14]> <- compare w3[24:20] (16 and up), else Y even |
+| 011 | none | t = function w3[24:20] of A<w3[19:15]>, R<w1[21:18]>, into A<h[29:25]>; t + i into A<w1[26:22]>; s<h[24:21]> by the load mux w1[17:15] | AGU10[w1[10:7]] into R<w1[14:11]>; the Y port at e<w3[28:25]>, into e<w1[6:3]> or from s<{w2[0], w1[31:29]}>; the X port, w2[12:11]: 10 reads, 11 stores s<w2[8:5]> |
+| 100 | code h[10:5], m w1[13:11], # w1[23:20], a s<w1[19:16]>, b s<w2[21:18]>, p<w1[6:3]>, into s<w1[27:24]> | X:[A<w2[26:22]>] into s<w2[7:4]>; s<w2[30:27]> by the load mux w2[3:1] | AGU10[w1[10:7]] into e<{w1[2:0], h[31]}>; p<w2[17:14]> <- compare w3[24:20] (16 and up), else Y even |
 | 101 | none | #h[26:11] into s<w2[30:27]> with w3[12:11] = 3; AGU10[w1[10:7]] into e<w1[6:3]> with w2[25:24] = 2 | w2[18] and w2[26] store s<w3[6:3]> at Y:[e<w3[28:25]>]; a jump, q + {w2[1:0], w1[31:18]} on p<{w3[2:0], w2[31]}> |
 | 110 | the one-syllable word in h, into s<h[18:15]>, p<{w3[2:0], w2[31]}>, flag p<w2[16:13]> | function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, into A<w2[21:17]> | the multiply s<w2[8:5]> by s<w2[4:1]>, high half into s<w2[12:9]>, low half into e<w1[6:3]> (w2[25:24] = 1 or 3, else the AGU's value) and R<w3[10:7]>; an X store; a jump |
 | 111 | code h[10:5], m w3[9:7], # w2[9:6], a s<w2[23:20]>, b s<w2[5:2]>, into s<w2[31:28]> | AGU10[w1[10:7]] of e<w3[28:25]>, R<h[30:27]>, #h[26:11], into e<{w1[2:0], h[31]}> and R<w2[19:16]>; the Y port at e<w3[28:25]> by w3[2:1]: 01 reads, 11 stores s<w3[6:3]>; s<w2[13:10]> by w3[12:10]: 0 the ALU's flag negated, 1 Y signed, 2 and 5 Y, 3 Y << 8, 4 Y << 7, 6 #h[20:5], 7 the ALU's other half (§2194) | the multiply s<w3[24:21]> by s<w3[20:17]>, high half into s<w3[16:13]>, low half into s<w2[27:24]>; with w2[14] clear a jump, q + {w2[0], w1[31:18]} on p<w1[6:3]>, p0 always (§2196) |

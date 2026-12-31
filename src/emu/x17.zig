@@ -38,6 +38,10 @@ const scalar_zig = @import("scalar.zig");
 const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
 
+const yData = @import("y_store.zig").yData;
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const SelfLoop = state_zig.SelfLoop;
@@ -70,7 +74,7 @@ pub fn execX17(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (s2_class == 0b101 and (s1 >> 19) & 0xF == 1) return x17JumpP8(state, bundle);
     if (s2_class == 0b101) return execX17Ms(gpa, state, bundle);
     return switch (s2_class) {
-        0 => slots.class0(state, bundle),
+        0 => slots.class0(gpa, state, bundle),
         1 => slots.class1(state, bundle),
         2 => slots.class2(state, bundle),
         3 => execX17Class3(gpa, state, bundle),
@@ -164,48 +168,38 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
         if (state.map == null) state.wedge_pending = true else try x16_zig.x16Call(state, bundle);
     }
     const y_addr: u32 = state.e[(s1 >> 15) & 0xF];
-    // S1[28] = 0 reads yd, the last Y read, instead of Y:[e] (550; 490's "0 in a plain program,
-    // 0xA050 under x99" was yd).
-    const yv: u32 = (if ((s1 >> 28) & 1 == 1) state.getY(y_addr) orelse 0 else state.yd) & M24;
+    // The port: S1[28] reads Y:[y_addr], and with S2[1] too it stores.  Without a read the word is the last one (550, 2198).
+    const port = (s1 >> 28) & 1 == 1;
+    const stores = port and s2 & 2 != 0;
+    const yv: u32 = (if (port and !stores) state.getY(y_addr) orelse 0 else state.yd) & M24;
     const imm: u32 = (h >> 5) & 0xFFFF;
     const ld_dest: u32 = (h >> 21) & 0xF;
     var ld_val: u32 = 0;
+    const slot = slots.class5Slot(state, bundle);
+    const taken = try slot.once(state, false) orelse return;
     if (ld_dest != 0) {
-        // 2145: the s slot's mux of the other units, S2[4:2] (414, 436, 1024, 1967).
-        ld_val = switch ((s2 >> 2) & 7) {
-            0 => @intFromBool(!(try slots.class5Flag(state, bundle) orelse return orelse return RunError.UnknownForm)),
-            1 => sx16To24(yv),
-            2 => yv,
-            3 => (yv << 8) & M24,
-            4 => shl7(yv),
-            6 => imm,
-            else => return RunError.UnknownForm,
-        };
+        ld_val = try sMux(state, s2 >> 2, slot, taken, .{ .half = yv, .word = yv, .imm = imm }) orelse return;
     }
     // 878, 1024: A<{S1[3:0], h[31]}> <- #h[20:5].
     const dest_a = aDest(h, s1);
     const p_dest: u32 = (s1 >> 4) & 0xF;
-    const flag: ?bool = if (p_dest == 0) null else try slots.class5Flag(state, bundle) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else try slot.anyFlag(state, taken) orelse return;
     if (dest_a != 0) state.setA(dest_a, imm);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     const st_src: u32 = (s1 >> 24) & 0xF;
-    const st_val: u32 = state.s[st_src] & M24;
-    if (st_src != 0) state.putY(gpa, y_addr, st_val) catch return RunError.OutOfMemory;
+    if (stores) state.putY(gpa, y_addr, try yData(state, st_src, state.s[st_src] & M24)) catch return RunError.OutOfMemory;
     const r_dest: u32 = (s2 >> 5) & 0xF;
     state.setR(r_dest, imm);
     const e_dest: u32 = ((s2 & 1) << 3) | (s1 >> 29);
     state.setE(e_dest, imm);
     state.setS(ld_dest, ld_val);
     // The fresh read sets yd (571); a store in its place leaves 0 there (2173).
-    if ((s1 >> 28) & 1 == 1) state.yd = if (st_src != 0) 0 else yv;
+    if (port) state.yd = if (stores) 0 else yv;
 }
 
-/// S2 class 110's address layout: S1[13] set, S1[14] clear, and S1[17:15] 5 for the X load, 2 for the sum (2058) or 0.  Every word measured has it but x17xld's own (141, 528).
+/// S2 class 110's address layout: S1[13] set, S1[14] clear.  Every word measured has it but x17xld's own (141, 528).
 fn isX17Load(s1: u32) bool {
-    return s1 & 0x6000 == 0x2000 and switch ((s1 >> 15) & 7) {
-        0, 2, 5 => true,
-        else => false,
-    };
+    return s1 & 0x6000 == 0x2000;
 }
 
 /// The head's ALU word with b = s<S2[28:25]>.
@@ -217,7 +211,7 @@ fn headSlot(state: *const State, bundle: []const u32) Slot {
 
 /// 1877 (kits 463 to 465, 469, 471, 489, 578, 586, 588, 601, 609, 658): an S2 of class 110 loads X, steps an A, counts an e
 /// and runs the head's ALU word, all from the registers as they were.
-///   s<S2[13:10]> by S1[17:15]: 5 X:[A<{S2[1:0], S1[31:29]}>], 2 the sum (2058, kit 696)
+///   s<S2[13:10]> by sMux, S1[17:15]: its half the sum, its word X:[A<{S2[1:0], S1[31:29]}>] (2058, 2198)
 ///   sum = fn S2[24:20] of A<h[30:26]> and R<S1[21:18]> (6 to 11 wrapped by R<S2[5:2]>, 0x16's field: INFERRED)
 ///   A<{S1[3:0], h[31]}> <- sum; A<S1[26:22]> <- sum + A<S1[12:8]>
 ///   e<S2[9:6]> <- e<S2[19:16]> - 1 with S1[28] (2024, kit 696; most words measured have the same e in both fields: which is
@@ -228,9 +222,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
-    const loads = (s1 >> 17) & 1 == 1;
-    const sums = (s1 >> 16) & 1 == 1;
-    const ld_dest: u32 = if (loads or sums) (s2 >> 10) & 0xF else 0;
+    const ld_dest: u32 = (s2 >> 10) & 0xF;
     const alu_dest: u32 = (h >> 15) & 0xF;
     const counts = (s1 >> 28) & 1 == 1;
     const count_flag = (s1 >> 27) & 1 == 1;
@@ -244,11 +236,12 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const sum = if (aguWraps(fn_op) and (s2 >> 2) & 0xF != 0) wrapOnce(state, raw, (s2 >> 2) & 0xF) else raw;
     const second = (agu_zig.reversedStep(state, fn_op, sum, (s2 >> 2) & 0xF) +% state.readA((s1 >> 8) & 0x1F)) & 0xFFFF;
     const count = state.countDown((s2 >> 16) & 0xF);
-    const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slots.class6Flag(state, bundle) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slot.anyFlag(state, alu_v) orelse return;
 
-    if (sums and ld_dest != 0) state.setS(ld_dest, sum & 0xFFFF);
-    // 2100 (kit 726): with S2[14] = 0 the load gives 0.
-    if (loads) state.setS(ld_dest, if ((s2 >> 14) & 1 == 0) 0 else (state.readX(state.readA(((s2 & 3) << 3) | s1 >> 29)) orelse 0) & M24);
+    // 2100 (kit 726), 2198: S2[14] reads X; without it the slot has the last word read.
+    if ((s2 >> 14) & 1 == 1) state.latchX(state.readA(((s2 & 3) << 3) | s1 >> 29));
+    const words: s_mux.Words = .{ .half = sum & 0xFFFF, .word = state.xd, .imm = (h >> 5) & 0xFFFF };
+    if (ld_dest != 0) state.setS(ld_dest, try sMux(state, s1 >> 15, slot, alu_v, words) orelse return);
     if (alu_v) |v| if (alu_dest != 0) {
         state.setS(alu_dest, v);
     };

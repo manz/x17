@@ -169,7 +169,7 @@ test "a Y store in x17.ms.stop's shadow is refused, not guessed" {
     const gpa = testing.allocator;
     const prog = try assemble(gpa,
         \\        x17.ms.stop s0, #0, s5, e3, #1, #3, #0, R2, #1
-        \\        x17.ms s0, #0, s1, e6, #0, #0, #0, R0, #0
+        \\        x17.ms s0, #0, s1, e6, #1, #0, #0, R0, #1
         \\        x17.halt
         \\
     );
@@ -730,7 +730,7 @@ test "x17 S2 class 101 with S1[28] = 0 loads yd through the mux" {
     try state.y_mem.put(gpa, 0x720, 0x1234);
     _ = try emu.runFrom(gpa, &state, &.{ 0x00400017, 0x67018000, 0xA0000048, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0), state.s[2]);
-    try testing.expectEqual(@as(?u32, 0x4321), state.getY(0x720));
+    try testing.expectEqual(@as(?u32, 0x1234), state.getY(0x720)); // a store needs S1[28] and S2[1] (2198, kit 812)
     var m2 = emu.State{};
     defer m2.deinit(gpa);
     m2.yd = 0x9234;
@@ -1364,10 +1364,11 @@ test "the 0x03 R slot's Y read, and the mux-2 e source by w1[8]" {
         _ = try emu.runFrom(gpa, &state, &.{ 0x00000003, c.w1, 0, 0x09800000, 0x00001028, 0x20000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.want, state.s[5]);
     }
-    // w1[8] with w3[26:23] = 0: silicon read 0x3422, not e0; refused
+    // w1[8] with w3[26:23] = 0: the counter e0 is 0 (2171, 2198)
     var state = emu.State{};
     defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &state, &.{ 0x00000003, 0x100, 0, 0x08000000, 0x00001028, 0x20000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
+    _ = try emu.runFrom(gpa, &state, &.{ 0x00000003, 0x100, 0, 0x08000000, 0x00001028, 0x20000000, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+    try testing.expectEqual(@as(u32, 0), state.s[5]);
 }
 
 /// The reference TNS over the same parsed fields the routine reads.
@@ -1918,13 +1919,13 @@ test "x17xld runs x17a05's head ALU slot beside its load" {
 
 test "x19a3's s write goes through the w1[17:15] mux; A always takes AGU3" {
     // fact 529: own-x19a3m, A14 = 0x300: s3 <- A14 - 0x100 = 0x200 (mux 1); mux 0
-    // gives 0; A5 takes the AGU3 value either way; mux 6 refuses (5 is 611's X read, below).
+    // gives 0; A5 takes the AGU3 value either way (5 is 611's X read, below).
     const gpa = testing.allocator;
     for ([_]struct { w1: u32, s3: ?u32 }{
         .{ .w1 = 0x0814bb00, .s3 = 0x200 },
         .{ .w1 = 0x08143b00, .s3 = 0 },
         .{ .w1 = 0x08153b00, .s3 = 0x200 }, // mux 2
-        .{ .w1 = 0x08173b00, .s3 = null }, // mux 6
+        .{ .w1 = 0x08173b00, .s3 = 0 }, // mux 6, #h[20:5] (2198)
         .{ .w1 = 0x0014bb00, .s3 = null }, // w1[27] cleared wedges (559)
     }) |c| {
         var state = emu.State{};
@@ -1944,8 +1945,8 @@ test "x19a3's s write goes through the w1[17:15] mux; A always takes AGU3" {
 
 test "psel also performs shape A's head write" {
     // fact 531: own-pselh, s3 = 0xABC: 4660246e 3205e250 gives s3 = 0x123 (mux 6);
-    // h[24:21] = 0 leaves s3; mux 2 is the same immediate; mux 0 writes 0 (152); mux 3 is
-    // OPEN.  The select (p2 = 0, S[21] = 0) takes X16_ALU[1][5] = a + 1 with a = s3 read
+    // h[24:21] = 0 leaves s3; mux 2 is the same immediate; mux 0 writes 0 (152); mux 3
+    // the last X word << 8 (2198).  The select (p2 = 0, S[21] = 0) takes X16_ALU[1][5] = a + 1 with a = s3 read
     // before the head write: s2 = 0xABD.
     const gpa = testing.allocator;
     for ([_]struct { h: u32, s1: u32, s3: ?u32 }{
@@ -1953,7 +1954,7 @@ test "psel also performs shape A's head write" {
         .{ .h = 0x4600246e, .s1 = 0x3205e250, .s3 = 0xABC },
         .{ .h = 0x4660246e, .s1 = 0x3205a250, .s3 = 0x123 },
         .{ .h = 0x4660246e, .s1 = 0x32058250, .s3 = 0 },
-        .{ .h = 0x4660246e, .s1 = 0x3205b250, .s3 = null },
+        .{ .h = 0x4660246e, .s1 = 0x3205b250, .s3 = 0 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -2002,16 +2003,16 @@ test "x19agu writes s<head[24:21]> through its w1[14:12] mux" {
 test "x19alu's two X writes beside its ALU" {
     // fact 533: own-x19alx.  X:[A6 = 0x310] = 0x567 lands in s<w2[7:4]> = s2;
     // X:[A11 = 0x330] = 0x246 goes through mux w2[3:1] into s<w2[30:27]> = s3: 5 X, 4
-    // 0x2300, 1 the Y word at e<w3[28:25]> (1970), 0 zero; mux 2 refuses, and so does s2 targeted by both writes.
+    // 0x2300, 1 the Y word at e<w3[28:25]> (1970), 0 zero; 2 is the last Y word; s2 targeted by both writes is refused.
     const gpa = testing.allocator;
     for ([_]struct { h: u32, w1: u32, w2: u32, dest: u32, want: ?u32, w3: u32 = 0x80000000 }{
         .{ .h = 0x00000019, .w1 = 0x00004000, .w2 = 0x01821220, .dest = 2, .want = 0x567, .w3 = 0x84000000 },
         .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac0220a, .dest = 3, .want = 0x246 },
         // 533 read 0x2300 through a 16-bit Y window; 884 keeps the full X[15:0] << 7.
         .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac02208, .dest = 3, .want = 0x12300 },
-        .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac02202, .w3 = 0x88000000, .dest = 3, .want = 0xA05 },
+        .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac03202, .w3 = 0x88000000, .dest = 3, .want = 0xA05 }, // w2[12:11] = 2 reads (2198)
         .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac02200, .dest = 3, .want = 0 },
-        .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac02204, .dest = 3, .want = null },
+        .{ .h = 0xa8a40019, .w1 = 0x00004503, .w2 = 0x1ac02204, .dest = 3, .want = 0 },
         .{ .h = 0x00000019, .w1 = 0x00004000, .w2 = 0x11821220, .dest = 2, .want = null },
         .{ .h = 0x00000019, .w1 = 0x00004000, .w2 = 0x05821220, .dest = 2, .want = 0x777, .w3 = 0x84000000 }, // A22
     }) |c| {
@@ -2133,6 +2134,7 @@ test "x16 b16 writes #head[20:5] to e<S1[23:20]> and A<2*S1[3:0] + head[31]> (85
         defer state.deinit(gpa);
         state.e[4] = 0xFD94;
         try state.y_mem.put(gpa, 0xFD94, 0x920D);
+        state.yd = 0x920D; // the rows without S2[18] take the last word read
         _ = try emu.runFrom(gpa, &state, &.{ c.h, c.s1, c.s2, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.ev, state.e[c.e]);
         try testing.expectEqual(@as(u32, 0xFF920D), state.s[14]);
@@ -5967,7 +5969,7 @@ test "x16agu2 mux 0 writes the complement of the slot's flag (facts 610, 2016, k
 
 test "x19a3 s mux 5 reads X:[A<{w1[2:0], head[31:30]}>] before the A write; 4 and 7 (fact 611)" {
     const gpa = testing.allocator;
-    // own-x19a3m's bundle; s3 <- mux; A<head[29:25]> <- AGU3 (A14 - 0x100).
+    // own-x19a3m's bundle with the port on, w2[12:11] = 2 (2198, kits 810 and 811); s3 <- mux; A<head[29:25]> <- AGU3 (A14 - 0x100).
     for ([_]struct { head: u32, w1: u32 = 0x0816bb00, ai: u5, addr: u32, x: u32, want: u32 }{
         .{ .head = 0x8a600019, .ai = 2, .addr = 0x300, .x = 0x1234, .want = 0x1234 },
         .{ .head = 0x8a600019, .ai = 2, .addr = 0x300, .x = 0xFF8BCD, .want = 0xFF8BCD }, // the kit read 16 bits; 1765
@@ -5975,7 +5977,7 @@ test "x19a3 s mux 5 reads X:[A<{w1[2:0], head[31:30]}>] before the A write; 4 an
         .{ .head = 0xca600019, .ai = 3, .addr = 0x340, .x = 0x5A31, .want = 0x5A31 }, // head[30]
         .{ .head = 0x8a600019, .w1 = 0x0816bb02, .ai = 10, .addr = 0x360, .x = 0x0C3D, .want = 0x0C3D }, // w1[1]
         .{ .head = 0x84600019, .ai = 2, .addr = 0x300, .x = 0x1234, .want = 0x1234 }, // A2 is also the A dest
-        .{ .head = 0x8a600019, .w1 = 0x08163b00, .ai = 2, .addr = 0x300, .x = 0x1234, .want = 0x1A00 }, // mux 4
+        .{ .head = 0x8a600019, .w1 = 0x08163b00, .ai = 2, .addr = 0x300, .x = 0x1234, .want = 0x91A00 }, // mux 4, 24 bits (884)
         .{ .head = 0x8a600019, .w1 = 0x0817bb00, .ai = 2, .addr = 0x300, .x = 0x1234, .want = 0 }, // mux 7
     }) |c| {
         var state = emu.State{};
@@ -5983,7 +5985,7 @@ test "x19a3 s mux 5 reads X:[A<{w1[2:0], head[31:30]}>] before the A write; 4 an
         state.a[14] = 0x300;
         state.a[c.ai] = c.addr;
         try state.x_mem.put(gpa, c.addr, c.x);
-        _ = try emu.runFrom(gpa, &state, &.{ c.head, c.w1, 0x00002008, 0x7b570080, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+        _ = try emu.runFrom(gpa, &state, &.{ c.head, c.w1, 0x00003008, 0x7b570080, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
         try testing.expectEqual(c.want, state.s[3]);
     }
 }
@@ -5995,7 +5997,7 @@ test "x19a3st's s write takes 529's mux; the store reads the old s (fact 612)" {
         .{ .mux = 0, .want = 0 },
         .{ .mux = 2, .want = 0x160 },
         .{ .mux = 1, .want = 0x160 },
-        .{ .mux = 3, .want = null },
+        .{ .mux = 3, .want = 0 },
         .{ .mux = 0, .extra = 3 << 22, .want = null }, // class 7's A<w1[26:22]> slot: unmodelled
 
     }) |c| {
@@ -6043,7 +6045,7 @@ test "x19a3 stores X with w2[13:9] = 01101 at the A read before the A write (fac
         .{ .a1 = 0x380, .s9 = 0x4321, .want = 0x004321 },
         .{ .a1 = 0x3A0, .s9 = 0xFF8765, .want = 0xFF8765 },
         .{ .w2 = 0x00000B24, .a1 = 0x380, .s9 = 0x4321, .want = null }, // w2[12] = 0: no store
-        .{ .w2 = 0x00003B24, .a1 = 0x380, .s9 = 0x4321, .want = null }, // w2[13:9] = 11101: not claimed
+        .{ .w2 = 0x00003B24, .a1 = 0x380, .s9 = 0x4321, .want = 0x004321 }, // w2[13] is nothing (kit 810)
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -6565,7 +6567,7 @@ test "agumul with S1[30:28] = 000 also runs the 120 slot; both read the old s (f
     try testing.expectError(error.UnknownForm, emu.runFrom(gpa, &o, &.{ 0x50000016, 0x8941a402, 0xa0a00148, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16));
 }
 
-test "x19agu: w2[24]'s immediate goes to e only, w2[30] inert, s mux 6 writes 0 (fact 640)" {
+test "x19agu: w2[24]'s immediate goes to e only, w2[30] inert, s mux 6 the immediate (fact 640, 2198)" {
     const gpa = testing.allocator;
     // own-x19aimm 00002479 16540000 03c40000 06000980: e5 <- #0x123, R3 <- e3 + R1.
     var a = emu.State{};
@@ -6582,13 +6584,13 @@ test "x19agu: w2[24]'s immediate goes to e only, w2[30] inert, s mux 6 writes 0 
     r.e[7] = 0x123;
     _ = try emu.runFrom(gpa, &r, &.{ 0x00000199, 0x00e40000, 0x53000440, 0x0e001380, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
     try testing.expectEqual(@as(u32, 0x123), r.r[7]);
-    // s mux 6 (w1[14:12] = 110) writes 0 to s<h[24:21]>.
+    // s mux 6 (w1[14:12] = 110) writes #h[20:5] to s<h[24:21]> (2198, kit 810 on this word; 640 had 0).
     var m = emu.State{};
     defer m.deinit(gpa);
     m.e[7] = 0x123;
     m.s[9] = 0x777;
     _ = try emu.runFrom(gpa, &m, &.{ 0x01200199, 0x00e46000, 0x53000440, 0x0e001380, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
-    try testing.expectEqual(@as(u32, 0), m.s[9]);
+    try testing.expectEqual(@as(u32, 0xC), m.s[9]);
 }
 
 const ScanFile = emu_sources.File;

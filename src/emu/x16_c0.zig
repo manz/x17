@@ -14,13 +14,16 @@ const pOn = slot_zig.pOn;
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
 /// 1962 (kits 657 to 688; takes in 91, 115, 217, 404, 431, 917, 1039, 1271, 1303, 1339, 1343, 1573).  Reads first.
-///   s<S1[31:28]> <- X:[A<xi>], xi = S2[8:4] with S2[3], else the last one latched
-///   s<h[24:21]> <- word (S1[14:12])
+///   s<S1[31:28]> <- X:[A<xi>], xi = S2[8:4] with S2[3], else the last X word read
+///   s<h[24:21]> <- sMux by S1[14:12]: the last Y word as its half, the X word, #h[20:5]
 ///   s<S1[11:8]> <- code h[30:25] of a = s<S1[7:4]>, b = s<S2[28:25]>, m S1[17:15], # S1[23:20], steered by p<S1[27:24]>
 ///   A<{S1[3:0], h[31]}> <- #h[20:5]
 ///   a jump to q + sx15(S2[23:9]) after two delay bundles, on p<S1[27:24]>, p0 reading 1
@@ -29,12 +32,11 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
     if (s2 & 4 != 0) return RunError.UnknownForm;
-    if ((s2 >> 3) & 1 == 1) state.x16_xi = (s2 >> 4) & 0x1F;
+    if ((s2 >> 3) & 1 == 1) state.latchX(state.readA((s2 >> 4) & 0x1F));
     const p_on = pOn(state, s1 >> 24);
     const load_dest = s1 >> 28;
-    const load = if (load_dest != 0) try xWord(state) else 0;
+    const load = state.xd & M24;
     const word_dest = (h >> 21) & 0xF;
-    const word_val = if (word_dest != 0) try word(state, h, s1) else 0;
     const alu_dest = (s1 >> 8) & 0xF;
     const slot: Slot = .{
         .code = (h >> 25) & 0x3F,
@@ -43,7 +45,10 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
         .s = .{ sReg(state, (s1 >> 4) & 0xF), sReg(state, (s2 >> 25) & 0xF) },
         .p = .{ true, p_on },
     };
-    const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
+    const taken = try slot.once(state, alu_dest != 0) orelse return;
+    const alu = taken orelse 0;
+    const words: s_mux.Words = .{ .half = state.yd, .word = state.xd, .imm = h >> 5 & 0xFFFF };
+    const word_val = if (word_dest != 0) try sMux(state, s1 >> 12, slot, taken, words) orelse return else 0;
     const a_dest = aDest(h, s1);
     const off = (s2 >> 9) & 0x7FFF;
     // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump.  With S1[18] set nothing jumps (2084, kits
@@ -54,25 +59,6 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     state.setS(word_dest, word_val);
     state.setS(alu_dest, alu);
     if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
-}
-
-fn xWord(state: *State) RunError!u32 {
-    const xi = state.x16_xi orelse return state.xd & M24;
-    return (state.readX(if (xi == 0) 0 else state.readA(xi)) orelse 0) & M24;
-}
-
-/// S1[14:12]: 1 and 7 0, 2 the last Y word, 3 the X word << 8, 4 the X word << 7, 5 the X word, 6 #h[20:5].  The X word is the
-/// one loaded, or without a load the last one (2144, kit 719).
-fn word(state: *State, h: u32, s1: u32) RunError!u32 {
-    return switch ((s1 >> 12) & 7) {
-        2 => state.yd,
-        3 => (try xWord(state) << 8) & M24,
-        4 => (try xWord(state) << 7) & M24,
-        5 => try xWord(state),
-        6 => (h >> 5) & 0xFFFF,
-        1, 7 => 0,
-        else => RunError.UnknownForm,
-    };
 }
 
 test "class 000 loads, adds, writes an A and jumps by separate fields (1962, kits 687 and 688)" {

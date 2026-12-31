@@ -132,14 +132,10 @@ pub fn aguaEval(fn_op: u32, x: u32, i: u32) ?u32 {
     return r & 0xFFFF;
 }
 
-/// AGU10 in the forms that carry an immediate i = #h[26:11] (fact 443, 540, 543): fn 10 is
-/// y + i and fn 11 y - i (2023, kit 696); the rest as agu10Eval, which refuses fn 8 (i, unmeasured).
-pub fn agu10ImmEval(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
-    if (fn_op & 0xF == 10) return (y +% i) & 0xFFFF;
-    if (fn_op & 0xF == 11) return (y -% i) & 0xFFFF;
-    return agu10Eval(fn_op, x, y);
-}
+/// AGU10 in the forms that carry an immediate i = #h[26:11] (fact 443, 540, 543, 2023).
+pub const agu10ImmEval = agu10IEval;
 
+/// AGU10 on a unit without an immediate, which counts as 0: 8 gives 0, 10 and 11 y (2198, kit 813).
 pub fn agu10Eval(fn_op: u32, x: u32, y: u32) RunError!u32 {
     const xw: u32 = x & 0xFFFF;
     const yw: u32 = y & 0xFFFF;
@@ -152,10 +148,9 @@ pub fn agu10Eval(fn_op: u32, x: u32, y: u32) RunError!u32 {
         5 => (yw -% 1) & 0xFFFF,
         6 => (xw +% yw) & 0xFFFF,
         7 => (xw -% yw) & 0xFFFF,
-        // 8 = "i" (uses an immediate not in this bundle): OPEN here.
+        8 => 0,
         9 => 0,
-        // 10 = "y+i", 11 = "y-i": also need the imm form; OPEN here.
-        12, 14, 15 => yw,
+        10, 11, 12, 14, 15 => yw,
         13 => (xw +% yw) & 0xFFFF,
         else => return RunError.UnknownForm,
     };

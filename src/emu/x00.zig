@@ -30,6 +30,9 @@ const sx24 = num_zig.sx24;
 const s0Word = @import("y_store.zig").s0Word;
 const yData = @import("y_store.zig").yData;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -221,7 +224,7 @@ pub fn x01Table(state: *const State, h: u32, w4: u32, w5: u32, op: u32, imm: u32
     if (op == 10) return (y +% imm) & 0xFFFF;
     if (op == 11) return (y -% imm) & 0xFFFF;
     if ((w5 >> 11) & 1 == 1) return if (op == 8) imm else try agu10Eval(op, state.e[(w4 >> 5) & 0xF], y);
-    return x01Op(op, state.e[(w4 >> 5) & 0xF], state.e[(w4 >> 1) & 0xF]);
+    return x01Op(op, state.e[(w4 >> 5) & 0xF], state.counterE((w4 >> 1) & 0xF));
 }
 
 /// A zero head over 0xB5B5B5B5 syllables, the paint a halt's shadow runs (1233, 1234), in
@@ -281,7 +284,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
     const s_dest: u32 = (w6 >> 12) & 0xF;
     var yd_new: ?u32 = null;
-    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, &yd_new);
+    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, &yd_new) orelse return;
 
     const ye: u5 = if (x01) 12 else 4;
     const xe: u5 = if (x01) 9 else 1;
@@ -331,7 +334,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
 /// The s slot: s<w6[15:12]> by mux w6[3:1] and sub-mux w5[24:23].  A fresh Y read through sub-mux 11
 /// sets yd (after 595), committed with the writes.
-fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
+fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!?u32 {
     const h = bundle[0];
     const w1 = bundle[1];
     const w4 = bundle[4];
@@ -342,12 +345,11 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     const src: u32 = (w6 >> 1) & 7;
     const sub: u32 = (w5 >> 23) & 3;
     const op: u32 = (w1 >> 7) & 0xF;
-    if (x01 and src == 0) return 0;
     // 1870: 0x01's mux 3 is the fresh Y word << 8, as 0x00's; w5[12] is 0x00's w5[4].
     // Without that read the latch, INFERRED: the three words that have it (2158) load s14, which no kit reads back.
     if (x01 and src == 3) return (x00D(state, w4, w5 >> 8, yd_new) << 8) & M24;
     // INFERRED from 0x00's: mux 4 is it << 7.  The bundles measured (2147) load s13, which no kit reads back.
-    if (x01 and src == 4) return ((x00D(state, w4, w5 >> 8, yd_new) & 0xFFFF) << 7) & M24;
+    if (x01 and src == 4) return (x00D(state, w4, w5 >> 8, yd_new) & 0xFFFF) << 7;
     const sub_val: u32 = switch (sub) {
         // 2152 (kit 746): on 0x01 #h[20:5], as its D.
         0 => if (x01) (h >> 5) & 0xFFFF else imm,
@@ -362,13 +364,13 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
     return switch (src) {
         // 1950: the complement of the ALU slot's flag.
         0 => @intFromBool(!setsP(state, bundle)),
-        7 => 0,
-        // 726, 729: sub-mux D sign-extends on mux 1, zero-extends on mux 2.
-        1 => if (sub != 0) sx16To24(sub_val) else sub_val,
+        7 => try sMux(state, 7, wideSlot(state, bundle), state.wide_read, .{ .half = 0, .word = 0, .imm = 0 }),
+        // 726, 729, 2198: signed on mux 1, bare on mux 2.
+        1 => sx16To24(sub_val),
         2 => sub_val,
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
-            if (x01) return RunError.UnknownForm;
+            if (x01) break :blk2 x00D(state, w4, w5 >> 8, yd_new);
             // 1899 (kit 657): with the X read on, w4[17] set (2155: kits 747, 748) and no Y read, D is the X word; on
             // muxes 3 and 4 INFERRED.  A Y store beside it (w5[5:4] = 3) is no read (2004, kits 672, 687).
             const d = if (xRead(w5) and (w4 >> 17) & 1 == 1 and (w5 >> 4) & 3 != 1)
@@ -377,11 +379,11 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!u32 {
                 x00D(state, w4, w5, yd_new);
             break :blk2 switch (src) {
                 3 => (d << 8) & M24,
-                4 => (d << 7) & M24,
+                4 => (d & 0xFFFF) << 7,
                 else => d,
             };
         },
-        6 => @import("x17_slots.zig").wideImm(h),
+        6 => if (x01) (h >> 5) & 0xFFFF else @import("x17_slots.zig").wideImm(h), // 2198
         else => unreachable,
     };
 }

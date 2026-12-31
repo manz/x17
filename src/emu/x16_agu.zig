@@ -30,6 +30,9 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -56,27 +59,18 @@ pub fn execX16Agu(state: *State, bundle: []const u32) RunError!void {
     const y: u32 = state.r[(h >> 27) & 0xF];
     const i: u32 = (h >> 11) & 0xFFFF;
     const mux: u32 = (s1 >> 28) & 7;
-    const v: u32 = switch (mux) {
-        0 => try stepValue((s1 >> 7) & 0xF, x, y, i),
-        1, 2, 3 => try agu10ImmEval((s1 >> 7) & 0xF, x, y, i),
-        4 => shl7((state.getY(x) orelse 0) & M24),
-        5 => (state.getY(x) orelse 0) & M24,
-        6 => (i << 6) & 0xFFFF,
-        else => return RunError.UnknownForm,
-    };
-    // 488: with S2[12] clear 3 varies from run to run on silicon.
-    if (mux == 3 and (s2 >> 12) & 1 == 0) return RunError.UnknownForm;
+    // The address unit's value goes to its e with the muxes below 4 alone.
+    const wants_v = mux == 1 or mux == 2 or (mux <= 3 and dest_e != 0);
+    const v: u32 = if (!wants_v) 0 else try agu10ImmEval((s1 >> 7) & 0xF, x, y, i);
     const flag_dest: u32 = (s2 >> 7) & 0xF;
     // 1986: codes 0x20 and 0x22 work the stream, once for the s and the flag.
     const slot = commonSlot(state, bundle);
     const taken: ?u32 = try slot.once(state, false) orelse return;
     const flag: ?bool = if (flag_dest == 0 or mux > 2) null else if (taken) |bits| bits == 0 else slotFlag(state, bundle);
-    const s_val: u32 = switch (mux) {
-        0 => 0,
-        1, 2 => sx16To24(v),
-        3 => ((state.getY(x) orelse 0) << 8) & M24,
-        else => v,
-    };
+    // S2[12:11] = 2 reads Y:[x] (2198); 488's word that varied from run to run took the last one read.
+    if ((s2 >> 11) & 3 == 2) _ = state.loadY(x);
+    const words: s_mux.Words = .{ .half = v, .word = state.yd, .imm = (h >> 5) & 0xFFFF };
+    const s_val: u32 = if (dest_s == 0) 0 else try sMux(state, mux, slot, taken, words) orelse return;
     const alu_dest = (s1 >> 24) & 0xF;
     const alu: ?Write = if (alu_dest == 0) null else if (taken) |bits| .{ .dest = alu_dest, .val = bits } else try aluSlot(state, bundle);
     if (alu) |w| if (dest_s != 0 and dest_s == w.dest) return RunError.UnknownForm;
@@ -109,15 +103,6 @@ fn slotFlag(state: *const State, bundle: []const u32) ?bool {
     if (code == 0x0E and n < 9 and n != 7) return null;
     const s = [2]u32{ state.s[(s1 >> 16) & 0xF], state.s[(bundle[2] >> 25) & 0xF] };
     return aluFlag(code, m, n, s, .{ true, pReads(state, s1 >> 3) });
-}
-
-/// AGU10 with the immediate, plus the functions measured beside no s: 8 the immediate (895; its 2 is x + 1, 2039, kit 696).
-fn stepValue(fn_op: u32, x: u32, y: u32, i: u32) RunError!u32 {
-    return switch (fn_op) {
-        8 => i,
-        0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 11, 13, 14, 15 => try agu10ImmEval(fn_op, x, y, i),
-        else => RunError.UnknownForm,
-    };
 }
 
 /// The 0x05 ALU's word in S1 (592): s<S1[27:24]> <- code h[10:5] of a = s<S1[19:16]>, b = s<S2[28:25]>, m = S1[13:11],

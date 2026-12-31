@@ -13,6 +13,9 @@ const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const sx16To24 = num_zig.sx16To24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -44,9 +47,9 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const a_dest: u32 = ((s1 & 0xF) << 1) | (h >> 31);
     if ((s1 >> 18) & 1 == 0) state.arm_now = true;
     const load_dest: u32 = (h >> 21) & 0xF;
-    const load = if (load_dest != 0) try loadValue(state, bundle) else 0;
     // 1483, 1986: the slot works the stream even when nothing keeps the value.
     const taken: ?u32 = try commonSlot(state, bundle).once(state, false) orelse return;
+    const load = if (try loadValue(state, bundle, load_dest, taken)) |w| w else return;
     const uses_alu = s_dest != 0 or (!picks_imm and (a_dest != 0 or (e_dest != 0 and !e_steps)));
     const v: u32 = if (uses_alu) taken orelse try aluValue(state, bundle) else 0;
     const word: u32 = if (picks_imm) imm else v & 0xFFFF;
@@ -63,38 +66,15 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (a_dest != 0) state.setA(a_dest, word);
 }
 
-/// S1[14:12]: 0 and 7 give 0, 1 the Y word signed, 2 the Y word, 3 the Y word << 8, 5 the X word with S2[19] (at A<S2[12:8]>, latched
-/// with S2[13]) or the Y word with S2[18], 6 #h[20:5].  A Y word loaded in a word of S1 class 000 sets yd (521, 571); mux 1 signs it there too (2105, kit 731).
-fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
-    const s1 = bundle[1];
+/// The s slot's mux S1[14:12] (2198): its half is the Y word, its word X with S2[19], else Y.  S2[18] with S2[16] clear reads
+/// Y:[e<S2[24:21]>] and S2[14:13] = 1 X:[A<S2[12:8]>]; without a read it is the last word read.
+fn loadValue(state: *State, bundle: []const u32, dest: u32, taken: ?u32) RunError!?u32 {
     const s2 = bundle[2];
-    const mux: u32 = (s1 >> 12) & 7;
-    const plain = s1 >> 29 == 0;
-    const y: u32 = if (mux >= 1 and mux <= 3 or mux == 5 and (s2 >> 18) & 3 == 1) state.loadY(state.e[(s2 >> 21) & 0xF]) else (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & M24;
-    switch (mux) {
-        0, 7 => return 0,
-        1 => {
-            if (!plain) return sx16To24(y);
-            if ((s2 >> 18) & 3 != 1) return RunError.UnknownForm;
-            state.yd = y;
-            return sx16To24(y);
-        },
-        2 => return y,
-        3 => return if (plain) RunError.UnknownForm else (y << 8) & M24,
-        5 => {
-            if ((s2 >> 19) & 1 == 0) {
-                if ((s2 >> 18) & 1 == 0) return RunError.UnknownForm;
-                state.yd = y;
-                return y;
-            }
-            if ((s2 >> 13) & 1 == 1) state.x16_xi = (s2 >> 8) & 0x1F;
-            const at = state.x16_xi orelse return RunError.UnknownForm;
-            if (at == 0) return RunError.UnknownForm;
-            return (state.readX(state.readA(at & 0x1F)) orelse 0) & M24;
-        },
-        6 => return (bundle[0] >> 5) & 0xFFFF,
-        else => return RunError.UnknownForm,
-    }
+    if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 0) _ = state.loadY(state.e[(s2 >> 21) & 0xF]);
+    if ((s2 >> 13) & 3 == 1) state.latchX(state.readA((s2 >> 8) & 0x1F));
+    if (dest == 0) return 0;
+    const word = if ((s2 >> 19) & 1 == 1) state.xd else state.yd;
+    return sMux(state, bundle[1] >> 12, commonSlot(state, bundle), taken, .{ .half = state.yd, .word = word, .imm = (bundle[0] >> 5) & 0xFFFF });
 }
 
 /// The ALU slot's fields: code h[30:25], m S1[17:15], # S2[7:4], a s<S1[7:4]>, b s<S2[28:25]>.  What steers it is not known.
