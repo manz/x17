@@ -66,6 +66,7 @@ test {
     _ = @import("emu/x17_slots.zig");
     _ = @import("emu/x19_loop.zig");
     _ = @import("emu/agu.zig");
+    _ = @import("emu/a0_bus.zig");
     _ = @import("emu/alu.zig");
     _ = @import("emu/blocks.zig");
     _ = @import("emu/bundle.zig");
