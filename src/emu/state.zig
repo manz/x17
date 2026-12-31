@@ -16,14 +16,19 @@ const UnknownHook = run_zig.UnknownHook;
 /// two-word st pair, while 6 and the pair park). The unit may be cycles (OPEN).
 pub const DeadlineGap = struct {
     limit: usize,
-    /// The arming bundle's own length.
-    armer: usize,
+    /// Where the arming bundle starts.
+    at: usize,
     words: usize = 0,
     /// Carried over a yield (2137): a halt inside it is then a plain one (OPEN: not measured on its own).
     resumed: bool = false,
 
     pub fn completes(g: DeadlineGap) bool {
         return g.words <= g.limit;
+    }
+
+    /// Syllables from the arming bundle's start to `end`, as the program lies, loops between them or not (2178, kit 614).
+    pub fn reach(g: DeadlineGap, end: usize) usize {
+        return end -| g.at;
     }
 };
 

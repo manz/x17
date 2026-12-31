@@ -524,7 +524,7 @@ unknown.
   - **A jump** in mode 8, or in 12 to 15 as the table below says (§2111, §2126).
   - A continuing x17 (of the 0x17 words of S2 class 000 only `x17.cont`, §2098), x02 with w2[31:27] = 8 (§2149), and 0x16 class 111 with
     S1[18] = 0, whose ALU op is S1[17:15] all the same (§1902).
-- **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). 0x03's modes 16, 19 and 22 do, 2 and 3 do not (§2071). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
+- **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). 0x03's modes 16, 19 and 22 do, 2 and 3 do not (§2071). So does a not taken 0x08 br 15 or 23 syllables ahead; 1 ahead does not (§2178). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
 - **Yield.** A halt inside an armed deadline is a yield, not an end (§1196), whichever word armed it. The next per-packet arm
