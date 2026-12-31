@@ -18,6 +18,7 @@ const sx16 = num_zig.sx16;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const x00_zig = @import("x00.zig");
 const dValue = x00_zig.dValue;
@@ -43,7 +44,7 @@ pub const X01Units = struct {
             0, 8, 10, 11, 14 => agu10IEval(fn_e, state.e[(w4 >> 5) & 0xF], state.r[(h >> 27) & 0xF], imm),
             else => x01Table(state, h, w4, bundle[5], fn_e, imm),
         };
-        const q = state.e[(w4 >> 1) & 0xF];
+        const q = state.counterE((w4 >> 1) & 0xF);
         const y = state.r[(h >> 27) & 0xF];
         const counted: u32 = switch (fn_e) {
             // 2145, 2152 (kit 746): the immediate on top.
@@ -110,8 +111,8 @@ pub const X01Beside = struct {
         const on_e = (w5 >> 4) & 1 == 1;
         const on_a = (w5 >> 5) & 1 == 1;
         return .{
-            .e = if (e_dest == 0) 0 else if (on_e) try dValue(state, bundle) else try units.ten,
-            .count = if ((bundle[4] >> 9) & 0xF == 0) 0 else try units.count,
+            .e = try sentTo(e_dest, if (on_e) dValue(state, bundle) else units.ten),
+            .count = try sentTo((bundle[4] >> 9) & 0xF, units.count),
             .a = if ((w3 >> 20) & 0x1F != 0 and on_a) try dValue(state, bundle) else units.three,
             .a2 = if ((w3 >> 15) & 0x1F == 0)
                 0

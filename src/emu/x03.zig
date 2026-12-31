@@ -46,6 +46,7 @@ const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const jumpMode = @import("scalar.zig").jumpMode;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const x00_zig = @import("x00.zig");
 const condAlu = x00_zig.condAlu;
@@ -92,7 +93,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const s_mode = (w4 >> 11) & 7;
     if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
 
-    const count = if (dst.count | dst.p == 0) 0 else countOf(state, bundle, v.ten);
+    const count = countOf(state, bundle, v.ten);
     // 2151 (kit 745): w4[16:14] is the mux; 4 sets the p, 5 and 6 are 1 and 2, and 7 clears it
     // (kits 648, 744).
     const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
@@ -101,7 +102,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         2 => (try v.d(state, bundle)) & 1 == 0,
         else => (w4 >> 16) & 1 == 0 and try threeFlag(state, bundle),
     };
-    const e_val = if (dst.e != 0 and (w5 >> 4) & 1 == 1) try v.d(state, bundle) else v.ten;
+    const e_val = if ((w5 >> 4) & 1 == 1) try sentTo(dst.e, v.d(state, bundle)) else v.ten;
     const r_val = if (dst.r == 0) 0 else switch ((w5 >> 26) & 3) {
         0 => try v.d(state, bundle),
         1 => v.ten,
@@ -181,7 +182,7 @@ const Values = struct {
         const r = state.r[(w5 >> 22) & 0xF];
         const x = state.e[(w3 >> 27) & 0xF];
         return .{
-            .ten = if ((w5 >> 20) & 1 == 1) try agu10IEval(fn_op, x, r, 0) else agu10qEval(fn_op, x, r, state.e[(w3 >> 23) & 0xF]),
+            .ten = if ((w5 >> 20) & 1 == 1) try agu10IEval(fn_op, x, r, 0) else agu10qEval(fn_op, x, r, state.counterE((w3 >> 23) & 0xF)),
             .three = three(state, bundle, r),
             .y = if ((w5 >> 21) & 1 == 1 and !y_store) (state.getY(y_addr) orelse 0) & M24 else state.yd & M24,
             .x = state.xd & M24,
@@ -244,7 +245,7 @@ fn secondStep(state: *const State, bundle: []const u32, step: u32) u32 {
 fn countOf(state: *const State, bundle: []const u32, ten: u32) u32 {
     const w5 = bundle[5];
     if ((w5 >> 20) & 1 == 0) return ten;
-    const q = state.e[(bundle[3] >> 23) & 0xF];
+    const q = state.counterE((bundle[3] >> 23) & 0xF);
     return agu_zig.countStep((bundle[1] >> 7) & 0xF, q, state.r[(w5 >> 22) & 0xF], ten);
 }
 

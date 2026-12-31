@@ -28,6 +28,7 @@ const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const jumpMode = @import("scalar.zig").jumpMode;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
@@ -73,14 +74,14 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const count = try countOf(state, bundle, c_dest, v);
     const pd: u32 = (w2 >> 13) & 0xF;
     const flag: bool = pd != 0 and switch ((w4 >> 14) & 3) {
-        0 => try slotFlag(state, bundle),
+        0 => try slotFlag(state, bundle, alu),
         1 => sx16(count) > 0,
         2 => (try v.d) & 1 == 0,
         else => aguFlag(state, (w2 >> 22) & 0x1F, w3 & 0x1F, y),
     };
 
     const e_dest: u32 = ((w1 & 7) << 1) | (h >> 31);
-    const e_val = try v.or0(e_dest, if ((w5 >> 17) & 1 == 1) v.d else v.ten);
+    const e_val = try sentTo(e_dest, if ((w5 >> 17) & 1 == 1) v.d else v.ten);
     const r_dest: u32 = (w3 >> 19) & 0xF;
     const r_val = try v.or0(r_dest, switch ((w5 >> 26) & 3) {
         0 => v.d,
@@ -93,7 +94,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a2_dest: u32 = (w3 >> 10) & 0x1F;
     const a2_val = (v.three +% state.readA((w3 >> 5) & 0x1F)) & 0xFFFF;
     const s_dest: u32 = (w4 >> 3) & 0xF;
-    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v);
+    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v, alu);
     // 2145: w5[19] and w5[16] give the high half's slot and the ALU's the X word, as w5[20] does the low half's.
     const hi: ?SWrite = if ((w5 >> 19) & 1 == 1) .{ .dest = (w2 >> 9) & 0xF, .value = xWord(state, bundle) } else try x03_zig.productHigh(state, bundle, (w5 >> 9) & 0xF);
     // 1957: with an X read, w5[20] gives the low half's slot the X word, as on 0x02.
@@ -148,10 +149,10 @@ fn tenOf(state: *const State, bundle: []const u32, y: u32) RunError!u32 {
 
 /// e<w3[26:23]> - 1 with w5[24], else ten, whose fn 12 gives y - (q - 1) here (1957, kit 687).
 fn countOf(state: *const State, bundle: []const u32, dest: u32, v: Values) RunError!u32 {
-    if ((bundle[5] >> 24) & 1 == 1) return (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
-    const ten = try v.or0(dest, v.ten);
+    if ((bundle[5] >> 24) & 1 == 1) return state.countDown((bundle[3] >> 23) & 0xF);
+    const ten = try sentTo(dest, v.ten);
     // 2131: fns 12 to 15 add #h[26:11] here, as on 0x17 (2098) and 0x19.
-    return if (dest != 0 and (bundle[1] >> 7) & 0xF >= 12) (ten +% (bundle[0] >> 11)) & 0xFFFF else ten;
+    return if ((bundle[1] >> 7) & 0xF >= 12) (ten +% (bundle[0] >> 11)) & 0xFFFF else ten;
 }
 
 fn three(state: *const State, w2: u32, w3: u32, y: u32) u32 {
@@ -160,7 +161,7 @@ fn three(state: *const State, w2: u32, w3: u32, y: u32) u32 {
     return if (aguWraps(fn_op)) wrapOnce(state, sum, (w3 >> 15) & 0xF) else sum;
 }
 
-fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
+fn dValue(state: *State, bundle: []const u32, alu: u32) RunError!u32 {
     const w5 = bundle[5];
     // 522: beside a mode other than 4, w5[30] left the Y read; on 0x03 (kit 648) mode 0 gives 0.
     const product = w5 >> 30 == 1 and (bundle[1] >> 11) & 7 == 4;
@@ -173,10 +174,10 @@ fn dValue(state: *const State, bundle: []const u32, alu: u32) RunError!u32 {
 }
 
 /// Y:[e<w3[30:27]>] with w5[25], else yd.
-fn yWord(state: *const State, bundle: []const u32) u32 {
+fn yWord(state: *State, bundle: []const u32) u32 {
     const w5 = bundle[5];
     if ((w5 >> 25) & 1 == 0 or yStore(w5)) return state.yd & M24;
-    return (state.getY(state.e[(bundle[3] >> 27) & 0xF]) orelse 0) & 0xFFFF;
+    return state.loadY(state.e[(bundle[3] >> 27) & 0xF]) & 0xFFFF;
 }
 
 /// X:[A<w4[21:17]>] with w5[23:22] = 01, else the last X word read.
@@ -185,13 +186,13 @@ fn xWord(state: *State, bundle: []const u32) u32 {
     return (state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0) & M24;
 }
 
-fn sValue(state: *State, bundle: []const u32, v: Values) RunError!u32 {
+fn sValue(state: *State, bundle: []const u32, v: Values, alu: u32) RunError!u32 {
     const w4 = bundle[4];
     const w5 = bundle[5];
     const mode: u32 = (w4 >> 11) & 7;
     const by_x = (w5 >> 14) & 1 == 1;
     switch (mode) {
-        0 => return @intFromBool(!try slotFlag(state, bundle)),
+        0 => return @intFromBool(!try slotFlag(state, bundle, alu)),
         1, 2 => {
             const word = switch ((w5 >> 28) & 3) {
                 1 => v.three,
@@ -210,13 +211,14 @@ fn sValue(state: *State, bundle: []const u32, v: Values) RunError!u32 {
 }
 
 /// The ALU slot's flag on code 0x0E and the comparing codes (1953; the p operands as 0x03's, INFERRED).
-fn slotFlag(state: *const State, bundle: []const u32) RunError!bool {
+fn slotFlag(state: *const State, bundle: []const u32, alu: ?u32) RunError!bool {
     const w4 = bundle[4];
     const w5 = bundle[5];
     const code = (bundle[0] >> 5) & 0x3F;
     const n = (w5 >> 2) & 0xF;
     if (code == 0x0E and n < 9 and n != 7 and (bundle[1] >> 3) & 0xF != 0) return RunError.UnknownForm;
     const s = [2]u32{ state.s[(w4 >> 22) & 0xF], state.s[(w4 >> 26) & 0xF] };
+    if (code == 0x20) return if (alu) |v| v & 1 == 0 else true; // 2172
     return aluFlag(code, (w5 >> 6) & 7, n, s, .{ true, pReads(state, bundle[1] >> 3) }) orelse true;
 }
 

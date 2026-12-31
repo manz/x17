@@ -42,6 +42,7 @@ const stxValue = scalar_zig.stxValue;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const transform_zig = @import("transform.zig");
 const mul1748 = transform_zig.mul1748;
@@ -180,9 +181,7 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
         c.a_dest = (w2 >> 17) & 0x1F;
         c.a_val = src;
     }
-    if (c.e_dest != 0) {
-        c.e_val = if (to_e) src else try x02Agu(state, bundle);
-    }
+    c.e_val = if (to_e) src else try sentTo(c.e_dest, if (e_copies) x02Source(state, bundle) else x02Agu(state, bundle));
     if (c.r_dest != 0) c.r_val = switch ((w5 >> 26) & 3) {
         0 => src,
         1 => try x02Agu(state, bundle),
@@ -211,7 +210,7 @@ fn x02Flag(state: *const State, bundle: []const u32, c: *X02Common) RunError!voi
     const from = (w3 >> 23) & 0xF;
     c.count_dest = ((w4 & 7) << 1) | (w3 >> 31);
     const counts = w5_11 and (selector == 1 or from != 0);
-    c.count = (if (counts) state.e[from] -% 1 else if (c.count_dest != 0) try x02Agu(state, bundle) else 0) & 0xFFFF;
+    c.count = (if (counts) state.countDown(from) else if (c.count_dest == 0 and w5_11) 0xFFFF else try sentTo(c.count_dest, x02Agu(state, bundle))) & 0xFFFF;
     if (c.p_dest == 0) return;
     switch (selector) {
         0 => c.p_val = if (state.wide_read) |v| v == 0 else try x02SlotFlag(state, bundle) orelse true,
@@ -265,7 +264,7 @@ fn x02Agu(state: *const State, bundle: []const u32) RunError!u32 {
     const fn_op: u32 = (bundle[1] >> 7) & 0xF;
     const x: u32 = state.e[(bundle[3] >> 27) & 0xF];
     const y: u32 = state.r[(bundle[5] >> 22) & 0xF];
-    return if ((bundle[5] >> 11) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10qEval(fn_op, x, y, state.e[(bundle[3] >> 23) & 0xF]);
+    return if ((bundle[5] >> 11) & 1 == 1) try agu10Eval(fn_op, x, y) else agu10qEval(fn_op, x, y, state.counterE((bundle[3] >> 23) & 0xF));
 }
 
 /// The word w5[31:30] picks: 00 the Y side, 01 the multiply's low half (1242), 10 the third slot (594), 11 #h[26:11].

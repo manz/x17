@@ -37,7 +37,7 @@ fn units(state: *State, bundle: []const u32) RunError!Units {
     const w3 = bundle[3];
     const e_at = state.e[(w3 >> 25) & 0xF];
     const r = state.r[(w3 >> 11) & 0xF];
-    const q = state.e[(w2 >> 4) & 0xF];
+    const q = state.counterE((w2 >> 4) & 0xF);
     const agu10 = (w2 >> 25) & 1 == 1;
     const ten = if (agu10) try agu10IEval((w1 >> 24) & 0xF, e_at, r, 0) else agu10qEval((w1 >> 24) & 0xF, e_at, r, q);
     const count = if (agu10) (q -% 1) & 0xFFFF else ten;

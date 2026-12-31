@@ -1722,7 +1722,8 @@ test "play --poison-mem reads unstored X / Y as junk and leaves the registers cl
     defer r.deinit(gpa);
     const text = out.written();
     try testing.expect(std.mem.indexOf(u8, text, "\"s\":[0,0,0,0,") == null);
-    try testing.expect(std.mem.indexOf(u8, text, "\"e\":[0,0,0,0,0,0,0,0,65,0,0,0,0,0,0,0],\"R\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]") != null);
+    // e0 shows the idle counter of x19.ld (2171).
+    try testing.expect(std.mem.indexOf(u8, text, "\"e\":[65535,0,0,0,0,0,0,0,65,0,0,0,0,0,0,0],\"R\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]") != null);
 }
 
 test "play --p-entry sets p1..p15 before the init passes" {

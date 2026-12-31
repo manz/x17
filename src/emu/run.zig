@@ -547,11 +547,11 @@ pub fn bundleLen(head: u32) ?u8 {
     return isa.bundleLen(head);
 }
 
-/// e0 is no register (fact 65, 466, 468, 470): after ldi, lde e0, a 0x05 alu/movb (the
-/// nop included), a pc14 pair loading an immediate and the st pair it is that word's [20:5];
-/// an x19alu and an lde e<k != 0> leave it. No general rule is known: after anything else e0
-/// is unknown, and a Y address read through it is refused.
+/// e0 is no register (fact 65, 466, 468, 470): it reads what the bundle before sent it (2171).  Behind ldi, lde e0, a 0x05
+/// alu/movb (the nop included), a pc14 pair loading an immediate and the st pair that is the word's [20:5]; an x19alu and an
+/// lde e<k != 0> leave it.  A Y address read through it is refused after anything else.
 fn updateE0(state: *State, b: []const u32) void {
+    defer state.e0_sent = null;
     const h = b[0];
     const low5 = h & 0x1F;
     const name: []const u8 = if (isa.classify(h)) |f| f.name else "";
@@ -576,6 +576,23 @@ fn updateE0(state: *State, b: []const u32) void {
     }
     if (low5 == 0x19 and b.len == 4 and b[1] >> 29 == 0 and b[2] >> 29 == 4 and b[3] >> 29 == 4) return;
     state.e0_known = false;
+    // 2171: what the bundle sent, else the immediate or 0.
+    state.e[0] = state.e0_sent orelse if (idleE0(b)) (h >> 5) & 0xFFFF else 0;
+}
+
+/// The words that send e0 their #h[20:5] where no slot sends it a word (2171).
+fn idleE0(b: []const u32) bool {
+    const c = b[b.len - 1] >> 29;
+    return switch (b[0] & 0x1F) {
+        0x08, 0x0B, 0x0C, 0x0D, 0x0E => true,
+        0x10 => c < 2 or c == 3,
+        0x11, 0x13, 0x15 => c == 5,
+        0x14 => c == 2 or c == 3,
+        0x16 => c < 2 or c == 6,
+        0x17 => c == 1 or c == 5 or c == 6,
+        0x18 => c == 6,
+        else => false,
+    };
 }
 
 /// The forms 842 measured running twice under the x00 selector: ystm, and the x18 class-000
@@ -1306,5 +1323,31 @@ test "0x01's loop branch lifts the halt deadline when it ends within 27 syllable
         defer st.deinit(gpa);
         const ran = runFrom(gpa, &st, &prog, 0, 100);
         if (c.runs) _ = try ran else try testing.expectError(RunError.HaltDeadline, ran);
+    }
+}
+
+test "e0 reads what the bundle before sent an e destination of 0 (2171)" {
+    const gpa = testing.allocator;
+    const Case = struct { w: []const u32, e0: u32, yd: u32 = 0x55 };
+    for ([_]Case{
+        // aset0b loads Y:[e2]: into e0 the word, into e3 its address.
+        .{ .w = &.{0xA010004B}, .e0 = 0x0A07, .yd = 0x0A07 },
+        .{ .w = &.{0xA010064B}, .e0 = 0x1100, .yd = 0x0A07 },
+        // yagu steps e3; its counter names nothing.
+        .{ .w = &.{ 0x00000014, 0x82600700 }, .e0 = 0xFFFF },
+        .{ .w = &.{0x40000005}, .e0 = 0 },
+        // 0x0F class 001 beside e4: e2, and with w1[9] its count of e0.
+        .{ .w = &.{ 0x8000000F, 0x20040000 }, .e0 = 0x1100 },
+        .{ .w = &.{ 0x8000000F, 0x20040200 }, .e0 = 0xFFFF },
+    }) |c| {
+        var st = State{};
+        defer st.deinit(gpa);
+        st.yd = 0x55;
+        st.e[2] = 0x1100;
+        try st.putY(gpa, 0x1100, 0x0A07);
+        try bundle_zig.executeBundle(gpa, &st, c.w);
+        updateE0(&st, c.w);
+        try testing.expectEqual(c.e0, st.e[0]);
+        try testing.expectEqual(c.yd, st.yd);
     }
 }

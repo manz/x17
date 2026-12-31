@@ -68,11 +68,15 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const y: u32 = state.r[(w3 >> 11) & 0xF];
     const dest_r: u32 = (w3 >> 7) & 0xF;
     const fn3: u32 = bits(w3, 24, 20);
+    // 2175 (kit 754): h[21] makes the e slot a count, and then the address unit is without its third operand (199).
+    const counts = bits(h, 21, 21) == 1;
+    const from = state.counterE(bits(w2, 7, 4));
+    const step = if (counts) agu10bEval(w1 >> 28, xe_val, y) else agu_zig.agu10qEval(w1 >> 28, xe_val, y, from);
     // 1968: the sum wraps by R<w2[27:24]>, as class 010's.
     const r_val: u32 = if ((h >> 30) & 1 == 1)
         wrapped(state, fn3, agu3Eval(fn3, state.readA(bits(w3, 19, 15)), y, 0), bits(w2, 27, 24))
     else
-        agu10bEval((w1 >> 28) & 0xF, xe_val, y);
+        step;
     // 1968 (kits 672, 687): the ALU slot, a flag, and e<h[29:26]> <- #h[20:5] (1901 read this e as w1[30:27]).
     const slot: Slot = .{
         .code = bits(w1, 25, 20),
@@ -84,15 +88,17 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const alu_dest = bits(w1, 6, 3);
     const p_dest = bits(w1, 14, 11);
     const e_dest = bits(h, 29, 26);
-    // 2042 (kit 696, d02411d8 0460040d 00000215 21201988): e5 <- e1 - 1; the fields INFERRED from one word.
+    // 2042, 2175: e<w2[3:0]> takes the count of e<w2[7:4]>, else the address unit's value.
     const count_dest = bits(w2, 3, 0);
-    const count = (state.e[bits(w2, 7, 4)] -% 1) & 0xFFFF;
+    const count = if (counts) (from -% 1) & 0xFFFF else step;
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const flag: ?bool = if (p_dest == 0) null else try slot.anyFlag(state, alu) orelse return;
     const st_val: u32 = state.s[(h >> 22) & 0xF] & M24;
-    try execX18Q23(gpa, state, bundle); // may refuse, so before the store
-    if ((w1 >> 19) & 1 == 1 and (w2 >> 11) & 1 == 1) {
-        state.putY(gpa, xe_val, try yData(state, (h >> 22) & 0xF, st_val)) catch return RunError.OutOfMemory;
+    try class1Mac(state, bundle); // may refuse, so before the store
+    if ((w1 >> 19) & 1 == 1) {
+        if ((w2 >> 11) & 1 == 1) {
+            state.putY(gpa, xe_val, try yData(state, (h >> 22) & 0xF, st_val)) catch return RunError.OutOfMemory;
+        } else _ = state.loadY(xe_val);
     }
     state.setR(dest_r, r_val);
     if (alu_dest != 0) state.setS(alu_dest, alu.?);
@@ -106,29 +112,112 @@ fn wrapped(state: *const State, fn_op: u32, sum: u32, by: u32) u32 {
     return if (by != 0 and aguWraps(fn_op)) wrapOnce(state, sum, by) else sum;
 }
 
-fn execX18Q23(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 4) return RunError.UnknownForm;
+/// Class 001's multiply-add (2176, kits 753 to 755): s<w2[15:12]> takes the top of 48 bits, by the mode w2[30:28] and the
+/// form w3[2:0], of a = s<w2[19:16]>, b = s<w2[23:20]> and X = s<h[25:22]>.
+fn class1Mac(state: *State, bundle: []const u32) RunError!void {
     const w2 = bundle[2];
-    const w3 = bundle[3];
-    const dest_s: u32 = (w2 >> 12) & 0xF;
-    const a_s: u32 = (w2 >> 16) & 0xF;
-    const b_s: u32 = (w2 >> 20) & 0xF;
-    const mode: u32 = (w2 >> 28) & 0x7;
-    if (dest_s == 0) return;
-    // 745, 746: signed 24-bit operands; w3[0] = 1 rounds >> 23, 0 truncates (as class 010, 684);
-    // w3[2:0] = 101 is >> 24.  747: 100 is unsigned 24 x unsigned 24 >> 24, truncated (class 100's).
-    const rnd = w3 & 1 == 1;
-    const unsigned = (w3 >> 2) & 1 == 1 and !rnd;
-    const av: i64 = if (a_s == 0) 0 else if (unsigned) state.s[a_s] & M24 else sx24(state.s[a_s]);
-    const bv: i64 = if (b_s == 0) 0 else if (unsigned) state.s[b_s] & M24 else sx24(state.s[b_s]);
-    const prod: i64 = av * bv;
-    const r: i64 = if ((w3 >> 2) & 1 == 1) prod >> 24 else if (rnd) roundShr(prod, 23) else prod >> 23;
-    const v: u32 = switch (mode) {
-        4 => @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24,
-        else => return,
+    const dest = bits(w2, 15, 12);
+    if (dest == 0) return;
+    const form = bits(bundle[3], 2, 0);
+    const mode = bits(w2, 30, 28);
+    const t: Terms = .{
+        .a = sReg(state, bits(w2, 19, 16)) & M24,
+        .b = sReg(state, bits(w2, 23, 20)) & M24,
+        .x = sReg(state, bits(bundle[0], 25, 22)) & M24,
     };
-    state.setS(dest_s, v);
+    const sum = switch (form) {
+        0, 1 => t.first(mode),
+        2, 3 => t.second(mode, form == 3),
+        else => t.whole(mode, form) orelse return RunError.UnknownForm,
+    };
+    // The second table's modes that take the X below the pair do not round.
+    const rounds = form == 1 or (form == 3 and mode != 0 and mode != 4 and mode != 5);
+    const exact = sum + @as(i64, if (rounds) 1 << 23 else 0);
+    // An unsigned product fills all 48 bits.
+    const held = if (form >= 4) exact else std.math.clamp(exact, -(@as(i64, 1) << 47), (@as(i64, 1) << 47) - 1);
+    state.setS(dest, @as(u32, @truncate(@as(u64, @bitCast(held >> 24)))) & M24);
+}
+
+/// The sums of class 001's multiply-add: P twice the signed product, Q the pair b : a, X at the top or, unsigned, at the bottom.
+const Terms = struct {
+    a: u32,
+    b: u32,
+    x: u32,
+
+    fn high(t: Terms) i64 {
+        return @as(i64, sx24(t.x)) << 24;
+    }
+
+    fn pair(t: Terms) i64 {
+        return @as(i64, sx24(t.b)) << 24 | t.a;
+    }
+
+    fn signed(t: Terms) i64 {
+        return @as(i64, sx24(t.a)) * sx24(t.b);
+    }
+
+    fn first(t: Terms, mode: u32) i64 {
+        const p = 2 * t.signed();
+        return switch (mode) {
+            0 => 0,
+            1 => t.high() + t.pair(),
+            2 => t.pair() - t.high(),
+            3 => t.x,
+            4 => p,
+            5 => p + t.high(),
+            6 => p - t.high(),
+            else => t.high() - p,
+        };
+    }
+
+    /// w3[1].
+    fn second(t: Terms, mode: u32, rounds: bool) i64 {
+        const p = 2 * t.signed();
+        return switch (mode) {
+            0 => if (rounds) p - t.x else p,
+            1, 2 => t.pair(),
+            3 => t.pair() + t.high(),
+            4 => t.pair() + t.x,
+            5 => t.pair() - t.x,
+            else => p + t.high(),
+        };
+    }
+
+    /// w3[2], the product not doubled: form 4 unsigned (747, mode 4 only), 5 signed; 6 and 7 have one operand signed under modes
+    /// 4 and 5, b and a, and under 6 and 7 none and both.
+    fn whole(t: Terms, mode: u32, form: u32) ?i64 {
+        const unsigned = @as(i64, t.a) * t.b;
+        const p = t.signed();
+        const x: i64 = sx24(t.x);
+        if (form == 4) return if (mode == 4) unsigned else null;
+        if (form == 5) return switch (mode) {
+            0, 3 => 0,
+            1 => t.pair() + x,
+            2 => t.pair() - x,
+            4 => p,
+            5 => p + x,
+            6 => p - x,
+            else => x - p,
+        };
+        return switch (mode) {
+            0 => if (form == 6) 2 * p else p,
+            1, 2 => t.pair(),
+            3 => t.pair() + t.x,
+            4, 5 => if (form == 6) @as(i64, t.a) * sx24(t.b) else @as(i64, sx24(t.a)) * t.b,
+            else => if (form == 6) unsigned else p,
+        };
+    }
+};
+
+/// Class 010's product: signed operands, form 1 rounds >> 23, 0 truncates (as class 010, 684), 5 is >> 24.
+/// 747: 4 is unsigned 24 x unsigned 24 >> 24, truncated (class 100's).
+fn class2Product(state: *State, dest: u32, a: u32, b: u32, form: u32) void {
+    const unsigned = form & 4 != 0 and form & 1 == 0;
+    const av: i64 = if (unsigned) a & M24 else sx24(a);
+    const bv: i64 = if (unsigned) b & M24 else sx24(b);
+    const prod = av * bv;
+    const r: i64 = if (form & 4 != 0) prod >> 24 else if (form & 1 == 1) roundShr(prod, 23) else prod >> 23;
+    state.setS(dest, @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24);
 }
 
 /// Class 110's ALU slot (1968): code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, steered by
@@ -314,6 +403,7 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     state.setS(dest_s, v);
     state.setS(dest_l, loaded);
     state.setR(dest_r, if (w3_imm) imm else v & 0xFFFF);
+    state.sendE0(if (w3_imm) imm else v);
     if (dest_a != 0) state.setA(dest_a, if (w3_imm) imm else v & 0xFFFF);
     if (flag) |on| if (dest_p != 0) {
         state.p[dest_p] = @intFromBool(on);
@@ -321,8 +411,8 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
 }
 
 /// The Y word at a: signed under mux 1, bare under 2.  Which of the two mux 5 is, is not measured.
-fn yLoad(state: *const State, a: u32, mux: u32) RunError!u32 {
-    const y = (state.getY(a) orelse 0) & M24;
+fn yLoad(state: *State, a: u32, mux: u32) RunError!u32 {
+    const y = state.loadY(a);
     if (mux == 5 and y & 0x8000 != 0) return RunError.UnknownForm;
     return if (mux == 1) sx16To24(y) else y;
 }
@@ -387,7 +477,7 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // 1968: the other e slot is class 100's, e<w2[11:8]> <- e<w2[7:4]> - 1 with w2[20].  Clear, it is not measured here.
     const dest_e2 = bits(w2, 11, 8);
     if (dest_e2 != 0 and (w2 >> 20) & 1 == 0) return RunError.UnknownForm;
-    const other = (state.e[bits(w2, 7, 4)] -% 1) & 0xFFFF;
+    const other = state.countDown(bits(w2, 7, 4));
     if ((w2 >> 21) & 3 == 3) {
         state.putY(gpa, state.e[(w3 >> 25) & 0xF], st_val) catch return RunError.OutOfMemory;
     }
@@ -450,6 +540,7 @@ fn x18RSlot(state: *const State, w3: u32) u32 {
 /// e<w1[23:20]> <- AGU10[w1[27:24]](e<w3[28:25]>) when w1[29] = 1; R slot;
 /// and the multiply when w2[30:28] = 4.  Inputs latch before writes.
 pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
+    _ = gpa;
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -504,11 +595,12 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         if (code != 0x0E and code != 0x0F) return RunError.UnknownForm;
         break :blk try slotAluOn(code, bits(w1, 17, 15), 0, true, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
     };
-    if (((w2 >> 28) & 7) == 4) try execX18Q23(gpa, state, bundle);
+    if (bits(w2, 30, 28) == 4) class2Product(state, bits(w2, 15, 12), sReg(state, bits(w2, 19, 16)), sReg(state, bits(w2, 23, 20)), bits(w3, 2, 0));
     state.setS(alu_dest, alu);
     state.setS(dest_s, xs_val);
     if (fresh3 and dest_s != 0) state.yd = y3;
     state.setE(dest_e, e_val);
+    if ((w1 >> 29) & 1 == 1) state.sendIdleCount();
     state.setR(dest_r, r_val);
     // 353: A<2*w1[3:0] + head[31]> <- #head[20:5] when w1[31] = 1, else the R slot sum.
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
@@ -593,7 +685,7 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w2 = bundle[2];
     const w3 = bundle[3];
     const x: u32 = state.e[(w3 >> 25) & 0xF];
-    const y: u32 = state.e[((w2 & 3) << 2) | ((w1 >> 30) & 3)];
+    const y: u32 = state.counterE(((w2 & 3) << 2) | ((w1 >> 30) & 3));
     const f: u32 = (w1 >> 26) & 0xF;
     // 1539 (census t1): fn 6 on this table is x + R<w3[14:11]>: 00400018 19c28000 0002a500 0e003800 wrote e7
     // <- e7 + R7 under both seed sets (x alone where R reads 0).
@@ -614,19 +706,22 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // 2073 (188 measured rows): w2[6] gives p the count's flag, else it is the ALU slot's.
     const dest_s: u32 = (h >> 21) & 0xF;
     const counts = (w2 >> 6) & 1 == 1;
-    const uses_slot = !counts or (dest_s != 0 and bits(w1, 17, 15) == 0);
-    const slot_flag = if (uses_slot) try class0Slot(state, bundle).anyFlag(state, null) orelse return else false;
+    const mux = bits(w1, 17, 15);
+    const slot = class0Slot(state, bundle);
+    const alu: ?u32 = if (dest_s != 0 and mux == 7) try class0Alu(state, slot) orelse return else null;
+    const uses_slot = !counts or (dest_s != 0 and mux == 0);
+    const slot_flag = if (uses_slot) try slot.anyFlag(state, alu) orelse return else false;
     const flag = if (counts) sx16(count) > 0 else slot_flag;
     const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
     // 1968: s<w1[21:18]> takes the X word whatever the mux gives s<h[24:21]>.
     const x_word: u32 = if (bits(w2, 14, 13) == 1) state.readX(state.readA(bits(w2, 12, 8))) orelse 0 else state.xd_pre;
-    const src: u32 = if (dest_s == 0) 0 else switch ((w1 >> 15) & 7) {
+    const src: u32 = if (dest_s == 0) 0 else switch (mux) {
         0 => @intFromBool(!slot_flag), // whatever w2[6] gives the p (2145)
         // 2041 (kit 696): the AGU's value under mux 1 too; signed as in 0x17's classes, INFERRED.
         1 => sx16To24(eop),
         2 => eop,
-        7 => 0,
+        7 => alu.? & M24,
         6 => (h >> 5) & 0xFFFF, // 1853 (kit 638): not sign-extended
         4 => shl7(x_word), // 2145
         5 => x_word,
@@ -636,8 +731,10 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_e2: u32 = (w2 >> 2) & 0xF;
     const dest_p: u32 = (w1 >> 4) & 0xF;
     if ((w2 >> 17) & 1 == 0) try x18Branch(state, bundle);
-    if ((w2 >> 7) & 1 == 1 and (w2 >> 16) & 1 == 1) {
-        state.putY(gpa, x, try yData(state, (w3 & 7) << 1 | w2 >> 31, st_val)) catch return RunError.OutOfMemory;
+    if ((w2 >> 7) & 1 == 1) {
+        if ((w2 >> 16) & 1 == 1) {
+            state.putY(gpa, x, try yData(state, (w3 & 7) << 1 | w2 >> 31, st_val)) catch return RunError.OutOfMemory;
+        } else state.yd = (state.getY(x) orelse 0) & 0xFFFF; // 2170 (kit 751)
     }
     // 351, 352, 956: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[30] = 1, else
     // AGU3[w3[24:20]](A<w3[19:15]>, R<w3[14:11]>).  Index 0 unmeasured.
@@ -653,6 +750,42 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 
 /// Class 000's ALU slot, of which only the flag is taken (2073, kits 701 and 702; replaces 1991): code h[30:25],
 /// m w1[14:12] (2009), # w1[11:8], a s<w2[23:20]> (kits 704, 705), b s<w3[6:3]>, steered by p<w3[10:7]>.
+/// The ALU slot's value under mux 7 (2169, kits 751 to 753): codes 0, 2, 3 and 5 shift the sum by 24 - #: 0 right and signed,
+/// 2 right with its carry, 3 and 5 left.  0x3B gives a constant an m, whatever #, a and b.
+fn class0Alu(state: *State, slot: Slot) RunError!?u32 {
+    if (slot.code == 0x3B) return switch (slot.m) {
+        0 => 0x007FC0,
+        1 => 0x007F80,
+        5 => 0x00007F,
+        else => 0,
+    };
+    const shifts = slot.code == 0 or slot.code == 2 or slot.code == 3 or slot.code == 5;
+    if (!shifts) return slot.value(state);
+    var whole = slot;
+    whole.code = 0;
+    whole.n = 0;
+    const sum = try whole.value(state) orelse return null;
+    const by: u5 = @intCast(24 - slot.n);
+    return switch (slot.code) {
+        0 => @as(u32, @bitCast(sx24(sum) >> by)) & M24,
+        2 => carried(slot, sum) >> by,
+        else => @truncate(@as(u64, sum) << by & M24),
+    };
+}
+
+/// The adder's 25 bits; the m that add nothing keep 24.
+fn carried(slot: Slot, sum: u32) u32 {
+    const a = slot.s[0] & M24;
+    const b = slot.s[1] & M24;
+    const whole: u32 = switch (slot.m) {
+        0 => a +% b,
+        1 => b -% a,
+        4 => b -% 1,
+        else => sum,
+    };
+    return whole & 0x1FF_FFFF;
+}
+
 fn class0Slot(state: *const State, bundle: []const u32) Slot {
     return .{
         .code = bits(bundle[0], 30, 25),
@@ -707,7 +840,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const ysel: u32 = (w2 >> 21) & 3;
     const st_val: u32 = state.s[w2 & 0xF] & M24;
     const dest_e: u32 = (w2 >> 8) & 0xF;
-    const src_e_val: u32 = state.e[(w2 >> 4) & 0xF];
+    const src_e_val: u32 = state.counterE((w2 >> 4) & 0xF);
     const counts = (w2 >> 20) & 1 == 1;
     // 2076 (kit 706): without the count both e slots and the R take one value of the two e registers.
     const two_e = twoE((w1 >> 7) & 0xF, xe_val, src_e_val) & 0xFFFF;
@@ -759,6 +892,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         break :blk ((state.getY(xe_val) orelse 0) << 8) & M24;
     };
     if (ysel == 3) state.putY(gpa, xe_val, try yData(state, w2 & 0xF, st_val)) catch return RunError.OutOfMemory;
+    if (ysel == 1) _ = state.loadY(xe_val);
     state.setR(dest_r, r_val);
     state.setE(dest_e2, r_val);
     // On one e both name the count stays (kit 704).
@@ -1005,5 +1139,57 @@ test "class 001 under code 0x20 writes flag 1 whatever it reads, but one bit's f
         const w = [_]u32{ 0x084211D8, 0x06088980 & ~@as(u32, 0xF << 7) | c.n << 7, 0x00000900, 0x25E08800 };
         try executeBundle(testing.allocator, &state, &w);
         try testing.expectEqual(c.want, state.p[bits(w[1], 14, 11)]);
+    }
+}
+
+test "0x18 class 000's mux 7 takes the ALU slot, codes 0, 2, 3 and 5 shifting by 24 - # (2169)" {
+    const Case = struct { code: u32, n: u32 = 0, b: u32 = 0, m: u32 = 0, v: u32 };
+    var state = State{};
+    for ([_]Case{
+        .{ .code = 0, .v = 0xFFFFFF },
+        .{ .code = 0, .n = 8, .v = 0xFFFFFE },
+        .{ .code = 1, .v = 0xFEC000 },
+        .{ .code = 2, .v = 0 },
+        .{ .code = 2, .b = 0x200000, .v = 1 },
+        .{ .code = 2, .n = 4, .b = 0x200000, .v = 0x11 },
+        .{ .code = 5, .n = 11, .v = 0 },
+        .{ .code = 0x3B, .m = 1, .v = 0x007F80 },
+    }) |c| {
+        const slot = Slot{ .code = c.code, .m = c.m, .n = c.n, .s = .{ 0xFEC000, c.b }, .p = .{ true, true } };
+        try std.testing.expectEqual(c.v, (try class0Alu(&state, slot)).?);
+    }
+    const left = Slot{ .code = 3, .m = 0, .n = 15, .s = .{ 0x000123, 0 }, .p = .{ true, true } };
+    try std.testing.expectEqual(@as(u32, 0x024600), (try class0Alu(&state, left)).?);
+}
+
+test "0x18 class 000 loads Y into its latch where it does not store (2170)" {
+    const gpa = std.testing.allocator;
+    var state = State{};
+    defer state.deinit(gpa);
+    state.e[2] = 0x1100;
+    try state.putY(gpa, 0x1100, 0x0A07);
+    try execX18C0(gpa, &state, &.{ 0x00000018, 0, 0x00060080, 0x04000000 });
+    try std.testing.expectEqual(@as(u32, 0x0A07), state.yd);
+}
+
+test "0x18 class 001 counts with h[21], and multiplies and adds by w2[30:28] (2175, 2176)" {
+    const gpa = std.testing.allocator;
+    const Case = struct { counts: u32, mode: u32, form: u32, e: u32, s: u32 };
+    for ([_]Case{
+        .{ .counts = 1, .mode = 4, .form = 0, .e = 0x00FF, .s = 0x100000 },
+        .{ .counts = 0, .mode = 5, .form = 0, .e = 0x1100, .s = 0x100123 },
+        .{ .counts = 0, .mode = 1, .form = 1, .e = 0x1100, .s = 0x200123 },
+        .{ .counts = 0, .mode = 7, .form = 5, .e = 0x1100, .s = 0xF80000 },
+        .{ .counts = 0, .mode = 0, .form = 0, .e = 0x1100, .s = 0 },
+    }) |c| {
+        var st = State{};
+        defer st.deinit(gpa);
+        st.e[2] = 0x1100;
+        st.e[4] = 0x0100;
+        st.s[1] = 0x000123;
+        st.s[5] = 0x800000 >> 1;
+        st.s[6] = 0x200000;
+        try execX18C1(gpa, &st, &.{ 0x00000018 | 1 << 22 | c.counts << 21, 1 << 26, c.mode << 28 | 6 << 20 | 5 << 16 | 7 << 12 | 4 << 4 | 3, 1 << 29 | 2 << 25 | c.form });
+        try std.testing.expectEqual([2]u32{ c.e, c.s }, [2]u32{ st.e[3], st.s[7] });
     }
 }

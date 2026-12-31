@@ -62,7 +62,7 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const e_val = if (e_used) try agu10Eval((head >> 17) & 0xF, if (x_e == 0) 0 else state.e[x_e], y) else 0;
     // 1850 (kit 637): e<S[24:21]> and p<S[28:25]> <- (it > 0, signed), from e<S[14:11]> - 1 with S[20] = 1 (20000012
     // ae9425a4: e4, p7), else from the head's e value (9441e152 a4000001: p2 <- e10 > 0).
-    const count = if (counts) (state.e[(s >> 11) & 0xF] -% 1) & 0xFFFF else e_val;
+    const count = if (counts) state.countDown((s >> 11) & 0xF) else e_val;
     // 1554, 1571, 1764, 1850, 2081 (kit 707): A<{S[3:0], h[31]}> <- the A / R AGU's fn h[25:21] of A<h[30:26]> and
     // R<h[16:13]>: 29 is A - R.
     const fn_a: u32 = (head >> 21) & 0x1F;

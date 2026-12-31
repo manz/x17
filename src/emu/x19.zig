@@ -51,6 +51,7 @@ const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
@@ -137,17 +138,18 @@ fn execX19C7(state: *State, bundle: []const u32) RunError!void {
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     jumpBy(state, bits(w1, 6, 3), bits(w2, 0, 0) << 14 | w1 >> 18, 15);
     setE(state, bits(w1, 2, 0) << 1 | h >> 31, v);
+    state.sendIdleCount();
     state.setR(bits(w2, 19, 16), v & 0xFFFF);
     setS(state, load_dest, load);
     setS(state, bits(w3, 16, 13), mul.hi);
     setS(state, alu_dest, alu);
 }
 
-fn class7Load(state: *const State, bundle: []const u32) RunError!u32 {
+fn class7Load(state: *State, bundle: []const u32) RunError!u32 {
     const w3 = bundle[3];
     // An st.wr with 0..2 bundles between it and the load stalls it on silicon (804); 3..6 are unmeasured, 7 completes.
     if (bits(w3, 1, 1) == 0 or state.since_st_wr < 7) return RunError.UnknownForm;
-    const y = (state.getY(state.e[bits(w3, 28, 25)]) orelse 0) & M24;
+    const y = state.loadY(state.e[bits(w3, 28, 25)]);
     return switch (bits(w3, 11, 10)) {
         1 => sx16To24(y),
         3 => y << 8,
@@ -211,9 +213,8 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (step_dest != 0) state.setA(step_dest, (aguXrEval(fn3, x, y) +% i) & 0xFFFF);
     state.setS(s_dest, s_val);
     const e_dest = bits(w1, 6, 3);
-    if (e_dest != 0) {
-        if (stores) state.setE(e_dest, bits(h, 20, 5)) else if (bits(w2, 9, 9) == 1) state.setE(e_dest, y_word);
-    }
+    if (bits(w2, 9, 9) == 1 and !stores) state.yd = y_word;
+    if (stores) state.setE(e_dest, bits(h, 20, 5)) else if (bits(w2, 9, 9) == 1) state.setE(e_dest, y_word);
     state.setR(r_dest, r_val);
 }
 
@@ -251,7 +252,7 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     };
     const dest = bits(w1, 27, 24);
     const e_dest = bits(w1, 2, 0) << 1 | h >> 31;
-    const e_val = if (e_dest == 0) 0 else try agu10IEval(bits(w1, 10, 7), state.e[bits(bundle[3], 28, 25)], state.r[bits(h, 30, 27)], bits(h, 26, 11));
+    const e_val = try sentTo(e_dest, agu10IEval(bits(w1, 10, 7), state.e[bits(bundle[3], 28, 25)], state.r[bits(h, 30, 27)], bits(h, 26, 11)));
     const loads = try x19Loads(state, bundle, dest);
     const flag = x19Compared(state, bundle) orelse try x19YBit(state, bundle);
     const v = try slot.once(state, dest != 0) orelse return orelse 0;
@@ -261,6 +262,7 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     state.setS(bits(w2, 30, 27), loads.muxed);
     state.setS(dest, v);
     state.setE(e_dest, e_val & 0xFFFF);
+    state.sendIdleCount();
     const p_dest = bits(w2, 17, 14);
     if (p_dest != 0) if (flag) |on| {
         state.p[p_dest] = @intFromBool(on);
@@ -277,11 +279,11 @@ fn x19Compared(state: *const State, bundle: []const u32) ?bool {
 
 /// 858: ytst's flag, !(Y:[e<w3[28:25]>] & 1), under function 0; w2[0] skips it.  An address with bit 15 set is
 /// unmeasured (852).
-fn x19YBit(state: *const State, bundle: []const u32) RunError!?bool {
+fn x19YBit(state: *State, bundle: []const u32) RunError!?bool {
     if (bits(bundle[2], 17, 14) == 0 or bundle[2] & 1 == 1 or bits(bundle[3], 23, 20) != 0) return null;
     const addr = state.e[bits(bundle[3], 28, 25)];
     if (addr & 0x8000 != 0) return RunError.UnknownForm;
-    return (state.getY(addr) orelse 0) & 1 == 0;
+    return state.loadY(addr) & 1 == 0;
 }
 
 /// Class 100's two loads (533): s<w2[7:4]> <- X = X:[A<w2[26:22]>], and s<w2[30:27]> <- mux w2[3:1]: 0 zero, 1 the Y word at
@@ -294,7 +296,7 @@ fn x19Loads(state: *State, bundle: []const u32, alu_dest: u32) RunError!struct {
     const x: u32 = if (d1 == 0 and d2 == 0) 0 else state.readX(state.readA(bits(w2, 26, 22))) orelse 0;
     const muxed: u32 = switch (bits(w2, 3, 1)) {
         0 => 0,
-        1 => sx16To24(state.getY(state.e[bits(bundle[3], 28, 25)]) orelse 0),
+        1 => sx16To24(state.loadY(state.e[bits(bundle[3], 28, 25)])),
         4 => (x & 0xFFFF) << 7,
         5 => x,
         else => return RunError.UnknownForm,
@@ -315,11 +317,10 @@ fn execX19Imm(state: *State, bundle: []const u32) RunError!void {
     const x = state.e[bits(w3, 28, 25)] & 0xFFFF;
     const y = if (y_reg == 0) 0 else state.r[y_reg];
     const v = try agu10IEval(bits(w1, 4, 1), x, y, bits(w2, 30, 15));
-    const y_word = if (bits(w2, 3, 3) == 1) (state.getY(x) orelse 0) & M24 else 0;
+    const y_word = if (bits(w2, 3, 3) == 1) state.loadY(x) else state.yd & M24;
     if (bits(w2, 4, 4) == 1) return RunError.UnknownForm;
     const r_dest = bits(w1, 16, 13);
-    // w2[14:13]: R takes the immediate with [14], else the Y word.
-    if (r_dest != 0 and bits(w2, 14, 14) == 0 and bits(w2, 3, 3) == 0) return RunError.UnknownForm;
+    // w2[14:13]: R takes the immediate with [14], else the Y word, without w2[3] the Y latch (INFERRED: 0 in one row, the latch being 0).
     const r_val = if (bits(w2, 14, 14) == 1) bits(h, 20, 5) else y_word;
     const x_dest = bits(w1, 23, 20);
     if (x_dest != 0 and bits(w2, 12, 11) != 2) return RunError.UnknownForm;
@@ -330,6 +331,7 @@ fn execX19Imm(state: *State, bundle: []const u32) RunError!void {
     const e_dest = bits(w1, 0, 0) << 3 | h >> 29;
     const e_val = if (bits(w2, 5, 5) == 1) y_word else v;
     state.setE(e_dest, e_val);
+    state.sendIdleCount();
     state.setS(bits(h, 24, 21), v);
     state.setR(r_dest, r_val);
     state.setS(x_dest, x_val);
@@ -387,7 +389,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const e_dest = bits(w1, 6, 3);
     const e_mux = bits(w2, 25, 24);
     // w2[25:24]: 0 leaves the e, 1 and 3 give it the product, 2 the AGU10 value.
-    const e_val: ?u32 = if (e_dest == 0 or e_mux == 0) null else if (e_mux == 2) try tenOf(w1, w2, x, y) else mul.lo & 0xFFFF;
+    const e_val: ?u32 = if (e_mux == 0) null else if (e_mux == 2) try sentTo(e_dest, tenOf(w1, w2, x, y)) else mul.lo & 0xFFFF;
     const r_dest = bits(w3, 10, 7);
     const r_val = if (r_dest == 0) 0 else if (bits(w2, 28, 28) == 1) try tenOf(w1, w2, x, y) else mul.lo & 0xFFFF;
     const a_val = aguXrEval(bits(w3, 24, 20), state.readA(bits(w3, 19, 15)), y);
@@ -454,7 +456,9 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const ry: u32 = state.r[(h >> 27) & 0xF];
     const i: u32 = ((w3 & 0x7FFF) << 1) | (w2 >> 31);
     const t: u32 = aguXrEval(fn_a, x, ry);
-    const s_src: u32 = state.s[(w2 >> 18) & 0xF];
+    // 2171 (kit 753): under code h[10:5] = 0 s<w2[23:20]> is added; under others not, INFERRED from the words before it.
+    const added: u32 = if (bits(h, 10, 5) == 0) sReg(state, bits(w2, 23, 20)) else 0;
+    const s_src: u32 = (sReg(state, bits(w2, 21, 18)) +% added) & M24;
 
     const main_dest: u32 = if ((w1 >> 25) & 1 == 1) (w1 >> 3) & 0x1F else 0;
     if (fn_a == 21 and main_dest != 0) return RunError.UnknownForm;
@@ -464,7 +468,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const e2_dest: u32 = ((w1 & 7) << 1) | (h >> 31);
 
     const st_on = (w1 >> 8) & 1 == 1 and (w1 >> 10) & 1 == 1;
-    if (!st_on and ((w1 >> 8) & 1 == 1 or (w1 >> 10) & 1 == 1)) return RunError.UnknownForm;
+    // One of the two alone changes no register (kit 753); that it stores nothing is INFERRED.
     const st_addr: u32 = state.readA((w2 >> 22) & 0x1F);
     const st_val: u32 = state.s[(w1 >> 21) & 0xF] & M24;
 
@@ -473,7 +477,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const ri: u32 = (h >> 11) & 0xFFFF;
     const use10 = (w2 >> 13) & 1 == 1;
     // 1977 (kit 688): table B's third operand.
-    const q = state.e[(w2 >> 4) & 0xF];
+    const q = state.counterE((w2 >> 4) & 0xF);
     const r_dest: u32 = (w1 >> 11) & 0xF;
     const r_val: u32 = if (r_dest == 0) 0 else if (use10) try agu10IEval(fn_r, ex, ry, ri) else agu10qIEval(fn_r, ex, ry, q, ri);
     const p_dest = bits(w2, 17, 14);
@@ -481,7 +485,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const flag = if (bits(w1, 25, 25) == 1) aguFlagImm(state, fn_a, bits(w3, 19, 15), ry, i) else aguFlag(state, fn_a, bits(w3, 19, 15), ry);
     const e1_dest: u32 = w2 & 0xF;
     const e1_val: u32 = if (e1_dest == 0) 0 else if (use10) blk: {
-        if (fn_r < 12) break :blk (state.e[(w2 >> 4) & 0xF] -% 1) & 0xFFFF;
+        if (fn_r < 12) break :blk state.countDown((w2 >> 4) & 0xF);
         if ((w2 >> 4) & 0xF != 0) return RunError.UnknownForm;
         break :blk switch (fn_r) {
             12 => (ry +% ri) & 0xFFFF,
@@ -504,8 +508,8 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (main_dest != 0) state.setA(main_dest, main_val);
     if (copy_dest != 0) state.setA(copy_dest, copy_val);
     state.setR(r_dest, r_val);
-    state.setE(e1_dest, e1_val);
     state.setE(e2_dest, s_src & 0xFFFF);
+    state.setE(e1_dest, e1_val);
     if (sv) |v| {
         state.setS(sd, v);
         state.yd = yv; // 571

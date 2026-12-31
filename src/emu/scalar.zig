@@ -248,17 +248,19 @@ pub fn execDld(state: *State, head: u32) RunError!void {
     var yraw: u32 = 0;
     const ed: u32 = (head >> 9) & 0xF;
     // 900: with [13] = 1 the Y half reads even with s0 as its s destination, for e<[12:9]>.
-    const y_on = (head >> 13) & 1 == 1 and (yd != 0 or ed != 0);
+    // Without any destination e0 reads it (2171); through e0 itself it is not known then.
+    const y_on = (head >> 13) & 1 == 1 and (yd | ed | (head >> 5) & 0xF) != 0;
     if (yd != 0 and !y_on) return RunError.UnknownForm;
+    const at: u32 = if (y_on) try yAddrE(state, (head >> 5) & 0xF) else 0;
     if (y_on) {
-        yraw = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
+        yraw = state.loadY(at); // 2122
         yv = sx16To24(yraw);
-        state.yd = yraw; // 2122
     }
     state.setS(xd, xv);
     state.setS(yd, yv);
     // 854: the Y word also lands raw in e<[12:9]> (524's "inert" field).
-    if (y_on and ed != 0) state.setE(ed, yraw);
+    if (y_on) state.setE(ed, yraw);
+    if (y_on) state.sendE0(at);
 }
 
 pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -279,6 +281,7 @@ pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     state.setR(dest_r, raw);
     // 1240: ldy sets yd to the word it read (0x5A5A, 0x0F0F, 0x7FFF, read back by the paint).
     state.yd = raw;
+    state.sendE0(raw);
 }
 
 pub fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
@@ -310,13 +313,16 @@ pub fn execStk(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 /// 16-bit value widens into a 24-bit A is unmeasured: refused when its bit 15 is set.
 pub fn execAset0b(state: *State, head: u32) RunError!void {
     if ((head >> 20) & 1 == 0) return RunError.UnknownForm;
-    const v: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
+    const at = try yAddrE(state, (head >> 5) & 0xF);
+    const latched = state.yd & M24;
+    const v = state.loadY(at);
     const dest_s: u32 = (head >> 26) & 0xF;
     const dest_r: u32 = (head >> 22) & 0xF;
     const dest_a: u32 = (head >> 15) & 0x1F;
-    const a_val: u32 = if ((head >> 13) & 3 == 1) v else state.yd & M24;
+    const a_val: u32 = if ((head >> 13) & 3 == 1) v else latched;
     // 1244: a word with bit 15 set lands raw (Y = 0x8123 gave A13 = 0x8123).
     // 861: s takes the word sign-extended, and e<[12:9]> the raw word (dld's pair, 854).
+    defer state.sendE0(at);
     state.setS(dest_s, sx16To24(v));
     state.setR(dest_r, v);
     if (dest_a != 0) state.setA(dest_a, a_val);
@@ -405,6 +411,7 @@ pub fn execRop(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // measured on that word only, with the s and R dests 0.
     const dest_e: u32 = (head >> 9) & 0xF;
     state.setE(dest_e, v & 0xFFFF);
+    state.sendIdleCount();
 }
 
 pub fn execRli(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {

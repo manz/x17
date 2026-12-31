@@ -17,6 +17,7 @@ const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const slot_zig = @import("alu_slot.zig");
 const Slot = slot_zig.Slot;
@@ -50,7 +51,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const v: u32 = if (uses_alu) taken orelse try aluValue(state, bundle) else 0;
     const word: u32 = if (picks_imm) imm else v & 0xFFFF;
     const at_e: u32 = state.e[(s2 >> 21) & 0xF];
-    const e_val: u32 = if (e_dest == 0) 0 else if (!e_steps) word else try agu10Eval((s1 >> 24) & 0xF, at_e, 0);
+    const e_val: u32 = if (!e_steps) word else try sentTo(e_dest, agu10Eval((s1 >> 24) & 0xF, at_e, 0));
     const x_val: u32 = state.s[(s1 >> 28) & 0xF] & M24;
     const y_val: u32 = state.s[s2 & 0xF] & M24;
     if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.readA((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;
@@ -58,6 +59,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.setS(s_dest, v & M24);
     state.setS(load_dest, load);
     state.setE(e_dest, e_val);
+    if (!e_steps) state.sendE0(try sentTo(0, agu10Eval((s1 >> 24) & 0xF, at_e, 0)));
     if (a_dest != 0) state.setA(a_dest, word);
 }
 
@@ -68,7 +70,7 @@ fn loadValue(state: *State, bundle: []const u32) RunError!u32 {
     const s2 = bundle[2];
     const mux: u32 = (s1 >> 12) & 7;
     const plain = s1 >> 29 == 0;
-    const y: u32 = (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & M24;
+    const y: u32 = if (mux >= 1 and mux <= 3 or mux == 5 and (s2 >> 18) & 3 == 1) state.loadY(state.e[(s2 >> 21) & 0xF]) else (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & M24;
     switch (mux) {
         0, 7 => return 0,
         1 => {

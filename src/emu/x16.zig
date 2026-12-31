@@ -161,6 +161,7 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     state.setS(w.dest, w.val);
     state.setR(dest_r, v);
     state.setE(dest_e, v);
+    state.sendIdleCount();
 }
 
 /// 0x02's multiplier (2145, kit 744): mode h[28:26], and {S1[0], h[31:30]} for its w1[17:15].
@@ -393,6 +394,7 @@ pub fn x16Agu100Slots(state: *State, bundle: []const u32) RunError!void {
     state.setS(step_dest, step);
     state.setR(r_dest, word);
     state.setE(e_dest, word);
+    state.sendIdleCount();
     state.setS(alu_dest, alu);
 }
 

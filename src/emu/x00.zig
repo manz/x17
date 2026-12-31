@@ -39,6 +39,7 @@ const yData = @import("y_store.zig").yData;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const sentTo = state_zig.sentTo;
 
 const alu_slot_zig = @import("alu_slot.zig");
 const Slot = alu_slot_zig.Slot;
@@ -78,7 +79,7 @@ const X00Units = struct {
         const w1 = bundle[1];
         const w4 = bundle[4];
         const a: u32 = state.e[(w4 >> 5) & 0xF];
-        const b: u32 = state.e[(w4 >> 1) & 0xF];
+        const b: u32 = state.counterE((w4 >> 1) & 0xF);
         const y: u32 = state.r[(w4 >> 24) & 0xF];
         const counts = (bundle[5] >> 3) & 1 == 1;
         const ten = if (counts) agu10IEval((w1 >> 7) & 0xF, a, y, (bundle[0] >> 11) & 0xFFFF) else agu10qEval(w1 >> 7, a, y, b);
@@ -126,8 +127,9 @@ const X00Beside = struct {
                 else => aguFlag(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(w4 >> 24) & 0xF]),
             },
         };
-        if ((bundle[1] >> 3) & 0xF != 0) r.e = if ((w4 >> 20) & 1 == 1) d else try units.ten;
-        if ((w4 >> 9) & 0xF != 0) r.count = try units.count;
+        const e_dest = (bundle[1] >> 3) & 0xF;
+        r.e = if (on_e) d else if ((w4 >> 20) & 1 == 1) dValue(state, bundle) catch 0 else try sentTo(e_dest, units.ten);
+        r.count = try sentTo((w4 >> 9) & 0xF, units.count);
         return r;
     }
 
