@@ -100,7 +100,7 @@ fn x02Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError
     const common = try x02Common(state, bundle);
     try x02_zig.control(state, bundle);
     // 2153 (kit 745): the X unit's read stays in the latch whether a slot takes it or not.
-    const x_at: ?u32 = if ((bundle[5] >> 9) & 3 == 1) state.readA((bundle[4] >> 17) & 0x1F) else null;
+    const x_at: ?u32 = if ((bundle[5] >> 9) & 3 == 1) state.xAddr((bundle[4] >> 17) & 0x1F) else null;
     const handled = try execX02Mode(gpa, state, bundle);
     if (x_at) |at| if (!state.x_read_now) state.latchX(at);
     try common.apply(gpa, state);

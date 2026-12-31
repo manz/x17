@@ -296,7 +296,7 @@ pub fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const w2 = bundle[2];
     const dest_s: u32 = (head >> 21) & 0xF;
     const src_a: u32 = (w2 >> 17) & 0x1F;
-    const a_val: u32 = if (src_a == 0) 0 else state.readA(src_a);
+    const a_val: u32 = state.xAddr(src_a);
     // The X read returns all 24 bits (693, revising 692's 16-bit reading).
     // Without w2[23:22] = 01 it is the last one read (2145).
     const v: u32 = if (bits(w2, 23, 22) == 1) state.readX(a_val) orelse 0 else state.xd;

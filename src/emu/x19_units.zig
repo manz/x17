@@ -95,7 +95,7 @@ pub fn execX19Units(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     const alu = taken orelse 0;
     const words: s_mux.Words = .{ .half = u.ten, .word = readWord(bundle, u), .imm = imm };
     const s_word = if ((h >> 21) & 0xF == 0) 0 else try sMux(state, w1 >> 12, slot, taken, words) orelse return;
-    const x_at = state.readA((w2 >> 17) & 0x1F);
+    const x_at = state.xAddr((w2 >> 17) & 0x1F);
     const y_at = state.e[(w3 >> 25) & 0xF];
     if ((w2 >> 22) & 3 == 3) state.putX(gpa, x_at, state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
     if ((w2 >> 26) & 1 == 1 and (w2 >> 16) & 1 == 1) state.putY(gpa, y_at, try yData(state, w2 & 0xF, state.s[w2 & 0xF] & M24)) catch return RunError.OutOfMemory;
