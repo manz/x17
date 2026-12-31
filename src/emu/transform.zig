@@ -94,7 +94,7 @@ fn aac1610(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
         state.setA(8, a8);
     } else if (wordsEq(bundle, &.{ 0x10000013, 0xA809A131 })) {
         // 10000013 a809a131: s4:s2 <- 2 * s2 * s6, X:[A4] <- the old s4 (1755, kits 600, 602), the round before's 1c400018 52373502 ...
-        try state.putX(gpa, state.readA(4), s[4] & M24);
+        try state.putX(gpa, state.xAddr(4), s[4] & M24);
         put1748(state, 4, 2, mul1748(s[2], s[6]));
     } else if (wordsEq(bundle, &.{ 0x00000016, 0x82040000, 0xC00748E6 })) {
         // 00000016 82040000 ..: s2 <- s4:s2 + 2 * s3 * s7.
@@ -111,7 +111,7 @@ fn aac1611(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std.mem.A
     if (wordsEq(bundle, &.{ 0x08600019, 0x081F0011, 0x00001A40, 0x64230000 })) {
         // 08600019 081f0011 ..: X:[A4] <- s2 (1780, INFERRED from ck162: silicon's transform has the middle sample),
         // s3 <- 0, e2 <- Y:[e2], A4 <- R7 + A6.
-        try state.putX(gpa, state.readA(4), s[2] & M24);
+        try state.putX(gpa, state.xAddr(4), s[2] & M24);
         const a4 = (state.r[7] +% state.readA(6)) & 0xFFFF;
         s[3] = 0;
         state.e[2] = (state.getY(state.e[2]) orelse 0) & 0xFFFF;
@@ -176,7 +176,7 @@ pub fn patch1614(gpa: std.mem.Allocator, state: *State, bundle: []const u32) std
 }
 
 fn loadX(state: *State, k: u5) u32 {
-    return (state.getX(state.readA(k)) orelse 0) & M24;
+    return (state.getX(state.xAddr(k)) orelse 0) & M24;
 }
 
 fn loadY(state: *State, k: u5) u32 {
@@ -251,7 +251,7 @@ fn butterflyWords(gpa: std.mem.Allocator, state: *State, bundle: []const u32) st
     if (wordsEq(bundle, &.{ 0x200279F7, 0x4002A004, 0xD8005400 })) {
         // 200279f7 4002a004 ..: s4 <- s12 + s15, s5 <- X:[A2], A8 += 1; X:[A8] <- s4 (1753, INFERRED: the
         // round before's 1e000019 40048472 ..).
-        try state.putX(gpa, state.readA(8), s[4] & M24);
+        try state.putX(gpa, state.xAddr(8), s[4] & M24);
         return .{ .s = 4, .sv = add1613(s[12], s[15]), .s2 = 5, .s2v = loadX(state, 2), .a = 8, .av = nextA(state, 8) };
     }
     return null;
@@ -283,7 +283,7 @@ pub fn copyLoop1676(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     if (!both) return;
     state.e[1] = (state.e[1] +% 1) & 0xFFFF;
     state.s[5] = satShl6_1641(state.s[6], state.s[7]);
-    state.s[7] = (state.getX(state.readA(12)) orelse 0) & M24;
+    state.s[7] = (state.getX(state.xAddr(12)) orelse 0) & M24;
 }
 
 /// 1631, 1794 (pkt_k1, pkt_k4, ck91): 0045d0b9 48010008 .. / 0045d0d9 48010008 .. / 0045d079 48010008 .. /
@@ -370,7 +370,7 @@ fn window1616(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (wordsEq(bundle, &.{ 0x8040200F, 0xA3708019 })) {
         // 1490: s2 <- y8(e1), e3 <- 0x100; the loop's last product goes to X:[A6] as 1479's do (INFERRED:
         // silicon's X:0x67F / 0xA7F after packet 3 is the product, not the transform's value).
-        try state.putX(gpa, state.readA(6), s[1] & M24);
+        try state.putX(gpa, state.xAddr(6), s[1] & M24);
         s[2] = y8_1610(state, state.e[1]);
         state.e[3] = 0x100;
         return true;
@@ -409,7 +409,7 @@ fn overlap1616(state: *State, bundle: []const u32) std.mem.Allocator.Error!bool 
     }
     if (wordsEq(bundle, &.{ 0x8021A016, 0x02185000, 0xE02AA700 })) {
         // 1617 (kit 475): 8021a016 02185000 .. likewise: s1 <- X:[A7], then END.
-        s[1] = (state.getX(state.readA(7)) orelse 0) & M24;
+        s[1] = (state.getX(state.xAddr(7)) orelse 0) & M24;
         // 1627 (kit 486): also e1 += 1 and A1 <- #head[20:5] (0xD00).
         state.e[1] = (state.e[1] +% 1) & 0xFFFF;
         state.setA(1, (bundle[0] >> 5) & 0xFFFF);

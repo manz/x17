@@ -135,7 +135,7 @@ fn flagsAndCounts(l: *const Late(true), state: *State, bundle: []const u32) void
     if (l.get(.not_p)) |v| state.s[(bundle[0] >> 21) & 0xF] = v;
     if (l.get(.s1_r1p3)) |v| {
         state.s[1] = v;
-        state.a0_now = v;
+        state.feedA0(v);
         state.setA(16, v);
     }
     if (l.has(.wc40289d6)) state.e[1] = state.r[8] & 0xFFFF;

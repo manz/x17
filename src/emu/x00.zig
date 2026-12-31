@@ -293,7 +293,7 @@ pub fn execX00(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const y_addr: u32 = state.e[(w4 >> 5) & 0xF];
     const y_src: u32 = (w4 >> 13) & 0xF;
     const y_val: u32 = if (y_on and x01) try yData(state, y_src, state.s[y_src] & M24) else state.s[y_src] & M24; // 2124
-    const x_addr: u32 = state.readA((w2 >> 18) & 0x1F);
+    const x_addr: u32 = state.xAddr((w2 >> 18) & 0x1F);
     const x_src: u32 = (w2 >> 10) & 0xF;
     // 2161: 0x00's store from s0 writes what the other units' do.
     const x_val: u32 = if (x_src != 0) state.s[x_src] & M24 else if (x01) (state.xd << 8) & M24 else if (x_on) try s0Word(state) else 0;
@@ -371,7 +371,7 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!?u32 {
             else if ((w4 >> 17) & 1 == 0)
                 x00D(state, w4, w5, yd_new)
             else if (xRead(w5))
-                (state.readX(state.readA((bundle[2] >> 18) & 0x1F)) orelse 0) & M24
+                (state.readX(state.xAddr((bundle[2] >> 18) & 0x1F)) orelse 0) & M24
             else
                 state.xd & M24;
             break :blk2 switch (src) {
@@ -487,7 +487,7 @@ pub fn mpyValue(state: *State, bundle: []const u32) RunError!u32 {
 /// X:[A<w2[22:18]>] where the bundle's X unit reads, else the last X word read (2145).
 fn xOrLatch(state: *State, bundle: []const u32, reads: bool) u32 {
     if (!reads) return state.xd & M24;
-    return (state.readX(state.readA((bundle[2] >> 18) & 0x1F)) orelse 0) & M24;
+    return (state.readX(state.xAddr((bundle[2] >> 18) & 0x1F)) orelse 0) & M24;
 }
 
 /// 0x01's product (496, 507, 1870, 1875: kit 655, 24-bit operands of both signs), saturated to 24 bits: mode 4 the

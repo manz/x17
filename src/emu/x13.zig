@@ -47,7 +47,7 @@ pub fn execX13Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // 24x24 operands (697: 0x400000 * 0x400000 gives 0x200000).
     const prod: i64 = @as(i64, sx24(state.s[(sw >> 3) & 0xF])) * sx24(state.s[2 * (sw & 7) + (h >> 31)]);
     const alu_v: ?u32 = if (alu_dest == 0) null else aluWord(h & ~@as(u32, 0xF << 19), sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(h >> 19) & 0xF]));
-    if (store) state.putX(gpa, state.readA((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
+    if (store) state.putX(gpa, state.xAddr((h >> 26) & 0x1F), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
     state.setS(dest, @truncate(@as(u64, @bitCast(roundShr(prod, 23))) & M24));
     state.setS(low_dest, @truncate(@as(u64, @bitCast(if (whole) prod else prod << 1)) & M24));
     if (alu_v) |v| state.setS(alu_dest, v);

@@ -66,7 +66,7 @@ fn negated1920(state: *const State, bundle: []const u32) u32 {
 fn band1837(state: *State, bundle: []const u32) ?Band1837 {
     const x3 = struct {
         fn at(st: *State, a: u32) u32 {
-            return (st.readX(st.readA(a)) orelse 0) & M24;
+            return (st.readX(st.xAddr(a)) orelse 0) & M24;
         }
     }.at;
     if (wordsEq(bundle, &.{ 0x4400A1D5, 0xA1600502 })) return .{ .s = .{ 10, x3(state, 9) } };

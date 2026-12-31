@@ -397,7 +397,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2113 (kit 651): a plain jmp of mode 17 a few syllables after an arming word lifts the halt deadline.  Modes 16 to 31 INFERRED: 0x03's controls 0x10, 0x13 and 0x16 (2071) and 0x01's 0x16 (1900) lift it, 2 and 3 do not.
 # 2114 (kits 719, 720): 0x12 class 001's fn 2, x + 1, adds only with S1[20] = 1; with it clear e, s and R get 0, while fns 1 and 6 give their values.  3 to 5 there are OPEN.
 # 2121 (kits 718, 719): 0x12 class 001 as a compare (S[19]) still runs its e, s and R step, R destination or not: 03240452 22080000 clears p1 and, by 2114, e2.
-# A25..A31 (1907, kits 662, 667, 668, 673, 695; replaces 1201's and 1202's rules and 649's for A31): not registers.  A write is seen by the next bundle alone; any other read gives A<k-8> | A24.  That a write by the other A destinations is held the same way is INFERRED (lda and x03.agu measured), but 0x14's A<h[29:25]> on classes 000, 001 and 100 is not (2200, kit 819).  lda A0 is seen by the next bundle too and x03.agu A0 is not; x17 keeps refusing a store through A0.
+# A25..A31 (1907, kits 662, 667, 668, 673, 695; replaces 1201's and 1202's rules and 649's for A31): not registers.  A write is seen by the next bundle alone; any other read gives A<k-8> | A24.  That a write by the other A destinations is held the same way is INFERRED (lda and x03.agu measured), but 0x14's A<h[29:25]> on classes 000, 001 and 100 is not (2200, kit 819).  lda A0 is seen by the next bundle too and x03.agu A0 is not (2206).
+# 2206 (kits 640, 830 to 833; replaces 649's and 694's refusals): A0 is a bus, not a register.  As an X address, for a load or a store, it reads what the bundle before put there and 0 one bundle later: 0x12 class 101 its A AGU's value whichever A<{S[3:0], h[31]}> takes it, lda A0, lde, ldi and rimm their #h[20:5], a nop and stx 0.  Behind lda of another A, 0x12 class 001 and one ALU word (5c043005) it was none of these: OPEN, and stx, 0x0F and 0x12 stores through A0 are refused there.  What the other words put there is OPEN; loads read X:0 behind them.  In an AGU's sum A0 stays 0, also right behind an immediate: whole AAC tracks need it.
 # 0x01's D by w5[26:25] (2115, 2123, kits 707, 731, 741: all 64 rows): 0 the Y word at e<w4[8:5]> with w5[13:12] = 1 alone, else yd, the last Y word read; 1 the product in multiplier mode 4 and 0 in mode 0; 2 the ALU slot's result; 3 #h[20:5], where 0x00 has #h[26:11].  Replaces 505's and 1926's Y word on 2 and 3.
 # dld (2122, kit 741) sets yd to the Y word it reads.
 # 0x01's Y store from s0 follows 2106 and 2107 (2124, kit 741, after a nop).  0x01's X store from s0 and both of 0x00's are unmeasured: here they write the X latch << 8, and 0.
@@ -788,7 +789,7 @@ name = "stx"
 mask = "0xFFF007FF"
 value = "0x4030000A"
 evidence = "MEASURED"
-ref = "fact 69 pass 95: X:[A<[15:11]>] <- s<[19:16]> sign-extended to 24 bits.  own-stx.  A0 stores at the previous bundle's immediate or result, in mode 0 X stores land only at 0..0x1BFF (fact 649): A0 refused."
+ref = "fact 69 pass 95: X:[A<[15:11]>] <- s<[19:16]> sign-extended to 24 bits.  own-stx.  A0 stores at the previous bundle's immediate or result, in mode 0 X stores land only at 0..0x1BFF (fact 649); A0 by 2206."
 
 [[form]]
 name = "zero"
@@ -941,7 +942,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # s0 (438): always reads 0, writes discarded; the emulator pins it around every bundle.  dld (524 answers): the Y half sign-extends (54); [30] = 0 wedges (54, 116), refused.
 # ldy and the class-0A parallel move (523): R<head[25:22]> also gets the Y word (16 bits), beside s<head[29:26]> or alone; bit 9 = 0 gives the stale latch for both (refused beside an R destination); [30] = 0 with an R destination refused.  48 of 48 silicon rows, own-ldyr.
 # st.x (low5 0x0F X store, 525): also rimm's writes, R<S[14:11]> <- #head[20:5] (84 of 84 rows, own-stxr); its s<head[24:21]> write is 488's OPEN value, refused as on rimm.
-# X store through A0 (694): the address is the h[20:5] of the word just before, any opcode (after a nop, X:0); a plain X read through A0 reads X:0 (122).  Refused by the emulator.
+# X store through A0 (694): the address is the h[20:5] of an immediate word just before (after a nop, X:0); 2206 has the whole of it, for loads too.
 # stx0f.e, low5 0x0F S class 101 with S[22], S[20] (fact 437): beside the X store, e<S[6:3]> <- #head[20:5] under any
 # head[31:30]; measured with S[22:20] = 111 only.  own-st0fe
 # x17.ms.stop, x17.ms with S1[22:20] = 010 (fact 457, 463, 465): the four slots, two shadow bundles, then a stop with no halt for

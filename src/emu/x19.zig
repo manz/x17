@@ -232,7 +232,7 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const step_dest = bits(w1, 26, 22);
     if (step_dest != 0 and (stores or fn3 == 21)) return RunError.UnknownForm;
     const x_store: ?u32 = if (bits(w2, 12, 11) == 3) state.s[bits(w2, 8, 5)] & M24 else null; // kit 810
-    const x_addr = state.readA(x_index);
+    const x_addr = state.xAddr(x_index);
     if (stores) state.putY(gpa, e_addr, try yData(state, (w2 & 1) << 3 | w1 >> 29, state.s[(w2 & 1) << 3 | w1 >> 29] & M24)) catch return RunError.OutOfMemory;
     if (x_store) |v| state.putX(gpa, x_addr, v) catch return RunError.OutOfMemory;
     if (a_dest != 0) state.setA(a_dest, if (bits(w2, 11, 11) == 1) y_word else agu);
@@ -247,7 +247,7 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 /// s<h[24:21]>'s mux w1[17:15], sMux without an ALU slot (2198): 0 and 7 zero, 1 and 2 `value`, 3 to 5 the X word, 6 #h[20:5].
 fn class3Mux(state: *State, bundle: []const u32, value: u32, x_index: u32) RunError!u32 {
     const mux = bits(bundle[1], 17, 15);
-    if (bits(bundle[2], 12, 11) == 2) state.latchX(state.readA(x_index));
+    if (bits(bundle[2], 12, 11) == 2) state.latchX(state.xAddr(x_index));
     if (mux == 0 or mux == 7) return 0;
     const none: Slot = .{ .code = 0, .m = 0, .n = 0, .s = .{ 0, 0 }, .p = .{ true, true } };
     return (try sMux(state, mux, none, null, .{ .half = value, .word = state.xd, .imm = bits(bundle[0], 20, 5) })).?;
@@ -277,7 +277,7 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const v = taken orelse 0;
     const loads = try x19Loads(state, bundle, dest, slot, taken) orelse return;
     // 1994 (kit 693): the X port w2[10:9] = 11 stores s<w1[31:28]> at X:[A<w2[26:22]>].
-    if (bits(w2, 10, 9) == 3) state.putX(gpa, state.readA(bits(w2, 26, 22)), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
+    if (bits(w2, 10, 9) == 3) state.putX(gpa, state.xAddr(bits(w2, 26, 22)), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
     state.setS(bits(w2, 7, 4), loads.x);
     state.setS(bits(w2, 30, 27), loads.muxed);
     state.setS(dest, v);
@@ -313,7 +313,7 @@ fn x19Loads(state: *State, bundle: []const u32, alu_dest: u32, slot: Slot, taken
     const d1 = bits(w2, 7, 4);
     const d2 = bits(w2, 30, 27);
     if ((d1 != 0 and (d1 == d2 or d1 == alu_dest)) or (d2 != 0 and d2 == alu_dest)) return RunError.UnknownForm;
-    if (bits(w2, 10, 9) == 1) state.latchX(state.readA(bits(w2, 26, 22)));
+    if (bits(w2, 10, 9) == 1) state.latchX(state.xAddr(bits(w2, 26, 22)));
     // w2[12:11] = 2 reads Y:[e<w3[28:25]>] (kit 809).
     if (bits(w2, 12, 11) == 2) _ = state.loadY(state.e[bits(bundle[3], 28, 25)]);
     const words: s_mux.Words = .{ .half = state.yd, .word = state.xd, .imm = bits(bundle[0], 20, 5) };
@@ -341,7 +341,7 @@ fn execX19Imm(state: *State, bundle: []const u32) RunError!void {
     const r_val = if (bits(w2, 14, 14) == 1) bits(h, 20, 5) else y_word;
     const x_dest = bits(w1, 23, 20);
     if (x_dest != 0 and bits(w2, 12, 11) != 2) return RunError.UnknownForm;
-    const x_val = if (x_dest == 0) 0 else (state.readX(state.readA(bits(w2, 10, 6))) orelse 0) & M24;
+    const x_val = if (x_dest == 0) 0 else (state.readX(state.xAddr(bits(w2, 10, 6))) orelse 0) & M24;
     const flag = x19ImmFlag(state, bundle, y);
     const jump_p = bits(w1, 8, 5);
     if (jump_p != 0 and state.p[jump_p] != 0) state.pending_jmp_offset = @intCast(w1 >> 24);
@@ -380,7 +380,7 @@ fn execX19SumStore(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const b = state.s[(w1 >> 4) & 0xF];
     const sum = if ((w1 >> 15) & 1 == 1) sub1613(a, b) else add1613(a, b);
     const next = (state.readA((w3 >> 15) & 0x1F) +% 1) & 0xFFFF;
-    state.putX(gpa, state.readA((bundle[2] >> 17) & 0x1F), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
+    state.putX(gpa, state.xAddr((bundle[2] >> 17) & 0x1F), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
     state.setS((w1 >> 8) & 0xF, sum);
     state.setA((w1 & 0xF) << 1 | bundle[0] >> 31, next);
 }
@@ -413,7 +413,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const a_val = aguXrEval(bits(w3, 24, 20), state.readA(bits(w3, 19, 15)), y);
     const stores = bits(w2, 23, 22) == 3;
     const taken = p_reg != 0 and state.p[p_reg] != 0;
-    if (stores) state.putX(gpa, state.readA(bits(w1, 2, 0) << 2 | h >> 30), state.s[(w2 & 1) << 3 | w1 >> 29] & M24) catch return RunError.OutOfMemory;
+    if (stores) state.putX(gpa, state.xAddr(bits(w1, 2, 0) << 2 | h >> 30), state.s[(w2 & 1) << 3 | w1 >> 29] & M24) catch return RunError.OutOfMemory;
     state.setS(bits(w2, 12, 9), mul.hi);
     if (alu_dest != 0) state.setS(alu_dest, alu.?);
     if (e_val) |v| state.setE(e_dest, v);
@@ -469,7 +469,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 
     const st_on = (w1 >> 8) & 1 == 1 and (w1 >> 10) & 1 == 1;
     // One of the two alone changes no register (kit 753); that it stores nothing is INFERRED.
-    const st_addr: u32 = state.readA((w2 >> 22) & 0x1F);
+    const st_addr: u32 = state.xAddr((w2 >> 22) & 0x1F);
     const st_val: u32 = state.s[(w1 >> 21) & 0xF] & M24;
 
     const fn_r: u32 = w1 >> 28;

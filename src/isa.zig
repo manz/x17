@@ -497,7 +497,7 @@ const FormsParse = struct {
 };
 
 fn parseForms(src: []const u8) FormsParse {
-    @setEvalBranchQuota(200_000);
+    @setEvalBranchQuota(400_000);
 
     comptime var items: [MAX_FORMS]Form = undefined;
     comptime var len: usize = 0;
@@ -562,7 +562,7 @@ fn parseU32(s: []const u8) u32 {
 }
 
 fn parseLayout(src: []const u8) Layout {
-    @setEvalBranchQuota(200_000);
+    @setEvalBranchQuota(400_000);
 
     // Walk the file line by line, picking only the three keys we care about
     // inside the [layout] section.  This is deliberately dumb: no general

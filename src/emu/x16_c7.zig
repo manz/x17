@@ -57,7 +57,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const e_val: u32 = if (!e_steps) word else try sentTo(e_dest, agu10Eval((s1 >> 24) & 0xF, at_e, 0));
     const x_val: u32 = state.s[(s1 >> 28) & 0xF] & M24;
     const y_val: u32 = state.s[s2 & 0xF] & M24;
-    if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.readA((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;
+    if ((s2 >> 13) & 3 == 3) state.putX(gpa, state.xAddr((s2 >> 8) & 0x1F), x_val) catch return RunError.OutOfMemory;
     if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 1) state.putY(gpa, at_e, try yData(state, s2 & 0xF, y_val)) catch return RunError.OutOfMemory;
     state.setS(s_dest, v & M24);
     state.setS(load_dest, load);
@@ -71,7 +71,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 fn loadValue(state: *State, bundle: []const u32, dest: u32, taken: ?u32) RunError!?u32 {
     const s2 = bundle[2];
     if ((s2 >> 18) & 1 == 1 and (s2 >> 16) & 1 == 0) _ = state.loadY(state.e[(s2 >> 21) & 0xF]);
-    if ((s2 >> 13) & 3 == 1) state.latchX(state.readA((s2 >> 8) & 0x1F));
+    if ((s2 >> 13) & 3 == 1) state.latchX(state.xAddr((s2 >> 8) & 0x1F));
     if (dest == 0) return 0;
     const word = if ((s2 >> 19) & 1 == 1) state.xd else state.yd;
     return sMux(state, bundle[1] >> 12, commonSlot(state, bundle), taken, .{ .half = state.yd, .word = word, .imm = (bundle[0] >> 5) & 0xFFFF });

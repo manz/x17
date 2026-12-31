@@ -62,7 +62,7 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     defer state.setS(dest_s, v);
     // 1883, 2083, 2199 (kit 814): s<S1[10:7]> by the load mux S1[24:22]; the X word is X:[A<{S1[2:0], h[31:30]}>] with S1[21:20] = 2, else
     // the last one, and the value of muxes 1 and 2 the last Y word.
-    if (bits(s1, 21, 20) == 2) state.latchX(state.readA(((s1 & 7) << 2) | (head >> 30)));
+    if (bits(s1, 21, 20) == 2) state.latchX(state.xAddr(((s1 & 7) << 2) | (head >> 30)));
     if (dest_s2 != 0) if (try sMux(state, s1 >> 22, slot, v, .{ .half = state.yd, .word = state.xd, .imm = (head >> 5) & 0xFFFF })) |put| state.setS(dest_s2, put);
     countE(state, s1);
 }

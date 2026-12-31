@@ -49,7 +49,7 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     // read before this bundle's A write.  From s0 it writes what every store from s0 does (2107, INFERRED here).
     if ((s >> 8) & 5 == 5) {
         const src_s: u32 = (s >> 4) & 0xF;
-        const addr: u32 = state.readA((s >> 15) & 0x1F);
+        const addr: u32 = try state.storeA((s >> 15) & 0x1F);
         state.putX(gpa, addr, if (src_s == 0) try s0Word(state) else state.s[src_s] & M24) catch return RunError.OutOfMemory;
     }
     // 1542, 1850: e<h[12:9]> <- AGU10 fn h[20:17] of e<h[8:5]> and R<h[16:13]> (02cd35f2 a0100001: e10 <- R9 + e15,
@@ -70,6 +70,7 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     state.setE((s >> 21) & 0xF, ten.count());
     if ((s >> 25) & 0xF != 0) state.p[(s >> 25) & 0xF] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
+    state.feedA0(a_val); // 2206: whichever A it steps
 }
 
 pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -228,4 +229,41 @@ test "0x12 compares A with R under S[9], and A - R is its fn 29 (2081, kits 707,
         try testing.expectEqual(c.p, state.p[4]);
         try testing.expectEqual(c.a1, state.readA(1));
     }
+}
+
+test "A0 is what the bundle before put on its bus, for one bundle (2206, kits 832 and 833)" {
+    const nop = [_]u32{0x40000005};
+    const store = [_]u32{ 0x20000012, 0xAF104554 }; // 0x12 class 101: X:[A0] <- s5
+    const stx = [_]u32{0x4035000A};
+    const Row = struct { before: []const []const u32, at: ?u32 };
+    for ([_]Row{
+        .{ .before = &.{&nop}, .at = 0 },
+        .{ .before = &.{&.{ 0x18000012, 0xA0000003 }}, .at = 0x341 }, // A6 <- A6 + 1
+        .{ .before = &.{&.{ 0x98000012, 0xA0000002 }}, .at = 0x341 }, // A5 <- A6 + 1
+        .{ .before = &.{&.{ 0x14000012, 0xA0000000 }}, .at = 0x301 }, // A5 + 1 to no register
+        .{ .before = &.{&.{ 0x1840A012, 0xA0000003 }}, .at = 0x342 }, // A6 <- A6 + R5
+        .{ .before = &.{&.{0x40006886}}, .at = 0x344 }, // lda A0
+        .{ .before = &.{&.{0x5C006886}}, .at = 0x344 }, // lde e7
+        .{ .before = &.{&.{0xCB00688B}}, .at = 0x344 }, // ldi s8
+        .{ .before = &.{&.{ 0x0000688F, 0xA0003800 }}, .at = 0x344 }, // rimm R7
+        .{ .before = &.{&.{0x4037480A}}, .at = 0 }, // stx A9, s7
+        .{ .before = &.{ &.{ 0x18000012, 0xA0000003 }, &nop }, .at = 0 },
+        .{ .before = &.{&.{0x40E06886}}, .at = null }, // lda A7: something else is there
+        .{ .before = &.{&.{0x5C043005}}, .at = null }, // an ALU word
+    }) |c| for ([_][]const u32{ &store, &stx }) |w| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.a[5] = 0x300;
+        state.a[6] = 0x340;
+        state.a[9] = 0x350;
+        state.r[5] = 2;
+        state.s[5] = 0x2345;
+        for (c.before) |b| try executeBundle(testing.allocator, &state, b);
+        const at = c.at orelse {
+            try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, w));
+            continue;
+        };
+        try executeBundle(testing.allocator, &state, w);
+        try testing.expectEqual(@as(?u32, 0x2345), state.x_mem.get(at));
+    };
 }

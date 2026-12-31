@@ -55,7 +55,11 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   Y:0x2E80..0x2EFF is one 32-bit host word per address: a store keeps s[23:0] in bytes 0..2 and
   leaves byte 3 untouched, so the host masks or sign-extends it (§656). 128 24-bit samples per
   fill.
-- **Stores through A0.** `stx` via A0 lands at the previous bundle's immediate or result (§649).
+- **A0 is a bus (§2206).** A load or store through A0 goes where the bundle before says, for that one bundle; after a nop
+  it goes to X:0. An `agua` step (0x12 class 101) puts its new address there, whichever A takes it; `lda A0`, `lde`, `ldi` and
+  `rimm` put their immediate; `stx` puts 0. So `x A0, s10` right behind a step of A6 stores at the stepped A6, not at X:0:
+  leave a nop between them if you mean X:0. In an `agua` sum A0 is always 0. Behind other words what A0 holds is not measured: x17 refuses `stx`, 0x0F and
+  0x12 stores through A0 there.
   `x03.acp An, A0, ...` right after a head immediate may read A0 as that immediate (§1206,
   inferred): x17 refuses its #0 form (A0 feeds it) right after lde, ldi or rimm. The #1 form
   (a Y read) matches x17 after lde at 0, 1 and 2 nops.
@@ -68,7 +72,7 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 | s | 16 | 24 | data; s0 reads 0 and drops writes (§438), but x17's `mv` reads the real s0 (§70) |
 | e | 16 | 16 | Y addresses, wrap at 16 bits (§59, §88); `rop` passes e and R to s sign-extended (§810) |
 | R | 16 | 16 | modifiers; R0 is hardwired 0 (§88) |
-| A | 32 | 16+ | X addresses; A0 reads 0 (§122); tst sees A as 16-bit signed (§375); wider bits unknown. A25..A31 are not registers (§1907, below) |
+| A | 32 | 16+ | X addresses; A0 is a bus that reads 0 when idle (§122, §2206); tst sees A as 16-bit signed (§375); wider bits unknown. A25..A31 are not registers (§1907, below) |
 | p | 16 | 1 | predicates; p0 is hardwired true (§86) and writes to it are undefined (after §608) |
 
 - **Every A destination is 5 bits wide (§1903, kit 662).** The second word's field beside the head is

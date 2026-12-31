@@ -27,7 +27,7 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // place, and class 100 with it (2034, kit 696).  Its other fields were 0.
     if (s1 >> 30 == 0b10) {
         if (s1 & 0x03FFFFF0 != 0) return RunError.UnknownForm;
-        const loaded = (state.readX(state.readA((s1 & 7) << 2 | head >> 30)) orelse 0) & M24;
+        const loaded = (state.readX(state.xAddr((s1 & 7) << 2 | head >> 30)) orelse 0) & M24;
         if (!try headSlot(state, head, s1)) return;
         state.setS((s1 >> 26) & 0xF, loaded);
         return;
