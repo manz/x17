@@ -263,9 +263,9 @@ pub fn wrapOnce(state: *const State, sum: u32, k: u32) u32 {
     return if (sum >= m) (sum -% m) & 0xFFFF else sum;
 }
 
-/// A<k> as the compare sees it: A0 is the previous bundle's latch (649, 1326).
+/// A<k> as the compare sees it: A0 is its own latch, not the bus an X address reads (1326, 2207).
 fn aguX(state: *const State, k: u32) u32 {
-    return (if (k == 0) state.a0_prev else state.readA(k)) & 0xFFFF;
+    return (if (k == 0) state.a0_compared else state.readA(k)) & 0xFFFF;
 }
 
 /// The compare the A AGU makes beside aguXrEval's result, on A<k> and r, signed 16 bits (378, 1230, 1564): fns 0 to 21
@@ -350,4 +350,13 @@ test "a second A write's fn 21 reverses the low R<k> bits, others do not (2003)"
     try testing.expectEqual([3]u32{ 0x130, 0x121, 0x121 }, [3]u32{
         reversedStep(&state, 21, 0x121, 3), reversedStep(&state, 21, 0x121, 0), reversedStep(&state, 2, 0x121, 3),
     });
+}
+
+test "a compare on A0 behind a ptst takes 0, not the ptst's h[20:5] (2207, kit 786)" {
+    var state = State{};
+    defer state.deinit(std.testing.allocator);
+    const executeBundle = @import("bundle.zig").executeBundle;
+    try executeBundle(std.testing.allocator, &state, &.{0x5801016D});
+    try executeBundle(std.testing.allocator, &state, &.{ 0x18DFB2B8, 0x06A834A2, 0x00000A00, 0x2CB01058 });
+    try std.testing.expectEqual(@as(u8, 0), @as(u8, @intCast(state.p[6])));
 }

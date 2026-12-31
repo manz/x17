@@ -125,6 +125,8 @@ inline fn stepA0(state: *State, head: u32) void {
     state.a0_known = state.a0_fed;
     state.a0_fed = false;
     state.a0_now = 0;
+    state.a0_compared = state.a0_compared_now;
+    state.a0_compared_now = 0;
     if (carriesField(head)) state.feedA0(head >> 5);
 }
 

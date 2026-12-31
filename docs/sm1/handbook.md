@@ -59,7 +59,8 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   nop that is X:0. The bus carries the bundle's bits h[20:5], whether it uses them as a number or not: `ldi s8, #0x344` gives
   X:0x344, and `alu s0, s6, s7, #0xe` gives X:0x18E. Three words put something else there: an `agua` step (0x12 class 101) its new
   address, whichever A takes it, `ldy` the word it read, and `stx` 0. So `x A0, s10` right behind a step of A6 stores at the
-  stepped A6: leave a nop between them if you mean X:0. In an `agua` sum A0 is always 0. Behind `lda` of another A, and words
+  stepped A6: leave a nop between them if you mean X:0. In an `agua` sum A0 is always 0, and a compare on
+  A0 does not read the bus either. Behind `lda` of another A, and words
   not measured, x17 refuses `stx`, 0x0F and 0x12 stores through A0 and lets a load read X:0.
   `x03.acp An, A0, ...` right after a head immediate may read A0 as that immediate (§1206,
   inferred): x17 refuses its #0 form (A0 feeds it) right after lde, ldi or rimm. The #1 form

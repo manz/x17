@@ -92,10 +92,13 @@ pub const State = struct {
     /// waits here.
     jump2_delay: u8 = 0,
     jump2_target: usize = 0,
-    /// A0 is a bus: as an X address and in a compare it reads what the bundle before put there, else 0 (649, 1326, 2206).
-    /// Set only by the words measured to feed it.
+    /// A0 is a bus: as an X address it reads what the bundle before put there, else 0 (2206).  Set only by the words measured
+    /// to feed it.
     a0_now: u32 = 0,
     a0_prev: u32 = 0,
+    /// 1326: what a compare on A0 reads, 0 behind all but the words measured to feed it.  Not the bus (2207, kits 776, 786).
+    a0_compared_now: u32 = 0,
+    a0_compared: u32 = 0,
     /// Whether the bus is known, for this bundle and for the next one.
     a0_known: bool = true,
     a0_fed: bool = true,
