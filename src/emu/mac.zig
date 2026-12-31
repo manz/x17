@@ -69,6 +69,29 @@ pub fn mac(f: Form, t: Terms) Pair {
     return if (f.other) doubledOther(f, t) else doubled(f, t);
 }
 
+/// Which of c and l a form reads, bits 0 and 1, by its seven bits.
+const added: [128]u2 = found: {
+    @setEvalBranchQuota(400_000);
+    const probes = [_][4]u32{ .{ 0x2B7D19, 0x8F5DA1, 0x5A3C71, 0x18C4E7 }, .{ 0xC94E37, 0x1D66D3, 0xB2370F, 0xE90A37 }, .{ 0x000123, 0x000456, 0x000001, 0x000789 } };
+    var out: [128]u2 = @splat(0);
+    for (&out, 0..) |*o, f| for (probes) |p| for (2..4) |i| {
+        for ([_]u32{ 0, 0x7FFFFF, 0xFFFFFF, p[i] ^ 0x400001 }) |v| {
+            var q = p;
+            q[i] = v;
+            const was = mac(.of(f), .{ .a = p[0], .b = p[1], .c = p[2], .l = p[3] });
+            const is = mac(.of(f), .{ .a = q[0], .b = q[1], .c = q[2], .l = q[3] });
+            if (was.hi != is.hi or was.lo != is.lo) o.* |= 1 << (i - 2);
+        }
+    };
+    break :found out;
+};
+
+/// Whether form f adds s0 with registers c and l.
+pub fn addsS0(f: u32, c: u32, l: u32) bool {
+    const o = added[f & 0x7F];
+    return (c == 0 and o & 1 != 0) or (l == 0 and o & 2 != 0);
+}
+
 fn doubled(f: Form, t: Terms) Pair {
     const y = if (f.pair) t.cl() else joined(t.l, 0);
     const p = 2 * t.product();

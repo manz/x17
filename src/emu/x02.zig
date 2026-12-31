@@ -26,7 +26,6 @@ const flags_zig = @import("flags.zig");
 const aluFlag = @import("alu_flag.zig").aluFlag;
 
 const mac_zig = @import("mac.zig");
-const mac = mac_zig.mac;
 const Pair = mac_zig.Pair;
 
 const num_zig = @import("num.zig");
@@ -50,6 +49,7 @@ const transform_zig = @import("transform.zig");
 const mul1748 = transform_zig.mul1748;
 const rev1758 = @import("agu.zig").rev1758;
 
+const y_store = @import("y_store.zig");
 const x03_zig = @import("x03.zig");
 const productLow = x03_zig.productLow;
 
@@ -271,21 +271,16 @@ fn x02Agu(state: *const State, bundle: []const u32) RunError!u32 {
 
 /// The word w5[31:30] picks: 00 the Y side, 01 the multiply's low half (1242), 10 the third slot (594), 11 #h[26:11].
 fn x02Source(state: *const State, bundle: []const u32) RunError!u32 {
-    const w2 = bundle[2];
     switch (bundle[5] >> 30) {
         0 => return x02YSide(state, bundle) & 0xFFFF,
-        1 => {
-            // s0 as a multiply input is not always 0 (1213): unmeasured here, refused.
-            if ((w2 >> 1) & 0xF == 0 or (w2 >> 5) & 0xF == 0) return RunError.UnknownForm;
-            return productWord(state, bundle) & 0xFFFF;
-        },
+        1 => return (try productWord(state, bundle)) & 0xFFFF,
         2 => return (try x02RFromX3(state, bundle)) & 0xFFFF,
         else => return (bundle[0] >> 11) & 0xFFFF,
     }
 }
 
-fn productWord(state: *const State, bundle: []const u32) u32 {
-    return multiply(state, bundle).lo;
+fn productWord(state: *const State, bundle: []const u32) RunError!u32 {
+    return (try multiply(state, bundle, &state.s, true)).lo;
 }
 
 /// x02's Y-side source (fact 186, 545): Y:[e<w3[30:27]>] when w5[12], else yd, the last
@@ -360,28 +355,17 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre:
         state.setS(dest_s, x_word);
         return;
     }
-    const pair = multiplyOf(state, bundle, s_pre);
+    const pair = try multiply(state, bundle, &s_pre, dest_s != 0 or plo_dest != 0);
     state.setS(dest_s, if (reads_x) x_word else pair.hi);
     state.setS(plo_dest, if (low_x) x_word else pair.lo);
 }
 
 /// s<w2[12:9]> and s<w4[10:7]>: the shared multiplier (2191) of a = s<w2[4:1]> and b = s<w2[8:5]>, by w1[17:11], with
-/// c = s<{w2[0], w1[31:29]}>, or the X latch for s0, and l the latch.
-fn multiply(state: *const State, bundle: []const u32) Pair {
-    return multiplyOf(state, bundle, state.s);
-}
-
-fn multiplyOf(state: *const State, bundle: []const u32, s: [16]u32) Pair {
+/// c = s<{w2[0], w1[31:29]}> and l = s0.
+fn multiply(state: *const State, bundle: []const u32, s: *const [16]u32, wanted: bool) RunError!Pair {
     const w1 = bundle[1];
     const w2 = bundle[2];
-    const latch = (state.xd_pre << 8) & M24;
-    const c = (w2 & 1) << 3 | w1 >> 29;
-    return mac(.of(w1 >> 11), .{
-        .a = if ((w2 >> 1) & 0xF == 0) 0 else s[(w2 >> 1) & 0xF],
-        .b = if ((w2 >> 5) & 0xF == 0) 0 else s[(w2 >> 5) & 0xF],
-        .c = if (c == 0) latch else s[c],
-        .l = latch,
-    });
+    return y_store.multiply(state, s, .of(w1 >> 11), .{ (w2 >> 1) & 0xF, (w2 >> 5) & 0xF, (w2 & 1) << 3 | w1 >> 29, 0 }, wanted);
 }
 
 fn putPair(state: *State, hi: u32, lo: u32, v: i64) void {
@@ -805,6 +789,6 @@ test "w1[17:16] = 01 adds X to both operands as one 48-bit sum (2151, kit 745)" 
     state.xd_pre = 0xB5B5B5;
     state.s[1] = 0x123457;
     state.s[2] = 0x7FFE0B;
-    const pair = multiply(&state, &.{ 0x2, 0x12000, 2 << 5 | 1 << 1 });
+    const pair = try multiply(&state, &.{ 0x2, 0x12000, 2 << 5 | 1 << 1 }, &state.s, true);
     try testing.expectEqual([2]u32{ 0xC7E958, 0x35B30B }, [2]u32{ pair.hi, pair.lo });
 }

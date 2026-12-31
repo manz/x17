@@ -168,7 +168,7 @@ pub const State = struct {
     /// The first four words of the running bundle, and of the one before it: a store from s0 depends on them (2107).
     words_now: [4]u32 = .{ 0x40000005, 0, 0, 0 },
     words_last: [4]u32 = .{ 0x40000005, 0, 0, 0 },
-    /// The next bundle may store from s0, so what the running one sends s0 is worked out (2145).
+    /// The next bundle may read s0's bus, so what the running one sends s0 is worked out (2145).
     s0_asked: bool = true,
     /// What the running bundle, and the one before it, sent s0; null where it was not worked out.
     s0_now: ?u32 = null,

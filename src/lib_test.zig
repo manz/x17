@@ -1104,12 +1104,12 @@ test "0x00's s-slot sub-mux 10 is 234's table" {
 
 test "0x02's X store and immediate/yd R source" {
     // fact 513: own-x02rimm (R2 <- head[26:11] = 0x109F with w5[31:30] = 11); 00 takes
-    // yd, 01 is refused; w5[10:9] = 11 stores s<{w2[0], w1[31:29]}> (s3 here) at X:[A11].
+    // yd, 01 the product's low half; w5[10:9] = 11 stores s<{w2[0], w1[31:29]}> (s3 here) at X:[A11].
     const gpa = testing.allocator;
     for ([_]struct { w1: u32, w5: u32, r2: ?u32, xst: bool }{
         .{ .w1 = 0x00000008, .w5 = 0xC0024204, .r2 = 0x109F, .xst = false },
         .{ .w1 = 0x00000008, .w5 = 0x00024204, .r2 = 0x4321, .xst = false },
-        .{ .w1 = 0x00000008, .w5 = 0x40024204, .r2 = null, .xst = false },
+        .{ .w1 = 0x00000008, .w5 = 0x40024204, .r2 = 0, .xst = false },
         .{ .w1 = 0x60000008, .w5 = 0xC0024604, .r2 = 0x109F, .xst = true },
     }) |c| {
         var state = emu.State{};
@@ -7724,7 +7724,7 @@ test "one X latch: an x03 read sets the X that x18 class 110's mode uses; stores
     const w3: u32 = (0xC1500001 & ~@as(u32, (7 << 18) | (1 << 24))) | (5 << 18);
     const mpy = [_]u32{ 0x00000018, 0, (6 << 1) | (2 << 5) | (11 << 9), w3 };
     st.s[6] = 0x6000;
-    _ = try emu.runFrom(testing.allocator, &st, &(tap ++ mpy ++ halt), 0, 8);
+    _ = try emu.runFrom(testing.allocator, &st, &(tap ++ [_]u32{0x40000005} ++ mpy ++ halt), 0, 8);
     try testing.expectEqual(@as(u32, 0x55), st.xd);
     // X part 0x55 << 8; P = 2 * 0x6000 * 0x55 = 0x3FC000 rounds to 0 at bit 24
     try testing.expectEqual(@as(u32, 0x5500), st.s[11]);
@@ -8706,7 +8706,7 @@ test "x02 w2-slot modes 1 / 2 are x +/- (xd << 8) at 24 bits; w1[17] keeps the s
         const w1: u32 = 0x00008000 | k.mode << 11 | k.w17 << 17;
         const bundle = [6]u32{ 0x00000002, w1, 0x00121448, 0x00000009, 0xA5122E18, 0x00004201 };
         // The plain read before: s9 <- X:[A9] = v (sets xd), A9 + 1 undone by the A slot target.
-        const r = emu.runFrom(gpa, &state, &.{ 0x00000002, 0x00002000, 0x00120000, 0x00000009, 0xA5122E48, 0x00004200, bundle[0], bundle[1], bundle[2], bundle[3], bundle[4], bundle[5], 0x00000017, 0x31308000, 0xA0000000 }, 0, 32);
+        const r = emu.runFrom(gpa, &state, &.{ 0x00000002, 0x00002000, 0x00120000, 0x00000009, 0xA5122E48, 0x00004200, 0x40000005, bundle[0], bundle[1], bundle[2], bundle[3], bundle[4], bundle[5], 0x00000017, 0x31308000, 0xA0000000 }, 0, 32);
         if (k.want) |want| {
             _ = try r;
             try testing.expectEqual(want, state.s[10]);
@@ -8752,7 +8752,7 @@ test "x02 w2-slot modes 4-7 take X = xd << 8 at 24 bits (fact 735)" {
         state.s[4] = 0x4000;
         state.s[2] = 0x7FFF;
         const w1: u32 = 0x00008000 | k.mode << 11;
-        _ = try emu.runFrom(gpa, &state, &.{ 0x00000002, 0x00002000, 0x00120000, 0x00000009, 0x25122E48, 0x00004200, 0x00000002, w1, 0x00121448, 0x00000009, 0xA5122E18, 0x00004201, 0x00000017, 0x31308000, 0xA0000000 }, 0, 32);
+        _ = try emu.runFrom(gpa, &state, &.{ 0x00000002, 0x00002000, 0x00120000, 0x00000009, 0x25122E48, 0x00004200, 0x40000005, 0x00000002, w1, 0x00121448, 0x00000009, 0xA5122E18, 0x00004201, 0x00000017, 0x31308000, 0xA0000000 }, 0, 32);
         try testing.expectEqual(k.want, state.s[10]);
     }
 }

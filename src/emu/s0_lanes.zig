@@ -12,6 +12,8 @@ const executeBundle = bundle_zig.executeBundle;
 const slots_zig = @import("slots.zig");
 const executeSlots = slots_zig.executeSlots;
 
+const mac_zig = @import("mac.zig");
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const bits = num_zig.bits;
@@ -65,8 +67,10 @@ fn lanesOf(bundle: []const u32) []const Lane {
             0 => &.{ head_s, .{ .word = 1, .lsb = 18, .unseen = true } },
             2 => &.{ head_s, .{ .word = 3, .lsb = 13 }, .{ .word = 1, .lsb = 8 }, .{ .word = 2, .lsb = 12 } },
             6 => &.{ head_s, .{ .word = 2, .lsb = 9 }, .{ .word = 1, .lsb = 8 }, .{ .word = 2, .lsb = 24 } },
+            7 => &.{ head_s, .{ .word = 3, .lsb = 0 }, .{ .word = 1, .lsb = 8 }, .{ .word = 2, .lsb = 12 } }, // 2192
             else => &.{},
         },
+        0x19 => if (class == 7) &.{ .{ .word = 2, .lsb = 10 }, .{ .word = 3, .lsb = 13 }, .{ .word = 2, .lsb = 28 }, .{ .word = 2, .lsb = 24 } } else &.{}, // 2192
         else => &.{},
     };
 }
@@ -111,7 +115,33 @@ fn ranAlone(gpa: std.mem.Allocator, state: *const State, words: []const u32, k: 
     return if ((copy.wrote.s >> @intCast(k)) & 1 == 1) copy.s[k] else 0;
 }
 
-/// Whether the bundle starting with these words may store from s0: where it says no, the word sent is not worked out.
+/// Whether the bundle starting with these words may read s0's bus: where it says no, the word sent is not worked out.
+pub inline fn readsBus(w: *const [6]u32) bool {
+    return storesS0(w) or addsS0(w);
+}
+
+/// 2192: whether the bundle's multiply adds s0.
+fn addsS0(w: *const [6]u32) bool {
+    const c = (w[2] & 1) << 3 | w[1] >> 29;
+    return switch (w[0] & 0x1F) {
+        0x02 => mac_zig.addsS0(w[1] >> 11, c, 0),
+        0x03 => mac_zig.addsS0(w[1] >> 11, c, bits(w[5], 12, 9)),
+        0x16 => switch (w[2] >> 29) {
+            1 => mac_zig.addsS0(bits(w[0], 29, 26) | w[0] >> 30 << 4 | (w[1] & 1) << 6, bits(w[1], 25, 22), 0),
+            6 => mac_zig.addsS0(w[2] >> 14, c, bits(w[1], 27, 24)),
+            else => false,
+        },
+        0x18 => switch (w[3] >> 29) {
+            4 => mac_zig.addsS0(w[1] >> 11, bits(w[1], 31, 28), bits(w[2], 3, 0)),
+            6 => mac_zig.addsS0(bits(w[3], 24, 18), c, bits(w[3], 13, 10)),
+            7 => mac_zig.addsS0(bits(w[3], 10, 4), bits(w[1], 31, 28), bits(w[2], 3, 0)),
+            else => false,
+        },
+        else => false,
+    };
+}
+
+/// Whether the bundle starting with these words may store from s0.
 pub inline fn storesS0(w: *const [6]u32) bool {
     const h = w[0];
     return switch (h & 0x1F) {
