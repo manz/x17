@@ -527,7 +527,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # The s of 0x14 takes by S[28:27] 0, the value signed, the value bare, or the last word << 8: Y on classes 000, 01x and 110, X on class 100.  0x19 class 010's Y port stores a 0 with w2[12:11] = 11.
 # 2201 (kit 824, 146 pairs of a and b): code 0x22 m 7 #2 sets flag 0x80 for a = 2 to 6, the whole value, and flag 0x200 for a[4:0] = 0 with b odd; else none.  Replaces 2086's list.
 # 2202 (kits 767, 768, 824): code 0x21's m picks the read where # adds: 0 takes the next a bits, 1 leaves them in the stream, 2 the a bits 16 further on, 4 a symbol by the table at X:[a],
-# 5 a unary code with b[0] its stop bit and a its limit; 3, 6 and 7 give 0.  Extends 2005.
+# 5 a unary code with b[0] its stop bit and a its limit; 3, 6 and 7 give 0.  Extends 2005.  The table's address is a itself: four tables in X:4 to X:7 give their own symbols (kit 828).
 # 2203 (kits 824, 825): jump modes 8 to 11 are 0 to 3 with the halt deadline armed whatever p holds: jmp, 0x17 class 010, 0x00 and 0x03; 0x17's S1[24:20] by the shared table, INFERRED.
 # 2204 (kits 825 to 827): a return beyond the calls of its run is OPEN, and refused: some rows passed q 0 and then an older return point, others never finished.  A run's first return
 # with no call before it is 2157's.
@@ -644,7 +644,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 61966890 46160000 / 00000003 00000000 .. / 00021fd6 07000006 .. (1913, correcting 1584 and 1648): the first is ystm's plain read, R3 and A12 <- Y:[e4] (kit 439's frame never wrote that cell, and it held s5's seed; INFERRED until a kit plants it); the second loads A10 <- Y:[e1] and sets p7 <- (A12 >= 2), fn 26 against its immediate (kits 508, 509 had A12 at 0 and 0x2C0 only); the third A12 <- #h[20:5].
 # 609e4004 0044053a .. (1585, kits 437, 440): jumps when p7 = 0 to 940's field q + {w2[0], w1[31:18]} = q + 0x11 (landing unmeasured).
 # 000101c2 00000000 .. (1587, kits 437, 441): x02 000101c2 ... c0000024 leaves p7 = 0 (x17's generic p write set it).
-# 00029dd7 37208000 .. (1588, ck50, kit 443): x17 00029dd7 37208000 a0355202, a stop-row word, calls base + S2[21:9] = 40229286 (lda A1, #0x1494 = silicon's A1); e1 <- #h[20:5].
+# 00029dd7 37208000 .. (1588, ck50, kit 443): x17 00029dd7 37208000 a0355202, a stop-row word, calls base + S2[21:9] = 40229286 (lda A1, #0x1494 = silicon's A1); e1 <- #h[20:5].  Code a kit loads at the target runs and returns past the two slots (kit 743, 12 rows).
 # 00000003 00000080 .. / 00000003 00000100 .. / 017469c0 00000008 .. / 017519c0 00000088 .. (1589, kit 444): s15 <- R3 and p3 <- 1; p2 <- 1; s15 <- A17 (1937, kit 686) and e1 <- e1 - 0x18 (ck52; or 0x2E8D, OPEN); s15 <- R5.
 # 017519c0 00000088 .. (1592, kits 449-451): also p3 <- p5 (p5 unchanged); kit 444's frames had p5 = 1.
 # 84a29db3 62240303 (1595, kit 454): also A7 <- A1.  14402492 a0100001 (1596): e2 <- e4.  Only those words.

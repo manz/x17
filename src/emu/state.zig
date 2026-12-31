@@ -257,6 +257,8 @@ pub const State = struct {
     bundle_end: usize = 0,
     /// When set (`x17 play --poison`), X / Y words nothing stored read as junk from this seed.
     poison: ?u64 = null,
+    /// When set (`x17 replay --fill`), every byte of the memory nothing stored holds this.
+    fill: ?u8 = null,
     /// When set (`x17 play --after`), the SRAM bytes another image left: what a byte nothing stored holds.
     left: ?*const [memmap.sram_bytes]u8 = null,
     /// The P rows the host loaded, once it has loaded any: the others hold no program, only what was there.
@@ -666,8 +668,10 @@ pub const State = struct {
 
     /// What an X / Y read finds in a word nothing stored: the bytes another image left, junk under poison, else null.
     fn unsetWord(self: *const State, sp: memmap.Space, a: u32) ?u32 {
-        if (self.left == null and self.poison == null) return null;
-        const t = &(self.map orelse return junk(self.poison orelse return null, if (sp == .x) .x else .y, a) & @as(u32, if (sp == .x) 0xFFFFFF else 0xFFFF));
+        if (self.left == null and self.poison == null and self.fill == null) return null;
+        const all: u32 = if (sp == .x) 0xFFFFFF else 0xFFFF;
+        if (self.map == null) if (self.fill) |b| return @as(u32, b) * 0x010101 & all;
+        const t = &(self.map orelse return junk(self.poison orelse return null, if (sp == .x) .x else .y, a) & all);
         const c = memmap.cell(t, sp, a) orelse return null;
         var w: u32 = 0;
         for (0..memmap.storeBytes(c.width)) |k| {
@@ -680,6 +684,7 @@ pub const State = struct {
 
     pub fn unsetByte(self: *const State, o: u32) u32 {
         if (self.left) |m| return m[o];
+        if (self.fill) |b| return b;
         return if (self.poison) |seed| junk(seed, .sram, o) & 0xFF else 0;
     }
 
