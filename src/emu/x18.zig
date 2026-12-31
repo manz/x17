@@ -208,12 +208,14 @@ const Terms = struct {
             6 => p - x,
             else => x - p,
         };
+        const mixed: i64 = if (form == 6) @as(i64, t.a) * sx24(t.b) else @as(i64, sx24(t.a)) * t.b;
         return switch (mode) {
-            0 => if (form == 6) 2 * p else p,
+            0 => if (form == 6) 2 * (p + t.x) else p + t.x,
             1, 2 => t.pair(),
-            3 => t.pair() + t.x,
-            4, 5 => if (form == 6) @as(i64, t.a) * sx24(t.b) else @as(i64, sx24(t.a)) * t.b,
-            else => if (form == 6) unsigned else p,
+            3 => t.pair() + if (form == 6) t.x else x,
+            4 => mixed,
+            5 => mixed + t.x,
+            else => if (form == 6) unsigned + t.x else p + x,
         };
     }
 };
@@ -1214,5 +1216,19 @@ test "class 001's form 4 is unsigned, and under mode 0 tells whether X <= a (217
             const sum: u64 = @bitCast(terms.whole(@intCast(mode), 4));
             try testing.expectEqual(want, @as(u32, @truncate(sum >> 24)) & M24);
         }
+    }
+}
+
+test "class 001's forms 6 and 7 take one operand or both unsigned (2176, kit 766)" {
+    const Case = struct { a: u32, b: u32, x: u32, six: [8]u32, seven: [8]u32 };
+    for ([_]Case{
+        .{ .a = 0x2B7D19, .b = 0xE90A37, .x = 0x5A3C71, .six = .{ 0xF832FE, 0xE90A37, 0xE90A37, 0xE90A37, 0xFC197E, 0xFC197F, 0x279698, 0x279698 }, .seven = .{ 0xFC197F, 0xE90A37, 0xE90A37, 0xE90A37, 0x279697, 0x279698, 0xFC197F, 0xFC197F } },
+        .{ .a = 0x5A3C71, .b = 0xC1E54B, .x = 0x8F5DA1, .six = .{ 0xD437E6, 0xC1E54B, 0xC1E54B, 0xC1E54B, 0xEA1BF2, 0xEA1BF3, 0x445864, 0x445864 }, .seven = .{ 0xEA1BF3, 0xC1E54B, 0xC1E54B, 0xC1E54A, 0x445863, 0x445864, 0xEA1BF2, 0xEA1BF2 } },
+    }) |c| {
+        const terms: Terms = .{ .a = c.a, .b = c.b, .x = c.x };
+        for ([_][8]u32{ c.six, c.seven }, 6..) |wants, form| for (wants, 0..) |want, mode| {
+            const sum: u64 = @bitCast(terms.whole(@intCast(mode), @intCast(form)));
+            try testing.expectEqual(want, @as(u32, @truncate(sum >> 24)) & M24);
+        };
     }
 }
