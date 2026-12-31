@@ -121,30 +121,19 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (go.arms) state.arm_now = true;
 }
 
-/// Back past a call's two delay slots, the newest open call's first (2205).  A run that has made no call goes where the last
-/// one before it returned (2157), refused where x17 saw none, and so is a return more than the run's calls (2204); in the two
-/// bundles after a halt no jump is taken (2109).
+/// Back past a call's two delay slots, to the entry on top of the ring of eight (2205, 2213).  Entry 0 always reads 0, so a
+/// return more than the calls starts the program again, and leaves the ring one entry lower: entry 7 is next, then 6.  A run
+/// that has made no call goes where the last one before it returned (2157).  An entry x17 saw nothing write is refused; in the
+/// two bundles after a halt no jump is taken (2109).
 pub fn returnToLink(state: *State) RunError!void {
-    if (state.link == null and state.halted) return;
-    if (state.link == null and state.returned) return RunError.UnknownForm;
-    const back = state.link orelse state.link_left orelse return RunError.UnknownForm;
+    const none = state.link_depth <= 0;
+    if (none and state.halted) return;
+    const first = none and !state.called;
+    if (first and state.returned) return RunError.UnknownForm;
+    const back = (if (first) state.link_left else state.links[state.linkTop()]) orelse return RunError.UnknownForm;
     state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
     state.returned = true;
-    state.link = null;
-    if (state.outer_n == 0) return;
-    state.outer_n -= 1;
-    state.link = state.outer[state.outer_n];
-}
-
-/// A call's jump has fired: `q`, past its two slots, is the newest link (2205).
-pub fn openLink(state: *State, q: usize) RunError!void {
-    if (state.link) |l| {
-        if (state.outer_n == state.outer.len) return RunError.UnknownForm;
-        state.outer[state.outer_n] = l;
-        state.outer_n += 1;
-    }
-    state.link = q;
-    state.link_left = q;
+    if (!first) state.link_depth -= 1;
 }
 
 pub const Jump = struct { taken: bool, arms: bool = false };
@@ -733,7 +722,7 @@ test "jmp mode 12 with p clear jumps W + imm after two slots (fact 1004)" {
 test "a jmp mode 4 call lands at the arm's base + imm (1042, 1257)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    state.link = 0xCFE;
+    try state.pushLink(0xCFE);
     state.pc = 0x2BC;
     state.call_base = 0x100;
     state.call4_base = 0x100;
@@ -742,27 +731,42 @@ test "a jmp mode 4 call lands at the arm's base + imm (1042, 1257)" {
     try testing.expectEqual(@as(?i32, 0x100 + 0x1EE1 - 0x2BC), state.pending_jmp_offset);
 }
 
-test "a run's first return with no call open goes where the last call's went, a second is refused (2157, 2204)" {
+fn returnsTo(state: *State) RunError!i64 {
+    try returnToLink(state);
+    return @as(i64, @intCast(state.pc)) + state.pending_jmp_offset.?;
+}
+
+test "a run's first return with no call goes where the last call's went, a second is refused (2157, 2204)" {
     var state = State{ .pc = 0x100 };
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.UnknownForm, returnToLink(&state));
     state.link_left = 0x166;
-    try returnToLink(&state);
-    try testing.expectEqual(@as(?i32, 0x66), state.pending_jmp_offset);
+    try testing.expectEqual(0x166, try returnsTo(&state));
     try testing.expectError(RunError.UnknownForm, returnToLink(&state));
 }
 
-test "six nested calls return newest first, and a seventh is refused (2205, kit 827)" {
+test "calls nest seven deep and return newest first (2205, kit 827)" {
     var state = State{};
     defer state.deinit(testing.allocator);
-    for (1..7) |k| try openLink(&state, k * 0x10);
-    try testing.expectError(RunError.UnknownForm, openLink(&state, 0x70));
-    for (0..6) |k| {
-        try returnToLink(&state);
-        try testing.expectEqual(@as(?i32, @intCast((6 - k) * 0x10)), state.pending_jmp_offset);
+    for (1..8) |k| try state.pushLink(k * 0x10);
+    try testing.expectError(RunError.UnknownForm, state.pushLink(0x80));
+    for (0..7) |k| try testing.expectEqual(@as(i64, @intCast((7 - k) * 0x10)), try returnsTo(&state));
+}
+
+test "a return beyond the calls goes to 0, and the next outermost call is lost (2213, kit 843)" {
+    var state = State{ .pc = 0x100 };
+    defer state.deinit(testing.allocator);
+    // Two calls and three returns, over and over, as the rows ran.
+    for ([_]i64{ 0x10, 0, 0 }) |outer| {
+        for ([_]usize{ 0x10, 0x20 }) |q| try state.pushLink(q);
+        try testing.expectEqual(0x20, try returnsTo(&state));
+        try testing.expectEqual(outer, try returnsTo(&state));
+        if (outer != 0) try testing.expectEqual(0, try returnsTo(&state));
     }
-    try testing.expectEqual(null, state.link);
+    // One further down is entry 7, which nothing here wrote.
     try testing.expectError(RunError.UnknownForm, returnToLink(&state));
+    state.links[7] = 0x166;
+    try testing.expectEqual(0x166, try returnsTo(&state));
 }
 
 test "a low5 0x08 word outside h[31:30] = 00 is not a br" {

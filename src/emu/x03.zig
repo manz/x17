@@ -283,7 +283,7 @@ fn control(state: *State, bundle: []const u32, p_dest: u32) RunError!void {
     if (mode & 2 != 0) state.shadow_jr = if (go.taken) .taken else .not_taken;
     if (!go.taken) return;
     const off = @as(i32, @bitCast(((bundle[1] >> 18) & 0x7FF) << 21)) >> 21;
-    if (off == 0 and (always or k != p_dest or k == 0)) return RunError.RunawayProgram;
+    if (off == 0 and !go.arms and (always or k != p_dest or k == 0)) return RunError.RunawayProgram;
     state.pending_jmp_offset = off;
 }
 

@@ -353,10 +353,11 @@ test "0x10's stream read takes h[22:19] + 1 bits whatever p is (1938)" {
 
 test "0x10 class 001 with S[18:14] = 5 returns past the call, keeping its A load (2061)" {
     const gpa = testing.allocator;
-    var state = State{ .pc = 0x100, .link = 0x40 };
+    var state = State{ .pc = 0x100 };
     defer state.deinit(gpa);
+    try state.pushLink(0x40);
     try executeBundle(gpa, &state, &.{ 0x02000010 | 0x123 << 5, 0x20014000 });
     try testing.expectEqual(@as(u32, 0x123), state.readA(1));
     try testing.expectEqual(@as(?i32, 0x40 - 0x100), state.pending_jmp_offset);
-    try testing.expectEqual(null, state.link);
+    try testing.expectEqual(null, state.link());
 }

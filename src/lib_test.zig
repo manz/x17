@@ -9962,21 +9962,22 @@ test "x00 control 5 returns past the call's delay bundles (911)" {
     defer st.deinit(gpa);
     _ = try emu.runLinear(gpa, &st, prog.items);
     try testing.expectEqual([_]u32{ 1, 2, 3, 4, 0 }, st.s[1..6].*);
-    try testing.expectEqual(@as(?usize, null), st.link);
+    try testing.expectEqual(@as(?usize, null), st.link());
 }
 
-test "x00 control 5 empties the link; with it empty the return is refused (1103, 2110)" {
+test "x00 control 5 empties the link; one more goes to 0 (1103, 2110, 2213)" {
     const gpa = testing.allocator;
     var st = emu.State{};
     defer st.deinit(gpa);
     st.pc = 0x2100;
-    st.link = 0x2004;
+    try st.pushLink(0x2004);
     try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
     try testing.expectEqual(@as(?i32, 0x2004 - 0x2100), st.pending_jmp_offset);
-    try testing.expectEqual(@as(?usize, null), st.link);
+    try testing.expectEqual(@as(?usize, null), st.link());
     st.pending_jmp_offset = null;
     st.pc = 0x2004;
-    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 }));
+    try emu.executeBundle(gpa, &st, &.{ 0, 0, 0, 5, 0, 0, 0 });
+    try testing.expectEqual(@as(?i32, -0x2004), st.pending_jmp_offset);
     // Right after a halt no jump is taken, so where it would land does not matter.
     const nop: u32 = 0x40000005;
     var halted = emu.State{};
@@ -9999,7 +10000,7 @@ test "x00 control 5's return clears p<w2[17:14]> when Y:[e1] is nonzero (938, 16
         @memset(state.p[1..], 1);
         state.e[1] = 0x2EB7;
         try state.y_mem.put(gpa, 0x2EB7, c.y);
-        state.link = 0x4D2;
+        try state.pushLink(0x4D2);
         state.pc = 0x1FBB;
         try emu.executeBundle(gpa, &state, &.{ 0, 0, c.w2, 5, 0x20, c.w5, 0 });
         for (1..16) |k| try testing.expectEqual(@as(u8, if (c.cleared == k) 0 else 1), state.p[k]);
@@ -11691,7 +11692,7 @@ test "ret (jmp mode 5) returns past a mode-4 call's delay slots; 17 / 19 / 23 / 
     defer st.deinit(gpa);
     _ = try emu.runFrom(gpa, &st, &prog, 0, 64);
     try testing.expectEqual([2]u32{ 0x222, 0x111 }, [2]u32{ st.s[11], st.s[12] });
-    try testing.expectEqual(@as(?usize, null), st.link);
+    try testing.expectEqual(@as(?usize, null), st.link());
     // A return with no link open is refused.
     var s2 = emu.State{};
     defer s2.deinit(gpa);
@@ -13750,7 +13751,7 @@ test "00000000 204c0008 .. loads s7 from X:[A4] in x00's MAC slot (1524, mk378)"
     // 1899: w5[2:1] = 01 reads here too, with w4[31] clear.
     st.xd = 4;
     st.setA(1, 0x240);
-    st.link = 0x40;
+    try st.pushLink(0x40);
     try emu.executeBundle(testing.allocator, &st, &.{ 0x00000000, 0x00000000, 0x00040000, 0x20000005, 0x00820020, 0x00000012, 0x00000400 });
     try testing.expectEqual(@as(u32, 0x316240), st.s[4]);
 }

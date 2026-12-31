@@ -175,8 +175,8 @@ const Sig = struct {
 fn ctlHash(st: *const emu.State) u64 {
     var h = std.hash.Wyhash.init(0);
     std.hash.autoHash(&h, .{
-        st.pending_jmp_offset, st.jump_delay,  st.jump_target,    st.call_pending, st.link,
-        st.outer,              st.outer_n,     st.returned,       st.x00_double,   st.halted,
+        st.pending_jmp_offset, st.jump_delay,  st.jump_target,    st.call_pending, st.links,
+        st.link_depth,         st.called,      st.returned,       st.x00_double,   st.halted,
         st.wedge_pending,      st.end_pending, st.stop_now,       st.silent_stop,  st.next_arm_parks,
         st.loop_mode,          st.stream_bit,  st.stream_starved, st.stream_on,    st.stream_skipped,
     });

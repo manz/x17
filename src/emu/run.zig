@@ -69,6 +69,10 @@ pub fn armEntry(state: *State, syllables: []const u32, kind: Arm) RunError!usize
     // 2166 (kit 750): the flags outlive the run before, the Y latch does not.
     state.yd = 0;
     state.returned = false;
+    if (state.link_depth <= 0) {
+        state.link_depth = 0;
+        state.called = false;
+    }
     if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
     state.call4_base = entry;
@@ -328,6 +332,7 @@ pub const Run = struct {
             } else if (state.arm_now) {
                 state.arm_now = false;
                 r.since_armer = .{ .limit = 7, .at = r.i };
+                r.aliasBack(slice.len);
             } else if (deadlineLimit(slice)) |limit| {
                 r.since_armer = .{ .limit = limit, .at = r.i };
             } else if (r.since_armer) |*g| {
@@ -336,6 +341,13 @@ pub const Run = struct {
             }
         }
         return yields;
+    }
+
+    /// 2214 (kits 666, 843): a jump that arms the deadline finds the 24 syllables before the fetch limit, 27 past its word,
+    /// as a long END's does (1624): an older target lands on its place's newer words, 24 on.
+    fn aliasBack(r: *Run, len: usize) void {
+        const off = &(r.state.pending_jmp_offset orelse return);
+        if (off.* < @as(i32, @intCast(len)) + 27 - 24) off.* += 24;
     }
 
     /// After a long END; true when the bundle was itself one.
@@ -514,7 +526,7 @@ pub const Run = struct {
         state.jump_delay -= 1;
         if (state.jump_delay > 0) return;
         if (state.call_pending) {
-            try scalar.openLink(state, r.i);
+            try state.pushLink(r.i);
             state.call_pending = false;
         }
         try r.land();
@@ -1225,6 +1237,26 @@ test "a halt as the second bundle after a halt never completes, however long the
         try testing.expectEqual(third, st.halted);
         try testing.expectEqual(!third, st.silent_stop);
     };
+}
+
+test "a jump that arms the deadline lands 24 on from an older target (2214, kits 666, 843)" {
+    const gpa = testing.allocator;
+    // jmp mode 9 to itself at q 4, two slots, the second a jmp that lifts the deadline: it goes on at q 28, past the ldi s2.
+    var prog: [40]u32 = @splat(0x40000005);
+    const put = struct {
+        fn at(p: []u32, q: usize, t: []const u8) !void {
+            p[q] = (try asm_mod.assembleOne(t)).slice()[0];
+        }
+    };
+    try put.at(&prog, 4, "jmp #0x9, #0x0, #0x0");
+    try put.at(&prog, 5, "jmp #0x10, #0x0, #0x0");
+    try put.at(&prog, 27, "ldi s2, #0x1");
+    try put.at(&prog, 28, "ldi s3, #0x1");
+    @memcpy(prog[30..33], &[_]u32{ 0x00000017, 0x31308000, 0xA0000000 });
+    var state = State{};
+    defer state.deinit(gpa);
+    _ = try runLinear(gpa, &state, &prog);
+    try testing.expectEqual([2]u32{ 0, 1 }, state.s[2..4].*);
 }
 
 test "a halt in a continuing x17's deadline yields: the next decode arm resumes after it (1196)" {

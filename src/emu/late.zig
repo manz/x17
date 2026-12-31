@@ -249,7 +249,7 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
         const w = [_]u32{ 0x00000017, 0x56000180, 0x400400EA | mode << 9 };
         try testing.expectError(RunError.UnknownForm, x17ModeJump(&state, &w));
     }
-    state.link = 0x40;
+    try state.pushLink(0x40);
     const back = [_]u32{ 0x00000017, 0x56000180, 0x40040AEA };
     state.p[2] = 1;
     try testing.expect(!(try x17ModeJump(&state, &back)).?.taken);
@@ -257,6 +257,6 @@ test "0x17 class 2 jumps by S2[13:9] on {S2[0], S1[31:29]} (fact 1873)" {
     state.p[2] = 0;
     _ = try x17ModeJump(&state, &back);
     try testing.expectEqual(0x40, state.pending_jmp_offset);
-    try testing.expectEqual(null, state.link);
+    try testing.expectEqual(null, state.link());
     try testing.expect((try x17ModeJump(&state, &.{ 0x00000017, 0x16000180, 0x400406EA })).?.taken); // no p named
 }
