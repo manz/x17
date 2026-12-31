@@ -4,7 +4,7 @@
     .fingerprint = 0x55afa88131594d5e,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        // In your own project: zig fetch --save git+https://github.com/manz/x17#v0.1.0b1
+        // In your own project: zig fetch --save git+https://github.com/manz/x17#v0.1.0b2
         .x17 = .{ .path = "../.." },
     },
     .paths = .{""},
