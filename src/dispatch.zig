@@ -1075,6 +1075,8 @@ const replay_params = clap.parseParamsComptime(
     \\--stream <str>           bytes the bit reader serves once the kit enables it (sm1run -s)
     \\--limit                  the host gave the stream's length: reads past its bits stop (2091)
     \\--after <str>...         run this .bin first; the kit starts on the memory, registers and program words it left
+    \\--twice                  run the kit two times with no init passes between: the second run finds the flags the first left (2166)
+    \\--boot                   the first kit after a boot, which finds p15 set (2159)
     \\--poison <usize>         start dirty: registers and unstored X / Y words read as junk from this seed; a cell that changes with it reads something the kit never set
     \\--link <str>            where a return with no call open lands: a program address an earlier run left (2110)
     \\--xd <str>              the last X word read before the kit starts (2153)
@@ -1120,7 +1122,7 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     var parsed = try parseVerb(&replay_params, gpa, args, "replay", out, &iter);
     defer parsed.deinit();
     const path = parsed.positionals[0] orelse {
-        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--limit] [--after KIT.bin]... [--poison SEED] [--link Q] [--xd WORD] <kit.bin>\n");
+        try out.writeAll("usage: x17 replay [--steps N] [--read N] [--stream FILE] [--limit] [--after KIT.bin]... [--twice] [--boot] [--poison SEED] [--link Q] [--xd WORD] <kit.bin>\n");
         return;
     };
     const steps = parsed.args.steps orelse 200000;
@@ -1136,6 +1138,8 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     if (parsed.args.limit != 0) kit.state.limitStream();
     if (parsed.args.link) |q| kit.state.link_left = try std.fmt.parseInt(usize, q, 0);
     if (parsed.args.xd) |x| kit.state.xd = try std.fmt.parseInt(u24, x, 0);
+    if (parsed.args.boot != 0) kit.state.p[15] = 1;
+    if (parsed.args.twice != 0) try kit.again(gpa, steps);
     for (0..read) |i| _ = kit.state.y_mem.remove(readout + @as(u32, @intCast(i)));
     kit.run(gpa, steps) catch |e| {
         if (e == error.RunawayProgram) std.debug.print("out of steps at q 0x{x}\n", .{kit.state.pc});
@@ -1191,6 +1195,17 @@ const Replay = struct {
         self.state = next;
     }
 
+    /// Run to the halt, ready to be armed again with no init passes between: the flags stay (2166).
+    fn again(self: *Replay, gpa: std.mem.Allocator, steps: usize) !void {
+        try self.run(gpa, steps);
+        const flags = self.state.p;
+        const stream = self.state.stream;
+        self.state.stream = .empty;
+        try self.fresh(gpa);
+        self.state.p = flags;
+        self.state.stream = stream;
+    }
+
     fn run(self: *Replay, gpa: std.mem.Allocator, steps: usize) !void {
         _ = try emu.runFrom(gpa, &self.state, self.prog, 0, steps);
     }
@@ -1220,6 +1235,18 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try std.testing.expectEqual(@as(?usize, null), kit.state.link);
     try std.testing.expectEqual(@as(?usize, 0x44), kit.state.link_left);
     try std.testing.expectEqual(@as(usize, 0), kit.state.stream.items.len);
+}
+
+test "replay --twice keeps the flags of the first run, and the stream (2166)" {
+    const gpa = std.testing.allocator;
+    // x18.pset p5, then a halt and its two slots.
+    const prog = [_]u32{ 0x1C000018, 0, 0x0000A022, 0xC0114001, 0x40000005, 0x00000017, 0x31308000, 0xA0000000, 0x40000005, 0x40000005 };
+    var kit: Replay = .{ .prog = try gpa.dupe(u32, &prog) };
+    defer kit.deinit(gpa);
+    try kit.state.stream.appendSlice(gpa, "bits");
+    try kit.again(gpa, 100);
+    try std.testing.expectEqual(1, kit.state.p[5]);
+    try std.testing.expectEqualStrings("bits", kit.state.stream.items);
 }
 
 test "replayProgram lays a replay list's lanes back into q order" {

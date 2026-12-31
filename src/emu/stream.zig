@@ -156,15 +156,23 @@ fn endStream(state: *State, a: u32) void {
     state.stream_flags |= flag_ended;
 }
 
-/// The flag code 0x22 m 7 #2 sets on a live stream (2086, kits 721, 722), 0 for none; the pairs a, b not measured are refused.
-fn flagOf72(a: u32, b: u32) RunError!u32 {
-    return switch (a) {
-        2, 5 => if (a == 2 and b != 1 or b > 3 or b == 2) RunError.UnknownForm else flag_register,
-        0 => if (b == 3) 0x200 else if (b == 0) 0 else RunError.UnknownForm,
-        1 => if (b == 1 or b == 3) 0 else RunError.UnknownForm,
-        9 => if (b == 1 or b == 3) 0 else RunError.UnknownForm,
-        16 => if (b == 0) 0 else RunError.UnknownForm,
-        else => RunError.UnknownForm,
+/// The flag code 0x22 m 7 #2 raises on a live stream (2201, kit 824): 0x80 for a from 2 to 6, 0x200 for an a with its low
+/// five bits clear and an odd b.
+fn flagOf72(a: u32, b: u32) u32 {
+    if (a >= 2 and a <= 6) return flag_register;
+    return if (a & 0x1F == 0 and b & 1 == 1) 0x200 else 0;
+}
+
+/// Code 0x21 under m, for a and b, where its # adds (2202, kits 767, 768, 824): 0 takes the next a bits, 1 leaves them, 2 leaves
+/// them and reads 16 bits further on, 4 is the symbol by the table at X:a, 5 a unary code, the others 0.
+pub fn streamCode21(state: *State, m: u32, s: [2]u32) RunError!?u32 {
+    return switch (m) {
+        0 => streamCode22(state, 0, 1, s),
+        1 => streamCode22(state, 2, 1, s),
+        2 => streamCode22(state, 4, 1, s),
+        4 => streamCode22(state, 1, 3, s),
+        5 => streamCode22(state, 3, 3, s),
+        else => 0,
     };
 }
 
@@ -196,7 +204,7 @@ fn tooWide(state: *State, a: u32, most: u32) bool {
 ///   m 6 #0   the bits taken so far, 16 bits of them, skipped bytes left out
 ///   m 6 #1   the history buffer's last a bytes again, before the rest of the stream (putBack)
 ///   m 7 #1   back to the byte's first bit, and the position counts from there (2080, kits 708, 722)
-///   m 7 #2   flag 0x80 or 0x200 for some a and b (flagOf72)
+///   m 7 #2   flag 0x80 or 0x200 by a and b (flagOf72)
 /// null while the stream has too few bits.
 pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
     const a = s[0] & M24;
@@ -222,7 +230,7 @@ pub fn streamCode22(state: *State, m: u32, n: u32, s: [2]u32) RunError!?u32 {
         0x40 => endStream(state, a),
         0x41 => return if (tooWide(state, a, 8)) 0 else code20(state, 4, a),
         0x72 => if (state.stream_on) {
-            state.stream_flags |= try flagOf72(a, s[1] & M24);
+            state.stream_flags |= flagOf72(a, s[1]);
         },
         0x71 => {
             state.stream_bit &= ~@as(usize, 7);
@@ -771,13 +779,22 @@ test "control registers 6 to 9, 13 and 14 show the input (2140, kit 691)" {
     try testing.expectError(RunError.UnknownForm, streamStatus(&state, 6));
 }
 
-test "code 0x22 m 7 #2 flags the pairs measured (2086, kit 722)" {
+test "code 0x22 m 7 #2 raises flag 0x80 for a from 2 to 6, 0x200 for a[4:0] = 0 and an odd b (2201, kit 824)" {
     var state = try streamState(0, &.{0xA5});
     defer state.deinit(testing.allocator);
-    _ = try streamCode22(&state, 7, 2, .{ 9, 3 });
-    try testing.expectEqual(@as(u32, 0), state.stream_flags);
-    _ = try streamCode22(&state, 7, 2, .{ 5, 1 });
-    _ = try streamCode22(&state, 7, 2, .{ 0, 3 });
-    try testing.expectEqual(@as(u32, 0x280), state.stream_flags);
-    try testing.expectError(RunError.UnknownForm, streamCode22(&state, 7, 2, .{ 3, 0 }));
+    for ([_][3]u32{ .{ 2, 0, 0x80 }, .{ 6, 7, 0x80 }, .{ 7, 1, 0 }, .{ 0, 1, 0x200 }, .{ 0, 4, 0 }, .{ 32, 1, 0x200 }, .{ 34, 1, 0 }, .{ 0x100, 1, 0x200 }, .{ 16, 1, 0 } }) |c| {
+        state.stream_flags = 0;
+        _ = try streamCode22(&state, 7, 2, .{ c[0], c[1] });
+        try testing.expectEqual(c[2], state.stream_flags);
+    }
+}
+
+test "code 0x21's m picks the read (2202, kits 767, 768)" {
+    for ([_][3]u32{ .{ 0, 2, 5 }, .{ 1, 2, 0 }, .{ 2, 0xA, 0 }, .{ 3, 0, 0 }, .{ 4, 0x38, 0 }, .{ 5, 4, 4 }, .{ 6, 0, 0 }, .{ 7, 0, 0 } }) |c| {
+        var state = try streamState(0, &.{ 0x12, 0x34, 0x56, 0x78 });
+        defer state.deinit(testing.allocator);
+        try state.putX(testing.allocator, 5, 0x0E0005);
+        try testing.expectEqual(@as(?u32, c[1]), try streamCode21(&state, c[0], .{ 5, 1 }));
+        try testing.expectEqual(@as(usize, c[2]), state.stream_bit);
+    }
 }

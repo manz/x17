@@ -88,7 +88,7 @@ pub fn execX16HdMul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
 
 /// 923, 924: x16 with S1[23:21] = 001, S2[31] = 1 and S2[29] = 0 calls the arm's base (928) +
 /// S2[21:9] after two delay bundles, linking past them; an open link
-/// is replaced (1042).  Class 100's slots run beside it (2160), class 110's are unmeasured.
+/// waits behind it (2205).  Class 100's slots run beside it (2160), class 110's are unmeasured.
 pub fn x16Call(state: *State, bundle: []const u32) RunError!void {
     if (state.call_pending) return RunError.UnknownForm;
     const target: usize = state.call_base + ((bundle[2] >> 9) & 0x1FFF);

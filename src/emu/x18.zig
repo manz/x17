@@ -700,7 +700,7 @@ fn x18Branch(state: *State, bundle: []const u32) RunError!void {
         return;
     }
     // On p0 a word that jumps to itself never ends (485, 487).
-    if (p == 0 and off == 0) return RunError.UnknownForm;
+    if (p == 0 and off == 0) return RunError.NeverEnds;
     state.pending_jmp_offset = off;
     state.jump_no_slot = state.loop_mode;
 }
@@ -720,7 +720,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w2 = bundle[2];
     const w3 = bundle[3];
     // 2130: w1[19:18] = 00 on a set p repeats the bundle for ever, whatever w1[30:20] holds.
-    if (bits(w1, 19, 18) == 0 and pReads(state, bits(w1, 6, 3))) return RunError.UnknownForm;
+    if (bits(w1, 19, 18) == 0 and pReads(state, bits(w1, 6, 3))) return RunError.NeverEnds;
     const xe_val: u32 = state.e[(w3 >> 25) & 0xF];
     const ysel: u32 = (w2 >> 21) & 3;
     const st_val: u32 = state.s[w2 & 0xF] & M24;
@@ -969,7 +969,7 @@ test "class 000's compare takes m from w1[14:12]: p3 <- s10 == 0 (2009)" {
     }
 }
 
-test "0x18 class 100 with w1[19:18] = 00 runs on while p<w1[6:3]> is clear and is refused while it is set (2130)" {
+test "0x18 class 100 with w1[19:18] = 00 runs on while p<w1[6:3]> is clear and never ends while it is set (2130)" {
     const w = [_]u32{ 0x40000018, 0x01F00111, 0x08700331, 0x84000080 };
     var state = State{};
     defer state.deinit(testing.allocator);
@@ -978,7 +978,7 @@ test "0x18 class 100 with w1[19:18] = 00 runs on while p<w1[6:3]> is clear and i
     state.p[2] = 0;
     try executeBundle(testing.allocator, &state, &w);
     state.p[2] = 1;
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &w));
+    try testing.expectError(RunError.NeverEnds, executeBundle(testing.allocator, &state, &w));
 }
 
 test "class 001 under code 0x20 writes flag 1 whatever it reads, but one bit's flag is that bit inverted (2133, kit 742)" {
