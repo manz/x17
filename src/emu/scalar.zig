@@ -383,7 +383,6 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
     // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
     if (k == 0) {
-        if (isLdaOther(head)) state.feedA0(1); // 2208
         state.setA((head >> 21) & 0x1F, imm);
         return;
     }
