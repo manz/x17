@@ -231,7 +231,7 @@ test "0x12 compares A with R under S[9], and A - R is its fn 29 (2081, kits 707,
     }
 }
 
-test "A0 is what the bundle before put on its bus, for one bundle (2206, kits 832 and 833)" {
+test "A0 is what the bundle before put on its bus, for one bundle (2206, 2207; kits 832, 833 and 835)" {
     const nop = [_]u32{0x40000005};
     const store = [_]u32{ 0x20000012, 0xAF104554 }; // 0x12 class 101: X:[A0] <- s5
     const stx = [_]u32{0x4035000A};
@@ -249,7 +249,11 @@ test "A0 is what the bundle before put on its bus, for one bundle (2206, kits 83
         .{ .before = &.{&.{0x4037480A}}, .at = 0 }, // stx A9, s7
         .{ .before = &.{ &.{ 0x18000012, 0xA0000003 }, &nop }, .at = 0 },
         .{ .before = &.{&.{0x40E06886}}, .at = null }, // lda A7: something else is there
-        .{ .before = &.{&.{0x5C043005}}, .at = null }, // an ALU word
+        .{ .before = &.{&.{0x5C0031C5}}, .at = 0x18E }, // an ALU word: its h[20:5]
+        .{ .before = &.{&.{ 0x00000AD2, 0x20200000 }}, .at = 0x56 }, // 0x12 class 001
+        .{ .before = &.{&.{0x41C006C8}}, .at = 0x36 }, // stk
+        .{ .before = &.{&.{0x4D60016D}}, .at = 0x0B }, // ptst
+        .{ .before = &.{&.{0x600002CA}}, .at = 0x123 }, // ldy s8, e6: the word it read
     }) |c| for ([_][]const u32{ &store, &stx }) |w| {
         var state = State{};
         defer state.deinit(testing.allocator);
@@ -258,6 +262,8 @@ test "A0 is what the bundle before put on its bus, for one bundle (2206, kits 83
         state.a[9] = 0x350;
         state.r[5] = 2;
         state.s[5] = 0x2345;
+        state.e[6] = 0x346;
+        try state.putY(testing.allocator, 0x346, 0x123);
         for (c.before) |b| try executeBundle(testing.allocator, &state, b);
         const at = c.at orelse {
             try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, w));
@@ -288,4 +294,10 @@ test "a load through A0 follows the bus as a store does (2206, kit 833)" {
         try executeBundle(testing.allocator, &state, &load);
         try testing.expectEqual(c.want, state.s[13]);
     }
+}
+
+test "a filled memory has no X from 0x1C00 on (653)" {
+    var state = State{ .fill = 0xB5 };
+    defer state.deinit(testing.allocator);
+    try testing.expectEqual([2]?u32{ 0xB5B5B5, 0 }, [2]?u32{ state.getX(0x1BFF), state.getX(0x1C00) });
 }
