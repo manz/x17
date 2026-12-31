@@ -9,7 +9,7 @@ const executeBundle = bundle_zig.executeBundle;
 const late_zig = @import("late.zig");
 const Late = late_zig.Late;
 
-const alu05Eval = @import("alu.zig").alu05Eval;
+const aluWord = @import("alu.zig").aluWord;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -56,7 +56,7 @@ pub fn loadsBeside(state: *State, bundle: []const u32) RunError!bool {
     // x16 0e207ff6 00251230 e2560000: s1 <- Y:[e2] (0x520 from 402's Y:[0x200]), e2 <- #h[20:5] (0x3FF); no jump at p
     // all 1.  1917: s2 <- the old s1 >> s3, rounded (h[30:25] = 7, 0x05's code; the kits' s3 shifts every bit out).
     if (wordsEq(bundle, &.{ 0x0E207FF6, 0x00251230, 0xE2560000 })) {
-        state.s[2] = alu05Eval(.asrrs, sx24(state.s[3]), sx24(state.s[1]));
+        state.s[2] = aluWord(7 << 5 | 2 << 23, sx24(state.s[3]), sx24(state.s[1]));
         state.s[1] = sx16To24((state.getY(state.e[2]) orelse 0) & 0xFFFF);
         state.e[2] = (bundle[0] >> 5) & 0xFFFF;
         return true;

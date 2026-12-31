@@ -16,10 +16,10 @@ const alu_slot_zig = @import("alu_slot.zig");
 const pOn = alu_slot_zig.pOn;
 const sReg = alu_slot_zig.sReg;
 const Slot = alu_slot_zig.Slot;
-const slotAluOn = alu_slot_zig.slotAluOn;
+const alu_zig = @import("alu.zig");
 
 const flags_zig = @import("flags.zig");
-const aluFlag = @import("flags.zig").aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 
 const num_zig = @import("num.zig");
 const bits = num_zig.bits;
@@ -155,7 +155,7 @@ pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const m = bits(s1, 11, 9);
     const takes_alu = (h >> 27) & 1 == 1;
     if (takes_alu and (m < 2 or m == 5)) return RunError.UnknownForm;
-    const e_val = if (takes_alu) try slotAluOn(bits(h, 10, 5), m, 0, true, .{ 0, sReg(state, bits(s2, 28, 25)) }) else v;
+    const e_val = if (takes_alu) alu_zig.alu(bits(h, 10, 5), m, 0, .{ true, false }, .{ 0, sReg(state, bits(s2, 28, 25)) }) else v;
     const flag = switch (bits(h, 21, 20)) {
         0, 1 => sx16(counted) > 0,
         else => aguFlag(state, fn_w, h >> 28, y),

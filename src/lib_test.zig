@@ -1823,7 +1823,7 @@ test "codes 3, 4 and 5 shift the whole sum, past 24 bits too (1968, kit 688)" {
         .{ .code = 4, .n = 2, .a = 0x60ADA4, .b = 0x3FA944, .want = 0x2815BA },
         .{ .code = 3, .n = 1, .a = 0x7FFFFF, .b = 0x7FFFFF, .want = 0x7FFFFF },
         .{ .code = 4, .n = 2, .a = -0x700000, .b = -0x700000, .want = 0xC80000 },
-    }) |c| try testing.expectEqual(@as(?u32, c.want), try emu.aluWord(c.code << 5 | c.n << 19, c.a, c.b));
+    }) |c| try testing.expectEqual(c.want, emu.aluWord(c.code << 5 | c.n << 19, c.a, c.b));
 }
 
 test "x18 class 000's p takes its ALU slot's flag, or the count's with w2[6] (2073, kits 701 and 702)" {
@@ -1902,7 +1902,7 @@ test "x17xld runs x17a05's head ALU slot beside its load" {
         .{ .s5 = 0x40, .h = 0x22e18137, .want = 0xFFFFCC },
         .{ .s5 = 0x100, .h = 0x22e18137 & ~@as(u32, 0xF << 15), .want = 0xABC }, // no ALU write
         .{ .s5 = 0x100, .h = (0x22e18137 & ~@as(u32, 0xF << 15)) | 1 << 15, .want = null }, // one s for both
-        .{ .s5 = 0x100, .h = (0x22e18137 & ~@as(u32, 0x3F << 5)) | 1 << 5, .want = null }, // op 0x01 m5 #12: OPEN
+        .{ .s5 = 0x100, .h = (0x22e18137 & ~@as(u32, 0x3F << 5)) | 1 << 5, .want = 0xF00000 }, // op 0x01 m5 #12: (0 - 0x100) << 12 (2179)
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -3387,12 +3387,12 @@ test "x03's R slot takes three with w5[27:26] = 2 (kit 648)" {
 test "x02's third slot shifts by the head ALU code" {
     // fact 549: own-x02t3, s3 = 0x1230: m = 2 (b) with n = 4 under head code 3 (asr)
     // gives 0x123; code 1 shifts left, read back through a 16-bit Y store as 0x2300 (the upper
-    // byte is unpinned); code 6 with w5[4:2] != 0 refuses (628).
+    // byte is unpinned); code 6 turns the shift with #[3] (2179, kit 778).
     const gpa = testing.allocator;
     for ([_]struct { h: u32, want: ?u32, w5: u32 = 0xc0020090 }{
         .{ .h = 0x01065062, .want = 0x123 },
         .{ .h = 0x01065022, .want = 0x2300 },
-        .{ .h = 0x010650c2, .want = null },
+        .{ .h = 0x010650c2, .want = 0x1230 },
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -3806,7 +3806,7 @@ test "x16's class-111 ALU is the class-05 word (563, 564, 1947)" {
         .{ .code = 18, .m = 0, .n = 0, .a = 0x5505, .b = 0x3303, .want = 0x3303 - 0x5505 },
         .{ .code = 18, .m = 2, .n = 0, .a = 0x5505, .b = 0x3303, .want = 0x3303 },
     }) |c| {
-        const got = try emu.x16AluForTest(c.code, c.m, c.n, @as(u32, @bitCast(c.a)) & 0xFFFFFF, @as(u32, @bitCast(c.b)) & 0xFFFFFF);
+        const got = emu.x16AluForTest(c.code, c.m, c.n, @as(u32, @bitCast(c.a)) & 0xFFFFFF, @as(u32, @bitCast(c.b)) & 0xFFFFFF);
         try testing.expectEqual(@as(u32, @bitCast(c.want)) & 0xFFFFFF, got);
     }
 }
@@ -5137,7 +5137,7 @@ test "the 0x16 class-100 s ALU on 24-bit operands (fact 586)" {
         .{ .h30 = 1, .mx = 7, .c = 5, .a = 0xFF8000, .b = 4, .want = 0x0FF800 },
         .{ .h30 = 1, .mx = 5, .c = 4, .a = 0xFF8000, .b = 4, .want = 0xFFF800 }, // rounded: arithmetic
         .{ .h30 = 1, .mx = 0, .c = 0, .a = 0, .b = 0x00BB0B, .want = 0x00BB0B }, // raw b
-        .{ .h30 = 1, .mx = 1, .c = 3, .a = 0, .b = 0xFF8000, .want = 0xFF8000 }, // all 24 bits
+        .{ .h30 = 1, .mx = 1, .c = 3, .a = 0, .b = 0xFF8000, .want = 0 }, // kit 777
         // 587: >> 8 cells are arithmetic on the even cell's value; every truncating >> b logical
         .{ .mx = 0, .c = 1, .a = 0xFF8000, .b = 4, .want = 0xFFFF80 },
         .{ .mx = 0, .c = 3, .a = 0xFF8000, .b = 4, .want = 0xFFFF7F },
@@ -5398,10 +5398,10 @@ test "0x02's R slot takes the third slot's value with w5[31:30] = 10 (fact 594)"
 }
 
 test "aluWord: add at m 7 is |b|, sub -b, or b + 1 for a negative b (238, 641)" {
-    try testing.expectEqual(@as(?u32, 0xBB3), try emu.aluWord((7 << 23), 0, 0xBB3));
-    try testing.expectEqual(@as(?u32, 0xBB3), try emu.aluWord((7 << 23), 0, -0xBB3));
-    try testing.expectEqual(@as(?u32, 0xFFF44D), try emu.aluWord((0x10 << 5) | (7 << 23), 0, 0xBB3));
-    try testing.expectEqual(@as(?u32, 0xFFFFFC), try emu.aluWord((0x10 << 5) | (7 << 23), 0, -5));
+    try testing.expectEqual(@as(u32, 0xBB3), emu.aluWord((7 << 23), 0, 0xBB3));
+    try testing.expectEqual(@as(u32, 0xBB3), emu.aluWord((7 << 23), 0, -0xBB3));
+    try testing.expectEqual(@as(u32, 0xFFF44D), emu.aluWord((0x10 << 5) | (7 << 23), 0, 0xBB3));
+    try testing.expectEqual(@as(u32, 0xFFFFFC), emu.aluWord((0x10 << 5) | (7 << 23), 0, -5));
 }
 
 test "0x00's s-slot sub-mux 11 reads D (fact 595)" {
@@ -5488,8 +5488,8 @@ test "0x00's s-slot muxes 3/4/5 ignore w5[24:23] and read yd with w5[4] = 0 (fac
 }
 
 fn runX00Slot(state: *emu.State, code: u32, a: u32, m: u32, n: u32) !void {
-    // own-x00tab's bundle, ALU slot s2 <- code(a = s<a>, b = s1), m, shift n.
-    _ = try emu.runFrom(testing.allocator, state, &.{ 0x28001000 | code << 5, 0x0002A005, 0xE8010004 | n << 6, 0x00000020, 0x20, 0xC0000000 | m << 27, 0x00000020 | a << 20, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+    // own-x00tab's bundle, ALU slot s2 <- code(a = s<a>, b = s1), m, shift n; the second predicate is p4 (2181).
+    _ = try emu.runFrom(testing.allocator, state, &.{ 0x28001000 | code << 5, 0x0002A005, 0xE8010004 | n << 6, 0x00000020, 0x40000020, 0xC0000000 | m << 27, 0x00000020 | a << 20, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
 }
 
 test "0x00's class-05 slot takes a = s<w6[23:20]> and m = w5[29:27]; 0x23 adds (fact 725)" {
@@ -6268,13 +6268,13 @@ test "x02's third slot: code 6 asr, codes 22/31 XOR_M, codes 32/34 clear (fact 6
         .{ .code = 6, .w5lo = 0x20, .a = 0xFFFFFF, .b = 0x3303, .want = 0x1981 }, // no rounding
         .{ .code = 6, .w5lo = 0x20, .a = 30, .b = 0x3303, .want = 0 }, // huge left
         .{ .code = 6, .w5lo = 0x00, .a = 4, .b = 0x3303, .want = 0x330 },
-        .{ .code = 6, .w5lo = 0x04, .a = 4, .b = 0x3303, .want = null }, // w5[4:2] OPEN
+        .{ .code = 6, .w5lo = 0x04, .a = 4, .b = 0x3303, .want = 0x330 }, // # 1 at m 0: (1 + b) >> 4
         .{ .code = 31, .w5lo = 0 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0x1D3B },
         .{ .code = 31, .w5lo = 1 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0xFFE2C4 },
         .{ .code = 31, .w5lo = 2 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0x1F3F },
         .{ .code = 31, .w5lo = 3 << 6 | 0x3C, .a = 0x1234, .b = 0x0F0F, .want = 0x0204 }, // w5[5:2] ignored
         .{ .code = 31, .w5lo = 4 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0xFFEDCB },
-        .{ .code = 31, .w5lo = 5 << 6, .a = 0x1234, .b = 0x0F0F, .want = null }, // f5 OPEN
+        .{ .code = 31, .w5lo = 5 << 6, .a = 0x1234, .b = 0x0F0F, .want = 11 }, // b's leading bits (2179, kit 778)
         .{ .code = 31, .w5lo = 6 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0x1234 },
         .{ .code = 31, .w5lo = 7 << 6, .a = 0x1234, .b = 0x0F0F, .want = 0x1234 },
         .{ .code = 22, .w5lo = 3 << 6 | 4 << 2, .a = 0x1234, .b = 0x0F0F, .want = 0x2040 },
@@ -6370,7 +6370,7 @@ test "ptst op 0x1E tests a & b at c 14 (s10) and 15 (s12) (fact 632, 633)" {
         .{ .head = 0x45d533cd, .a_i = 6, .b_i = 10, .b = 2, .want = 0 },
         .{ .head = 0x45e55bcd, .a_i = 11, .b_i = 12, .b = 4, .want = 1 }, // own-ptst-and12
         .{ .head = 0x45e55bcd, .a_i = 11, .b_i = 12, .b = 2, .want = 0 },
-        .{ .head = 0x46d533cd, .a_i = 6, .b_i = 10, .b = 4, .want = null }, // h[25:23] = 5
+        .{ .head = 0x46d533cd, .a_i = 6, .b_i = 10, .b = 4, .want = 1 }, // m 5, the leading zeros of 4, not 0 (2184)
     }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
@@ -6744,7 +6744,7 @@ test "x18 class 011 unary ops under codes 0x16-0x19, 0x30-0x35, 0x3A (643)" {
         .{ .code = 0x17, .op = 6, .n = 3, .want = b << 3 },
         .{ .code = 0x18, .op = 7, .n = 4, .want = b >> 4 },
         .{ .code = 0x19, .op = 3, .n = 1, .want = (a & b) >> 1 },
-        .{ .code = 0x19, .op = 4, .n = 4, .want = 0xFFFFF0 }, // ~0xF0 >> 4, floor
+        .{ .code = 0x19, .op = 4, .n = 4, .want = 0x0FFFF0 }, // ~0xF0 >> 4, unsigned (2179)
         // 0x30-0x35: ops 2/6/7 shift a, ops 3/4 give a
         .{ .code = 0x30, .op = 2, .n = 3, .want = a << 3 },
         .{ .code = 0x31, .op = 3, .n = 3, .want = a },
@@ -6840,13 +6840,13 @@ test "x18 class 011 unary ops under the 45 remaining codes (644)" {
         .{ .code = 0x2F, .op = 6, .n = 0, .a = N4, .b = 9, .want = 0x7FFF },
         .{ .code = 0x2F, .op = 2, .n = 2, .a = 5, .b = M2, .want = 8 },
         // 0x3B-0x3E
-        .{ .code = 0x3B, .op = 4, .n = 0, .a = 5, .b = 3, .want = 3 },
+        .{ .code = 0x3B, .op = 4, .n = 0, .a = 5, .b = 3, .want = 0x050003 },
         .{ .code = 0x3B, .op = 2, .n = 0, .a = 5, .b = 3, .want = 0 },
         .{ .code = 0x3C, .op = 3, .n = 1, .a = 5, .b = 3, .want = 6 },
         .{ .code = 0x3C, .op = 3, .n = 2, .a = 5, .b = 3, .want = 3 },
         .{ .code = 0x3D, .op = 4, .n = 0, .a = 5, .b = 3, .want = 4 },
         .{ .code = 0x3F, .op = 6, .n = 1, .a = 5, .b = 3, .want = 0xFFFFFB },
-        .{ .code = 0x3E, .op = 4, .n = 2, .a = N4, .b = 3, .want = 0xFFFFFF },
+        .{ .code = 0x3E, .op = 4, .n = 2, .a = N4, .b = 3, .want = 0x3FFFFF },
     }) |c| {
         const got = x18c3Unary(c.code, c.op, c.n, c.a, c.b) catch |e| {
             std.debug.print("code {x} op {d} n {d}: {}\n", .{ c.code, c.op, c.n, e });
@@ -7790,11 +7790,12 @@ test "class-05 shifts, the shifted add and Q23 at 24 bits (696)" {
         _ = try emu.runFrom(testing.allocator, &st, &([_]u32{w.alu(0, 4)} ++ halt), 0, 8);
         try testing.expectEqual(@as(u32, 0xF00000), st.s[3]);
     }
-    // shift codes with s != 0 do not shift: refused
+    // code 6 works # with b and shifts by a (2179): 4 + 0 by 0
     {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
-        try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st, &([_]u32{w.alu(6, 4)} ++ halt), 0, 8));
+        _ = try emu.runFrom(testing.allocator, &st, &([_]u32{w.alu(6, 4)} ++ halt), 0, 8);
+        try testing.expectEqual(@as(u32, 4), st.s[3]);
     }
     // x18 class 010 Q23, rounded: 0x400000 * 0x400000 >> 23 = 0x200000
     {

@@ -41,8 +41,6 @@ pub const runFrom = run.runFrom;
 pub const bundleLen = run.bundleLen;
 
 const alu = @import("emu/alu.zig");
-pub const AluOp = alu.AluOp;
-pub const alu05Eval = alu.alu05Eval;
 pub const aluWord = alu.aluWord;
 
 const num = @import("emu/num.zig");

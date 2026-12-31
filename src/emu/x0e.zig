@@ -39,8 +39,7 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
         .s = .{ state.s[bits(sw, 7, 4)], state.s[sw >> 28] },
         .p = .{ true, pReads(state, bits(sw, 27, 24)) },
     };
-    // 607: with no predicate named, m 0 gives a + b under these codes where the steering says a - b.  Not understood.
-    if (h >> 31 == 1 and bits(sw, 27, 24) == 0 and slot.m == 0 and slot.code != 0x23 and slot.readsP()) return RunError.UnknownForm;
+    if (bits(sw, 19, 18) == 0 and try unknownFlow(state, h, sw, slot)) return RunError.UnknownForm;
     const mux = bits(sw, 14, 12);
     const alu_dest = bits(sw, 11, 8);
     const used = alu_dest != 0 or mux == 7 or slot.code == 0x20;
@@ -55,6 +54,18 @@ pub fn execX0E(state: *State, bundle: []const u32) RunError!void {
     state.setS(alu_dest, alu);
     state.setS(s_dest, s_val);
     if (a_dest != 0) state.setA(a_dest, bits(h, 20, 5));
+}
+
+/// S[19:18] = 00.  With a set predicate named, immediate 0 and S[3:0] = 4 the word ran again and again (2186, kit
+/// 778: 122 of 122 rows); with S[3:0] = 0 (608) or another immediate it did not.  With none named m 0
+/// gave a + b where the steering says a - b (607).  Neither is understood; with S[18] = 1 both do as every slot (kit 781).
+fn unknownFlow(state: *State, h: u32, sw: u32, slot: Slot) RunError!bool {
+    const k = bits(sw, 27, 24);
+    if (k != 0) return slot.p[1] and bits(h, 20, 5) == 0 and bits(sw, 3, 0) != 0;
+    if (h >> 31 == 0 or slot.m != 0 or slot.code == 0x23 or slot.streams()) return false;
+    var clear = slot;
+    clear.p[1] = false;
+    return try clear.value(state) != try slot.value(state);
 }
 
 /// S[14:12]: 0 the slot's flag negated, 1, 2 and 6 the immediate, signed (1255), 3 to 5 the X word << 8, << 7 (16 bits) and

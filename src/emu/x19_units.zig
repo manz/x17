@@ -75,7 +75,7 @@ fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
     const word = ((bundle[0] >> 25) & 0x3F) << 5 | ((bundle[1] >> 15) & 7) << 23;
     const a = sx24(state.s[(bundle[1] >> 4) & 0xF]);
     const b = sx24(state.s[(bundle[3] >> 3) & 0xF]);
-    return (try aluWord(word, a, b)) orelse RunError.UnknownForm;
+    return aluWord(word, a, b);
 }
 
 /// 0x19 with w3 class 000: reads first, then

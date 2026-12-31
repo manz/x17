@@ -18,7 +18,7 @@ const executeBundle = bundle_zig.executeBundle;
 const flags_zig = @import("flags.zig");
 const plog = flags_zig.plog;
 const ptstRel = flags_zig.ptstRel;
-const ptstValue = flags_zig.ptstValue;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -191,21 +191,26 @@ pub fn execAlu(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_val: u32 = if (a_f == 0) 0 else state.s[a_f];
     const b_val: u32 = if (b_f == 0) 0 else state.s[b_f];
 
-    const result = (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm;
+    const result = aluWord(head, sx24(a_val), sx24(b_val));
     // A code 0x10 result at either end of the range.
     if (state.on_sat != null and (head >> 5) & 0x3F == 0x10 and (result == 0x800000 or result == 0x7FFFFF)) state.sat_now = true;
     state.setS(dest, result);
 }
 
-/// 1939 (kits 433 to 688; replaces 219, 376 to 387, 823, 824, 970, 981 and nine word rules): p<h[29:26]> <- relation
-/// h[18:15] of an ALU word's result against 0, a = s<h[14:11]>, b = s<h[22:19]>.
+/// 1939, 2184 (kits 433 to 784): p<h[29:26]> <- the flag an ALU slot of these fields has: code h[10:5], m h[25:23], # h[18:15],
+/// a = s<h[14:11]>, b = s<h[22:19]>.  Neither predicate is named, so both read set.
 pub fn execPtst(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
     const a = ptstOperand(head, state.s[(head >> 11) & 0xF]);
     const b = ptstOperand(head, state.s[(head >> 19) & 0xF]);
-    const v = if ((head >> 5) & 0x3F == 0x20) try ptstStream(state, head) orelse return else ptstValue((head >> 5) & 0x3F, (head >> 23) & 7, a, b) orelse return RunError.UnknownForm;
+    const code = (head >> 5) & 0x3F;
+    const n = (head >> 15) & 0xF;
+    const on = if (code == 0x20)
+        flags_zig.ptstRel(n, try ptstStream(state, head) orelse return)
+    else
+        aluFlag(code, (head >> 23) & 7, n, .{ @bitCast(a), @bitCast(b) }, .{ true, true }) orelse return RunError.UnknownForm;
     const p_dest: u32 = (head >> 26) & 0xF;
-    if (p_dest != 0) state.p[p_dest] = @intFromBool(flags_zig.compare((head >> 5) & 0x3F, (head >> 15) & 0xF, v));
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(on);
 }
 
 /// With h[31] the operands are 16 bits, signed (1074, 1107: c923016d, the only word measured).
