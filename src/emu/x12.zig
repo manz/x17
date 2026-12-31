@@ -267,3 +267,25 @@ test "A0 is what the bundle before put on its bus, for one bundle (2206, kits 83
         try testing.expectEqual(@as(?u32, 0x2345), state.x_mem.get(at));
     };
 }
+
+test "a load through A0 follows the bus as a store does (2206, kit 833)" {
+    const nop = [_]u32{0x40000005};
+    const load = [_]u32{ 0x1DA00018, 0x00005000, 0x0041E022, 0xC0114001 }; // 0x18 class 110: s13 <- X:[A0]
+    for ([_]struct { before: []const []const u32, want: u32 }{
+        .{ .before = &.{&nop}, .want = 0x4000 },
+        .{ .before = &.{&.{ 0x18000012, 0xA0000003 }}, .want = 0x4341 },
+        .{ .before = &.{&.{ 0x1840A012, 0xA0000003 }}, .want = 0x4342 },
+        .{ .before = &.{&.{0x5C006886}}, .want = 0x4344 },
+        .{ .before = &.{&.{0xCB00688B}}, .want = 0x4344 },
+        .{ .before = &.{ &.{ 0x18000012, 0xA0000003 }, &nop }, .want = 0x4000 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.a[6] = 0x340;
+        state.r[5] = 2;
+        for ([_]u32{ 0, 0x341, 0x342, 0x344 }) |a| try state.putX(testing.allocator, a, 0x4000 + a);
+        for (c.before) |b| try executeBundle(testing.allocator, &state, b);
+        try executeBundle(testing.allocator, &state, &load);
+        try testing.expectEqual(c.want, state.s[13]);
+    }
+}

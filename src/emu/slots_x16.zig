@@ -134,7 +134,7 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const mux = bits(w1, 14, 12);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const flag: ?bool = if (p_dest == 0) null else try class6Flag(state, bundle, slot, alu) orelse return;
-    const at = state.readA(bits(w2, 21, 17));
+    const at = state.xAddr(bits(w2, 21, 17));
     const off = sx11(bits(w1, 28, 18));
     const jumps_on = bits(w2, 31, 28);
     if (bundle[3] & 1 == 0 and (jumps_on == 0 or state.p[jumps_on] == 1)) state.pending_jmp_offset = off;
