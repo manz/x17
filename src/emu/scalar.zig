@@ -68,11 +68,8 @@ pub fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_r: u32 = (head >> 22) & 0xF;
     if ((head >> 9) & 1 == 0 and (k != 16 or dest_r != 0)) return RunError.UnknownForm;
     const xv: u32 = try stxValue(state, (head >> 16) & 0xF);
-    // The X store through A0 lands at the previous bundle's immediate or result (649): refused.
-    const xa: u32 = (head >> 11) & 0x1F;
-    if (xa == 0) return RunError.UnknownForm;
-    state.putX(gpa, state.readA(xa), xv) catch return RunError.OutOfMemory;
-    if ((head >> 9) & 1 == 0) return;
+    state.putX(gpa, try state.storeA((head >> 11) & 0x1F), xv) catch return RunError.OutOfMemory;
+    if ((head >> 9) & 1 == 0) return state.feedA0(0); // 2206; beside a load it is not measured
     if (k < 16) return RunError.UnknownForm;
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
     state.setS(k - 16, sx16To24(yv)); // 2105 (kit 731)
@@ -264,7 +261,7 @@ pub fn execDld(state: *State, head: u32) RunError!void {
     var xv: u32 = 0;
     if (xd != 0) {
         if ((head >> 20) & 1 == 0) return RunError.UnknownForm;
-        xv = (state.readX(state.readA((head >> 15) & 0x1F)) orelse 0) & M24;
+        xv = (state.readX(state.xAddr((head >> 15) & 0x1F)) orelse 0) & M24;
     }
     var yv: u32 = 0;
     var yraw: u32 = 0;
@@ -309,9 +306,8 @@ pub fn execLdy(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
 pub fn execStx(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const a_idx: u32 = (head >> 11) & 0x1F;
     const src_s: u32 = (head >> 16) & 0xF;
-    // Through A0 the store lands at the previous bundle's immediate or result (649): refused.
-    if (a_idx == 0) return RunError.UnknownForm;
-    try state.putX(gpa, state.readA(a_idx), try stxValue(state, src_s));
+    try state.putX(gpa, try state.storeA(a_idx), try stxValue(state, src_s));
+    state.feedA0(0);
 }
 
 /// The value an stx or x02 store writes from s<src>; s0 is not 0 there (709, 1175, 1176, 2107: y_store.zig).
@@ -377,6 +373,7 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const k: u32 = (head >> 26) & 0xF;
     const imm: u32 = (head >> 5) & 0xFFFF;
     state.head_imm_now = true;
+    if ((head >> 21) & 0x1F == 0) state.feedA0(imm); // lda of another A leaves something else there (2206)
     // k = 0 loads A<[25:21]> instead (fact 51, 829); with k = 1..7, [25:21] is ignored (59, 829).
     // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
     // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
@@ -450,6 +447,7 @@ pub fn execLdi(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const dest_k: u32 = (head >> 21) & 0x1F;
     const imm: u32 = (head >> 5) & 0xFFFF;
     state.head_imm_now = true;
+    state.feedA0(imm);
     if (dest_k < 16) {
         // isa.toml: "16..31 = source k-16 (32 of 32), 0 = address entry 0,
         // 1 = source 1; 2..15 OPEN".  The model only commits to 16..31 so

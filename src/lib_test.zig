@@ -6988,18 +6988,15 @@ test "two slots that write one register leave the OR of their values (2118, kit 
     try testing.expectEqual([5]u32{ 0x53CE, 0x408C, 3, 5, 0 }, [5]u32{ st.s[8], st.e[2], st.readA(27), st.r[3], st.r[0] });
 }
 
-test "stx refuses A0 (649)" {
+test "stx through A0 stores at X:0 with nothing on its bus, not at a preset A0 (2206)" {
     for ([_]u32{ 0, 31, 7 }) |k| {
         var st = emu.State{};
         defer st.deinit(testing.allocator);
         st.presetA(@intCast(k), 0x123);
         st.s[3] = 0x55;
         const w: u32 = 0x4030000A | (k << 11) | (3 << 16);
-        const r = emu.runFrom(testing.allocator, &st, &.{ w, 0x00000017, 0x31308000, 0xA0000000 }, 0, 4);
-        if (k != 0) {
-            _ = try r;
-            try testing.expectEqual(@as(?u32, 0x55), st.x_mem.get(0x123));
-        } else try testing.expectError(emu.RunError.UnknownForm, r);
+        _ = try emu.runFrom(testing.allocator, &st, &.{ w, 0x00000017, 0x31308000, 0xA0000000 }, 0, 4);
+        try testing.expectEqual(@as(?u32, 0x55), st.x_mem.get(if (k == 0) 0 else 0x123));
     }
 }
 
@@ -7741,11 +7738,13 @@ test "class-05 add is 24 bits wide and wraps at 2^24 (695)" {
     }
 }
 
-test "stx0f through A0 is refused: its address is the previous word's field (694)" {
+test "stx0f through A0 stores where the word before says (694, 2206)" {
     const halt = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
     var st = emu.State{};
     defer st.deinit(testing.allocator);
-    try testing.expectError(emu.RunError.UnknownForm, emu.runFrom(testing.allocator, &st, &([_]u32{ 0x0000000F, 0xA0500000 } ++ halt), 0, 8));
+    st.s[1] = 0x77;
+    _ = try emu.runFrom(testing.allocator, &st, &([_]u32{ 0x5C006886, 0x0000000F, 0xA2500000 } ++ halt), 0, 8); // lde e7, #0x344
+    try testing.expectEqual(@as(?u32, 0x77), st.x_mem.get(0x344));
 }
 
 test "class-05 shifts, the shifted add and Q23 at 24 bits (696)" {

@@ -194,7 +194,7 @@ pub fn execPair(state: *State, bundle: []const u32) RunError!void {
     const imm = bits(head, 20, 5);
     const read = if (bits(s1, 17, 16) == 2) state.loadY(state.e[bits(s1, 28, 25)]) else state.yd;
     const word = if ((s1 >> 15) & 1 == 1) imm else read & 0xFFFF;
-    if (bits(s1, 21, 20) == 2) state.latchX(state.readA((s1 & 7) << 2 | head >> 30));
+    if (bits(s1, 21, 20) == 2) state.latchX(state.xAddr((s1 & 7) << 2 | head >> 30));
     const x = state.xd;
     const mux = bits(s1, 24, 22);
     const put = if (mux == 0 or mux == 7) 0 else try sMux(state, mux, .{ .code = 0, .m = 0, .n = 0, .s = .{ 0, 0 }, .p = .{ true, true } }, null, .{ .half = imm, .word = x, .imm = imm }) orelse 0;

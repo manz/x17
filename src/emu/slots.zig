@@ -83,7 +83,10 @@ fn runSlots(comptime full: bool, gpa: std.mem.Allocator, state: *State, bundle: 
         if (jump.taken) late.add(.x17_jump);
         state.arm_now = jump.arms;
     }
-    if (bundle.len != 0) keepWords(state, bundle);
+    if (bundle.len != 0) {
+        keepWords(state, bundle);
+        stepA0(state, bundle[0]);
+    }
     if (full and try beforeAll(gpa, state, bundle, late)) return;
     // s0 always reads 0 and a write to it is discarded (fact 438).
     late.add(.s0);
@@ -115,10 +118,16 @@ inline fn keepWords(state: *State, bundle: []const u32) void {
     state.words_now = .{ bundle[0], if (bundle.len > 1) bundle[1] else 0, if (bundle.len > 2) bundle[2] else 0, if (bundle.len > 3) bundle[3] else 0 };
 }
 
+/// The A0 bus moves on with every bundle; a nop puts 0 on it (2206).
+inline fn stepA0(state: *State, head: u32) void {
+    state.a0_prev = state.a0_now;
+    state.a0_known = state.a0_fed;
+    state.a0_now = 0;
+    state.a0_fed = head == 0x40000005;
+}
+
 /// The latches one bundle hands the next.
 inline fn startSlots(state: *State) void {
-    state.a0_prev = state.a0_now;
-    state.a0_now = 0;
     state.xd_pre = state.xd;
     state.x_read_last = state.x_read_now;
     state.x_read_now = false;

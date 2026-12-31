@@ -118,7 +118,7 @@ pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const prod = try headMul(state, head, s1, .{ a_s, b_s, (s1 >> 22) & 0xF }, dest_s != 0);
     // S2[3:2] = 11: X:[A<S2[8:4]>] <- s<S1[25:22]> (fact 209).
     if ((s2 >> 2) & 3 == 3) {
-        try state.putX(gpa, state.readA((s2 >> 4) & 0x1F), state.s[(s1 >> 22) & 0xF] & M24);
+        try state.putX(gpa, state.xAddr((s2 >> 4) & 0x1F), state.s[(s1 >> 22) & 0xF] & M24);
     }
     // 2189 (kit 789): two more slots, whose word is 0 whatever S1[17:15] is.
     state.setS((s1 >> 18) & 0xF, 0);

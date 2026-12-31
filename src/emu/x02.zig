@@ -178,7 +178,7 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
     var c: X02Common = .{};
     if ((w5 >> 9) & 3 == 3) {
         c.x_on = true;
-        c.x_addr = state.readA((w4 >> 17) & 0x1F);
+        c.x_addr = state.xAddr((w4 >> 17) & 0x1F);
         // From s0 it stores the xd latch << 8, as stx does (709, 1175).
         c.x_val = try stxValue(state, ((w2 & 1) << 3) | (w1 >> 29));
     }
@@ -448,7 +448,7 @@ fn x02RFromX3(state: *const State, bundle: []const u32) RunError!u32 {
 /// The w4 slot's X word.  739: w5[10:9] gates the read: 01 reads X memory; 00 / 10 / 11 (the store, 730) give xd.
 fn xSide(state: *State, bundle: []const u32) u32 {
     if ((bundle[5] >> 9) & 3 != 1) return state.xd;
-    return state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0;
+    return state.readX(state.xAddr((bundle[4] >> 17) & 0x1F)) orelse 0;
 }
 
 /// The word a load slot takes: X with w5[14], else Y (2151, 2194).

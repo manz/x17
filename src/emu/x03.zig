@@ -80,7 +80,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (dst.a != 0 and (w5 >> 5) & 1 == 0 and w3 & 0x1F == 0 and state.head_imm_last) return RunError.UnknownForm;
     const y_addr: u32 = state.e[(w3 >> 27) & 0xF];
     const y_store = (w5 >> 21) & 1 == 1 and (w5 >> 13) & 1 == 1;
-    const x_addr: u32 = state.readA(((w1 & 7) << 2) | (bundle[0] >> 30));
+    const x_addr: u32 = state.xAddr(((w1 & 7) << 2) | (bundle[0] >> 30));
     if (!try takeStream(state, Slot.ofHead(state, bundle[0], w5 >> 14))) return;
     defer state.wide_read = null;
     var v = try Values.of(state, bundle, y_addr, y_store);

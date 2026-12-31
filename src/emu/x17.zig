@@ -240,7 +240,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slot.anyFlag(state, alu_v) orelse return;
 
     // 2100 (kit 726), 2198: S2[14] reads X; without it the slot has the last word read.
-    if ((s2 >> 14) & 1 == 1) state.latchX(state.readA(((s2 & 3) << 3) | s1 >> 29));
+    if ((s2 >> 14) & 1 == 1) state.latchX(state.xAddr(((s2 & 3) << 3) | s1 >> 29));
     const words: s_mux.Words = .{ .half = sum & 0xFFFF, .word = state.xd, .imm = (h >> 5) & 0xFFFF };
     if (ld_dest != 0) state.setS(ld_dest, try sMux(state, s1 >> 15, slot, alu_v, words) orelse return);
     if (alu_v) |v| if (alu_dest != 0) {
@@ -264,7 +264,7 @@ fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
     if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
     const alu_v: ?u32 = if (alu_dest == 0) null else aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF]));
     const a_idx: u32 = (8 * (s2 & 3) + (bundle[1] >> 29)) & 0x1F;
-    state.setS(ld_dest, state.readX(state.readA(a_idx)) orelse 0);
+    state.setS(ld_dest, state.readX(state.xAddr(a_idx)) orelse 0);
     if (alu_v) |v| state.setS(alu_dest, v);
 }
 

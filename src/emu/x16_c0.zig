@@ -32,7 +32,7 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     const s1 = bundle[1];
     const s2 = bundle[2];
     if (s2 & 4 != 0) return RunError.UnknownForm;
-    if ((s2 >> 3) & 1 == 1) state.latchX(state.readA((s2 >> 4) & 0x1F));
+    if ((s2 >> 3) & 1 == 1) state.latchX(state.xAddr((s2 >> 4) & 0x1F));
     const p_on = pOn(state, s1 >> 24);
     const load_dest = s1 >> 28;
     const load = state.xd & M24;

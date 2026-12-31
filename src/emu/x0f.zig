@@ -99,6 +99,7 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 /// low5 0x0F, S class 101 without S[22] & S[20]: rimmWrites alone (127).
 pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
     state.head_imm_now = true;
+    state.feedA0(bundle[0] >> 5);
     rimmWrites(state, bundle);
 }
 
@@ -106,10 +107,7 @@ pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
 pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const sw = bundle[1];
     const a_idx: u32 = 4 * (sw & 7) + (bundle[0] >> 30);
-    // Through A0 the store lands at the previous word's h[20:5] (694; a nop before it gives 0):
-    // not modelled, refused.
-    if (a_idx == 0) return RunError.UnknownForm;
-    state.putX(gpa, state.readA(a_idx), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
+    state.putX(gpa, try state.storeA(a_idx), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
     rimmWrites(state, bundle);
 }
 

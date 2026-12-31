@@ -92,10 +92,13 @@ pub const State = struct {
     /// waits here.
     jump2_delay: u8 = 0,
     jump2_target: usize = 0,
-    /// 1326: 649's A0 latch, the previous bundle's result as a tst of A0 reads it; set only by
-    /// the words measured to feed it.
+    /// A0 is a bus: as an X address and in a compare it reads what the bundle before put there, else 0 (649, 1326, 2206).
+    /// Set only by the words measured to feed it.
     a0_now: u32 = 0,
     a0_prev: u32 = 0,
+    /// Whether the bus is known, for this bundle and for the next one.
+    a0_known: bool = true,
+    a0_fed: bool = true,
     /// 1379: the pending jump runs one delay bundle, not two.
     jump_one_slot: bool = false,
     /// 1449: the pending jump lands at once, running no delay bundle (a block modelled whole).
@@ -365,6 +368,25 @@ pub const State = struct {
         const k: u5 = @intCast(i);
         if (k <= 24 or self.a_held >> k & 1 != 0) return self.a[k];
         return self.a[k - 8] | self.a[24];
+    }
+
+    /// A<k> as an X address: A0 is the bus (2206).  In an AGU's sum A0 stays 0.
+    pub inline fn xAddr(self: *const State, i: anytype) u32 {
+        const k: u5 = @intCast(i);
+        return if (k == 0) self.a0_prev else self.readA(k);
+    }
+
+    /// Where a store through A<k> lands.  Through A0 only behind the words whose bus is measured (2206): a nop, an stx, an
+    /// immediate and 0x12 class 101.  Behind the others the address is OPEN.
+    pub fn storeA(self: *const State, k: u32) RunError!u32 {
+        if (k == 0 and !self.a0_known) return RunError.UnknownForm;
+        return self.xAddr(k);
+    }
+
+    /// Puts v on the A0 bus for the next bundle.
+    pub inline fn feedA0(self: *State, v: u32) void {
+        self.a0_now = v & 0xFFFF;
+        self.a0_fed = true;
     }
 
     // Two slots of one bundle that write the same register leave the OR of their values (2118, kits 648, 654, 740).  0 names

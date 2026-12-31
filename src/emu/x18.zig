@@ -262,7 +262,7 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     // 2020 (kit 696): with the multiply's fields clear and the X read on, s<w2[27:24]> takes the X word.
     // 2145 (kit 744): with w3[2] the product runs beside it.
     const loads = ((w3 >> 18) & 0x7F == 0 or (w3 >> 2) & 1 == 1) and (w2 >> 22) & 3 == 1;
-    const lo: u32 = if (loads) (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24 else pair.lo;
+    const lo: u32 = if (loads) (state.readX(state.xAddr((w2 >> 17) & 0x1F)) orelse 0) & M24 else pair.lo;
     state.setS(lo_dest, lo);
     state.setS(hi_dest, pair.hi);
 }
@@ -370,7 +370,7 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     };
     // 885: with w3[5:4] = 11 and w2[22] = 0, X:[A<w2[21:18]>] <- s<w2[13:10]>, both read before this bundle's writes.
     if (bits(w3, 5, 4) == 3 and (w2 >> 22) & 1 == 0)
-        state.putX(gpa, state.readA(bits(w2, 21, 18)), state.s[bits(w2, 13, 10)] & M24) catch return RunError.OutOfMemory;
+        state.putX(gpa, state.xAddr(bits(w2, 21, 18)), state.s[bits(w2, 13, 10)] & M24) catch return RunError.OutOfMemory;
     state.setS(dest_s, v);
     state.setS(dest_l, loaded);
     state.setR(dest_r, if (w3_imm) imm else v & 0xFFFF);
@@ -635,7 +635,7 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_e: u32 = (w1 >> 22) & 0xF;
     const dest_s2: u32 = (w1 >> 18) & 0xF;
     // 1968: s<w1[21:18]> takes the X word whatever the mux gives s<h[24:21]>.
-    const x_word: u32 = if (bits(w2, 14, 13) == 1) state.readX(state.readA(bits(w2, 12, 8))) orelse 0 else state.xd_pre;
+    const x_word: u32 = if (bits(w2, 14, 13) == 1) state.readX(state.xAddr(bits(w2, 12, 8))) orelse 0 else state.xd_pre;
     const src: u32 = if (dest_s == 0) 0 else switch (mux) {
         0 => @intFromBool(!slot_flag), // whatever w2[6] gives the p (2145)
         // 2041 (kit 696): the AGU's value under mux 1 too; signed as in 0x17's classes, INFERRED.

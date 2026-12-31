@@ -219,7 +219,7 @@ pub fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const h = bundle[0];
     const x = state.e[bits(s1, 24, 21)];
     const ten = (Ten{ .fn_op = bits(s1, 20, 17), .counts = (s1 >> 9) & 1 == 1, .x = x, .y = 0 }).value();
-    if ((s1 >> 8) & 1 == 1 and (s1 >> 3) & 1 == 1) state.putX(gpa, state.readA((s1 & 7) << 2 | h >> 30), state.s[bits(s1, 7, 4)] & M24) catch return RunError.OutOfMemory;
+    if ((s1 >> 8) & 1 == 1 and (s1 >> 3) & 1 == 1) state.putX(gpa, state.xAddr((s1 & 7) << 2 | h >> 30), state.s[bits(s1, 7, 4)] & M24) catch return RunError.OutOfMemory;
     const word = testedWord(state, h, s1);
     state.setS(bits(h, 24, 21), switch (bits(s1, 28, 27)) {
         0 => 0,
@@ -249,7 +249,7 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (reads(s1) and p_dest != 0 and state.e[(s1 >> 21) & 0xF] & 0x8000 != 0) return RunError.UnknownForm;
     if ((s1 >> 8) & 1 == 1 and (s1 >> 3) & 1 == 1) {
         const a_idx: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
-        try state.putX(gpa, state.readA(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
+        try state.putX(gpa, state.xAddr(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
     }
     state.setS(dest_s, s_val);
     const word = testedWord(state, head, s1);
