@@ -91,9 +91,12 @@ pub fn execX16HdMul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
 /// waits behind it (2205).  Class 100's slots run beside it (2160), class 110's are unmeasured.
 pub fn x16Call(state: *State, bundle: []const u32) RunError!void {
     if (state.call_pending) return RunError.UnknownForm;
-    const target: usize = state.call_base + ((bundle[2] >> 9) & 0x1FFF);
-    state.pending_jmp_offset = @as(i32, @intCast(target)) - @as(i32, @intCast(state.pc));
+    state.pending_jmp_offset = @as(i32, @intCast(callTarget(state, bundle))) - @as(i32, @intCast(state.pc));
     state.call_pending = true;
+}
+
+pub fn callTarget(state: *const State, bundle: []const u32) usize {
+    return state.call_base + ((bundle[2] >> 9) & 0x1FFF);
 }
 
 pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -600,4 +603,18 @@ test "0x16 class 100's call runs the class's slots (2160, kit 749)" {
     try executeBundle(testing.allocator, &state, &.{ 0x00200016, 0x00208000, 0x803EDF00 });
     try testing.expect(state.call_pending);
     try testing.expectEqual(0x1010, state.s[1]);
+}
+
+test "a flat program's call row runs code loaded at its target and comes back (1588, kit 743)" {
+    const nop: u32 = 0x40000005;
+    var prog: [0x30]u32 = @splat(nop);
+    prog[0..3].* = .{ 0x00029DD7, 0x38208000, (0xA0355202 & ~@as(u32, 0x3FFE00)) | (0x20 << 9) };
+    prog[5] = 0xC800000B | (18 << 21) | (2 << 5); // the link: s2 <- 2
+    prog[6..9].* = .{ 0x00000017, 0x31308000, 0xA0000000 };
+    prog[0x20] = 0xC800000B | (17 << 21) | (1 << 5); // s1 <- 1, then the return
+    prog[0x21..0x28].* = .{ 0, 0, 0, 5, 0, 0, 0 };
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    _ = try @import("run.zig").runFrom(testing.allocator, &state, &prog, 0, 64);
+    try testing.expectEqual([_]u32{ 1, 2 }, state.s[1..3].*);
 }

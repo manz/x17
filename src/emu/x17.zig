@@ -163,9 +163,10 @@ fn execX17Ms(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (wedge_row) {
         // With S1[27:24] = 0 silicon stored s1, not nothing (465): refused.
         if ((s1 >> 24) & 0xF == 0) return RunError.UnknownForm;
-        // 1588, 1858: the row is a call to the arm's base + S2[21:9].  A flat program has nothing there: the
-        // run leaves it and stops unhalted (457).
-        if (state.map == null) state.wedge_pending = true else try x16_zig.x16Call(state, bundle);
+        // 1588, 1858: the row is a call to the arm's base + S2[21:9] (kit 743 too).  A flat program that ends before
+        // it has nothing there: the run leaves it and stops unhalted (457).
+        const past = x16_zig.callTarget(state, bundle) >= state.cur_prog.len;
+        if (state.map == null and past) state.wedge_pending = true else try x16_zig.x16Call(state, bundle);
     }
     const y_addr: u32 = state.e[(s1 >> 15) & 0xF];
     // The port: S1[28] reads Y:[y_addr], and with S2[1] too it stores.  Without a read the word is the last one (550, 2198).
