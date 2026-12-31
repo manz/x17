@@ -248,7 +248,9 @@ test "A0 is what the bundle before put on its bus, for one bundle (2206, 2207; k
         .{ .before = &.{&.{ 0x0000688F, 0xA0003800 }}, .at = 0x344 }, // rimm R7
         .{ .before = &.{&.{0x4037480A}}, .at = 0 }, // stx A9, s7
         .{ .before = &.{ &.{ 0x18000012, 0xA0000003 }, &nop }, .at = 0 },
-        .{ .before = &.{&.{0x40E06886}}, .at = null }, // lda A7: something else is there
+        .{ .before = &.{&.{0x40E06886}}, .at = 1 }, // lda A7: 1, whatever the A and the # (2208)
+        .{ .before = &.{&.{0x40206AA6}}, .at = 1 }, // lda A1
+        .{ .before = &.{&.{ 0x1DA00018, 0x00005000, 0x0041E022, 0xC0114001 }}, .at = null }, // not measured with a bus of its own
         .{ .before = &.{&.{0x5C0031C5}}, .at = 0x18E }, // an ALU word: its h[20:5]
         .{ .before = &.{&.{ 0x00000AD2, 0x20200000 }}, .at = 0x56 }, // 0x12 class 001
         .{ .before = &.{&.{0x41C006C8}}, .at = 0x36 }, // stk
@@ -284,12 +286,13 @@ test "a load through A0 follows the bus as a store does (2206, kit 833)" {
         .{ .before = &.{&.{0x5C006886}}, .want = 0x4344 },
         .{ .before = &.{&.{0xCB00688B}}, .want = 0x4344 },
         .{ .before = &.{ &.{ 0x18000012, 0xA0000003 }, &nop }, .want = 0x4000 },
+        .{ .before = &.{&.{0x40E06886}}, .want = 0 }, // 2208
     }) |c| {
         var state = State{};
         defer state.deinit(testing.allocator);
         state.a[6] = 0x340;
         state.r[5] = 2;
-        for ([_]u32{ 0, 0x341, 0x342, 0x344 }) |a| try state.putX(testing.allocator, a, 0x4000 + a);
+        for ([_]u32{ 0, 1, 0x341, 0x342, 0x344 }) |a| try state.putX(testing.allocator, a, 0x4000 + a);
         for (c.before) |b| try executeBundle(testing.allocator, &state, b);
         try executeBundle(testing.allocator, &state, &load);
         try testing.expectEqual(c.want, state.s[13]);

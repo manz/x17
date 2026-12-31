@@ -20,6 +20,7 @@ const byForm = slots_zig.byForm;
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
+const isLdaOther = @import("scalar.zig").isLdaOther;
 
 const transform_zig = @import("transform.zig");
 const add1613 = transform_zig.add1613;
@@ -57,7 +58,6 @@ const execX18C4 = x18_zig.execX18C4;
 const execX18C5 = x18_zig.execX18C5;
 const execX18C7 = x18_zig.execX18C7;
 const execX18Mpy = x18_zig.execX18Mpy;
-const execX18Xrd = x18_zig.execX18Xrd;
 const class6Slot = x18_zig.class6Slot;
 const sReg = @import("alu_slot.zig").sReg;
 
@@ -144,6 +144,8 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     if (bits(w2, 23, 22) == 3) state.putX(gpa, at, stored) catch return RunError.OutOfMemory;
     // 2156 (kit 748): the X unit's read stays in the latch whether a slot takes it or not, as 2153's.
     if (bits(w2, 23, 22) == 1) state.latchX(at);
+    // 2208: through A0 right behind an lda this read gives 0, where 0x17's gives X:1.
+    if (bits(w2, 23, 22) == 1 and bits(w2, 21, 17) == 0 and isLdaOther(state.words_last[0])) state.xd = 0;
     if (dest_s != 0) state.setS(dest_s, try s_mux.sMux(state, mux, slot, alu, .{ .half = bits(h, 20, 5), .word = state.xd, .imm = bits(h, 20, 5) }) orelse return);
     if (alu_dest != 0) state.setS(alu_dest, alu.?);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
