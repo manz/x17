@@ -10,7 +10,6 @@ const agu10IEval = agu_zig.agu10IEval;
 
 const slot_zig = @import("alu_slot.zig");
 const sReg = slot_zig.sReg;
-const slotAluOn = slot_zig.slotAluOn;
 const headAlu = slot_zig.headAlu;
 const headFlag = slot_zig.headFlag;
 
@@ -145,7 +144,7 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     }
     // 1959 (kits 568 to 687; 1712 and 1898 were rows of it): p<S1[20:17]> steers the slot, whose flag p<S1[28:25]> takes.
     const flag = if ((s1 >> 25) & 0xF == 0) null else try headFlag(state, h, ps);
-    const v = try headAlu(state, h, ps);
+    const v = headAlu(state, h, ps);
     state.setR(dest, v & 0xFFFF);
     state.sendE0(v);
     if (flag) |f| state.p[(s1 >> 25) & 0xF] = @intFromBool(f);
@@ -172,7 +171,7 @@ pub fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (hd != 0) {
         const a: u32 = state.s[(h >> 11) & 0xF];
         const b: u32 = state.s[(h >> 26) & 0xF];
-        state.setS(hd, (try aluWord(h, sx24(a), sx24(b))) orelse return RunError.UnknownForm);
+        state.setS(hd, aluWord(h, sx24(a), sx24(b)));
     }
     // p0 is always true (fact 111 / own-bcc-fwd).  1833: the target is q + 4 * S[8:0] + h[31:30], the
     // head's top bits being the offset's low two: ca0101d0 lands at - 3 * 4 + 3 and 8a0101d0 at + 2 (mk29),
@@ -280,7 +279,7 @@ pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
 fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
     if ((s1 >> 3) & 0xF == 0) return null;
     const s = [2]u32{ sReg(state, (s1 >> 12) & 0xF), sReg(state, (s1 >> 18) & 0xF) };
-    return try slotAluOn((head >> 25) & 0x3F, (s1 >> 9) & 7, (s1 >> 8) & 1, false, s);
+    return slot_zig.slotAlu((head >> 25) & 0x3F, (s1 >> 9) & 7, (s1 >> 8) & 1, true, s);
 }
 
 /// What a pair writes to its e and R (1836, kits 625, 626): #head[20:5] with S[15] = 1; else Y:[e<S[28:25]>] with

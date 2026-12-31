@@ -13,14 +13,8 @@ const wrapOnce = agu_zig.wrapOnce;
 const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
 
-const alu_zig = @import("alu.zig");
-const ALU05 = alu_zig.ALU05;
-const adderM = alu_zig.adderM;
-const alu05Shift = alu_zig.alu05Shift;
-const aluWord = alu_zig.aluWord;
-
 const flags_zig = @import("flags.zig");
-const aluFlag = flags_zig.aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 const pReads = flags_zig.pReads;
 
 const bundle_zig = @import("bundle.zig");
@@ -43,7 +37,7 @@ const sentTo = state_zig.sentTo;
 
 const alu_slot_zig = @import("alu_slot.zig");
 const Slot = alu_slot_zig.Slot;
-const slotAluOn = alu_slot_zig.slotAluOn;
+const alu_zig = @import("alu.zig");
 const takeStream = alu_slot_zig.takeStream;
 const sReg = alu_slot_zig.sReg;
 const steers = alu_slot_zig.steers;
@@ -179,53 +173,6 @@ fn x00D(state: *const State, w4: u32, w5: u32, yd_new: *?u32) u32 {
 /// multiply s<w6[19:16]> <- mode w1[13:11](X = s<w2[13:10]>, P = s*s >> 23 (24 if w1[17])
 ///   rounded when w1[15] = 1);
 /// control w3[4:0]: jr +w1[25:18], ja w1[25:18], two delay slots.
-/// 0x01 slot xori (fact 502): m over b and i = w2[9:6], a ignored.  m5 counts the
-/// redundant sign bits at 24 bits (24 for 0, 23 for -1).
-pub fn x01Xori(m: u32, b: i64, i: i64) RunError!u32 {
-    const r: i64 = switch (m) {
-        0 => b ^ i,
-        1 => ~(b ^ i),
-        2 => b | i,
-        3 => b & i,
-        4 => ~i,
-        5 => blk: {
-            // norm(-1) = 23, norm(-2) = 22 (667 follow-up)
-            if (b == 0) break :blk 24;
-            const v: u32 = @intCast((if (b < 0) ~b else b) & M24);
-            break :blk @as(i64, @clz(v)) - 9;
-        },
-        6 => i,
-        7 => if (b < 0) b else i,
-        else => unreachable,
-    };
-    return @as(u32, @truncate(@as(u64, @bitCast(r)))) & M24;
-}
-
-/// 1942 (kits 575, 688): the ALU codes that a condition cond646[n] on p<k> steers.  While it holds they add under
-/// the row's m; else 0x10 and 0x11 subtract, 0x14 and 0x15 add the complements,
-/// 0x23 and 0x24 give a (0x15 and 0x24 steered by INFERENCE).  null for the other codes and
-/// for k = 0, whose p is unmeasured there.
-pub fn condAlu(state: *const State, code: u32, m: u32, n: u32, k: u32, a: i32, b: i32) ?u32 {
-    return if (k == 0) null else condAluOn(code, m, cond646(n, state.p[k] != 0), a, b);
-}
-
-/// condAlu with the condition known.
-pub fn condAluOn(code: u32, m: u32, on: bool, a: i32, b: i32) ?u32 {
-    const t = adderM(@intCast(m), a, b, 0);
-    const v: i64 = if (on) switch (code) {
-        0x10...0x15, 0x23, 0x24 => t.x + t.y + t.c,
-        0x25 => b,
-        else => return null,
-    } else switch (code) {
-        0x14, 0x15 => ~t.x + ~t.y + t.c,
-        0x23, 0x24 => a,
-        else => return null,
-    };
-    // 1241, 1954, 1226: the even codes saturate, the odd ones wrap.
-    const held = if (code == 0x10 or code == 0x12 or code == 0x14 or code == 0x24) std.math.clamp(v, -0x800000, 0x7FFFFF) else v;
-    return @as(u32, @truncate(@as(u64, @bitCast(held)))) & M24;
-}
-
 /// Fact 646's condition code n over one predicate p: 0 / 1 / 3 when !p, 2 / 5 / 7 when p,
 /// 6 / 9 always, the rest never.  0x00's codes 0x14 / 0x23 read it on p<w2[17:14]> (749, 751, 1855), x18 class
 /// 011's S codes on p3 (752).
@@ -239,7 +186,7 @@ pub fn cond646(n: u32, p: bool) bool {
 }
 
 /// The ALU slot of 0x00 and 0x01 (725, 1982): code h[10:5], m w5[29:27], # w2[9:6], a s<w6[23:20]>, b s<w2[5:2]>, steered by
-/// p<w2[26:23]> and the p the word's jump tests (jumpP), or p<w2[17:14]> on a 0x00 that names none there (749, 1951).
+/// p<w2[26:23]> and the p the word's jump tests (jumpP), with no jump too (2181).
 fn wideSlot(state: *const State, bundle: []const u32) Slot {
     const w2 = bundle[2];
     const k = jumpP(bundle);
@@ -248,7 +195,7 @@ fn wideSlot(state: *const State, bundle: []const u32) Slot {
         .m = (bundle[5] >> 27) & 7,
         .n = (w2 >> 6) & 0xF,
         .s = .{ sReg(state, (bundle[6] >> 20) & 0xF), sReg(state, (w2 >> 2) & 0xF) },
-        .p = .{ pReads(state, w2 >> 23), pReads(state, if (k == 0 and bundle[0] & 0x1F == 0) w2 >> 14 else k) },
+        .p = .{ pReads(state, w2 >> 23), pReads(state, k) },
     };
 }
 
@@ -256,7 +203,7 @@ fn wideSlot(state: *const State, bundle: []const u32) Slot {
 fn wideAlu(state: *const State, bundle: []const u32) RunError!u32 {
     if (state.wide_read) |v| return v;
     const k = wideSlot(state, bundle);
-    return slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+    return alu_zig.alu(k.code, k.m, k.n, k.p, k.s);
 }
 
 /// takeStream on it.

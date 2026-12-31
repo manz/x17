@@ -14,10 +14,6 @@ const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
 const alu_zig = @import("alu.zig");
-const ALU05 = alu_zig.ALU05;
-const AluTriple = alu_zig.AluTriple;
-const alu05Shift = alu_zig.alu05Shift;
-const aluOpen = alu_zig.aluOpen;
 const aluWord = alu_zig.aluWord;
 
 const bundle_zig = @import("bundle.zig");
@@ -241,10 +237,8 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const p_dest = (s1 >> 4) & 0xF;
     if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
     if (!counts and ((s1 >> 27) & 3 != 0 or (s2 >> 6) & 0xF != 0)) return RunError.UnknownForm;
-    if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
     const slot = headSlot(state, bundle);
-    const alu_v: ?u32 = if (slot.streams()) try slot.value(state) orelse return else if (alu_dest == 0) null else try aluWord(h, sx24(slot.s[0]), sx24(slot.s[1])) orelse
-        return RunError.UnknownForm;
+    const alu_v: ?u32 = if (slot.streams()) try slot.value(state) orelse return else if (alu_dest == 0) null else aluWord(h, sx24(slot.s[0]), sx24(slot.s[1]));
     const fn_op: u32 = (s2 >> 20) & 0x1F;
     const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);
     const sum = if (aguWraps(fn_op) and (s2 >> 2) & 0xF != 0) wrapOnce(state, raw, (s2 >> 2) & 0xF) else raw;
@@ -265,22 +259,16 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
 }
 
-/// x17xld's head ALU slot (528): add (code 0x01) with m = 5, #12.
-pub const xld_alu_open = [_]AluTriple{.{ .op = .add, .m = 5, .s = 12 }};
-
 /// x17xld, S1 class 001 / 010 + S2 class 110, head[27] clear: s<S2[13:10]> <- X:[A<8*S2[1:0] +
 /// S1[31:29]>] (fact 141); and x17a05's head ALU slot, s<h[18:15]> <- alu_word(h,
-/// s<h[14:11]>, s<S2[28:25]>) (528, own-x17xla).  Both read before either writes; the pairs
-/// alu_word leaves OPEN, and one s for both writes, are refused.
+/// s<h[14:11]>, s<S2[28:25]>) (528, own-x17xla).  Both read before either writes; one s for both writes is refused.
 fn execX17Xld(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const s2 = bundle[2];
     const ld_dest: u32 = (s2 >> 10) & 0xF;
     const alu_dest: u32 = (h >> 15) & 0xF;
     if (alu_dest != 0 and alu_dest == ld_dest) return RunError.UnknownForm;
-    if (alu_dest != 0 and aluOpen(&xld_alu_open, h)) return RunError.UnknownForm;
-    const alu_v: ?u32 = if (alu_dest == 0) null else try aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF])) orelse
-        return RunError.UnknownForm;
+    const alu_v: ?u32 = if (alu_dest == 0) null else aluWord(h, sx24(state.s[(h >> 11) & 0xF]), sx24(state.s[(s2 >> 25) & 0xF]));
     const a_idx: u32 = (8 * (s2 & 3) + (bundle[1] >> 29)) & 0x1F;
     state.setS(ld_dest, state.readX(state.readA(a_idx)) orelse 0);
     if (alu_v) |v| state.setS(alu_dest, v);
@@ -298,7 +286,7 @@ fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     const a_val: u32 = if (a_idx == 0) 0 else state.s[a_idx];
     const b_val: u32 = if (b_idx == 0) 0 else state.s[b_idx];
     // 1867: the whole class-05 word, m h[25:23] and # h[22:19] included (kit 595: 0x10 by 4 gives 0x100 for code 6 m 2 # 8).
-    state.setS(dest, (try aluWord(head, sx24(a_val), sx24(b_val))) orelse return RunError.UnknownForm);
+    state.setS(dest, aluWord(head, sx24(a_val), sx24(b_val)));
 }
 
 /// 1879 (kits 96, 481, 629, 636, 657, 658): S1 class 000 with an S2 of class 100 counts, loads and jumps, reads first.

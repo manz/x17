@@ -284,7 +284,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x17 flags (1967, kits 672, 687, 688): S2 class 101's p<S1[7:4]> is the flag of code h[30:25], m S1[14:12], # S1[11:8], b = s<S2[28:25]>; class 110's, beside no count, that of the head's code, m and # with the same b.  Code 0x20's flag is 1 when the bits read are 0.  The fields of a and of 0x0E's predicates are OPEN: refused.  Class 101's load mux 5 gives #h[20:5] (one word).
 # ALU code 0x22 on x17 (1967, from 1710, 1727 and 1736): the same reads as the one-syllable ALU's: m 0 #1 the next a bits, m 1 #3 a symbol by the table at X:a, with a the slot's own s<S1[18:15]> in class 000.
 # x18 by its fields (1968, kits 657 to 692; replaces 169 to 177, 179, 194 to 200, 344, 345, 351 to 353, 469 to 471, 476, 527, 598, 599, 743, 752, 776, 777, 849, 850, 885, 955, 956, 1540, 1886 to 1888, 1897, 1904): w3[31:29] is the class, and the handbook has a table of each class's slots and fields.  Every slot reads the old registers and a destination of 0 writes nothing.
-# x18's flags (1968): every code writes one (1953).  Open: under # 0 with a = 0, codes 2, 5 and 8 give v >= 0 and 0x0C v <= 0 (743, 776); 0x1D m 3 # 0 gives 1 while a is not 0 (1221); class 110 gives 1 with w3[9:8] set (470, one word).
+# x18's flags (1968): every code writes one, by 2183.  Class 001's p is not the slot's (2185); class 110 gives 1 with w3[9:8] set (470, one word).
 # x18 class 110's two halves (1968): with w3[21] the index X and the field X are the halves of one 48-bit accumulator; the low one carries into the high one, which saturates.
 # The ALU's right shifts by # (codes 3, 4, 5) take the whole sum, past 24 bits too (1968, kit 688 on 0x17: code 4's 28000077 00c820a8 6c02a194 gives AB2E58, the wrapped sum 2B2E58).
 # x17 S1 class 000 + S2 class 110: head = ALU05 word, s<h[18:15]> <- op(s<h[14:11]>, s<S2[28:25]>);
@@ -367,7 +367,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # A16 / A17 (957): the class 000 and 101 A slots write them (read back through st.x's 4*S[2:0]+head[31:30]) and A1..A15, s, p, Y stay put; the eagu and rag101 templates park their A write there.  own-x18eagu-a16
 # A destinations are 5 bits wide (1903, kit 662 reading A16..A30 back; replaces 862's and 122's "gate" bits, 1118's and 1344's words): {S[3:0], h[31]} on 0x0E (ld0e, alu and psel), 0x14 class 010, 0x16 (S1) and 0x17 (S1); h[29:25] on 0x0F class 101; h[19:15] on 0x0B.  Measured on 0x0B (A16, A20), 0x0E (A16) and 0x14 (A16); on 0x0F, 0x16 and 0x17 INFERRED from the same field.
 # Stream control (1969, kits 657, 687): ALU code 0x22 under m 2 #2 writes s<b> to control register s<a>, under m 3 #2 reads it, in the one-syllable word and in 0x0E.  783's enable is register 1 <- 4: s12 = 1 names the register, s14 has the value.  A read gives 0 with the stream off, and with it on for a from 0x91 up.  Registers 2 and 3 take a write before the enable; what they do is OPEN; what a read of them gives with the stream on is OPEN too, but for the ones below.
-# 1982 (kits 687, 688): 0x00 and 0x01 hold the common ALU slot: code h[10:5], m w5[29:27], # w2[9:6], a s<w6[23:20]>, b s<w2[5:2]>, steered by p<w2[26:23]> and the p the word's jump tests (0x00 p<w4[31:28]>, or p<w2[17:14]> where that is 0; 0x01 p<w1[6:3]>).  Code 0x06 adds #[2:0] to the sum and #[3] negates its count.
+# 1982 (kits 687, 688): 0x00 and 0x01 hold the common ALU slot: code h[10:5], m w5[29:27], # w2[9:6], a s<w6[23:20]>, b s<w2[5:2]>, steered by p<w2[26:23]> and the p the word's jump tests (0x00 p<w4[31:28]>, 0x01 p<w1[6:3]>).  Code 0x06 adds #[2:0] to the sum and #[3] negates its count.
 # 1983 (kit 688): 0x0E with S[18] = 0 runs, and arms the halt deadline where h[31] = 0.
 # 1984 (kits 657, 687, 691, 725): control registers 0 to 31 read, the stream on or off: 0 the low six flags (2090); 1 its three switches (2093); 2 and 3 the 16 bits written; 5 and 4 the count of 2091; 6 to 9 the first four words of the input; 13 and 14 8 and 5 after five bits; the rest 0, as past 31.  A write to 6 to 15 changes nothing.  6 to 9, 13 and 14: 2140.
 # 1985 (kit 691): control register 4 is a 16-bit count of the bits read or skipped, down from the value written and on through 0 to 0xFFFF.  Byte skips and going back to the byte's first bit leave it alone.
@@ -467,6 +467,21 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2178 (kits 614, 674, 38 rows): a br (0x08) not taken, 15 or 23 syllables ahead, lifts an armed halt deadline; one 1 ahead does not.  Named by elimination:
 # it is the only opcode the lifting runs share that no hung run holds.  Where between 1 and 15 it turns, and back jumps, are OPEN.
 # The reach of a lifting branch (1900) is counted along the program: a loop between the two does not use it up.
+# 2180 (kit 775): codes 0x30 to 0x35 shift b while plog's function m of the slot's two predicates is false, else give b.
+# 2181 (kits 775, 776): 0x00's second predicate is p<w4[31:28]> with no jump too, not p<w2[17:14]> (1951, 1982): that field only names the p written.
+# 2182 (kits 778 to 781): 0x3A, 0x3C and 0x3F read the second predicate alone.  Clear, it swaps 0x3A's ways (left from m 4 on), makes 0x3C # 2 the sum in the
+# place of a, and adds 1 to 0x3F's sum but at m 2 and 6.  With it clear every other code, m and # is as 2179 has it.  The first predicate set and clear agree on them.
+# The slots of 0x02, 0x0E and 0x17 classes 000 and 001 hold the whole table; 0x0E with no p named steers as every slot where S[18] = 1.
+# The logic's m 7 (kit 777) is b where a + b is below 0 or, unsigned, carries, else a; 0x25's (kit 784) is b where b is below 0, else a.
+# 2184 (kit 784, 15,616 flags): the 0x0D ptst word writes 2183's flag for every code, m and #, both predicates reading 1.
+# 2185 (kits 785 to 787): 0x18 class 001 writes p<w1[14:11]> <- the compare w3[24:20] of A<w3[19:15]> with R<w3[14:11]>, whatever the ALU's code; under code 0x20
+# it is 2133's.
+# 2186 (kit 778, 122 rows): 0x0E with S[19:18] = 00, a set predicate named, immediate 0 and S[3:0] = 4 runs again and again, as 2150's words do.  With the
+# predicate clear it runs on.  Whether it is a jump, and by which field, is OPEN.
+# 2179 (kits 767 to 773, 40,906 words): the ALU whole, on the class-05 word: every code but 0x20 to 0x22, every m and #, a at 0, 1, 5, 23 to 25, 31 to 33,
+# their negatives and the limits.  The handbook's chapter 7 has the table; it takes in 238, 502, 970, 971, 1209, 1226 to 1231, 1241, 1947 and 2101's values.
+# New in it: # steers the class-05 word's codes 0x10 to 0x15, 0x23 to 0x25 and 0x36 to 0x39 with both predicates 1; 0x16 and 0x17 wrap; the logic's m 7 is the lesser;
+# 0x1E and the odd logic codes are unsigned; 0x05, 0x08 and 0x3F shift a 25 bit unsigned sum; 0x36 to 0x38 turn b at m 6 and 7; 0x3B packs a byte over 16 bits.
 # 2160 (kit 749, two rows): 0x16 class 100's call runs the class's slots too: 00200016 00208000 803edf00 calls and copies e1 into s1.
 # 2161 (kit 749, five rows): 0x00's X store from s0 writes what the other units' do (2107): the X latch << 8 after a nop.
 # 2162 (kits 672, 731, 749): 0x00's D is a fresh Y word only with w5[5:4] = 01.  Under 11 the Y unit stores and D is the last Y word read.
@@ -634,12 +649,12 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # x16 e -> R pair (1507, 1548, kit 397): 002001d6 13402040 a1aba700 (002001d6 13402040 ..) e13, R13 <- e13 - 1; 001801d6 00002160 a18aeb00 (001801d6 00002160 ..) R7 <- e12.  e<S2[24:21]>, R<S2[16:13]>; the step / e write's S1 bits OPEN.
 # x00's address units (1855, kits 644, 645, replacing 873, 1527, 1535, 1546, 1547, 1847): ten = w1[10:7] of e<w4[8:5]>, y = R<w4[27:24]> (AGU10 with w5[3], else AGU10Q with q = e<w4[4:1]>); three = agu_xr[w2[31:27]](A<w3[9:5]>, y); D by w5[26:25]: yd or Y, the product, the ALU slot, #head[26:11].  e<w1[6:3]> <- w4[20] ? D : ten; e<w4[12:9]> <- w5[3] ? e<w4[4:1]> - 1 : ten; R by w5[22:21]: D, ten, three; A<w3[24:20]> <- w4[21] ? D : three; A<w3[19:15]> <- three + A<w3[14:10]>.
 # x00's p write (1855, 1953): p<w2[17:14]> by w5[31:30]: 0 the ALU slot's flag, 1 the count > 0 signed, 2 D even (1952; 938), 3 the compare of three (1860).
-# An ALU slot's flag (1953, kits 657 to 688), the same in every unit: code 0x0E is plog's function # of two p, codes 0x0B, 0x0D, 0x1D and 0x1E ptst's relation # of the value against 0, the others tell whether the result fits (2096).
-# 2096 (kit 727, m 0 and 2, eleven #): that flag is 1 where the result, before it is cut to 24 bits, lies in the signed 24-bit range: the sums of 0x00 to 0x02 << #, 0x05's sum >> #, the shifts by a of 0x06 to 0x08, 0x1A and 0x1B, a - b of 0x10 to 0x13 under # 0, fact 502's logic << # on 0x16 and 0x17 and >> # on 0x19.  0x02, 0x05, 0x08, 0x17, 0x19 and 0x1B take unsigned operands.  Always 1 on 0x03, 0x04, 0x09, 0x0A, 0x14, 0x15, 0x18, 0x1C, 0x23, 0x28, 0x29 and 0x39 to 0x3C.
-# 2101 (kit 729, m 0): 0x10 to 0x13 are steered codes (1966) under every #, and the flag is that of the sum or the difference taken; 0x12's difference saturates.  0x2E is b's sign, and # with it for the flag, shifted by a as 0x06 shifts; 0x2F is 0, its flag that of #[2:0] so shifted.  0x38 gives b under every #, its flag b >= 0 (1 at m 2).
+# An ALU slot's flag (1953), the same in every unit, whole since 2183 (kits 782 and 783: every code, m and # on four pairs of operands, one with the second
+# predicate clear, 39,040 flags; replaces 743, 776, 1221, 2021, 2096, 2099 and 2101's lists).  0x0E, 0x0F, 0x1F, 0x2A and 0x2B: plog's function # of the slot's two p.
+# 0x0B, 0x0C, 0x0D, 0x1D, 0x1E, 0x26 and 0x27: ptst's relation # of the value against 0, but 13 is b >= 0 and 15 whether the value fits.  The others: whether the
+# value, before it is cut or saturated, lies in the signed 24-bit range; 0x05 # 0 and 0x3D with an odd # take the sum signed.  0x3F with #[1] clear: the sum >= 0.
 # 2097 (kits 726, 727): relation 13 of an ALU slot's flag is b >= 0, whatever the value; 0x0D's # 0 to 5 and 12 to 15 take bit 24 of its unsigned sum as the sign.  ptst's own 13 is as 823 has it.
-# 2099 (kit 727): 0x1D and 0x1E compare fact 502's logic of a and b under m, 0x1D as a signed value and 0x1E as an unsigned one.  0x1F's flag on 0x17 class 111 is plog's, as 0x0E's.
-# The steered ALU codes (1942, 1951, 1959) read 646's condition # on p<k>, k being w4[31:28] on 0x00 (w2[17:14] when that is 0), w5[17:14] on 0x03, w1[6:3] on 0x04, S1[20:17] on 0x10, S1[7:4] on 0x11 and S1[6:3] on 0x15.
+# The steered ALU codes (1942, 1951, 1959) read 646's condition # on p<k>, k being w4[31:28] on 0x00, w5[17:14] on 0x03, w1[6:3] on 0x04, S1[20:17] on 0x10, S1[7:4] on 0x11 and S1[6:3] on 0x15.
 # Codes 0x0F, 0x10 and 0x14 saturate (1954).  Codes 0x26, 0x2A (signed) and 0x27, 0x2B (unsigned) take b while the sum under m is negative or carries out, else a; 0x28 and 0x29 the same against #; 0x2C and 0x2D shift the pick (1956).
 # The A sum of fns 6 to 11 wraps once by an R (1949, 1960): R<w3[28:25]> on 0x00, R<S[7:4]> on 0x13, R<S[22:19]> on 0x14.
 # x0f (1958): class 101 e<S[6:3]> <- #h[20:5] with S[21], else AGU10 fn S[10:7] of e<S[18:15]>; class 001 with w1[14:13] = 11 p<w1[28:25]> <- ptst's relation w1[12:9] of R<h[28:25]>, unsigned.
@@ -891,7 +906,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x16 class 101's s mux: 0 the complement of the ALU slot's flag (2016), 5 the Y word (2032).  Class 010's: 1 and 2 #h[20:5], with and without its sign (2017).
 # 0x16 class 010's ALU is the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]>, with S1[18] (2033; 116 and 119 were its adding codes).
 # 0x08 class 010 with op 0x14 does nothing (2018).  ldi2 jumps forward as well with S[14] (2019).  0x18 class 110 loads the X word with its multiply off and w2[23:22] = 01 (2020).
-# Flags: code 0x1F's under # 0 (2021) and code 7's (2031) are the value being 0; code 0x0F's is plog of its p operands (2056, replaces 2038).
+# Code 0x0F's flag is plog of its p operands (2056, replaces 2038).  2021 and 2031 are 2183's.
 # 0x10 class 100's and 0x16 class 101's flag is of the wrapped difference (2037), and 0x17 class 110's has its a in h[14:11].
 # 0x16 S1 class 000 with S2 class 110 and op 0x11 writes the low half as 0x15 does (2022).  AGU10 with an immediate: fn 11 is y - i (2023), fn 2 x + 1 (2039).
 # 0x17 class 110 counts with S1[28]; S1[27] gives p that count > 0, else the ALU's flag (2024, 2063).  0x02's third slot runs every code of the 0x05 word (2025).

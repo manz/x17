@@ -6,14 +6,11 @@ const testing = std.testing;
 const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
 
-const aluRest = @import("alu_rest.zig").aluRest;
-
 const flags_zig = @import("flags.zig");
-const aluFlag = flags_zig.aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 const plog = flags_zig.plog;
 const pReads = flags_zig.pReads;
 const ptstRel = flags_zig.ptstRel;
-const ptstValue = flags_zig.ptstValue;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -21,8 +18,6 @@ const sx24 = num_zig.sx24;
 
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
-const condAluOn = x00_zig.condAluOn;
-const x01Xori = x00_zig.x01Xori;
 
 const stream_zig = @import("stream.zig");
 const code20 = stream_zig.code20;
@@ -34,9 +29,9 @@ const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 
-/// Code of a and b under m and #: the steered codes on cond646[#] of p, 0x1C on # itself, the rest as the plain word.
-pub fn slotAlu(code: u32, m: u32, n: u32, p: bool, s: [2]u32) RunError!u32 {
-    return slotAluOn(code, m, n, cond646(n, p), s);
+/// Code of a and b under m and #: with p the second predicate and the first one 1.
+pub fn slotAlu(code: u32, m: u32, n: u32, p: bool, s: [2]u32) u32 {
+    return alu_zig.alu(code, m, n, .{ true, p }, s);
 }
 
 /// Whether a steered code adds: # names plog's function of the slot's two predicates, and it adds while that is false
@@ -45,31 +40,16 @@ pub fn steers(n: u32, p: [2]bool) bool {
     return !plog(n, p[0], p[1]);
 }
 
-/// slotAlu with the condition known.
-pub fn slotAluOn(code: u32, m: u32, n: u32, on: bool, s: [2]u32) RunError!u32 {
-    const a = sx24(s[0]);
-    const b = sx24(s[1]);
-    if (code == 0x1C) return x01Xori(m, b, n);
-    if (condAluOn(code, m, on, a, b)) |v| return v;
-    // The condition is spent: what is left is the plain word.
-    const spent = code == 0x10 or code == 0x11;
-    const plain = aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b) catch |e| switch (e) {
-        RunError.UnknownForm => null,
-        else => return e,
-    };
-    return plain orelse (try aluRest(code, m, n, on, a, b)) orelse RunError.UnknownForm;
-}
-
 /// p<k> as a condition: p0 reads 1.
 pub const pOn = pReads;
 
 /// Code h[10:5] of a = s<h[14:11]> and b = s<h[29:26]>, m h[25:23], # h[22:19], steered by p<k>.
-pub fn headAlu(state: *const State, h: u32, k: u32) RunError!u32 {
+pub fn headAlu(state: *const State, h: u32, k: u32) u32 {
     return headAluB(state, h, h >> 26, k);
 }
 
 /// The same with b = s<b_reg>.
-pub fn headAluB(state: *const State, h: u32, b_reg: u32, k: u32) RunError!u32 {
+pub fn headAluB(state: *const State, h: u32, b_reg: u32, k: u32) u32 {
     const s = [2]u32{ state.s[(h >> 11) & 0xF], state.s[b_reg & 0xF] };
     return slotAlu((h >> 5) & 0x3F, (h >> 23) & 7, (h >> 19) & 0xF, pOn(state, k), s);
 }
@@ -123,7 +103,7 @@ pub const Slot = struct {
     /// reads it by a; code 0x21 takes the next a bits while # adds (steers), else 0 and no bit (2005: an escape's extra
     /// bits need it; the kits ran it with the stream off, where it gives 0); the rest is the ALU's.  null while the stream has too few bits.
     pub fn value(k: Slot, state: *State) RunError!?u32 {
-        if (!k.streams()) return try slotAluOn(k.code, k.m, k.n, steers(k.n, k.p), k.s);
+        if (!k.streams()) return alu_zig.alu(k.code, k.m, k.n, k.p, k.s);
         if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
         if (k.code == 0x21) return if (steers(k.n, k.p)) streamCode22(state, 0, 1, k.s) else 0;
         if (k.m == 1 and k.p[1]) return 0;
@@ -155,29 +135,17 @@ pub const Slot = struct {
     /// 0x18's flag: every code writes one (1953).  Code 0x20's is 1 (2133), but under # 0 the bit read, inverted.  `known` is the slot's
     /// value where it was taken already: the stream is read once.  null for a stream without bits.
     pub fn anyFlag(k: Slot, state: *State, known: ?u32) RunError!?bool {
-        const a = k.s[0] & M24;
         if (k.code == 0x20) {
             const read = known orelse try k.value(state) orelse return null;
             return k.n != 0 or read == 0;
         }
-        // 1221: the and is not compared with 0 here while a is not 0 (three rows).  Not understood.
-        if (k.code == 0x1D and k.m == 3 and k.n == 0 and a != 0) return true;
-        // 2021 (kit 696): code 0x1F's is its logic being 0 here, seen under # 0; 0x17's is plog (2099).
-        if (k.code == 0x1F and k.n == 0) return (known orelse try k.value(state) orelse return null) == 0;
-        if (k.flag()) |on| return on;
-        if (k.n != 0 or a != 0) return true;
-        // 743, 776: the codes below 0x10 under # 0 on b alone.  Not understood: 1953 has them at 1.
-        return switch (k.code) {
-            0x02, 0x05, 0x08 => sx24(known orelse try k.value(state) orelse return null) >= 0,
-            0x0C => sx24(known orelse try k.value(state) orelse return null) <= 0,
-            else => true,
-        };
+        return k.flag() orelse true;
     }
 
     /// Whether the code's value depends on the predicates.
     pub fn readsP(k: Slot) bool {
         return switch (k.code) {
-            0x10...0x15, 0x21, 0x23...0x25 => true,
+            0x10...0x15, 0x21, 0x23...0x25, 0x30...0x3A, 0x3C, 0x3F => true,
             0x20 => k.m == 1,
             else => false,
         };
@@ -211,7 +179,7 @@ test "a steered head keeps a while its condition fails and adds while it holds (
         defer state.deinit(testing.allocator);
         for (1..16) |i| state.s[i] = 0x100 * @as(u32, @intCast(i)) + 0x23;
         state.p[c.k] = c.p;
-        try testing.expectEqual(c.v, try headAlu(&state, c.h, c.k));
+        try testing.expectEqual(c.v, headAlu(&state, c.h, c.k));
     }
 }
 

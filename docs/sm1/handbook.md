@@ -240,19 +240,78 @@ silicon before trusting them (chapter 10, Measuring).
 
 ## 7. Arithmetic
 
-**Wrap, not saturate.** The ALU keeps 24 bits and drops the carry out (§497, §518); neither
-measured a signed overflow. On signed overflow the class-05 `alu` sub (code 0x10) saturates
-while add wraps (§1209); x02's third slot wraps. The code picks it (§1241, m = 0): add codes
-0x01, 0x04, 0x0C, 0x0F, 0x3C, b - a (0x12) and ~a + ~b (0x14) saturate like 0x10, while the
-other add codes and 0x11, 0x13, 0x15 wrap, so a saturating add costs nothing extra. Sub
-overflow elsewhere (other m, other units) is unmeasured and x17 refuses it. The other
-exceptions are listed below.
+### The ALU's 64 codes
+
+One table covers the class-05 `alu` word and the ALU slots of the other units (§2179). It was measured whole on the `alu`
+word: every code but the stream's three (0x20 to 0x22), under every m and `#`, with operands at their limits. The fields
+are the code h[10:5], m h[25:23] and `#` h[22:19]; a and b are the two operands, 24 bits signed unless it says unsigned.
+
+Three functions of m do the work. S(x, b) and L(x, b) take a, or `#` where the table says so, as x:
+
+| m | S, the adder | L, the logic |
+|---|---|---|
+| 0 | x + b | x ^ b |
+| 1 | b - x | ~(x ^ b) |
+| 2 | b | x \| b |
+| 3 | b + 1 | x & b |
+| 4 | b - 1 | ~x |
+| 5 | x - b | b's bits that repeat its sign; unsigned, its leading zeros |
+| 6 | -b | x |
+| 7 | \|b\| | b where x + b is negative or, unsigned, carries, else x |
+
+M(x, b) is x, or b where S(x, b) is negative or, unsigned, carries: the lesser at m 1, the greater at m 5.
+
+| Code | Result |
+|---|---|
+| 0x00, 0x02 | S << `#`; 0x01 saturates |
+| 0x03 | S >> `#`; 0x04 rounds and saturates; 0x05 shifts the unsigned sum's 25 bits, carry or borrow on top |
+| 0x06 | S(`#[2:0]`, b) >> a, or << a with `#[3]`; 0x07 rounds and saturates; 0x08 is 0x05's unsigned sum |
+| 0x09 | S(`#`, b); 0x0A saturates |
+| 0x0B, 0x0D, 0x0E | S; 0x0C and 0x0F saturate |
+| 0x10, 0x11 | S while the slot adds, else x - b (m 0), and under another m b complemented the same way |
+| 0x12, 0x13 | the same with x complemented: b - x at m 0; m 3 gives b - 1 |
+| 0x14, 0x15 | the same with both: -x - b - 2 at m 0. The even code of each pair saturates |
+| 0x16, 0x17 | L << `#`, signed and unsigned |
+| 0x18, 0x19 | L >> `#`, arithmetic and logical |
+| 0x1A, 0x1B | L(`#[2:0]`, b) >> a, or << a with `#[3]`, arithmetic and logical |
+| 0x1C | L(`#`, b) |
+| 0x1D, 0x1F | L; 0x1E unsigned |
+| 0x23 | S while the slot adds, else a; 0x24 saturates |
+| 0x25 | b while the slot adds, else L; at m 7 b where b is negative, else a |
+| 0x26, 0x2A | M; 0x27 and 0x2B unsigned |
+| 0x28 | M(`#`, b); 0x29 unsigned |
+| 0x2C | M << `#`, saturated; 0x2D M >> `#`, rounded |
+| 0x2E | M(`#[2:0]`, b) >> a, or << a with `#[3]`; 0x2F unsigned |
+| 0x30, 0x32 | b << `#` while m's function of the two predicates is false, else b; 0x31 saturates |
+| 0x33 to 0x35 | the same to the right: arithmetic, rounded, logical |
+| 0x36 | b by a: m 0 b, 1 << a, 2 >> a, 3 << a while the slot adds, else b, 4 >> a while it does, else b, 5 >> a while it does, else << a, 6 turned left, 7 turned right |
+| 0x37, 0x38 | the same, rounded and saturated, and logical |
+| 0x39 | b >> a while the slot adds, else b << a; arithmetic at an odd m |
+| 0x3A | b << `#` below m 4, else b >> `#`, arithmetic at an odd m |
+| 0x3B | m 4: a's low 16 bits under b's low byte, whose top bit is also 1 where b[14:8] is not 0; m 5: a's low 16 bits; else 0 |
+| 0x3C | S saturated; `#` 2 gives a, `#` 12 wraps |
+| 0x3D | S; `#[1:0]` 2 saturates the unsigned sum, 3 the signed one |
+| 0x3E | b shifted by a, or from m 4 on by `#[2:0]`; left with `#[3]`; m[0] is b's sign, m[1] rounds and saturates |
+| 0x3F | `#` below 4 as 0x3D; else S by a: right with `#[3]`, else left; `#[0]` is the sign, `#[1]` rounds and saturates |
+
+- **"While the slot adds"** is `#`'s function of the unit's two predicates being false (§1966). The `alu` word has no
+  predicate field and reads both as 1: it adds under `#` 2, 5, 6, 7 and 9, and its 0x30 to 0x35 shift at m 2, 5, 6 and 7
+  (§2180).
+- **The second predicate alone (§2182).** Clear, it swaps 0x3A's two ways, makes 0x3C under `#` 2 give S and not a, and adds 1
+  to 0x3F's sum, but at m 2 and 6.
+- **A shift by a** is signed, and a negative a turns it round. In 0x39 and 0x3F a is unsigned: from 25 on only the sign is left.
+- **Turning** (0x36 to 0x38 at m 6 and 7) leaves b alone for an a of 0 or past 23 either way. 0x36 and 0x37 read a negative b's
+  low bit as 1 when they turn it.
+- What does not saturate wraps to 24 bits, so a saturating add costs nothing extra.
+
+### Around the ALU
 
 - **x0e is an `alu` plus an `ldi` in 2 syllables (§221, §1241).** Its ALU half equals the
   one-syllable `alu` for every code at m = 0 (63 codes, 24-bit operands), and the head register
   takes head[20:5] sign-extended (mux 1: 0xFFFF gives 0xFFFFFF, §1255), after the operands are
   read: an operand that is the head register, as A or B, reads its old value (§1255). With S[18] = 0
-  and h[31] = 0 it also arms the halt deadline (§1983).
+  and h[31] = 0 it also arms the halt deadline (§1983). Keep S[18] = 1: with S[19:18] = 00 and a set predicate named a word
+  with immediate 0 ran again and again (§2186).
 
 - **Absolute value (§1227, §1231).** x18 class 011 under op 7 with b = s0, by code: |a| for
   0x06, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x3D, 0x3F (n ignored); |a| saturated (0x800000 gives
@@ -447,7 +506,7 @@ carry the same units, which run in every one of them and read everything before 
 | a p | p<w2[17:14]> | p<w2[17:14]> | p<w2[16:13]> | p<w2[16:13]> | p<w2[30:27]> |
 | takes, by | w5[31:30]; w6[0] for the sum's fit (§2154) | w5[31:30] | w4[16:14]: 4 set, 5 and 6 as 1 and 2, 7 clear (§2151) | w4[15:14] | w3[0]: 0 count > 0, 1 the compare |
 
-The R takes 0 D, 1 ten, 2 three, 3 ten OR three (open on 0x00). The p takes 0 the ALU slot's flag, 1 count > 0 (signed), 2 D is
+The R takes 0 D, 1 ten, 2 three, 3 ten OR three (§2158). The p takes 0 the ALU slot's flag, 1 count > 0 (signed), 2 D is
 even (open on 0x01), 3 the compare.
 
 - **The compare** looks at the inputs of three. Fns 0 to 21 are three > 0, but 16, x is even. 22 is y > 0, 25 to 27 y <, !=, == 0 and
@@ -673,32 +732,32 @@ its count (§1853).
 
 - **Predicate dest:** ptst writes p0..p15; h[29] is the dest's bit 3, so p8..p15 are the
   class-011 words (§219). Measured on silicon with p13 following s12 == 0 and s12 > 0.
-- **Relation field:** ptst h[18:15] picks the relation between the row's two operands
-  (§823): 0 keeps the row's own, 1..5 are >=, <, >, !=, == (with 0 as <=; 6..11 repeat
-  0..5), 13 and 14 are >=, 15 is always true. Row 010 compares (b, 0), row 101 (a, b);
-  other rows with a nonzero field are unmeasured. 12 sets p when b is even (§824, row 010).
-- **Bit tests:** ptst op 0x1E sets p from (a & b) != 0, measured against s10 and s12 only
-  (§632, §633).
+- **Relation field:** ptst h[18:15] picks how the value of code h[10:5] under m h[25:23] compares with 0 (§823, §2184): 0 <=,
+  1 >=, 2 <, 3 >, 4 !=, 5 ==, 6 to 11 the same again, 12 even, 13 b >= 0, 14 >=, 15 the value fits 24 bits signed. Code 0x0B
+  adds, and code 0x1D takes the logic, so 0x1D or 0x1E under m 3 is a bit test. `alu` codes that do not compare write
+  their own flag, below.
 - **R zero test:** 0x0F with a class-001 second also sets p<w1[28:25]> when that index is
   nonzero: 1 iff R<h[28:25]> and R<w1[12:9]> are both 0, not their sum (§827).
 - **0x02's p (§1889):** w4[15:14] picks what p<w2[16:13]> takes: 00, the ALU slot's own flag (below); 01, the count is above
   0 (the table above); 10, the word w5[31:30] picks is even: the Y word, 0 without
   w5[12], or the third slot (§1927); 11, the A slot's compare (§930, §1564): its fn 26
   is R<w5[25:22]> != 0, fn 27 the inverse.
-- **The ALU slot's own flag (§1953).** Every unit that writes a p from its ALU slot uses one rule: code 0x0E gives logic
-  on two predicates picked by #, and codes 0x0B, 0x0D, 0x1D and 0x1E compare the slot's value with 0 by ptst's relation #
-  (13 is b >= 0 here, §2097).
-- **Does it fit? (§2096)** Under the other codes the p says whether the result, before it is cut to 24 bits, fits in 24 bits
-  signed. A shifting add (code 0x00 or 0x01, # its left shift) on 0x17 class 111 so gives a scaled value and its
-  overflow test in one bundle. Codes that shift right set the p always, but for the unsigned 0x05 and 0x19.
+- **The ALU slot's own flag (§1953, §2183).** Every unit that writes a p from its ALU slot uses one table, measured whole, and
+  the `ptst` word writes the same flag for every code (§2184). There are three kinds of code:
+  - **Logic:** 0x0E, 0x0F, 0x1F, 0x2A and 0x2B give `plog`'s function `#` of the slot's two predicates.
+  - **Compare:** 0x0B, 0x0C, 0x0D, 0x1D, 0x1E, 0x26 and 0x27 compare their value with 0 by ptst's relation `#`. Relation 13 is
+    b >= 0 (§2097) and 15 whether the value fits 24 bits signed.
+  - **Does it fit? (§2096)** The others tell whether the value, before it is cut or saturated, fits 24 bits signed. A shifting
+    add (code 0x00 or 0x01, `#` its left shift) so gives a scaled value and its overflow test in one bundle. Codes 0x09,
+    0x0A, 0x18, 0x1C, 0x25, 0x28, 0x29, 0x2D, 0x33, 0x34, 0x39, 0x3A and 0x3C always fit.
+  - 0x3F with `#[1]` clear tells whether its sum is 0 or more.
+- **0x18 class 001 is the exception (§2185):** its p<w1[14:11]> takes the compare w3[24:20] of A<w3[19:15]> with R<w3[14:11]>.
 - **Logic on flags (§1899).** ALU code 0x0E on 0x00 and 0x01 with w5[31:30] = 0 writes p<w2[17:14]> <- f(a, b), f by w2[9:6]:
   3 and, 4 or, 7 not (a and b) (seen with a set), 9 clears, 10 sets. a = p<w2[26:23]>; b = p<w4[31:28]> on 0x00,
   p<w1[6:3]> on 0x01; index 0 reads as set. x15pt has the same functions in {S[10:8], S[7]}.
 - **Compare beside the ALU.** 0x19 class 100 with w3[24] = 1 sets p<w2[17:14]> to the compare w3[24:20] of A<w3[19:15]>
   with {w3[14:0], w2[31]}, whatever the ALU slot does (§1970, table in chapter 9). The assembler's x19.alu carries
   p15 <- (A3 != 0x10) there, so do not keep a value in p15 across it.
-  x18 class 011 cond 13 with b != s0 sets its p to 1 while b != 0, whatever the result
-  (§1221, and / or); with b = 0 it is unmeasured.
 
 ### Other slots and odd forms
 
@@ -748,8 +807,6 @@ its count (§1853).
 - **yld10's ALU slot (§2014)** is the common one: code h[30:25], m S[11:9], a s<S[15:12]>, b s<S[21:18]>, into s<S[6:3]>.
 - **A 0x0F store's p (§2030).** With a class-001 second, p<w1[28:25]> takes the address unit's compare w1[14:10] of
   R<h[28:25]>: 24 <= 0, 26 != 0, 27 == 0 (section 8 has the whole table).
-- **Flags of the value itself (§2021, §2031).** Code 7's flag is its result being 0, and so is code 0x1F's under # 0.
-  Code 0x0F's is plog of its predicates, as code 0x0E's (§2056).
 - **Compares wrap from # 6 on (§2044).** # 0 to 5 judge the exact sum, # 6 to 11 the sum wrapped to 24 bits.
 - **0x16's X loads are 24 bits wide (§1884)**, S1 mux 5, S2 classes 000 and 111.
 - **Pair (§1836):** 0x10 with a class-011 second, S[7] = 0 and S[18] = 1, writes one value to both
@@ -797,7 +854,7 @@ nothing.
 | w3 class | ALU slot | Load and steps | Beside them |
 |---|---|---|---|
 | 000 | none | X:[A<w2[12:8]>] into s<w1[21:18]>, with w2[14:13] = 01; s<h[24:21]> by mux w1[17:15]: 5 the X word, 6 #h[20:5], 0 the flag's complement | with w2[15], e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and p<w1[7:4]> <- (that > 0) |
-| 001 | code w1[25:20], m w2[10:8], # w1[10:7], a s<{w1[2:0], h[31]}>, b s<w3[6:3]>, p<w1[18:15]>, into s<w1[6:3]>, flag p<w1[14:11]> | #h[20:5] into e<h[29:26]>; R<w3[10:7]> wraps by R<w2[27:24]> | a multiply; a Y store; e<w2[3:0]> <- e<w2[7:4]> - 1 (§2042, inferred from one word) |
+| 001 | code w1[25:20], m w2[10:8], # w1[10:7], a s<{w1[2:0], h[31]}>, b s<w3[6:3]>, p<w1[18:15]>, into s<w1[6:3]> | #h[20:5] into e<h[29:26]>; R<w3[10:7]> wraps by R<w2[27:24]>; p<w1[14:11]> <- compare w3[24:20] of A<w3[19:15]>, R<w3[14:11]> (§2185) | a multiply; a Y store; e<w2[3:0]> <- e<w2[7:4]> - 1 (§2042, inferred from one word) |
 | 010 | codes 0x0E and 0x0F only | R<w3[10:7]> <- function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, wrapped by R<w2[27:24]>; A<w2[9:5]> <- A<w2[4:0]> + that | a multiply, s<w2[19:16]> by s<w2[23:20]> |
 | 011 | code h[30:25], m w1[17:15], # w2[9:6], a s<w1[7:4]>, b s<w2[5:2]>, p<w2[26:23]> and p<w2[31:28]>, into s<w1[11:8]>, R<w3[10:7]> and A<{w1[3:0], h[31]}>, flag p<w2[17:14]> | s<h[24:21]> by mux w1[14:12]: 0 the flag's complement, 1 Y signed, 2 and 5 Y, 6 #h[20:5]; Y is at e<w3[28:25]> | w3[5:4] = 11 with w2[22] = 0 stores s<w2[13:10]> at X:[A<w2[21:18]>]; a jump |
 | 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]>, in mode 2 its operands are a pair themselves and that pair is subtracted (§2054) |
@@ -1112,7 +1169,7 @@ Each is measured unless it says otherwise.
 #### Choosing and comparing
 
 - **Selects without branches.** The steered ALU codes choose by a predicate in any unit that names one (§1966); the x01 slot's
-  m = 7 gives b < 0 ? b : i (§502). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
+  m = 7 gives the lesser of b and i (§2179). `psel` is a 24-bit select, s <- p ? a op b : b, with op from
   the x16 ALU table (add measured) and p's sense set by S[21]; its head write,
   s<head[24:21]> <- #head[20:5] or 0, runs in the same bundle (§497, §531, §607, §608).
 - **24-bit logic, min/max and abs (§708).** `x18.or` (class 011) and `x18.una sD, sA, #7, R0, s0` =

@@ -17,7 +17,6 @@ const alu_zig = @import("alu.zig");
 const aluWord = alu_zig.aluWord;
 
 const alu_slot_zig = @import("alu_slot.zig");
-const slotAluOn = alu_slot_zig.slotAluOn;
 pub const Slot = alu_slot_zig.Slot;
 const sReg = alu_slot_zig.sReg;
 
@@ -27,7 +26,6 @@ const executeBundle = bundle_zig.executeBundle;
 const flags_zig = @import("flags.zig");
 const pReads = flags_zig.pReads;
 const ptstRel = flags_zig.ptstRel;
-const ptstValue = flags_zig.ptstValue;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -92,7 +90,7 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const count_dest = bits(w2, 3, 0);
     const count = if (counts) (from -% 1) & 0xFFFF else step;
     const alu = try slot.once(state, alu_dest != 0) orelse return;
-    const flag: ?bool = if (p_dest == 0) null else try slot.anyFlag(state, alu) orelse return;
+    const flag: ?bool = if (p_dest == 0) null else if (slot.code == 0x20) try slot.anyFlag(state, alu) orelse return else aguFlag(state, fn3, bits(w3, 19, 15), y);
     const st_val: u32 = state.s[(h >> 22) & 0xF] & M24;
     try class1Mac(state, bundle); // may refuse, so before the store
     if ((w1 >> 19) & 1 == 1) {
@@ -604,7 +602,7 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         const code: u32 = (h >> 25) & 0x3F;
         if (code == 0) break :blk 0;
         if (code != 0x0E and code != 0x0F) return RunError.UnknownForm;
-        break :blk try slotAluOn(code, bits(w1, 17, 15), 0, true, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
+        break :blk alu_zig.alu(code, bits(w1, 17, 15), 0, .{ true, false }, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
     };
     if (bits(w2, 30, 28) == 4) class2Product(state, bits(w2, 15, 12), sReg(state, bits(w2, 19, 16)), sReg(state, bits(w2, 23, 20)), bits(w3, 2, 0));
     state.setS(alu_dest, alu);

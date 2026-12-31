@@ -16,10 +16,9 @@ const cond646 = x00_zig.cond646;
 const condAluOn = x00_zig.condAluOn;
 
 const flags_zig = @import("flags.zig");
-const aluFlag = flags_zig.aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 const pReads = flags_zig.pReads;
 const ptstRel = flags_zig.ptstRel;
-const ptstValue = flags_zig.ptstValue;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
@@ -130,25 +129,8 @@ fn aluSlot(state: *const State, bundle: []const u32) RunError!Write {
     const m: u32 = (s1 >> 11) & 7;
     const n: u32 = (s1 >> 20) & 0xF;
     if (code == 0x20) return .{ .dest = dest, .val = 0 };
-    const a = sx24(state.s[(s1 >> 16) & 0xF]);
-    const b = sx24(state.s[(bundle[2] >> 25) & 0xF]);
-    // 1895: m 7 lets p<S1[6:3]> decide code 0x33's shift: b >> n, else b.
-    if (code == 0x33 and m == 7) {
-        const shift: u5 = if (state.p[(s1 >> 3) & 0xF] != 0) @intCast(n) else 0;
-        return .{ .dest = dest, .val = @as(u32, @bitCast(b >> shift)) & M24 };
-    }
-    // 1641, 1895: code 1's shifted sum saturates; that the negative side does too is INFERRED.
-    if (code == 1 and m == 0 and n != 0) {
-        const sum = (@as(i64, a) + b) << @as(u6, @intCast(n));
-        const sat: i32 = @intCast(std.math.clamp(sum, -0x800000, 0x7FFFFF));
-        return .{ .dest = dest, .val = @as(u32, @bitCast(sat)) & M24 };
-    }
-    // 1962 (kits 687, 688): p<S1[6:3]> steers here too.
-    if (condAluOn(code, m, cond646(n, pReads(state, s1 >> 3)), a, b)) |v| return .{ .dest = dest, .val = v };
-    // m 2 left the other operations as they are at m 0 (592).
-    if (m == 2 and n == 0 and ALU05[code] != .add and ALU05[code] != .sub) return .{ .dest = dest, .val = alu05Eval(ALU05[code], a, b) };
     const slot = commonSlot(state, bundle);
-    return .{ .dest = dest, .val = try slot_zig.slotAluOn(code, m, n, slot_zig.steers(n, slot.p), slot.s) };
+    return .{ .dest = dest, .val = alu_zig.alu(code, m, n, slot.p, slot.s) };
 }
 
 test "0x16 class 011 (1895): one value goes to s and e, the ALU shifts" {

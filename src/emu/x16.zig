@@ -14,8 +14,6 @@ const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
 const alu_zig = @import("alu.zig");
-const ALU05 = alu_zig.ALU05;
-const alu05Eval = alu_zig.alu05Eval;
 const aluWord = alu_zig.aluWord;
 
 const bundle_zig = @import("bundle.zig");
@@ -23,7 +21,7 @@ const executeBundle = bundle_zig.executeBundle;
 
 const flags_zig = @import("flags.zig");
 const plog = flags_zig.plog;
-const aluFlag = flags_zig.aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
@@ -417,12 +415,8 @@ pub fn x16PostValue(state: *const State, code: u32, s1: u32, s2: u32) RunError!u
     return postAlu(code, (s1 >> 15) & 7, (s2 >> 4) & 0xF, state.s[(s1 >> 4) & 0xF], state.s[(s2 >> 25) & 0xF]);
 }
 
-pub fn postAlu(code: u32, m: u32, n: u32, a_raw: u32, b_raw: u32) RunError!u32 {
-    const a = sx24(a_raw);
-    const b = sx24(b_raw);
-    if (condAluOn(code, m, false, a, b)) |v| return v;
-    const spent = code == 0x10 or code == 0x11;
-    return (try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b)) orelse RunError.UnknownForm;
+pub fn postAlu(code: u32, m: u32, n: u32, a_raw: u32, b_raw: u32) u32 {
+    return alu_zig.alu(code, m, n, .{ true, true }, .{ a_raw, b_raw });
 }
 
 test "x16 mux 7 code 6 at n 7: s5 <- s3 & 7 (517, 1896)" {

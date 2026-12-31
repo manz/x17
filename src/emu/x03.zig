@@ -19,10 +19,6 @@ const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
-const alu_zig = @import("alu.zig");
-const adderM = alu_zig.adderM;
-const aluWord = alu_zig.aluWord;
-
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
@@ -31,7 +27,7 @@ const Mac = mac_zig.Mac;
 const mac48 = mac_zig.mac48;
 
 const flags_zig = @import("flags.zig");
-const aluFlag = flags_zig.aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
@@ -49,7 +45,6 @@ const State = state_zig.State;
 const sentTo = state_zig.sentTo;
 
 const x00_zig = @import("x00.zig");
-const condAlu = x00_zig.condAlu;
 
 const x02_zig = @import("x02.zig");
 const mpyOperand = x02_zig.mpyOperand;
@@ -91,7 +86,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     var v = try Values.of(state, bundle, y_addr, y_store);
     if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
     const s_mode = (w4 >> 11) & 7;
-    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse try headAlu(state, bundle[0], w5 >> 14);
+    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse headAlu(state, bundle[0], w5 >> 14);
 
     const count = countOf(state, bundle, v.ten);
     // 2151 (kit 745): w4[16:14] is the mux; 4 sets the p, 5 and 6 are 1 and 2, and 7 clears it

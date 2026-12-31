@@ -9,7 +9,7 @@ const executeBundle = bundle_zig.executeBundle;
 const late_zig = @import("late.zig");
 const Late = late_zig.Late;
 
-const alu05Eval = @import("alu.zig").alu05Eval;
+const aluWord = @import("alu.zig").aluWord;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
@@ -72,7 +72,7 @@ fn band1837(state: *State, bundle: []const u32) ?Band1837 {
     if (wordsEq(bundle, &.{ 0x4400A1D5, 0xA1600502 })) return .{ .s = .{ 10, x3(state, 9) } };
     // s10 <- s10 >> s4, rounded, as the loop behind it shifts the rest; e<{S1[2:0], h[31]}> <- #h[20:5].
     if (wordsEq(bundle, &.{ 0x0E007FF6, 0x15000007, 0x94000044 }) or wordsEq(bundle, &.{ 0x8E007FF6, 0x15000003, 0x94000044 }))
-        return .{ .whole = true, .s = .{ 10, alu05Eval(.asrrs, sx24(state.s[4]), sx24(state.s[10])) }, .e = .{ (bundle[1] & 7) << 1 | bundle[0] >> 31, 0x3FF } };
+        return .{ .whole = true, .s = .{ 10, aluWord(7 << 5 | 2 << 23, sx24(state.s[4]), sx24(state.s[10])) }, .e = .{ (bundle[1] & 7) << 1 | bundle[0] >> 31, 0x3FF } };
     if (wordsEq(bundle, &.{ 0x290520F5, 0xB60F7000 }) or wordsEq(bundle, &.{ 0x290520F5, 0xAA0F7000 })) {
         const n = (state.e[14] -% 1) & 0xFFFF;
         return .{ .e = .{ 14, n }, .p = .{ (bundle[1] >> 25) & 0xF, @intFromBool(sx16(n) > 0) } };

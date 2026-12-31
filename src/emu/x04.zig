@@ -10,11 +10,10 @@ const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
-const alu_zig = @import("alu.zig");
-const aluWord = alu_zig.aluWord;
+const slotAlu = @import("alu_slot.zig").slotAlu;
 
 const flags_zig = @import("flags.zig");
-const aluFlag = flags_zig.aluFlag;
+const aluFlag = @import("alu_flag.zig").aluFlag;
 const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
@@ -34,7 +33,6 @@ const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
 const x00_zig = @import("x00.zig");
-const condAlu = x00_zig.condAlu;
 
 const x03_zig = @import("x03.zig");
 const SWrite = @import("x03.zig").SWrite;
@@ -226,21 +224,17 @@ fn aluDest(bundle: []const u32) u32 {
     return ((bundle[5] & 3) << 2) | (bundle[4] >> 30);
 }
 
-/// The ALU slot: head[10:5] of a = s<w4[25:22]>, b = s<w4[29:26]>, m = w5[8:6], # = w5[5:2], condAlu's codes on the
+/// The ALU slot: head[10:5] of a = s<w4[25:22]>, b = s<w4[29:26]>, m = w5[8:6], # = w5[5:2], steered by the
 /// jump's p<w1[6:3]> (1957); 0x20 reads # + 1 stream bits (1354).
 /// Null waits for the stream.  Only what a slot takes is worked out.
 fn aluSlot(state: *State, bundle: []const u32) RunError!?u32 {
     const w5 = bundle[5];
     const code: u32 = (bundle[0] >> 5) & 0x3F;
     if (code == 0 or (aluDest(bundle) == 0 and w5 >> 30 != 2)) return 0;
-    const a: i32 = sx24(state.s[(bundle[4] >> 22) & 0xF]);
-    const b: i32 = sx24(state.s[(bundle[4] >> 26) & 0xF]);
     const n: u32 = (w5 >> 2) & 0xF;
     const m: u32 = (w5 >> 6) & 7;
     if (code == 0x20) return streamBits(state, n + 1);
-    if (condAlu(state, code, m, n, (bundle[1] >> 3) & 0xF, a, b)) |v| return v;
-    const spent = code == 0x10 or code == 0x11;
-    return try aluWord(code << 5 | m << 23 | (if (spent) 0 else n << 19), a, b) orelse RunError.UnknownForm;
+    return slotAlu(code, m, n, pReads(state, bundle[1] >> 3), .{ state.s[(bundle[4] >> 22) & 0xF], state.s[(bundle[4] >> 26) & 0xF] });
 }
 
 /// w2[31:27], the plain jmp's mode (1534, 2012, 2126), on p<w1[6:3]>: to q + sx11(w1[28:18]), two delay slots.

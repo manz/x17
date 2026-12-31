@@ -123,6 +123,7 @@ pub const X01Beside = struct {
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
                 0 => setsP(state, bundle),
                 1 => if ((bundle[1] >> 7) & 0xF == 15 and (w5 >> 11) & 1 == 1) null else sx16(try units.count) > 0,
+                2 => (try dValue(state, bundle)) & 1 == 0, // as 0x00's, 0 alone measured (kit 775)
                 3 => aguFlagImm(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(bundle[0] >> 27) & 0xF], i),
                 else => null,
             },
