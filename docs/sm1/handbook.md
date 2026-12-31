@@ -61,9 +61,10 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   step (0x12 class 101) its new address, whichever A takes it, `ldy` the word it read, `stx` 0, and `lda` of any other
   A 1, whatever its number (§2208; a 0x18 class 110 load through A0 gives 0 there). A wider word whose address slot
   runs leaves that slot's sum, whether an A takes it or not, and an idle slot 1; the classes without one leave h[20:5]
-  (§2209 lists them). So `x A0, s10` right behind a step of A6 stores at the stepped A6: leave a nop between them if
-  you mean X:0. In an `agua` sum A0 is always 0, and a compare on A0 does not read the bus either. Behind words not
-  measured, x17 refuses `stx`, 0x0F and 0x12 stores through A0 and lets a load read X:0.
+  (§2209 lists them). Fn 16 leaves A >> 1 there on most words, though the register gets A. So `x A0, s10` right behind
+  a step of A6 stores at the stepped A6: leave a nop between them if you mean X:0. In an `agua` sum A0 is always 0,
+  and a compare on A0 does not read the bus either. Behind words not measured, x17 refuses `stx`, 0x0F and 0x12 stores
+  through A0 and lets a load read X:0.
   `x03.acp An, A0, ...` right after a head immediate may read A0 as that immediate (§1206,
   inferred): x17 refuses its #0 form (A0 feeds it) right after lde, ldi or rimm. The #1 form
   (a Y read) matches x17 after lde at 0, 1 and 2 nops.
@@ -482,7 +483,8 @@ carry the same units, which run in every one of them and read everything before 
   AGU10 (8 is i, 10 y + i, 11 y - i); clear, it is the table with q: x, y, q, -x, -y, q + 1, x + y, x - y, 0, 0, y, y, y - q,
   q - y, y - q + 1, y - q - 1.
 - *three*: agu_xr's function of an A register x and y: 0 x + 1, 1 x - 1, 2 x + y, 3 x - y, 4 -x, 5 x, 22 y. Fns 6 to 11 repeat
-  the first six and wrap once by the wrap register.
+  the first six and wrap once by the wrap register. On 0x00 fns 23 to 31 have two tables (§2211): with w5[0] clear 23 to 27 give y
+  and 28 to 31 x - y; set, 23 and 24 give x - y, 25 gives 0 and 26 to 31 x.
 - *count*: q - 1 with the count bit set, else ten.
 - *D*: a word the slots share. 0 is the Y word at x of ten, fresh with the Y bit and else the last one read; 1 the multiply's low
   half; 2 the ALU slot; 3, on 0x00 only, #h[26:11]. On 0x01 the Y read is always fresh, and 2 is the ALU slot ORed with it.
@@ -995,7 +997,7 @@ nothing.
 | 100 | code h[30:25], m w3[9:7], # w1[23:20], a s<w3[6:3]>, b s<w2[19:16]>, into s<w1[27:24]> | e<w2[11:8]> <- e<w2[7:4]> - 1 | a multiply; in modes 5 to 7 (w1[13:11]) it adds to the pair s<w1[31:28]>, s<w2[3:0]>, in mode 2 its operands are a pair themselves and that pair is subtracted (§2054) |
 | 101 | code h[30:25], m w1[17:15], # w2[7:4], a s<w1[7:4]>, b s<w3[6:3]>, p<{w3[2:0], w2[31]}>, into s<w1[11:8]> | s<h[24:21]> by mux w1[14:12]: 1 the R value signed, 2 the R value, 6 #h[20:5]; A<{w1[3:0], h[31]}> <- Y with w2[24], else the sum | e<{w2[0], w1[31:29]}> <- w2[27:25]: 0 i, 1 0, 2 R + i, 3 R - i, 4 to 7 R, with i = w2[23:8] and R = R<w3[14:11]>; a jump |
 | 110 | code h[30:25], m w1[17:15], # w3[28:25], a s<w1[7:4]>, b s<w3[6:3]>, p<w3[17:14]> and p<w2[31:28]>, into s<w1[11:8]>, flag p<w2[16:13]> | s<h[24:21]> by mux w1[14:12]: 5 the X word, 1, 2 and 6 #h[20:5] | a multiply with both halves (w3[20:18] its mode); w2[23:22] = 11 stores s<{w2[0], w1[31:29]}> at X:[A<w2[21:17]>]; with w3[0] = 0 a jump, q + sx11(w1[28:18]) on p<w2[31:28]> (§2007), offset 0 too, where it repeats for ever (§2150) |
-| 111 | code h[30:25], m w1[17:15], # w3[14:11], a s<w1[7:4]>, b s<w2[19:16]>, into s<w1[11:8]> | the Y word at e<w3[28:25]> into s<h[24:21]>, by lane; e<w2[11:8]> <- e<w2[7:4]> - 1 | the MAC, mode w3[6:4], on s<w2[27:24]>, s<w2[31:28]> and s<w1[31:28]>, into s<w3[3:0]> |
+| 111 | code h[30:25], m w1[17:15], # w3[14:11], a s<w1[7:4]>, b s<w2[19:16]>, into s<w1[11:8]> | the Y word at e<w3[28:25]> into s<h[24:21]>, by lane; e<w2[11:8]> <- e<w2[7:4]> - 1 | the MAC, mode w3[6:4], on s<w2[27:24]>, s<w2[31:28]> and s<w1[31:28]>, into s<w3[3:0]>; A<{w1[3:0], h[31]}> <- #h[20:5] with w2[23], else fn w3[24:20] of A<w3[19:15]> and R<w2[26:23]>, whose low bit w2[23] is (§2210) |
 
 - **What x17 refuses.** Classes 100 and 111 name no steering predicate that is known, so a code that reads one is refused
   there. So is class 111's second e slot with w2[20] = 0.

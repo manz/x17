@@ -62,12 +62,18 @@ fn x01Op(op: u32, a: u32, b: u32) RunError!u32 {
     return agu10qEval(op, a, 0, b);
 }
 
+/// 0x00's A sum: the table the other words have, but with w5[0] fns 23 and 24 give A - R, 25 gives 0 and 26 to 31 A (2211).
+pub fn addressSum(bundle: []const u32, a: u32, r: u32) u32 {
+    const fn_op = bundle[2] >> 27;
+    return if (bundle[5] & 1 == 0) aguXrEval(fn_op, a, r) else agu_zig.agu3Eval(fn_op, a, r, 0);
+}
+
 /// 0x00's address units (1855, kit 644).
 const X00Units = struct {
     /// w1[10:7] of a = e<w4[8:5]>, y = R<w4[27:24]>: AGU10 with w5[3], else AGU10Q with q = e<w4[4:1]> (kit
     /// 645, all 16).  Read only by the slots that select it.
     ten: RunError!u32,
-    /// aguXrEval[w2[31:27]](A<w3[9:5]>, R<w4[27:24]>), wrapped once by R<w3[28:25]> (1949).
+    /// fn w2[31:27] of A<w3[9:5]> and R<w4[27:24]>, wrapped once by R<w3[28:25]> (1949).  w5[0] picks its table (2211).
     three: u32,
     /// e<w4[4:1]> - 1 with w5[3], else ten.
     count: RunError!u32,
@@ -82,7 +88,7 @@ const X00Units = struct {
         const ten = if (counts) agu10IEval((w1 >> 7) & 0xF, a, y, (bundle[0] >> 11) & 0xFFFF) else agu10qEval(w1 >> 7, a, y, b);
         return .{
             .ten = ten,
-            .three = wrapOnce(state, aguXrEval(bundle[2] >> 27, state.readA((bundle[3] >> 5) & 0x1F), y), if (aguWraps(bundle[2] >> 27)) (bundle[3] >> 25) & 0xF else 0),
+            .three = wrapOnce(state, addressSum(bundle, state.readA((bundle[3] >> 5) & 0x1F), y), if (aguWraps(bundle[2] >> 27)) (bundle[3] >> 25) & 0xF else 0),
             .count = if (counts) (b -% 1) & 0xFFFF else ten,
         };
     }
@@ -858,4 +864,18 @@ test "R mux 3 is both address units ORed (2158, kit 763)" {
     state.r[7] = 0x1177;
     try executeBundle(testing.allocator, &state, &.{ 0, 0, 5 << 27, 2 << 29 | 5 << 5, 1 | 5 << 5 | 7 << 24, 3 << 21, 0 });
     try testing.expectEqual(@as(u32, 0x9A8), state.r[10]);
+}
+
+test "w5[0] picks the A sum's table for fns 23 to 31, not w5[8] or w4[16] (2211, kits 839 to 841)" {
+    const a = 0x230;
+    const r = 0x25;
+    const with = [9]u32{ a - r, a - r, 0, a, a, a, a, a, a };
+    const without = [9]u32{ r, r, r, r, r, a - r, a - r, a - r, a - r };
+    for (23.., without, with) |fn_op, x, y| {
+        const w2 = @as(u32, @intCast(fn_op)) << 27;
+        for ([_]u32{ 0, 1 << 16 }) |w4| for ([_]u32{ 0, 1 << 8 }) |w5| {
+            try std.testing.expectEqual(x, addressSum(&.{ 0, 0, w2, 0, w4, w5, 0 }, a, r));
+            try std.testing.expectEqual(y, addressSum(&.{ 0, 0, w2, 0, w4, w5 | 1, 0 }, a, r));
+        };
+    }
 }
