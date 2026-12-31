@@ -46,6 +46,9 @@ const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
 const yAddrE = run_zig.yAddrE;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -137,14 +140,18 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const v = if (dest_r | dest_e != 0) try x16Agu2Step(state, bundle) else 0;
     const alu_dest: u32 = (h >> 15) & 0xF;
     const alu = try slot.once(state, alu_dest != 0) orelse return;
-    const w = try x16Agu2Slot(state, bundle, if (slot.streams()) (alu orelse 1) == 0 else slot.wholeFlag());
+    if ((s1 >> 13) & 1 == 0) return RunError.UnknownForm;
+    const w_dest: u32 = (s1 >> 9) & 0xF;
+    if ((s2 >> 6) & 3 == 1) _ = state.loadY(state.e[(s2 >> 21) & 0xF]);
+    const words: s_mux.Words = .{ .half = if (w_dest != 0) try x16Agu2Step(state, bundle) else 0, .word = state.yd, .imm = (h >> 5) & 0xFFFF };
+    const w_val = if (w_dest == 0) 0 else try sMux(state, s1 >> 15, slot, alu, words) orelse return;
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
-    if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
+    if (mul_dest != 0 and (mul_dest == w_dest or mul_dest == alu_dest)) return RunError.UnknownForm;
     const prod = try headMul(state, h, s1, .{ (s1 >> 1) & 0xF, (s2 >> 2) & 0xF, 0 }, mul_dest != 0);
     x16Agu2Flag(state, slot, (s2 >> 17) & 0xF, alu);
     state.setS(mul_dest, prod);
     state.setS(alu_dest, alu orelse 0);
-    state.setS(w.dest, w.val);
+    state.setS(w_dest, w_val);
     state.setR(dest_r, v);
     state.setE(dest_e, v);
     state.sendIdleCount();
@@ -162,26 +169,6 @@ fn x16Agu2Flag(state: *State, slot: Slot, dest: u32, alu: ?u32) void {
     if (dest == 0) return;
     const flag = if (slot.streams()) (alu orelse return) == 0 else slot.flag() orelse return;
     state.p[dest] = @intFromBool(flag);
-}
-
-/// The 120 form's s slot, s<S1[12:9]> <- mux S1[17:15]; also runs beside agumul (638).
-fn x16Agu2Slot(state: *State, bundle: []const u32, flag: ?bool) RunError!struct { dest: u32, val: u32 } {
-    const s1 = bundle[1];
-    const s2 = bundle[2];
-    const mux: u32 = (s1 >> 15) & 7;
-    if ((s1 >> 13) & 1 == 0) return RunError.UnknownForm;
-    const x: u32 = state.e[(s2 >> 21) & 0xF];
-    const dest: u32 = (s1 >> 9) & 0xF;
-    const v: u32 = switch (mux) {
-        // 610, 2016 (kit 696): the complement of the ALU slot's flag, as 0x17's class 111 (1999).
-        0 => if (dest == 0) 0 else @intFromBool(!(flag orelse return RunError.UnknownForm)),
-        1 => try x16Agu2Step(state, bundle),
-        // 638: Y:[x][7:0] << 8; no gate seen (not swept).
-        3 => ((state.getY(x) orelse 0) << 8) & M24,
-        5 => (state.getY(x) orelse 0) & M24, // 2032 (kit 696)
-        else => return RunError.UnknownForm,
-    };
-    return .{ .dest = dest, .val = v };
 }
 
 /// (S2[8] ? AGU10 : AGU10B)[S1[29:26]](e<S2[24:21]>, R<S1[21:18]>).
@@ -211,8 +198,15 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const sum = wrapOnce(state, agu, if (aguWraps(fn_op)) (s2 >> 2) & 0xF else 0);
     const rv: u32 = if (wide) sum else imm;
     const rd: u32 = (s2 >> 13) & 0xF;
-    const sv = if ((h >> 21) & 0xF == 0) 0 else try x16XsLoad(state, bundle);
-    if (!try x16Alu(state, h, s1, s2)) return;
+    if ((s1 >> 18) & 1 == 0) return RunError.UnknownForm;
+    const slot = xsSlot(state, bundle);
+    const alu_dest: u32 = (s1 >> 8) & 0xF;
+    const alu = try slot.once(state, alu_dest != 0) orelse return;
+    // S2[12:11] = 2 reads Y:[e<S2[24:21]>]; without it the word is the last one read (2198).
+    if ((s2 >> 11) & 3 == 2) _ = state.loadY(state.e[(s2 >> 21) & 0xF]);
+    const words: s_mux.Words = .{ .half = imm, .word = state.yd, .imm = imm };
+    const sv = if ((h >> 21) & 0xF == 0) 0 else try sMux(state, s1 >> 12, slot, alu, words) orelse return;
+    state.setS(alu_dest, alu orelse 0);
     state.setS((h >> 21) & 0xF, sv);
     state.setR(rd, rv);
     // 1699, 1852, 1905: p<S2[20:17]> <- the compare the AGU makes beside that sum.
@@ -224,31 +218,6 @@ pub fn execX16Xs(state: *State, bundle: []const u32) RunError!void {
     const a_dest = aDest(h, s1);
     if (a_dest != 0) state.setA(a_dest, sum);
     state.setE((s1 >> 20) & 0xF, imm);
-}
-
-/// execX16Xs's s slot, by S1[14:12].
-fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
-    const s2 = bundle[2];
-    return switch ((bundle[1] >> 12) & 7) {
-        // 1852 (kit 638): 0 writes 0, 1 the immediate sign-extended; 1038: 6 writes 0.
-        0 => 0,
-        // 1962 (kit 687): the Y word << 8, on the gate mux 5 has; 1852's 0 was with the gate off.
-        3 => switch ((s2 >> 11) & 3) {
-            0 => 0,
-            2 => ((state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) << 8) & M24,
-            else => RunError.UnknownForm,
-        },
-        7 => 0, // 2147
-        6 => (bundle[0] >> 5) & 0xFFFF, // 1896: 1038's 0 was the immediate
-        1 => sx16To24((bundle[0] >> 5) & 0xFFFF),
-        2 => (bundle[0] >> 5) & 0xFFFF, // 2017 (kit 696): and without its sign
-        5 => switch ((s2 >> 11) & 3) {
-            0 => 0,
-            2 => (state.getY(state.e[(s2 >> 21) & 0xF]) orelse 0) & M24,
-            else => RunError.UnknownForm,
-        },
-        else => RunError.UnknownForm,
-    };
 }
 
 /// S2 class 110 (118, 203, 213, 538, 639, 1925, 1962, 2043), reads first:
@@ -297,19 +266,14 @@ fn x16Acc(state: *const State, s1: u32, s2: u32, wanted: bool) RunError!mac_zig.
 
 /// s<S1[11:8]> <- the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]> (2033, kit 696; 116 and 119 were
 /// its adding codes).  With S1[18] = 0 it wedges.
-fn x16Alu(state: *State, h: u32, s1: u32, s2: u32) RunError!bool {
-    if ((s1 >> 18) & 1 == 0) return RunError.UnknownForm;
-    const slot: Slot = .{
-        .code = (h >> 25) & 0x3F,
-        .m = (s1 >> 15) & 7,
+fn xsSlot(state: *const State, bundle: []const u32) Slot {
+    return .{
+        .code = (bundle[0] >> 25) & 0x3F,
+        .m = (bundle[1] >> 15) & 7,
         .n = 0,
-        .s = .{ sReg(state, s1 >> 4 & 0xF), sReg(state, s2 >> 25 & 0xF) },
+        .s = .{ sReg(state, bundle[1] >> 4 & 0xF), sReg(state, bundle[2] >> 25 & 0xF) },
         .p = .{ true, true },
     };
-    const dest: u32 = (s1 >> 8) & 0xF;
-    const v = try slot.once(state, dest != 0) orelse return false;
-    if (dest != 0) state.setS(dest, v.?);
-    return true;
 }
 
 const X16_FN100 = [16]?i8{ 0, null, 1, null, -1, null, 0, 0, null, null, null, null, null, 0, null, null };

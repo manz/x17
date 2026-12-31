@@ -49,6 +49,9 @@ const yAddrE = run_zig.yAddrE;
 const scalar_zig = @import("scalar.zig");
 const execAlu = scalar_zig.execAlu;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const otherHalf = @import("alu_other.zig").otherHalf;
 const y_store = @import("y_store.zig");
@@ -139,8 +142,9 @@ fn execX19C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const lo_dest = bits(w2, 27, 24);
     // 2196 (kits 800 and 801): the pair is s0 : s<w3[6:3]>.
     const mul = try y_store.multiply(state, &state.s, .of(w1 >> 11), .{ bits(w3, 24, 21), bits(w3, 20, 17), 0, bits(w3, 6, 3) }, hi_dest != 0 or lo_dest != 0);
-    const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
-    const load = try class7Load(state, gpa, bundle, slot);
+    const taken = try slot.once(state, alu_dest != 0) orelse return;
+    const alu = taken orelse 0;
+    const load = try class7Load(state, gpa, bundle, slot, taken) orelse return;
     // 2196 (kits 797 and 801): the jump on p<w1[6:3]>, p0 always, is off with w2[14]; one of 0 repeats the word.
     if (bits(w2, 14, 14) == 0 and pReads(state, bits(w1, 6, 3))) {
         const off = bits(w2, 0, 0) << 14 | w1 >> 18;
@@ -159,7 +163,7 @@ fn execX19C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
 /// Class 111's Y port at e<w3[28:25]>, by w3[2:1] (2194, kits 796 to 798): 01 reads it, 11 stores s<w3[6:3]> there.
 /// s<w2[13:10]> takes the word read, or the last one, by w3[12:10] (kit 800): 1 signed, 2 and 5 as it is, 3 << 8, 4 << 7; 0 is
 /// the ALU slot's flag negated, 6 #h[20:5] and 7 the slot's other half.
-fn class7Load(state: *State, gpa: std.mem.Allocator, bundle: []const u32, slot: Slot) RunError!u32 {
+fn class7Load(state: *State, gpa: std.mem.Allocator, bundle: []const u32, slot: Slot, taken: ?u32) RunError!?u32 {
     const w3 = bundle[3];
     const addr = state.e[bits(w3, 28, 25)];
     const y = switch (bits(w3, 2, 1)) {
@@ -175,15 +179,7 @@ fn class7Load(state: *State, gpa: std.mem.Allocator, bundle: []const u32, slot: 
         state.putY(gpa, addr, try yData(state, from, sReg(state, from))) catch return RunError.OutOfMemory;
     }
     if (bits(bundle[2], 13, 10) == 0) return 0;
-    return switch (@as(u3, @truncate(w3 >> 10))) {
-        0 => @intFromBool(!(try slot.anyFlag(state, null) orelse return RunError.UnknownForm)),
-        1 => sx16To24(y),
-        2, 5 => y,
-        3 => (y & 0xFFFF) << 8,
-        4 => (y & 0xFFFF) << 7,
-        6 => bits(bundle[0], 20, 5),
-        7 => try otherHalf(slot, state) orelse RunError.UnknownForm,
-    };
+    return sMux(state, w3 >> 10, slot, taken, .{ .half = y, .word = y, .imm = bits(bundle[0], 20, 5) });
 }
 
 /// The R condition table (862, 864, 865, 867; x17 rsub too, 878): 16-bit signed tests of y,
@@ -226,7 +222,7 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const y_word: u32 = if (bits(w2, 9, 9) == 1 and !stores) (state.getY(e_addr) orelse 0) & M24 else 0;
     const x_index = bits(w1, 2, 0) << 2 | h >> 30;
     const s_dest = bits(h, 24, 21);
-    const s_val = if (s_dest == 0) 0 else try class3Mux(state, bundle, if (bits(w2, 4, 4) == 1) y_word else agu, x_index);
+    const s_val = if (s_dest == 0) 0 else try class3Mux(state, bundle, if (bits(w2, 4, 4) == 0) agu else if (bits(w2, 9, 9) == 1 and !stores) y_word else state.yd, x_index);
     const r_dest = bits(w1, 14, 11);
     // The R slot's constant is class 001's; w2[10] gives it the A AGU's value instead.
     const r_val = if (r_dest == 0) 0 else if (bits(w2, 10, 10) == 1) agu else try agu10IEval(bits(w1, 10, 7), e_addr, y, bits(w2, 30, 15));
@@ -234,7 +230,7 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     const a_dest = bits(h, 29, 25);
     const step_dest = bits(w1, 26, 22);
     if (step_dest != 0 and (stores or fn3 == 21)) return RunError.UnknownForm;
-    const x_store: ?u32 = if (bits(w2, 13, 9) == 0b01101) state.s[bits(w2, 8, 5)] & M24 else null;
+    const x_store: ?u32 = if (bits(w2, 12, 11) == 3) state.s[bits(w2, 8, 5)] & M24 else null; // kit 810
     const x_addr = state.readA(x_index);
     if (stores) state.putY(gpa, e_addr, try yData(state, (w2 & 1) << 3 | w1 >> 29, state.s[(w2 & 1) << 3 | w1 >> 29] & M24)) catch return RunError.OutOfMemory;
     if (x_store) |v| state.putX(gpa, x_addr, v) catch return RunError.OutOfMemory;
@@ -247,20 +243,13 @@ fn execX19C3(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     state.setR(r_dest, r_val);
 }
 
-/// s<h[24:21]>'s mux w1[17:15]: 0 and 7 zero, 1 and 2 `value`, 4 and 5 the X word << 7 (16 bits) and as it is.
+/// s<h[24:21]>'s mux w1[17:15], sMux without an ALU slot (2198): 0 and 7 zero, 1 and 2 `value`, 3 to 5 the X word, 6 #h[20:5].
 fn class3Mux(state: *State, bundle: []const u32, value: u32, x_index: u32) RunError!u32 {
-    switch (bits(bundle[1], 17, 15)) {
-        0, 7 => return 0,
-        1 => return sx16To24(value),
-        2 => return value,
-        4, 5 => |mux| {
-            // 649: A0 is not a plain address register.
-            if (x_index == 0) return RunError.UnknownForm;
-            const d = (state.readX(state.readA(x_index)) orelse 0) & M24;
-            return if (mux == 4) shl7(d) else d;
-        },
-        else => return RunError.UnknownForm,
-    }
+    const mux = bits(bundle[1], 17, 15);
+    if (bits(bundle[2], 12, 11) == 2) state.latchX(state.readA(x_index));
+    if (mux == 0 or mux == 7) return 0;
+    const none: Slot = .{ .code = 0, .m = 0, .n = 0, .s = .{ 0, 0 }, .p = .{ true, true } };
+    return (try sMux(state, mux, none, null, .{ .half = value, .word = state.xd, .imm = bits(bundle[0], 20, 5) })).?;
 }
 
 /// Class 100 (1970; replaces 147, 454, 533, 646, 699, 851, 852, 857, 883, 1226, 1229): the ALU slot, code h[10:5], m w1[13:11],
@@ -282,9 +271,10 @@ fn execX19Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const dest = bits(w1, 27, 24);
     const e_dest = bits(w1, 2, 0) << 1 | h >> 31;
     const e_val = try sentTo(e_dest, agu10IEval(bits(w1, 10, 7), state.e[bits(bundle[3], 28, 25)], state.r[bits(h, 30, 27)], bits(h, 26, 11)));
-    const loads = try x19Loads(state, bundle, dest);
     const flag = x19Compared(state, bundle) orelse try x19YBit(state, bundle);
-    const v = try slot.once(state, dest != 0) orelse return orelse 0;
+    const taken = try slot.once(state, dest != 0) orelse return;
+    const v = taken orelse 0;
+    const loads = try x19Loads(state, bundle, dest, slot, taken) orelse return;
     // 1994 (kit 693): the X port w2[10:9] = 11 stores s<w1[31:28]> at X:[A<w2[26:22]>].
     if (bits(w2, 10, 9) == 3) state.putX(gpa, state.readA(bits(w2, 26, 22)), state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
     state.setS(bits(w2, 7, 4), loads.x);
@@ -315,22 +305,19 @@ fn x19YBit(state: *State, bundle: []const u32) RunError!?bool {
     return state.loadY(addr) & 1 == 0;
 }
 
-/// Class 100's two loads (533): s<w2[7:4]> <- X = X:[A<w2[26:22]>], and s<w2[30:27]> <- mux w2[3:1]: 0 zero, 1 the Y word at
-/// e<w3[28:25]> (1970), 4 X[15:0] << 7 (884), 5 X; the others are OPEN.  Two writes to one s are refused.
-fn x19Loads(state: *State, bundle: []const u32, alu_dest: u32) RunError!struct { x: u32, muxed: u32 } {
+/// Class 100's two loads (533): s<w2[7:4]> <- the X word, X:[A<w2[26:22]>] with w2[10:9] = 1, and s<w2[30:27]> <- sMux by
+/// w2[3:1] of the Y word, the X word and #h[20:5] (2198).  Two writes to one s are refused.
+fn x19Loads(state: *State, bundle: []const u32, alu_dest: u32, slot: Slot, taken: ?u32) RunError!?struct { x: u32, muxed: u32 } {
     const w2 = bundle[2];
     const d1 = bits(w2, 7, 4);
     const d2 = bits(w2, 30, 27);
     if ((d1 != 0 and (d1 == d2 or d1 == alu_dest)) or (d2 != 0 and d2 == alu_dest)) return RunError.UnknownForm;
-    const x: u32 = if (d1 == 0 and d2 == 0) 0 else state.readX(state.readA(bits(w2, 26, 22))) orelse 0;
-    const muxed: u32 = switch (bits(w2, 3, 1)) {
-        0 => 0,
-        1 => sx16To24(state.loadY(state.e[bits(bundle[3], 28, 25)])),
-        4 => (x & 0xFFFF) << 7,
-        5 => x,
-        else => return RunError.UnknownForm,
-    };
-    return .{ .x = x, .muxed = muxed };
+    if (bits(w2, 10, 9) == 1) state.latchX(state.readA(bits(w2, 26, 22)));
+    // w2[12:11] = 2 reads Y:[e<w3[28:25]>] (kit 809).
+    if (bits(w2, 12, 11) == 2) _ = state.loadY(state.e[bits(bundle[3], 28, 25)]);
+    const words: s_mux.Words = .{ .half = state.yd, .word = state.xd, .imm = bits(bundle[0], 20, 5) };
+    const muxed = if (d2 == 0) 0 else try sMux(state, w2 >> 1, slot, taken, words) orelse return null;
+    return .{ .x = state.xd, .muxed = muxed };
 }
 
 /// Class 001 (1974; replaces 272, 891, 1031, 1532, 1629, 1838 and 1911): an AGU10 value, fn w1[4:1] of x = e<w3[28:25]>, y =

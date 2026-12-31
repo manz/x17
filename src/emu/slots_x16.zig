@@ -47,6 +47,7 @@ const x16Call = x16_zig.x16Call;
 const x16Jump = x16_zig.x16Jump;
 
 const sx11 = @import("num.zig").sx11;
+const s_mux = @import("s_mux.zig");
 const x18_zig = @import("x18.zig");
 const execX18C0 = x18_zig.execX18C0;
 const execX18C1 = x18_zig.execX18C1;
@@ -141,16 +142,9 @@ fn x18Class6(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErro
     // The multiply beside the X read reads xd before the read sets it (689).
     if (bits(w2, 12, 9) != 0 or bits(w2, 27, 24) != 0) try execX18Mpy(state, bundle);
     if (bits(w2, 23, 22) == 3) state.putX(gpa, at, stored) catch return RunError.OutOfMemory;
-    if (mux == 5) try execX18Xrd(gpa, state, bundle) else if (dest_s != 0) {
-        state.setS(dest_s, switch (mux) {
-            // 2145: the ALU slot's flag negated.
-            0 => @intFromBool(!(try slot.anyFlag(state, alu) orelse return)),
-            1, 2, 6 => bits(h, 20, 5),
-            else => return RunError.UnknownForm,
-        });
-    }
     // 2156 (kit 748): the X unit's read stays in the latch whether a slot takes it or not, as 2153's.
-    if (mux != 5 and bits(w2, 23, 22) == 1) state.latchX(at);
+    if (bits(w2, 23, 22) == 1) state.latchX(at);
+    if (dest_s != 0) state.setS(dest_s, try s_mux.sMux(state, mux, slot, alu, .{ .half = bits(h, 20, 5), .word = state.xd, .imm = bits(h, 20, 5) }) orelse return);
     if (alu_dest != 0) state.setS(alu_dest, alu.?);
     if (flag) |on| state.p[p_dest] = @intFromBool(on);
     if (dest_a != 0) state.setA(dest_a, bits(h, 20, 5));

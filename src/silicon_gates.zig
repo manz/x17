@@ -1301,7 +1301,7 @@ const GATES = [_]Gate{
         .pre_mem = &.{.{ .kind = .y, .addr = 0x710, .value = 0x8001 }},
         .src =
         \\x17.ms s2, #0, s0, e5, #1, #0, #0, R0, #4
-        \\x17.ms s0, #0, s2, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s2, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0x8001 } }},
@@ -1318,7 +1318,7 @@ const GATES = [_]Gate{
         .src =
         \\x17.estop
         \\alu s0, s0, s0, #0
-        \\x17.ms s0, #0, s1, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s1, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0x1234 } }},
@@ -1369,7 +1369,7 @@ const GATES = [_]Gate{
         },
         .src =
         \\x19.alum s2, s3, s1, #16, #8
-        \\x17.ms s0, #0, s2, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s2, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0xFF23 } }},
@@ -1384,7 +1384,7 @@ const GATES = [_]Gate{
         },
         .src =
         \\x19.alum s2, s3, s1, #14, #8
-        \\x17.ms s0, #0, s2, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s2, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0x0123 } }},
@@ -1399,7 +1399,7 @@ const GATES = [_]Gate{
         },
         .src =
         \\x19.alum s2, s3, s1, #14, #10
-        \\x17.ms s0, #0, s2, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s2, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0x0100 } }},
@@ -1414,7 +1414,7 @@ const GATES = [_]Gate{
         },
         .src =
         \\x19.alum s2, s3, s1, #20, #8
-        \\x17.ms s0, #0, s2, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s2, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0xFEDB } }},
@@ -1435,7 +1435,7 @@ const GATES = [_]Gate{
         \\x17.ms.stop s0, #0, s5, e3, #1, #3, #0, R2, #1
         \\alu s0, s0, s0, #0
         \\alu s0, s0, s0, #0
-        \\x17.ms s0, #0, s1, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s1, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{
@@ -1487,7 +1487,7 @@ const GATES = [_]Gate{
         \\alu s0, s0, s0, #0
         \\alu s0, s0, s0, #0
         \\alu s0, s0, s0, #0
-        \\x17.ms s0, #0, s1, e6, #0, #0, #0, R0, #0
+        \\x17.ms s0, #0, s1, e6, #1, #0, #0, R0, #1
         \\x17.halt
         ,
         .post = &.{
@@ -4806,8 +4806,7 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x16mux-b",
-        // mux 100: s5 <- (0xABCD << 7)[15:0] = 0xE680. Mux 011 (s3 <- 0xCD00 here) varies from
-        // run to run (fact 488) and is refused.
+        // mux 100: s5 <- 0xABCD << 7 = 0x55E680 (2198, kit 807; the first reading saw its low 16 bits).
         .pre = &.{
             .{ .bank = .e, .index = 2, .value = 0x700 },
             .{ .bank = .r, .index = 3, .value = 0x20 },
@@ -4818,7 +4817,7 @@ const GATES = [_]Gate{
         \\x17.halt
         ,
         .post = &.{
-            .{ .s_reg = .{ .index = 5, .value = 0xE680 } },
+            .{ .s_reg = .{ .index = 5, .value = 0x55E680 } },
         },
     },
     .{
@@ -4888,7 +4887,7 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x16agu2",
-        // AGU10[2] (x+1): s3 <- e2 + 1 = 0x101; AGU10B[3] (-x): s5 <- 0xFF00.
+        // AGU10[2] (x+1): s3 <- e2 + 1 = 0x101; AGU10B[3] (-x): s5 <- 0xFFFF00 (2198, kit 813: signed).
         .pre = &.{
             .{ .bank = .e, .index = 2, .value = 0x100 },
             .{ .bank = .r, .index = 3, .value = 0x20 },
@@ -4900,7 +4899,7 @@ const GATES = [_]Gate{
         ,
         .post = &.{
             .{ .s_reg = .{ .index = 3, .value = 0x101 } },
-            .{ .s_reg = .{ .index = 5, .value = 0xFF00 } },
+            .{ .s_reg = .{ .index = 5, .value = 0xFFFF00 } },
         },
     },
     .{

@@ -10,7 +10,10 @@ const aguWraps = agu_zig.aguWraps;
 const aguXrEval = agu_zig.aguXrEval;
 const wrapOnce = agu_zig.wrapOnce;
 
-const slotAlu = @import("alu_slot.zig").slotAlu;
+const alu_slot_zig = @import("alu_slot.zig");
+const Slot = alu_slot_zig.Slot;
+const sReg = alu_slot_zig.sReg;
+const other_zig = @import("alu_other.zig");
 
 const flags_zig = @import("flags.zig");
 const aluFlag = @import("alu_flag.zig").aluFlag;
@@ -92,7 +95,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const a2_dest: u32 = (w3 >> 10) & 0x1F;
     const a2_val = (v.three +% state.readA((w3 >> 5) & 0x1F)) & 0xFFFF;
     const s_dest: u32 = (w4 >> 3) & 0xF;
-    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v, alu);
+    const s_val: u32 = if (s_dest == 0) 0 else try sValue(state, bundle, v, alu) orelse return;
     // 2145: w5[19] and w5[16] give the high half's slot and the ALU's the X word, as w5[20] does the low half's.
     const hi: ?SWrite = if ((w5 >> 19) & 1 == 1) .{ .dest = (w2 >> 9) & 0xF, .value = xWord(state, bundle) } else try x03_zig.productHigh(state, bundle, (w5 >> 9) & 0xF);
     // 1957: with an X read, w5[20] gives the low half's slot the X word, as on 0x02.
@@ -142,7 +145,7 @@ fn tenOf(state: *const State, bundle: []const u32, y: u32) RunError!u32 {
     const x: u32 = state.e[(w3 >> 27) & 0xF];
     const i: u32 = (bundle[0] >> 11) & 0xFFFF;
     if ((bundle[5] >> 24) & 1 == 1) return agu10IEval(fn_op, x, y, i);
-    return agu10qIEval(fn_op, x, y, state.e[(w3 >> 23) & 0xF], i);
+    return agu10qIEval(fn_op, x, y, state.counterE((w3 >> 23) & 0xF), i);
 }
 
 /// e<w3[26:23]> - 1 with w5[24], else ten, whose fn 12 gives y - (q - 1) here (1957, kit 687).
@@ -184,7 +187,7 @@ fn xWord(state: *State, bundle: []const u32) u32 {
     return (state.readX(state.readA((bundle[4] >> 17) & 0x1F)) orelse 0) & M24;
 }
 
-fn sValue(state: *State, bundle: []const u32, v: Values, alu: u32) RunError!u32 {
+fn sValue(state: *State, bundle: []const u32, v: Values, alu: u32) RunError!?u32 {
     const w4 = bundle[4];
     const w5 = bundle[5];
     const mode: u32 = (w4 >> 11) & 7;
@@ -197,14 +200,18 @@ fn sValue(state: *State, bundle: []const u32, v: Values, alu: u32) RunError!u32 
                 2 => try v.ten,
                 // 1957: the Y word, whatever D is.
                 3 => yWord(state, bundle),
-                else => return RunError.UnknownForm,
+                else => (bundle[0] >> 5) & 0xFFFF, // 2198
             };
             return if (mode == 1) sx16To24(word) else word;
         },
         3 => return ((if (by_x) xWord(state, bundle) else try v.d) << 8) & M24,
-        4 => return ((if (by_x) xWord(state, bundle) else try v.d) << 7) & M24,
+        4 => return ((if (by_x) xWord(state, bundle) else try v.d) & 0xFFFF) << 7,
         5 => return if (by_x) xWord(state, bundle) else yWord(state, bundle),
-        else => return RunError.UnknownForm,
+        6 => return (bundle[0] >> 5) & 0xFFFF,
+        else => {
+            const slot = commonSlot(state, bundle);
+            return if (slot.streams()) other_zig.besideStream(slot) else other_zig.otherHalf(slot, state);
+        },
     }
 }
 
@@ -228,13 +235,21 @@ fn aluDest(bundle: []const u32) u32 {
 /// jump's p<w1[6:3]> (1957); 0x20 reads # + 1 stream bits (1354).
 /// Null waits for the stream.  Only what a slot takes is worked out.
 fn aluSlot(state: *State, bundle: []const u32) RunError!?u32 {
+    const used = aluDest(bundle) != 0 or bundle[5] >> 30 == 2;
+    const taken = try commonSlot(state, bundle).once(state, used) orelse return null;
+    return taken orelse 0;
+}
+
+fn commonSlot(state: *const State, bundle: []const u32) Slot {
+    const w4 = bundle[4];
     const w5 = bundle[5];
-    const code: u32 = (bundle[0] >> 5) & 0x3F;
-    if (code == 0 or (aluDest(bundle) == 0 and w5 >> 30 != 2)) return 0;
-    const n: u32 = (w5 >> 2) & 0xF;
-    const m: u32 = (w5 >> 6) & 7;
-    if (code == 0x20) return streamBits(state, n + 1);
-    return slotAlu(code, m, n, pReads(state, bundle[1] >> 3), .{ state.s[(bundle[4] >> 22) & 0xF], state.s[(bundle[4] >> 26) & 0xF] });
+    return .{
+        .code = (bundle[0] >> 5) & 0x3F,
+        .m = (w5 >> 6) & 7,
+        .n = (w5 >> 2) & 0xF,
+        .s = .{ sReg(state, (w4 >> 22) & 0xF), sReg(state, (w4 >> 26) & 0xF) },
+        .p = .{ true, pReads(state, bundle[1] >> 3) },
+    };
 }
 
 /// w2[31:27], the plain jmp's mode (1534, 2012, 2126), on p<w1[6:3]>: to q + sx11(w1[28:18]), two delay slots.

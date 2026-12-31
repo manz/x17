@@ -67,8 +67,6 @@ pub const State = struct {
     /// this out explicitly for st.y ("the LANE's data register"); other
     /// forms may acquire lane dependence as they port.
     cur_lane: u8 = 0,
-    /// 0x16 X index latch (fact 116, 122); null until a bundle sets it.
-    x16_xi: ?u32 = null,
     /// Address registers A0..A15: feed X/Y load+store addresses.  Default
     /// zero; seeded via tests or set-up forms that write them.
     a: [32]u32 = @splat(0),

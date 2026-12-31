@@ -37,6 +37,9 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -82,8 +85,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     defer state.wide_read = null;
     var v = try Values.of(state, bundle, y_addr, y_store);
     if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
-    const s_mode = (w4 >> 11) & 7;
-    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0) or (dst.s != 0 and s_mode == 7 and bits(bundle[0], 10, 5) != 0)) v.alu = state.wide_read orelse headAlu(state, bundle[0], w5 >> 14);
+    if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = state.wide_read orelse headAlu(state, bundle[0], w5 >> 14);
 
     const count = countOf(state, bundle, v.ten);
     // 2151 (kit 745): w4[16:14] is the mux; 4 sets the p, 5 and 6 are 1 and 2, and 7 clears it
@@ -106,7 +108,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     };
     const a_val = if (dst.a != 0 and (w5 >> 5) & 1 == 1) try v.d(state, bundle) else v.three;
     const a2_val = if (dst.a2 != 0) secondStep(state, bundle, v.three) else 0;
-    const s_val: u32 = if (dst.s == 0) 0 else if (s_mode == 0) @intFromBool(!try slotFlag(state, bundle)) else try sValue(bundle, v);
+    const s_val: u32 = if (dst.s == 0) 0 else try sValue(state, bundle, v) orelse return;
     const alu_val = if ((w5 >> 3) & 1 == 1) v.x else v.alu;
     const xf: u32 = (w5 >> 9) & 0xF;
     const hi: ?SWrite = if ((w5 >> 6) & 1 == 1) .{ .dest = (w2 >> 9) & 0xF, .value = v.x } else try productHigh(state, bundle, xf);
@@ -249,32 +251,22 @@ fn headWord(bundle: []const u32) u32 {
     return (bundle[0] >> 5) & 0xFFFF;
 }
 
-fn sValue(bundle: []const u32, v: Values) RunError!u32 {
+/// s<w4[6:3]> by sMux (2198): its half by w5[29:28], its word Y, or X with w5[1].
+fn sValue(state: *State, bundle: []const u32, v: Values) RunError!?u32 {
     const w5 = bundle[5];
     const mode: u32 = (bundle[4] >> 11) & 7;
     const by_x = (w5 >> 1) & 1 == 1;
-    const word = if (by_x) v.x else v.y;
     const takes_y = (mode >= 3 and mode <= 5 and !by_x) or ((mode == 1 or mode == 2) and (w5 >> 28) & 3 == 3);
     if (takes_y and v.y_store) return RunError.UnknownForm;
-    switch (mode) {
-        // 0 beside code 0 (648).
-        7 => return if (bits(bundle[0], 10, 5) == 0) 0 else v.alu,
-        1, 2 => {
-            const picked = switch ((w5 >> 28) & 3) {
-                1 => v.three,
-                // 519: fn 2 with e index 0 read 0x3422 here: OPEN.
-                2 => if ((bundle[1] >> 7) & 0xF == 2 and w5 >> 20 & 1 == 0 and (bundle[3] >> 23) & 0xF == 0) return RunError.UnknownForm else v.ten,
-                3 => v.y,
-                else => headWord(bundle),
-            } & 0xFFFF;
-            return if (mode == 1) sx16To24(picked) else picked;
-        },
-        3 => return (word << 8) & M24,
-        4 => return (word << 7) & M24,
-        5 => return word,
-        // whether the s gets bit 15 as a sign is OPEN
-        else => return if (headWord(bundle) < 0x8000) headWord(bundle) else RunError.UnknownForm,
-    }
+    if (mode == 0) return @intFromBool(!try slotFlag(state, bundle));
+    const half = switch ((w5 >> 28) & 3) {
+        1 => v.three,
+        2 => v.ten,
+        3 => v.y,
+        else => headWord(bundle),
+    };
+    const slot = Slot.ofHead(state, bundle[0], w5 >> 14);
+    return sMux(state, mode, slot, state.wide_read, .{ .half = half, .word = if (by_x) v.x else v.y, .imm = headWord(bundle) });
 }
 
 /// Jumps to q + sx11(w1[28:18]), two delay slots (329, 394, 679, 680, 682), by w2[31:27], the plain jmp's mode, on

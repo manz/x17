@@ -56,6 +56,7 @@ pub const x16AluForTest = x16.postAlu;
 test {
     _ = @import("emu/alu_flag.zig");
     _ = @import("emu/alu_other.zig");
+    _ = @import("emu/s_mux.zig");
     _ = @import("emu/alu_slot.zig");
     _ = @import("emu/flags.zig");
     _ = @import("emu/mac.zig");

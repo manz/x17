@@ -21,6 +21,13 @@ const sx16 = num_zig.sx16;
 const sx16To24 = num_zig.sx16To24;
 const sx24 = num_zig.sx24;
 
+const s_mux = @import("s_mux.zig");
+const sMux = s_mux.sMux;
+
+const slot_zig = @import("alu_slot.zig");
+const Slot = slot_zig.Slot;
+const sReg = slot_zig.sReg;
+
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -56,26 +63,15 @@ fn readWord(bundle: []const u32, u: Units) u32 {
     return if ((bundle[3] >> 1) & 1 == 1) u.x else u.y;
 }
 
-/// s<h[24:21]> by w1[14:12]: 0 and 7 zero, 1 ten signed, 2 ten, 3 the read word << 8, 4 << 7, 5 as it is.  6 is OPEN: #h[20:5] in one word, 0 in another (640).
-fn sWord(bundle: []const u32, u: Units) RunError!u32 {
-    const word = readWord(bundle, u);
-    return switch ((bundle[1] >> 12) & 7) {
-        0, 7 => 0,
-        1 => sx16To24(u.ten),
-        2 => u.ten,
-        3 => word << 8,
-        4 => word << 7,
-        5 => word,
-        else => if (bundle[1] >> 29 == 0) 0 else (bundle[0] >> 5) & 0xFFFF,
-    } & M24;
-}
-
-/// The ALU slot: code h[30:25], m w1[17:15], of s<w1[7:4]> and s<w3[6:3]>.
-fn aluSlot(state: *const State, bundle: []const u32) RunError!u32 {
-    const word = ((bundle[0] >> 25) & 0x3F) << 5 | ((bundle[1] >> 15) & 7) << 23;
-    const a = sx24(state.s[(bundle[1] >> 4) & 0xF]);
-    const b = sx24(state.s[(bundle[3] >> 3) & 0xF]);
-    return aluWord(word, a, b);
+/// The ALU slot: code h[30:25], m w1[17:15], of s<w1[7:4]> and s<w3[6:3]>, without a # or a predicate (2198).
+fn aluSlot(state: *const State, bundle: []const u32) Slot {
+    return .{
+        .code = (bundle[0] >> 25) & 0x3F,
+        .m = (bundle[1] >> 15) & 7,
+        .n = 0,
+        .s = .{ sReg(state, (bundle[1] >> 4) & 0xF), sReg(state, (bundle[3] >> 3) & 0xF) },
+        .p = .{ true, true },
+    };
 }
 
 /// 0x19 with w3 class 000: reads first, then
@@ -94,8 +90,11 @@ pub fn execX19Units(gpa: std.mem.Allocator, state: *State, bundle: []const u32) 
     const u = try units(state, bundle);
     const imm = (h >> 5) & 0xFFFF;
     const alu_dest: u32 = (w1 >> 8) & 0xF;
-    const alu = if (alu_dest != 0) try aluSlot(state, bundle) else 0;
-    const s_word = try sWord(bundle, u);
+    const slot = aluSlot(state, bundle);
+    const taken = try slot.once(state, alu_dest != 0) orelse return;
+    const alu = taken orelse 0;
+    const words: s_mux.Words = .{ .half = u.ten, .word = readWord(bundle, u), .imm = imm };
+    const s_word = if ((h >> 21) & 0xF == 0) 0 else try sMux(state, w1 >> 12, slot, taken, words) orelse return;
     const x_at = state.readA((w2 >> 17) & 0x1F);
     const y_at = state.e[(w3 >> 25) & 0xF];
     if ((w2 >> 22) & 3 == 3) state.putX(gpa, x_at, state.s[w1 >> 28] & M24) catch return RunError.OutOfMemory;
