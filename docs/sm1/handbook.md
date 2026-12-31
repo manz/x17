@@ -88,7 +88,8 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   class-101 word as a read leaves 0. The timing within one bundle is unmeasured: don't read yd in
   the bundle that refreshes it.
 - **e0**: a bus, not a register. For one bundle it reads what the bundle before sent to an e
-  destination of 0, or that bundle's `#h[20:5]`, or 0 (§2171). Don't keep anything in it.
+  destination of 0, or that bundle's `#h[20:5]`, or 0 (§2171). Don't keep anything in it. A counter's source and an
+  address unit's wrap length read 0 for e index 0, not this bus.
 - **xd**: the last X read (§161).
 - **xa**: the X-store address, used before its own bundle updates it (§90).
 - **ax**: the dual-load X address (§58).
@@ -96,8 +97,8 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 - **MAC**: the 48-bit accumulator, read out as hi = [47:24] and lo = [23:0] (§701). Older
   readings of [39:24] and [15:0] were 16-bit dumps (§203, §213).
 
-**Index-0 conventions.** e index 0 in a store tail means "the previous word's [20:5]" (§466); some
-slots read Y:0 for e index 0 (§505).
+**Index-0 conventions.** e index 0 as an address is the e0 bus above: "the previous word's [20:5]"
+(§466), or Y:0 behind a word that sends 0 (§505).
 
 **0x01's shared word D (§2123, kit 741).** w5[26:25] picks it for R, e and A: 0 the Y word (a fresh one with
 w5[13:12] = 1, else the last one read), 1 the product, 2 the ALU's result, 3 `#h[20:5]`, where 0x00 has `#h[26:11]`.
@@ -483,7 +484,8 @@ A<h[30:26]> and R<h[16:13]>.
 10 zero-extends (§800), 11 shifts it left 8.
 
 **Immediates into A.** ldi2 and ytst heads also load their immediate into an A register (§634,
-§635); A0 is never written there (*inferred*).
+§635); A0 is never written there (*inferred*). On ytst and xst heads that takes S1[10]; without
+it the A gets the Y word S1[16] reads, or 0 (§2177).
 
 **Widths.** Y addresses are 16 bits; e and R wrap at 16 (§5, §88). A's width beyond 16 bits is
 unknown.

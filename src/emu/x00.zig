@@ -79,7 +79,7 @@ const X00Units = struct {
         const w1 = bundle[1];
         const w4 = bundle[4];
         const a: u32 = state.e[(w4 >> 5) & 0xF];
-        const b: u32 = state.e[(w4 >> 1) & 0xF];
+        const b: u32 = state.counterE((w4 >> 1) & 0xF);
         const y: u32 = state.r[(w4 >> 24) & 0xF];
         const counts = (bundle[5] >> 3) & 1 == 1;
         const ten = if (counts) agu10IEval((w1 >> 7) & 0xF, a, y, (bundle[0] >> 11) & 0xFFFF) else agu10qEval(w1 >> 7, a, y, b);

@@ -232,7 +232,7 @@ fn steStep(state: *const State, bundle: []const u32) RunError!u32 {
     const x = state.e[(w1 >> 17) & 0xF];
     const y = state.r[(bundle[0] >> 25) & 0xF];
     if ((w1 >> 9) & 1 == 1) return if (fn_op == 8) 0 else agu_zig.agu10ImmEval(fn_op, x, y, 0);
-    return agu_zig.agu10qEval(fn_op, x, y, state.e[(w1 >> 5) & 0xF]);
+    return agu_zig.agu10qEval(fn_op, x, y, state.counterE((w1 >> 5) & 0xF));
 }
 
 /// What it sends e0 (2171, kit 753): that value, or with w1[9] the count of e<w1[8:5]>.

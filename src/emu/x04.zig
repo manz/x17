@@ -149,7 +149,7 @@ fn tenOf(state: *const State, bundle: []const u32, y: u32) RunError!u32 {
 
 /// e<w3[26:23]> - 1 with w5[24], else ten, whose fn 12 gives y - (q - 1) here (1957, kit 687).
 fn countOf(state: *const State, bundle: []const u32, dest: u32, v: Values) RunError!u32 {
-    if ((bundle[5] >> 24) & 1 == 1) return (state.e[(bundle[3] >> 23) & 0xF] -% 1) & 0xFFFF;
+    if ((bundle[5] >> 24) & 1 == 1) return state.countDown((bundle[3] >> 23) & 0xF);
     const ten = try sentTo(dest, v.ten);
     // 2131: fns 12 to 15 add #h[26:11] here, as on 0x17 (2098) and 0x19.
     return if ((bundle[1] >> 7) & 0xF >= 12) (ten +% (bundle[0] >> 11)) & 0xFFFF else ten;

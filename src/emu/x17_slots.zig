@@ -150,7 +150,7 @@ pub fn class2(state: *State, bundle: []const u32) RunError!void {
     const fn_w = bits(h, 26, 22);
     const a = state.readA(h >> 28);
     const w = aguXrEval(fn_w, a, y);
-    const counted = if (bits(s1, 4, 1) == 0 and (s1 >> 28) & 1 == 0) v else (state.e[bits(s1, 4, 1)] -% 1) & 0xFFFF;
+    const counted = if (bits(s1, 4, 1) == 0 and (s1 >> 28) & 1 == 0) v else state.countDown(bits(s1, 4, 1));
     const e_dest = bits(s1, 19, 16);
     const m = bits(s1, 11, 9);
     const takes_alu = (h >> 27) & 1 == 1;
@@ -221,7 +221,7 @@ pub fn class4(state: *State, bundle: []const u32) RunError!void {
     const fn_v = bits(s2, 28, 25);
     const imm = bits(h, 20, 5);
     const counts = (s1 >> 17) & 1 == 1;
-    const v = if (counts) try agu10ImmEval(fn_v, x, y, 0) else agu10qEval(fn_v, x, y, state.e[bits(s2, 19, 16)]);
+    const v = if (counts) try agu10ImmEval(fn_v, x, y, 0) else agu10qEval(fn_v, x, y, state.counterE(bits(s2, 19, 16)));
     const w = aguXrEval(bits(s2, 24, 20), state.readA(bits(s1, 29, 25)), y);
     const s_dest = bits(h, 24, 21);
     const s_val: u32 = if (s_dest == 0) 0 else switch (bits(s2, 3, 2)) {

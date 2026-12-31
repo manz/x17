@@ -231,9 +231,23 @@ pub fn execX14A(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if ((sw >> 11) & 1 == 1) state.p[1] = 1;
 }
 
+/// w1[16]: the unit reads Y.
+fn reads(w1: u32) bool {
+    return (w1 >> 16) & 1 == 1;
+}
+
+/// The word classes 000 and 001 test and send to an A and e0 (2177): h[20:5] with w1[10], else Y:[e<w1[24:21]>], e0 included,
+/// with w1[16], else 0.  The read fills the Y latch either way.
+fn testedWord(state: *State, head: u32, w1: u32) u32 {
+    const read = if (reads(w1)) state.loadY(state.e[(w1 >> 21) & 0xF]) else 0;
+    const word = if ((w1 >> 10) & 1 == 1) (head >> 5) & 0xFFFF else read;
+    state.sendE0(word);
+    return word;
+}
+
 /// ytst (fact 99, 625): p<S1[14:11]> <- !Y:[e<S1[24:21]>][0]; head classes 0/2/4/6;
 /// with S1[8] and S1[3] both set, X:[A<{S1[2:0], head[31:30]}>] <- sx24 s<S1[7:4]>.  The head
-/// also writes s<h[24:21]> <- e<S1[24:21]> and A<h[28:25]> <- h[20:5] (635).
+/// also writes s<h[24:21]> <- e<S1[24:21]> and A<h[28:25]> <- the word (635, 2177).
 pub fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
     const s1 = bundle[1];
@@ -247,15 +261,10 @@ pub fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
     if (stores) state.putX(gpa, state.readA(ai), state.s[(s1 >> 4) & 0xF] & M24) catch return RunError.OutOfMemory;
     const dest_s: u32 = (h >> 21) & 0xF;
     state.setS(dest_s, state.e[(s1 >> 21) & 0xF]);
-    // A0 skipped as in ldi2 (INFERRED).
-    if (dest_a != 0) state.setA(dest_a, (h >> 5) & 0xFFFF);
     const p_dest: u32 = (s1 >> 11) & 0xF;
-    const src_e: u32 = (s1 >> 21) & 0xF;
-    const addr: u32 = state.e[src_e];
-    const yv: u32 = state.loadY(addr);
-    state.sendE0(yv);
-    const v: u8 = if ((yv & 1) == 0) 1 else 0;
-    if (p_dest != 0) state.p[p_dest] = v;
+    const word = testedWord(state, h, s1);
+    if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
+    if (dest_a != 0) state.setA(dest_a, word); // A0 INFERRED to be left, as in ldi2
 }
 
 /// xst (fact 106): S[3] = S[8] = 1 stores X:[A<4*S[2:0] + head[31:30]>] <- s<S[7:4]> (24
@@ -272,26 +281,21 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         2 => (head >> 5) & 0xFFFF,
         else => 0,
     };
-    // 1940 (kit 690): field 0 reads no memory, the word is 0, not the one at the last address loaded.
-    const src_e: u32 = (s1 >> 21) & 0xF;
-    const addr_e: u32 = if (src_e == 0) 0 else state.e[src_e];
     const p_dest: u32 = (s1 >> 11) & 0xF;
-    if (p_dest != 0 and addr_e & 0x8000 != 0) return RunError.UnknownForm;
+    if (reads(s1) and p_dest != 0 and state.e[(s1 >> 21) & 0xF] & 0x8000 != 0) return RunError.UnknownForm;
     if ((s1 >> 8) & 1 == 1 and (s1 >> 3) & 1 == 1) {
         const a_idx: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
         try state.putX(gpa, state.readA(a_idx), state.s[(s1 >> 4) & 0xF] & M24);
     }
     state.setS(dest_s, s_val);
-    // 2015 (kits 657, 696): with field 0 the word is the immediate, where S[28:27] picks it (one even and one odd).
-    const word = if (src_e != 0) state.loadY(addr_e) else if ((s1 >> 27) & 3 == 2) (head >> 5) & M24 else 0;
-    if (src_e != 0) state.sendE0(word);
+    const word = testedWord(state, head, s1);
     if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
-    // 2048 (kit 696): A<h[29:25]> takes the word p tests; seen with a Y read, INFERRED with the immediate.
+    // 2048 (kit 696), 2177: A<h[29:25]> takes the word p tests.
     const dest_a: u32 = (head >> 25) & 0x1F;
     if (dest_a != 0) state.setA(dest_a, word & 0xFFFF);
 }
 
-test "xst with source field 0 reads no memory (1940, kit 690)" {
+test "xst reads Y at e0 only with w1[16] (2177, kits 690, 756)" {
     var state = State{};
     defer state.deinit(std.testing.allocator);
     // Neither the last address loaded nor Y:[0] is read: both words are odd.
@@ -300,4 +304,6 @@ test "xst with source field 0 reads no memory (1940, kit 690)" {
     try state.putY(std.testing.allocator, 0, 1);
     try execXst(std.testing.allocator, &state, &.{ 0x00C00014, 0x32006400 });
     try std.testing.expectEqual(@as(u8, 1), state.p[12]);
+    try execXst(std.testing.allocator, &state, &.{ 0x00C00014, 0x32016000 });
+    try std.testing.expectEqual(@as(u8, 0), state.p[12]);
 }

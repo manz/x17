@@ -182,7 +182,7 @@ const Values = struct {
         const r = state.r[(w5 >> 22) & 0xF];
         const x = state.e[(w3 >> 27) & 0xF];
         return .{
-            .ten = if ((w5 >> 20) & 1 == 1) try agu10IEval(fn_op, x, r, 0) else agu10qEval(fn_op, x, r, state.e[(w3 >> 23) & 0xF]),
+            .ten = if ((w5 >> 20) & 1 == 1) try agu10IEval(fn_op, x, r, 0) else agu10qEval(fn_op, x, r, state.counterE((w3 >> 23) & 0xF)),
             .three = three(state, bundle, r),
             .y = if ((w5 >> 21) & 1 == 1 and !y_store) (state.getY(y_addr) orelse 0) & M24 else state.yd & M24,
             .x = state.xd & M24,
@@ -245,7 +245,7 @@ fn secondStep(state: *const State, bundle: []const u32, step: u32) u32 {
 fn countOf(state: *const State, bundle: []const u32, ten: u32) u32 {
     const w5 = bundle[5];
     if ((w5 >> 20) & 1 == 0) return ten;
-    const q = state.e[(bundle[3] >> 23) & 0xF];
+    const q = state.counterE((bundle[3] >> 23) & 0xF);
     return agu_zig.countStep((bundle[1] >> 7) & 0xF, q, state.r[(w5 >> 22) & 0xF], ten);
 }
 

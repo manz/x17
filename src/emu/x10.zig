@@ -400,7 +400,7 @@ pub fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // result > 0, s16).
     const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
     const count_from: u32 = (s1 >> 5) & 0xF;
-    const count: u32 = (state.e[count_from] -% 1) & 0xFFFF;
+    const count: u32 = state.countDown(count_from);
     const dest_e: u32 = (s1 & 1) << 3 | head >> 29;
     const posts = dest_e != 0 or (fn_op == 0 and x_idx == 0);
     {

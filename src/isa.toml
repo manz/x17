@@ -444,7 +444,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # with 1, 7F with 5 and else 0, whatever #, a and b.
 # 2170 (kits 751, 752, 23 rows): on 0x18 class 000 w2[7] with w2[16] = 0 loads Y:[e<w3[28:25]>] into the Y latch instead of storing there.
 # 2171 (kits 752, 753, 550 rows of every unit): e0 reads what the bundle before sent to an e destination of 0, the address unit's word first,
-# then the counter's.  A counter that names no register sends e0 - 1.  A word that loads Y into an e, or stores Y beside an immediate for an
+# then the counter's.  A counter that names no register sends FFFF: its e field 0 is 0, not e0, and so is
+# the q of an address unit (kits 756, 759).  A word that loads Y into an e, or stores Y beside an immediate for an
 # e, sends its Y address where that e is not e0.  0x10 class 100 and 0x18 classes 001 and 011 send what goes to their R, 0x0F class 001
 # AGU10B[w1[4:1]] of its e and R, or the counter with w1[9]; 0x19 class 010 s<w2[21:18]> + s<w2[23:20]> under code 0.  Where no slot sends one it is
 # #h[20:5] on the units without an address unit, else 0 (a NOP: 0).
@@ -455,9 +456,13 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # with w1[9], else AGU10Q with q = e<w1[8:5]>.  s<h[24:21]> takes it; e0 too, or with w1[9] the count of q.
 # 2175 (kits 752 to 754, 200 rows; takes in 2042): 0x18 class 001's e<w2[3:0]> is e<w2[7:4]> - 1 with h[21], else AGU10Q[w1[31:28]] of e<w3[28:25]>,
 # R<w3[14:11]> and e<w2[7:4]>, which is what R<w3[10:7]> takes too.  w1[19] without w2[11] reads Y:[e<w3[28:25]>] into the Y latch.
-# 2176 (kits 753, 754, 110 rows; takes in 745 to 747): 0x18 class 001's multiply-add by w2[30:28], X = s<h[25:22]>, P the product, Q the pair {s<w2[23:20]>,
-# s<w2[19:16]>}: 0 nothing, 1 X + Q, 2 Q - X, 3 X, 4 P, 5 X + P, 6 P - X, 7 X - P.  w3[2:0]: 0 truncates, 1 rounds, 5 halves P's sums, 3 takes Q for P.
-# X was 0 under 1, 2, 3, 6 and 7: its signs there are those of 1968's modes, INFERRED.
+# 2176 (kits 753 to 755, 350 rows; takes in 745 to 747): 0x18 class 001's multiply-add gives the top of 48 bits by w2[30:28] and w3[2:0].  a = s<w2[19:16]>,
+# b = s<w2[23:20]>, P = 2ab signed, Q the pair b : a, X = s<h[25:22]> at the top, x the same word at the bottom, unsigned.  w3[2:0] = 0, and 1 which rounds:
+# 0 nothing, 1 Q + X, 2 Q - X, 3 x, 4 P, 5 P + X, 6 P - X, 7 X - P.  2, and 3 which rounds but under 0, 4 and 5: 0 P (3: P - x), 1 and 2 Q, 3 Q + X,
+# 4 Q + x, 5 Q - x, 6 and 7 P + X.  5, with ab: 0 and 3 nothing, 1 Q + x, 2 Q - x, 4 ab, 5 ab + x, 6 ab - x, 7 x - ab, x signed here.  6 and 7: 0 P, ab;
+# 1 and 2 Q, 3 Q + x, 4 and 5 ab with only b signed, only a; 6 and 7 ab unsigned, signed.  4: unsigned ab under mode 4, the rest open.  2, 6 and 7 saw one X.
+# 2177 (kits 690, 696, 752, 756 to 758; takes in 1940 and 2015): on 0x14 classes 000 and 001 the word p<w1[14:11]> tests and A<h[29:25]> takes and
+# e0 is sent is h[20:5] with w1[10], else Y:[e<w1[24:21]>], e0 included, with w1[16], else 0.  The read fills the Y latch either way.
 # 2160 (kit 749, two rows): 0x16 class 100's call runs the class's slots too: 00200016 00208000 803edf00 calls and copies e1 into s1.
 # 2161 (kit 749, five rows): 0x00's X store from s0 writes what the other units' do (2107): the X latch << 8 after a nop.
 # 2162 (kits 672, 731, 749): 0x00's D is a fresh Y word only with w5[5:4] = 01.  Under 11 the Y unit stores and D is the last Y word read.
@@ -878,7 +883,7 @@ ref = "fact 14: inert when it replaces a single syllable (not a NOP for whole ro
 # 0x19 class 000's s<w2[15:12]> takes the read word, X with w3[1], else Y (2008, kit 687).
 # AGU10Q's fns 12 to 15 are y, -y, y + 1, y - 1, signed, then q added once below 0 or taken off once from q on (2070).
 # yld10's ALU slot (2014, kit 696; takes in 1861): code h[30:25], m S[11:9], the low bit of # S[8], a s<S[15:12]>, b s<S[21:18]>, into s<S[6:3]>.
-# 0x14 class 001 with no Y read tests the immediate's low bit (2015), and 0x16 class 111's load mux 2 is the Y word.
+# 0x16 class 111's load mux 2 is the Y word.
 # 0x16 class 101's s mux: 0 the complement of the ALU slot's flag (2016), 5 the Y word (2032).  Class 010's: 1 and 2 #h[20:5], with and without its sign (2017).
 # 0x16 class 010's ALU is the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]>, with S1[18] (2033; 116 and 119 were its adding codes).
 # 0x08 class 010 with op 0x14 does nothing (2018).  ldi2 jumps forward as well with S[14] (2019).  0x18 class 110 loads the X word with its multiply off and w2[23:22] = 01 (2020).

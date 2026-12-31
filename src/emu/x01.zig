@@ -44,7 +44,7 @@ pub const X01Units = struct {
             0, 8, 10, 11, 14 => agu10IEval(fn_e, state.e[(w4 >> 5) & 0xF], state.r[(h >> 27) & 0xF], imm),
             else => x01Table(state, h, w4, bundle[5], fn_e, imm),
         };
-        const q = state.e[(w4 >> 1) & 0xF];
+        const q = state.counterE((w4 >> 1) & 0xF);
         const y = state.r[(h >> 27) & 0xF];
         const counted: u32 = switch (fn_e) {
             // 2145, 2152 (kit 746): the immediate on top.

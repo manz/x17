@@ -249,7 +249,7 @@ fn execX17Load(state: *State, bundle: []const u32) RunError!void {
     const raw = aguXrEval(fn_op, state.readA((h >> 26) & 0x1F), state.r[(s1 >> 18) & 0xF]);
     const sum = if (aguWraps(fn_op) and (s2 >> 2) & 0xF != 0) wrapOnce(state, raw, (s2 >> 2) & 0xF) else raw;
     const second = (agu_zig.reversedStep(state, fn_op, sum, (s2 >> 2) & 0xF) +% state.readA((s1 >> 8) & 0x1F)) & 0xFFFF;
-    const count = (state.e[(s2 >> 16) & 0xF] -% 1) & 0xFFFF;
+    const count = state.countDown((s2 >> 16) & 0xF);
     const flag: ?bool = if (p_dest == 0) null else if (count_flag) sx16(count) > 0 else try slots.class6Flag(state, bundle) orelse return;
 
     if (sums and ld_dest != 0) state.setS(ld_dest, sum & 0xFFFF);

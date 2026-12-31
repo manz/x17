@@ -477,7 +477,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const ri: u32 = (h >> 11) & 0xFFFF;
     const use10 = (w2 >> 13) & 1 == 1;
     // 1977 (kit 688): table B's third operand.
-    const q = state.e[(w2 >> 4) & 0xF];
+    const q = state.counterE((w2 >> 4) & 0xF);
     const r_dest: u32 = (w1 >> 11) & 0xF;
     const r_val: u32 = if (r_dest == 0) 0 else if (use10) try agu10IEval(fn_r, ex, ry, ri) else agu10qIEval(fn_r, ex, ry, q, ri);
     const p_dest = bits(w2, 17, 14);
@@ -485,7 +485,7 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const flag = if (bits(w1, 25, 25) == 1) aguFlagImm(state, fn_a, bits(w3, 19, 15), ry, i) else aguFlag(state, fn_a, bits(w3, 19, 15), ry);
     const e1_dest: u32 = w2 & 0xF;
     const e1_val: u32 = if (e1_dest == 0) 0 else if (use10) blk: {
-        if (fn_r < 12) break :blk (state.e[(w2 >> 4) & 0xF] -% 1) & 0xFFFF;
+        if (fn_r < 12) break :blk state.countDown((w2 >> 4) & 0xF);
         if ((w2 >> 4) & 0xF != 0) return RunError.UnknownForm;
         break :blk switch (fn_r) {
             12 => (ry +% ri) & 0xFFFF,

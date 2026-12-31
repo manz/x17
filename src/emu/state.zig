@@ -373,9 +373,18 @@ pub const State = struct {
         if (self.e0_sent == null) self.e0_sent = v & 0xFFFF;
     }
 
-    /// An e counter that names no register counts e0 down.
+    /// A counter's e<n>, also an address unit's q: n = 0 is 0, whatever e0 reads (2171, kit 756).
+    pub fn counterE(self: *const State, n: u32) u32 {
+        return if (n == 0) 0 else self.e[n];
+    }
+
+    pub fn countDown(self: *const State, n: u32) u32 {
+        return (self.counterE(n) -% 1) & 0xFFFF;
+    }
+
+    /// An e counter that names no register.
     pub inline fn sendIdleCount(self: *State) void {
-        self.sendE0(self.e[0] -% 1);
+        self.sendE0(0xFFFF);
     }
 
     pub inline fn setE(self: *State, k: u32, v: u32) void {
@@ -1047,4 +1056,11 @@ test "a 4-byte Y cell keeps 24 bits, a 2-byte one 16 (2062)" {
     try st.putY(gpa, 0x100, 0xFFFFFE);
     try testing.expectEqual(@as(?u32, 0xFFFFFE), st.getY(0x2400));
     try testing.expectEqual(@as(?u32, 0xFFFE), st.getY(0x100));
+}
+
+test "a counter's e field 0 is 0, whatever e0 reads (2171, kit 756)" {
+    var state = State{};
+    state.e[0] = 0x8A0;
+    state.e[4] = 0x120;
+    try std.testing.expectEqual([2]u32{ 0xFFFF, 0x11F }, [2]u32{ state.countDown(0), state.countDown(4) });
 }

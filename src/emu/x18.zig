@@ -70,7 +70,7 @@ pub fn execX18C1(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const fn3: u32 = bits(w3, 24, 20);
     // 2175 (kit 754): h[21] makes the e slot a count, and then the address unit is without its third operand (199).
     const counts = bits(h, 21, 21) == 1;
-    const from = state.e[bits(w2, 7, 4)];
+    const from = state.counterE(bits(w2, 7, 4));
     const step = if (counts) agu10bEval(w1 >> 28, xe_val, y) else agu_zig.agu10qEval(w1 >> 28, xe_val, y, from);
     // 1968: the sum wraps by R<w2[27:24]>, as class 010's.
     const r_val: u32 = if ((h >> 30) & 1 == 1)
@@ -112,40 +112,106 @@ fn wrapped(state: *const State, fn_op: u32, sum: u32, by: u32) u32 {
     return if (by != 0 and aguWraps(fn_op)) wrapOnce(state, sum, by) else sum;
 }
 
-/// Class 001's multiply-add by w2[30:28] (2176, kits 753 and 754), 48 bits: X = s<h[25:22]> above 24 zero bits, P twice the
-/// product, Q the pair {s<w2[23:20]>, s<w2[19:16]>}: 0 nothing, 1 X + Q, 2 Q - X, 3 X, 4 P, 5 X + P, 6 P - X, 7 X - P; w3[2:0] = 3
-/// takes Q for P (X was 0 under all but 5: its signs are 1968's, INFERRED).  s<w2[15:12]> takes the top half: w3[2:0] = 1 rounded, 5 halved where P is in it, else truncated.
+/// Class 001's multiply-add (2176, kits 753 to 755): s<w2[15:12]> takes the top of 48 bits, by the mode w2[30:28] and the
+/// form w3[2:0], of a = s<w2[19:16]>, b = s<w2[23:20]> and X = s<h[25:22]>.
 fn class1Mac(state: *State, bundle: []const u32) RunError!void {
     const w2 = bundle[2];
-    const form = bits(bundle[3], 2, 0);
-    const mode = bits(w2, 30, 28);
     const dest = bits(w2, 15, 12);
     if (dest == 0) return;
-    const a = sReg(state, bits(w2, 19, 16));
-    const b = sReg(state, bits(w2, 23, 20));
-    if (mode == 4 and form != 3) return class1Product(state, dest, a, b, form);
-    if (form != 0 and form != 1 and form != 3 and form != 5) return RunError.UnknownForm;
-    const x: i64 = @as(i64, sx24(sReg(state, bits(bundle[0], 25, 22)))) << 24;
-    const pair: i64 = @as(i64, sx24(b)) << 24 | (a & M24);
-    const p: i64 = if (form == 3) pair else 2 * @as(i64, sx24(a)) * sx24(b);
-    const sum: i64 = switch (mode) {
-        0 => 0,
-        1 => x + pair,
-        2 => pair - x,
-        3 => x,
-        4 => p,
-        5 => x + p,
-        6 => p - x,
-        else => x - p,
+    const form = bits(bundle[3], 2, 0);
+    const mode = bits(w2, 30, 28);
+    const t: Terms = .{
+        .a = sReg(state, bits(w2, 19, 16)) & M24,
+        .b = sReg(state, bits(w2, 23, 20)) & M24,
+        .x = sReg(state, bits(bundle[0], 25, 22)) & M24,
     };
-    const held = std.math.clamp(sum, -(@as(i64, 1) << 47), (@as(i64, 1) << 47) - 1);
-    const top = if (form == 1) roundShr(held, 24) else if (form == 5 and mode >= 4) held >> 25 else held >> 24;
-    state.setS(dest, @as(u32, @truncate(@as(u64, @bitCast(top)))) & M24);
+    const sum = switch (form) {
+        0, 1 => t.first(mode),
+        2, 3 => t.second(mode, form == 3),
+        else => t.whole(mode, form) orelse return RunError.UnknownForm,
+    };
+    // The second table's modes that take the X below the pair do not round.
+    const rounds = form == 1 or (form == 3 and mode != 0 and mode != 4 and mode != 5);
+    const exact = sum + @as(i64, if (rounds) 1 << 23 else 0);
+    // An unsigned product fills all 48 bits.
+    const held = if (form >= 4) exact else std.math.clamp(exact, -(@as(i64, 1) << 47), (@as(i64, 1) << 47) - 1);
+    state.setS(dest, @as(u32, @truncate(@as(u64, @bitCast(held >> 24)))) & M24);
 }
 
-/// The product alone (745, 746): signed operands, form 1 rounds >> 23, 0 truncates (as class 010, 684), 5 is >> 24.
+/// The sums of class 001's multiply-add: P twice the signed product, Q the pair b : a, X at the top or, unsigned, at the bottom.
+const Terms = struct {
+    a: u32,
+    b: u32,
+    x: u32,
+
+    fn high(t: Terms) i64 {
+        return @as(i64, sx24(t.x)) << 24;
+    }
+
+    fn pair(t: Terms) i64 {
+        return @as(i64, sx24(t.b)) << 24 | t.a;
+    }
+
+    fn signed(t: Terms) i64 {
+        return @as(i64, sx24(t.a)) * sx24(t.b);
+    }
+
+    fn first(t: Terms, mode: u32) i64 {
+        const p = 2 * t.signed();
+        return switch (mode) {
+            0 => 0,
+            1 => t.high() + t.pair(),
+            2 => t.pair() - t.high(),
+            3 => t.x,
+            4 => p,
+            5 => p + t.high(),
+            6 => p - t.high(),
+            else => t.high() - p,
+        };
+    }
+
+    /// w3[1].
+    fn second(t: Terms, mode: u32, rounds: bool) i64 {
+        const p = 2 * t.signed();
+        return switch (mode) {
+            0 => if (rounds) p - t.x else p,
+            1, 2 => t.pair(),
+            3 => t.pair() + t.high(),
+            4 => t.pair() + t.x,
+            5 => t.pair() - t.x,
+            else => p + t.high(),
+        };
+    }
+
+    /// w3[2], the product not doubled: form 4 unsigned (747, mode 4 only), 5 signed; 6 and 7 have one operand signed under modes
+    /// 4 and 5, b and a, and under 6 and 7 none and both.
+    fn whole(t: Terms, mode: u32, form: u32) ?i64 {
+        const unsigned = @as(i64, t.a) * t.b;
+        const p = t.signed();
+        const x: i64 = sx24(t.x);
+        if (form == 4) return if (mode == 4) unsigned else null;
+        if (form == 5) return switch (mode) {
+            0, 3 => 0,
+            1 => t.pair() + x,
+            2 => t.pair() - x,
+            4 => p,
+            5 => p + x,
+            6 => p - x,
+            else => x - p,
+        };
+        return switch (mode) {
+            0 => if (form == 6) 2 * p else p,
+            1, 2 => t.pair(),
+            3 => t.pair() + t.x,
+            4, 5 => if (form == 6) @as(i64, t.a) * sx24(t.b) else @as(i64, sx24(t.a)) * t.b,
+            else => if (form == 6) unsigned else p,
+        };
+    }
+};
+
+/// Class 010's product: signed operands, form 1 rounds >> 23, 0 truncates (as class 010, 684), 5 is >> 24.
 /// 747: 4 is unsigned 24 x unsigned 24 >> 24, truncated (class 100's).
-fn class1Product(state: *State, dest: u32, a: u32, b: u32, form: u32) void {
+fn class2Product(state: *State, dest: u32, a: u32, b: u32, form: u32) void {
     const unsigned = form & 4 != 0 and form & 1 == 0;
     const av: i64 = if (unsigned) a & M24 else sx24(a);
     const bv: i64 = if (unsigned) b & M24 else sx24(b);
@@ -411,7 +477,7 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     // 1968: the other e slot is class 100's, e<w2[11:8]> <- e<w2[7:4]> - 1 with w2[20].  Clear, it is not measured here.
     const dest_e2 = bits(w2, 11, 8);
     if (dest_e2 != 0 and (w2 >> 20) & 1 == 0) return RunError.UnknownForm;
-    const other = (state.e[bits(w2, 7, 4)] -% 1) & 0xFFFF;
+    const other = state.countDown(bits(w2, 7, 4));
     if ((w2 >> 21) & 3 == 3) {
         state.putY(gpa, state.e[(w3 >> 25) & 0xF], st_val) catch return RunError.OutOfMemory;
     }
@@ -529,7 +595,7 @@ pub fn execX18C2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         if (code != 0x0E and code != 0x0F) return RunError.UnknownForm;
         break :blk try slotAluOn(code, bits(w1, 17, 15), 0, true, .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w3, 6, 3)) });
     };
-    if (bits(w2, 30, 28) == 4) class1Product(state, bits(w2, 15, 12), sReg(state, bits(w2, 19, 16)), sReg(state, bits(w2, 23, 20)), bits(w3, 2, 0));
+    if (bits(w2, 30, 28) == 4) class2Product(state, bits(w2, 15, 12), sReg(state, bits(w2, 19, 16)), sReg(state, bits(w2, 23, 20)), bits(w3, 2, 0));
     state.setS(alu_dest, alu);
     state.setS(dest_s, xs_val);
     if (fresh3 and dest_s != 0) state.yd = y3;
@@ -619,7 +685,7 @@ pub fn execX18C0(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const w2 = bundle[2];
     const w3 = bundle[3];
     const x: u32 = state.e[(w3 >> 25) & 0xF];
-    const y: u32 = state.e[((w2 & 3) << 2) | ((w1 >> 30) & 3)];
+    const y: u32 = state.counterE(((w2 & 3) << 2) | ((w1 >> 30) & 3));
     const f: u32 = (w1 >> 26) & 0xF;
     // 1539 (census t1): fn 6 on this table is x + R<w3[14:11]>: 00400018 19c28000 0002a500 0e003800 wrote e7
     // <- e7 + R7 under both seed sets (x alone where R reads 0).
@@ -774,7 +840,7 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const ysel: u32 = (w2 >> 21) & 3;
     const st_val: u32 = state.s[w2 & 0xF] & M24;
     const dest_e: u32 = (w2 >> 8) & 0xF;
-    const src_e_val: u32 = state.e[(w2 >> 4) & 0xF];
+    const src_e_val: u32 = state.counterE((w2 >> 4) & 0xF);
     const counts = (w2 >> 20) & 1 == 1;
     // 2076 (kit 706): without the count both e slots and the R take one value of the two e registers.
     const two_e = twoE((w1 >> 7) & 0xF, xe_val, src_e_val) & 0xFFFF;
@@ -1113,7 +1179,7 @@ test "0x18 class 001 counts with h[21], and multiplies and adds by w2[30:28] (21
         .{ .counts = 1, .mode = 4, .form = 0, .e = 0x00FF, .s = 0x100000 },
         .{ .counts = 0, .mode = 5, .form = 0, .e = 0x1100, .s = 0x100123 },
         .{ .counts = 0, .mode = 1, .form = 1, .e = 0x1100, .s = 0x200123 },
-        .{ .counts = 0, .mode = 7, .form = 5, .e = 0x1100, .s = 0xF80091 },
+        .{ .counts = 0, .mode = 7, .form = 5, .e = 0x1100, .s = 0xF80000 },
         .{ .counts = 0, .mode = 0, .form = 0, .e = 0x1100, .s = 0 },
     }) |c| {
         var st = State{};

@@ -86,7 +86,7 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
 
 /// 1883, 2083: e<S1[18:15]> <- e<S1[14:11]> - 1 with S1[19] set, else 0, and p<S1[28:25]> <- (that > 0, signed).
 fn countE(state: *State, s1: u32) void {
-    const count = if ((s1 >> 19) & 1 == 1) (state.e[(s1 >> 11) & 0xF] -% 1) & 0xFFFF else 0;
+    const count = if ((s1 >> 19) & 1 == 1) state.countDown((s1 >> 11) & 0xF) else 0;
     const dest_e = (s1 >> 15) & 0xF;
     const dest_p = (s1 >> 25) & 0xF;
     if (dest_e != 0) state.setE(dest_e, count);
