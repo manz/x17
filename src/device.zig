@@ -74,7 +74,7 @@ pub const Device = struct {
     /// host's whole configure (2153, 2157).
     pub fn reset(self: *Device) void {
         const old = self.state;
-        self.state = .{ .live = old.live, .map = old.map, .s = old.s, .e = old.e, .r = old.r, .a = old.a, .p = old.p, .v = old.v, .z = old.z, .xd = old.xd, .link_left = old.link_left, .resume_after_wait = true };
+        self.state = .{ .live = old.live, .map = old.map, .s = old.s, .e = old.e, .r = old.r, .a = old.a, .p = old.p, .v = old.v, .z = old.z, .xd = old.xd, .link_left = old.link_left, .links = old.links, .resume_after_wait = true };
         self.state.stream = old.stream;
         self.state.stream.clearRetainingCapacity();
         self.* = .{ .gpa = self.gpa, .state = self.state, .entry = self.entry, .bundles = self.bundles };

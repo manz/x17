@@ -151,7 +151,7 @@ fn writeState(gpa: std.mem.Allocator, w: *std.Io.Writer, st: *const emu.State, s
 /// Call, return and loop state, to compare control flow with silicon's halts.
 fn writeFlow(w: *std.Io.Writer, st: *const emu.State) !void {
     try w.print(",\"flow\":{{\"call4_base\":{d},\"call_base\":{d},\"call_pending\":{},\"link\":", .{ st.call4_base, st.call_base, st.call_pending });
-    if (st.link) |l| try w.print("{d}", .{l}) else try w.writeAll("null");
+    if (st.link()) |l| try w.print("{d}", .{l}) else try w.writeAll("null");
     try w.print(",\"loop1379\":{},\"loop1379_count\":{d},\"loop_mode\":{}}}", .{ st.loop1379, st.loop1379_count, st.loop_mode });
 }
 
@@ -229,7 +229,7 @@ pub const Tracer = struct {
                 self.regs = regsOf(self.state);
                 self.bit = self.state.stream_bit;
                 self.jmp = self.state.pending_jmp_offset;
-                self.link = self.state.link;
+                self.link = self.state.link();
                 self.log = .{};
                 self.wlog = .{};
                 self.state.read_log = &self.log;
@@ -268,8 +268,8 @@ pub const Tracer = struct {
             const q: i64 = @as(i64, @intCast(self.state.pc)) + off;
             try w.print(" jump->0x{x}", .{q});
         };
-        if (self.state.link != self.link) {
-            if (self.state.link) |l| try w.print(" link->0x{x}", .{l}) else try w.writeAll(" link->none");
+        if (self.state.link() != self.link) {
+            if (self.state.link()) |l| try w.print(" link->0x{x}", .{l}) else try w.writeAll(" link->none");
         }
         for (self.log.reads()) |r| {
             try w.print(" r{c}[0x{x}]=", .{ @as(u8, if (r.bank == .x) 'X' else 'Y'), r.addr });

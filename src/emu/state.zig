@@ -143,10 +143,12 @@ pub const State = struct {
     /// pass 1), configure-armed packet 0 included (1597).  1042's bare-imm landing was in
     /// RetailOS's own player flow, not modelled.
     call4_base: usize = 0,
-    link: ?usize = null,
-    /// The return points of the calls open around that one, oldest first: six nested calls are measured (2205).
-    outer: [5]usize = @splat(0),
-    outer_n: u8 = 0,
+    /// The return points, a ring of eight; entry 0 always reads 0 (2205, 2213).  Null: x17 saw nothing write it.
+    links: [8]?usize = .{0} ++ @as([7]?usize, @splat(null)),
+    /// The calls less the returns, so the ring's top; below 0 it comes in at entry 7.
+    link_depth: i32 = 0,
+    /// This run has made a call.
+    called: bool = false,
     /// This run has made a return.
     returned: bool = false,
     /// What the link register holds: the last call's return point, which a return leaves there and the next run starts with.
@@ -336,6 +338,24 @@ pub const State = struct {
     /// Play's packet end (987, 990): a parked x00 ctl 0x0F at this q ends the packet; parks
     /// elsewhere resume after their slots.  Null: every park resumes.
     packet_end_at: ?usize = null,
+
+    /// A call's jump has fired: `q`, past its two slots, goes on top of the ring (2205); what goes to entry 0 is lost (2213).
+    pub fn pushLink(self: *State, q: usize) RunError!void {
+        if (self.link_depth == self.links.len - 1) return RunError.UnknownForm;
+        self.link_depth += 1;
+        if (self.linkTop() != 0) self.links[self.linkTop()] = q;
+        self.called = true;
+        self.link_left = q;
+    }
+
+    pub fn linkTop(self: *const State) u3 {
+        return @intCast(self.link_depth & 7);
+    }
+
+    /// Where the newest open call returns to, null with none open.
+    pub fn link(self: *const State) ?usize {
+        return if (self.link_depth > 0) self.links[self.linkTop()] else null;
+    }
 
     pub fn deinit(self: *State, gpa: std.mem.Allocator) void {
         self.y_mem.deinit(gpa);

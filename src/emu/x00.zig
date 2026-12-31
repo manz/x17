@@ -766,13 +766,15 @@ test "0x01's D beside a Y store is the ALU's value alone, here five stream bits 
     try testing.expectEqual(@as(u32, 2), state.r[14]);
 }
 
-test "0x01's control 5 returns to an open call's link and is refused without one (2127, kit 672)" {
+test "0x01's control 5 returns to an open call's link, one more to 0 (2127, 2213, kit 672)" {
     const ret = [_]u32{ 0x00000001, 0x00000000, 0x00000000, 0x00000005, 0x00000000, 0x00000000, 0x00000000 };
-    var state = State{ .link = 0x40, .pc = 0x10 };
+    var state = State{ .pc = 0x10 };
     defer state.deinit(testing.allocator);
+    try state.pushLink(0x40);
     try executeBundle(testing.allocator, &state, &ret);
     try testing.expectEqual(@as(?i32, 0x30), state.pending_jmp_offset);
-    try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &state, &ret));
+    try executeBundle(testing.allocator, &state, &ret);
+    try testing.expectEqual(@as(?i32, -0x10), state.pending_jmp_offset);
 }
 
 test "an X read no slot takes is still the next multiply's X (2153, kit 745)" {

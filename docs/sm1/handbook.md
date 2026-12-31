@@ -618,6 +618,9 @@ unknown.
   - **A jump** in mode 8, or in 12 to 15 as the table below says (§2111, §2126).
   - A continuing x17 (of the 0x17 words of S2 class 000 only `x17.cont`, §2098), x02 with w2[31:27] = 8 (§2149), and 0x16 class 111 with
     S1[18] = 0, whose ALU op is S1[17:15] all the same (§1902).
+- **A backward jump that arms the deadline misses (§2214).** With modes 9 to 15, a jump taken to a target older than the 24
+  syllables before the fetch limit, 27 past the jump's word, lands 24 syllables after that target. So a loop's jump
+  must not be the word that arms.
 - **Loops lift the deadline (§1900, kit 659).** So does a plain jmp with a mode over 15 (§2113; 17 measured). 0x03's modes 16, 19 and 22 do, 2 and 3 do not (§2071). So does a not taken 0x08 br 15 or 23 syllables ahead; 1 ahead does not (§2178). A 0x01 word with control 0x16 (w3[4:0]) after an arming word cancels
   its deadline, taken or not, when it ends within 27 syllables of the arming word's start; at 28 the engine parks.
   0x10's bcc in its place does not. The branches keep their two delay slots, and the loop runs its count as unarmed.
@@ -722,7 +725,9 @@ What the forms do beside their jump:
   own (§911, §1248), in a decode arm too (§1258).
 - **Calls nest**, six deep at least (§2205): a return goes to the newest call still open, the next one to the call around it.
   A return in a jump's slot, or a jump in a return's, lands after its own two slots, as two jumps do.
-- **Never return more often than you call.** Such a return can restart the program or hang it (§2204), and x17 refuses it.
+- **Never return more often than you call.** The return points are a ring of eight whose entry 0 always reads 0 (§2213), so
+  one return too many starts the program again at q 0. The ring then stands one entry lower: the next outermost call is
+  lost and returns to 0 too, over and over. A second extra return lands on whatever an earlier program left there.
   A run's first return with no call before it lands where the last call of an earlier program would have come back to
   (§2157); `x17 replay --link` gives that address. A call in another call's delay slots is unmeasured and refused.
 - A25..A31 hold a write for one bundle only (chapter 3, §1907).

@@ -1138,7 +1138,10 @@ fn cmdReplay(gpa: std.mem.Allocator, args: []const []const u8, out: *Writer) !vo
     }
     try kit.load(gpa, path, parsed.args.stream);
     if (parsed.args.limit != 0) kit.state.limitStream();
-    if (parsed.args.link) |q| kit.state.link_left = try std.fmt.parseInt(usize, q, 0);
+    if (parsed.args.link) |q| {
+        kit.state.link_left = try std.fmt.parseInt(usize, q, 0);
+        kit.state.links[7] = kit.state.link_left;
+    }
     if (parsed.args.xd) |x| kit.state.xd = try std.fmt.parseInt(u24, x, 0);
     if (parsed.args.boot != 0) kit.state.p[15] = 1;
     if (parsed.args.twice != 0) try kit.again(gpa, steps);
@@ -1224,7 +1227,7 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try kit.state.putY(gpa, 6, 0x77);
     kit.state.a[17] = 5;
     kit.state.p[15] = 1;
-    kit.state.link = 0x40;
+    try kit.state.pushLink(0x40);
     kit.state.link_left = 0x44;
     try kit.state.stream.appendSlice(gpa, "old");
     kit.state.poison = 7;
@@ -1237,7 +1240,7 @@ test "replay --after keeps memory and registers, and starts the stream and link 
     try std.testing.expectEqual(@as(?u32, 0x77), kit.state.getY(6));
     try std.testing.expectEqual(@as(u32, 5), kit.state.a[17]);
     try std.testing.expectEqual(0, kit.state.p[15]); // 2159
-    try std.testing.expectEqual(@as(?usize, null), kit.state.link);
+    try std.testing.expectEqual(@as(?usize, null), kit.state.link());
     try std.testing.expectEqual(@as(?usize, 0x44), kit.state.link_left);
     try std.testing.expectEqual(@as(usize, 0), kit.state.stream.items.len);
 }
