@@ -289,17 +289,8 @@ fn execX17Alu05(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
 ///   A<h[29:25]> <- x17AStep
 ///   a jump to q + sx11({S1[8:0], h[31:30]}) by S1[24:20], the plain jmp's mode, on p<S2[15:12]> (0 reads as set)
 fn execX17E(state: *State, bundle: []const u32) RunError!void {
-    const h = bundle[0];
     const s1 = bundle[1];
     const s2 = bundle[2];
-    const dest_s: u32 = (h >> 21) & 0xF;
-    // S2[3:0] = 4 stops the program one bundle later and loads s<h[24:21]> from a counter that
-    // rises 9 a run (fact 448); its value is unmeasured, so a dest is refused.
-    if (s2 & 0xF == 4 and (s1 >> 17) & 0xFF == 0) {
-        if (dest_s != 0) return RunError.UnknownForm;
-        state.stop_pending = true;
-        return;
-    }
     const go = try x17EJump(state, bundle);
     const src: u32 = (s2 >> 16) & 0xF;
     const src_val: u32 = if (src == 0) 0 else state.e[src];

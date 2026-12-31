@@ -5,6 +5,10 @@ const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
+const Ten = agu_zig.Ten;
+const Slot = @import("alu_slot.zig").Slot;
+const sMux = @import("s_mux.zig").sMux;
+const Words = @import("s_mux.zig").Words;
 const agu10bEval = agu_zig.agu10bEval;
 const agu10IEval = agu_zig.agu10IEval;
 
@@ -38,76 +42,27 @@ const sentTo = state_zig.sentTo;
 const stream_zig = @import("stream.zig");
 const streamBits = stream_zig.streamBits;
 
-/// ystm, low5 0x10 with a class-010 second (fact 109, 110): Y:[e<head[8:5]>]
-/// <- s<S[15:12]> when S[17:16] = 11; v = head[26] = 1: AGU10[head[20:17]](x =
-/// e<head[8:5]>, y = R<head[16:13]>, i = {S[11:0], head[31:28]}), else yd;
-/// e<head[12:9]> and R<S[28:25]> <- v.  S[18] = 0 arms the halt deadline (kits 650, 651).
+/// 0x10 with a class-010 second (2200, kits 815 and 816; takes in 109, 110, 514, 868, 890, 897, 1360, 1506, 1525, 1945, 1959 and 2010), every slot reading
+/// first:
+///   word = Y:[e<h[8:5]>] with S[17:16] = 2, else the last Y word; 3 stores s<S[15:12]> there
+///   ten = fn h[20:17] of x = e<h[8:5]>, y = R<h[16:13]>, i = {S[11:0], h[31:28]}, S[20] its count bit
+///   e<h[12:9]> <- the word with h[27], else ten; R<S[28:25]> <- ten with h[26], else the word
+///   A<h[25:21]> <- the word; e<S[24:21]> <- ten's count, which names no e
+/// S[19:18] = 0 arms the halt deadline (kits 650, 651): refused.
 pub fn execYstm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const sw = bundle[1];
-    // 1872: four stores, about 20 bundles, still run after it; what it writes is INFERRED to be the same.
     if ((sw >> 18) & 3 == 0) return RunError.UnknownForm;
-    const x: u32 = state.e[(h >> 5) & 0xF];
-    const y: u32 = state.r[(h >> 13) & 0xF];
-    // h[26] = 0 (514): s[17:16] = 10 reads Y:[e<h[8:5]>] fresh (and latches it); s[17] = 0
-    // gives the stale latch.  h[26] = 1 with the store on: s[20] = 0 is AGU10B, 1 AGU10.
-    const store_on = (sw >> 16) & 3 == 3;
-    state.sendIdleCount();
-    const i: u32 = ((sw & 0xFFF) << 4) | (h >> 28);
-    // 2010 (kits 657, 672, 687, 688; replaces 868 and 1945): with the store on and h[27:26] = 0, e<h[12:9]> takes fn
-    // h[20:17] of x, R<h[16:13]> and i: AGU10 with S[20], else AGU10B, 8, 10 and 11 naming i in both.  h[27] = 1 (a Y
-    // word) and the R / A / e side slots (S[28:25], h[24:21], S[24:21]) are OPEN there.
-    if (store_on and (h >> 26) & 3 == 0) {
-        const fn_op = bits(h, 20, 17);
-        const by_i = fn_op == 8 or fn_op == 10 or fn_op == 11;
-        const v: u32 = if (by_i or (sw >> 20) & 1 == 1) try agu10IEval(fn_op, x, y, i) else agu10bEval(fn_op, x, y);
-        if ((sw >> 21) & 0xFF != 0 or (h >> 21) & 0xF != 0) return RunError.UnknownForm;
-        state.putY(gpa, x, try yData(state, (sw >> 12) & 0xF, state.s[(sw >> 12) & 0xF] & M24)) catch return RunError.OutOfMemory;
-        state.setE((h >> 9) & 0xF, v);
-        return;
-    }
-    const v: u32 = if ((h >> 26) & 1 == 0) blk0: {
-        if ((sw >> 16) & 3 == 2) {
-            state.yd = (state.getY(x) orelse 0) & M24;
-        }
-        break :blk0 state.yd;
-    } else if (store_on and (sw >> 20) & 1 == 0) agu10bEval((h >> 17) & 0xF, x, y) else blk: {
-        break :blk switch ((h >> 17) & 0xF) {
-            8 => i & 0xFFFF,
-            10 => (y +% i) & 0xFFFF,
-            11 => (y -% i) & 0xFFFF,
-            else => |f| try agu10Eval(f, x, y),
-        };
-    };
-    // 890: with h[26] = 0 and the store off, a fresh read with AGU10 fn h[20:17] 10 / 11 makes f = y + i / y
-    // - i.  1525 (mk365, mk375, mk369): f goes to the side slot e<S[24:21]> when it is set, e<h[12:9]> then
-    // taking the Y word (1360: 28f64690 46860000, e4 <- R2 - 2, e3 <- the word; 1376: a0142010 40440274, e2
-    // <- R1 + 0x274A), else to e<h[12:9]> (890; 30179270 58160000: e9 <- R12 - 3, e3 kept; 30162670 54160000
-    // e3 <- R1 - 3).  R<S[28:25]> takes the word. Other fns keep the Y word (OPEN).
-    const fn_f = (h >> 17) & 0xF;
-    // 1959 (kit 687): fn 1 is y, the other fns INFERRED.
-    const fn_read = (h >> 26) & 1 == 0 and !store_on;
-    const f_val: u32 = if (!fn_read) 0 else switch (fn_f) {
-        10 => (y +% i) & 0xFFFF,
-        11 => (y -% i) & 0xFFFF,
-        else => try agu10Eval(fn_f, x, y),
-    };
-    const side: u32 = (sw >> 21) & 0xF;
-    const e_val: u32 = if (fn_read and side == 0) f_val else v;
-    // the fresh read only runs with the store off, so the order cannot show
-    if (store_on) {
-        state.putY(gpa, x, try yData(state, (sw >> 12) & 0xF, state.s[(sw >> 12) & 0xF] & M24)) catch return RunError.OutOfMemory;
-    }
-    state.setE((h >> 9) & 0xF, e_val);
-    if (fn_read and side != 0) state.setE(side, f_val);
-    state.setR((sw >> 25) & 0xF, v);
-    // 897: A<h[25:21]> mirrors the e write (A1 = e4 measured), as lde's A slot (882).  1506 (mk360): on 890's
-    // fn 10 read it takes the Y word instead, as R<S[28:25]> does (4154a670 48160000: A10 = R4 = the word, e3
-    // <- y + i, under two seed sets and any p).
-    const dest_a: u32 = (h >> 21) & 0x1F;
-    // 1959 (kit 687): and beside h[26] = 1 while S[17:16] = 10 reads it.
-    const y_read = (sw >> 16) & 3 == 2;
-    if (dest_a != 0) state.setA(dest_a, if (fn_read) v else if (y_read) (state.getY(x) orelse 0) & 0xFFFF else e_val);
+    const x = state.e[bits(h, 8, 5)];
+    const ten = Ten{ .fn_op = bits(h, 20, 17), .counts = (sw >> 20) & 1 == 1, .x = x, .y = state.r[bits(h, 16, 13)], .i = (sw & 0xFFF) << 4 | h >> 28 };
+    const port = bits(sw, 17, 16);
+    const word = if (port == 2) state.loadY(x) else state.yd;
+    if (port == 3) state.putY(gpa, x, try yData(state, bits(sw, 15, 12), state.s[bits(sw, 15, 12)] & M24)) catch return RunError.OutOfMemory;
+    state.sendE0(ten.count());
+    state.setE(bits(h, 12, 9), if ((h >> 27) & 1 == 1) word else ten.value());
+    state.setE(bits(sw, 24, 21), ten.count());
+    state.setR(bits(sw, 28, 25), if ((h >> 26) & 1 == 1) ten.value() else word);
+    if (bits(h, 25, 21) != 0) state.setA(bits(h, 25, 21), word & 0xFFFF);
 }
 
 pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
@@ -182,76 +137,20 @@ pub fn execBcc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (pred_idx == 0 or state.p[pred_idx] != 0) state.pending_jmp_offset = off_signed * 4 + low;
 }
 
-pub fn execXld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
+/// 0x10 with a class-110 second (2200, kits 817 and 818; takes in 132, 766, 767 and 875): the ALU slot, code h[10:5], m S[13:11], n 0, a zero and
+/// b s<S[21:18]>, into e<S[6:3]>; s<S[10:7]> <- by the load mux S[24:22] of #h[26:11], the last Y word and #{S[2:0], h[31:11]}.  With S[14] clear
+/// the engine never finishes: refused.
+pub fn execEalu(state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
-    // Every measured row sets S1[18]; clearing it wedges (559).
-    if ((bundle[1] >> 18) & 1 == 0) return RunError.UnknownForm;
-    const head = bundle[0];
+    const h = bundle[0];
     const s1 = bundle[1];
-    const a_half: u32 = (head >> 30) & 0x3;
-    const dest_s2: u32 = (head >> 21) & 0xF;
-    const imm16: u32 = (head >> 5) & 0xFFFF;
-    const dest_s_x: u32 = (s1 >> 7) & 0xF;
-    const a_low: u32 = s1 & 0x7;
-    const a_idx: u32 = (4 * a_low + a_half) & 0x1F;
-    const addr: u32 = state.readA(a_idx);
-    const v: u32 = state.readX(addr) orelse 0;
-    // 1959 (kit 687): R<S[14:11]> as the pair's.
-    const rd: u32 = (s1 >> 11) & 0xF;
-    if (rd != 0) {
-        const word = try pairValue(state, head, s1);
-        state.setR(rd, word);
-        if ((s1 >> 15) & 0x1F == 0x0C) state.sendE0(word);
-    }
-    state.setS(dest_s_x, v);
-    state.setS(dest_s2, imm16);
-    // 930: e<S[6:3]> <- head[20:5], as the [7] = 0 pair's (835); 130's "S[6:3] inert" saw no e.
-    if ((s1 >> 3) & 0xF != 0) {
-        state.setE((s1 >> 3) & 0xF, imm16);
-        return;
-    }
-    // 1347: with S[6:3] = 0 the immediate goes to A<h[29:25]> instead, after the load, as the
-    // pair's (mk65, 1305): 08029550 / 08029570 60248x81 load through A4, then A4 <- 0x14AA /
-    // 0x14AB (each next load read the next cell on silicon).
-    const a_dest: u32 = (head >> 25) & 0x1F;
-    if (a_dest != 0) state.setA(a_dest, imm16);
-}
-
-pub fn execEalu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    if (bundle.len < 2) return RunError.UnknownForm;
-    const s1 = bundle[1];
-    const dest_e: u32 = (s1 >> 3) & 0xF;
-    const src_s: u32 = (s1 >> 18) & 0xF;
-    const op_bit: u32 = (s1 >> 11) & 1;
-    const op: u32 = (s1 >> 12) & 0x7;
-    const a_val: u32 = state.s[src_s] & M24;
-    const neg_a: u32 = (0 -% a_val) & M24;
-    // 766: w[11] = 0, op 4 is a + b with b = 0 (w[28:22], w[2:0] inert).  132 (table 119's
-    // w[11] = 0 row): op 5 = a, op 7 = -a; head[9] = 1 turns op 5 into -a.  Table-only rows
-    // (op 6, w[11] = 1 ops 4/6/7, head[9] elsewhere) stay refused until measured in ealu.
-    // head[9] is inert at op 4 (767), -a at op 5 (132), OPEN at the other ops.
-    const h9 = (bundle[0] >> 9) & 1 == 1;
-    const sel: u32 = op_bit << 3 | op;
-    if (h9 and sel != 4 and sel != 5) return RunError.UnknownForm;
-    const v: u32 = if (h9 and sel == 5) neg_a else switch (sel) {
-        4, 5 => a_val,
-        7 => neg_a,
-        8 | 5 => (a_val +% 1) & M24,
-        else => return RunError.UnknownForm,
-    };
-    state.setE(dest_e, v & 0xFFFF);
-    // 767, 875: s<w[10:7]> <- #sx16(head[26:11]), an index (875: 9 writes s9; 767's one-hot rows
-    // and 487's 1001 only read s1 / s2 / s4 / s8).  w[24:22] picks the source as a pair's S[24:22]
-    // does (1885): 1, 2 and 6 the immediate (1959, kit 687); 0, 3 and 5 write nothing the readout showed (875).
-    const side: u32 = (s1 >> 7) & 0xF;
-    const picks = switch ((s1 >> 22) & 7) {
-        1, 2, 6 => true,
-        0, 3, 5 => false,
-        else => return RunError.UnknownForm,
-    };
-    if (side != 0 and picks) state.setS(side, sx16To24((bundle[0] >> 11) & 0xFFFF));
+    if ((s1 >> 14) & 1 == 0) return RunError.UnknownForm;
+    const slot = Slot{ .code = bits(h, 10, 5), .m = bits(s1, 13, 11), .n = 0, .s = .{ 0, state.s[bits(s1, 21, 18)] & M24 }, .p = .{ true, true } };
+    const v: u32 = try slot.value(state) orelse return;
+    const words = Words{ .half = bits(h, 26, 11), .word = state.yd, .imm = bits(s1, 2, 0) << 21 | h >> 11 };
+    const put = try sMux(state, bits(s1, 24, 22), slot, v, words) orelse return;
+    state.setE(bits(s1, 6, 3), v & 0xFFFF);
+    state.setS(bits(s1, 10, 7), put);
 }
 
 pub fn execYld10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -282,50 +181,28 @@ fn yldAlu(state: *const State, head: u32, s1: u32) RunError!?u32 {
     return slot_zig.slotAlu((head >> 25) & 0x3F, (s1 >> 9) & 7, (s1 >> 8) & 1, true, s);
 }
 
-/// What a pair writes to its e and R (1836, kits 625, 626): #head[20:5] with S[15] = 1; else Y:[e<S[28:25]>] with
-/// S[19:16] = 6 (1021), and 0 with 4.  The 0 was measured with h[29:25] = 0; other codes are unmeasured.
-fn pairValue(state: *State, head: u32, s1: u32) RunError!u32 {
-    if ((s1 >> 15) & 1 == 1) return (head >> 5) & 0xFFFF;
-    const code: u32 = (s1 >> 16) & 0xF;
-    if (code == 6) return state.loadY(state.e[(s1 >> 25) & 0xF]);
-    const writes = (s1 >> 11) & 0xF != 0 or (s1 >> 3) & 0xF != 0;
-    if (code == 5 or (writes and (code != 4 or (head >> 25) & 0x1F != 0))) return RunError.UnknownForm;
-    return 0;
-}
-
-/// 0x10 with a class-011 second, S[7] = 0 and S[18] = 1: e<S[6:3]> and R<S[14:11]> <- pairValue, s<h[24:21]> <-
-/// #head[20:5] beside them, and 876's X load.  S[18] = 0 is another form, which leaves the straight line
-/// (1836, kit 626): refused.
-pub fn execPair(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
+/// 0x10 with a class-011 second and S[18], which clear wedges (559, 1836).  2200 (kit 815; takes in 835, 876, 930, 1021, 1305, 1347,
+/// 1885, 1959):
+///   word = #h[20:5] with S[15], else Y:[e<S[28:25]>] with S[17:16] = 2, else the last Y word; into e<S[6:3]>, R<S[14:11]> and A<h[29:25]>
+///   s<S[10:7]> <- the X word, X:[A<{S[2:0], h[31:30]}>] with S[21:20] = 2, else the last one
+///   s<h[24:21]> <- by the load mux S[24:22] of #h[20:5] and the X word; it has no ALU slot, so 0 and 7 are 0
+pub fn execPair(state: *State, bundle: []const u32) RunError!void {
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s1 = bundle[1];
     if ((s1 >> 18) & 1 == 0) return RunError.UnknownForm;
-    const rd: u32 = (s1 >> 11) & 0xF;
-    const imm_or_y = try pairValue(state, head, s1);
-    state.setR(rd, imm_or_y);
-    const imm: u32 = (head >> 5) & 0xFFFF;
-    const a_load: u32 = (4 * (s1 & 7) + (head >> 30)) & 0x1F;
-    // 1885: S[24:22] names what s<h[24:21]> takes: 5 is X:[A<{S[2:0], h[31:30]}>] through the old A (kits 657, 658),
-    // 1 the immediate (1023, 1342, 1367), whose sign extension is unmeasured; the rest run as 1 (6 and 2 seen).
-    const sd: u32 = (head >> 21) & 0xF;
-    if (sd != 0) state.setS(sd, if ((s1 >> 22) & 7 == 5) (state.readX(state.readA(a_load)) orelse 0) & M24 else imm);
-    // 876: with S[21:20] = 10 and S[18], s<S[10:7]> <- X:[A<4*S[2:0] + head[31:30]>] (24 bits),
-    // xld10's load; flipping S[20] or S[21] stopped it.
-    const ld_dest: u32 = (s1 >> 7) & 0xF;
-    if (ld_dest != 0 and (s1 >> 20) & 3 == 2 and (s1 >> 18) & 1 == 1) {
-        state.setS(ld_dest, (state.readX(state.readA(a_load)) orelse 0) & M24);
-    }
-    // e<S[6:3]> (fact 835: S[6:3] = 5 and 13 land in e5 and e13).  A<h[29:25]> takes the
-    // immediate, beside it or not (kit 687; mk65's three words into A1; 1305: d7233dd0
-    // 61648002, A11 <- 0x19EE with e0 left 0).
-    const e_dest: u32 = (s1 >> 3) & 0xF;
-    state.setE(e_dest, imm_or_y);
-    if ((s1 >> 15) & 0x1F == 0x0C) state.sendE0(imm_or_y);
-    // 1305, 1307: h[29:25] = 0 is unmeasured, and 00800050 62466800 leaves A0 at 0: it loads no A.
-    const a_idx: u32 = (head >> 25) & 0x1F;
-    if (a_idx != 0) state.setA(a_idx, if ((s1 >> 16) & 0xF == 6 and (s1 >> 15) & 1 == 0) imm_or_y else imm);
+    const imm = bits(head, 20, 5);
+    const read = if (bits(s1, 17, 16) == 2) state.loadY(state.e[bits(s1, 28, 25)]) else state.yd;
+    const word = if ((s1 >> 15) & 1 == 1) imm else read & 0xFFFF;
+    if (bits(s1, 21, 20) == 2) state.latchX(state.readA((s1 & 7) << 2 | head >> 30));
+    const x = state.xd;
+    const mux = bits(s1, 24, 22);
+    const put = if (mux == 0 or mux == 7) 0 else try sMux(state, mux, .{ .code = 0, .m = 0, .n = 0, .s = .{ 0, 0 }, .p = .{ true, true } }, null, .{ .half = imm, .word = x, .imm = imm }) orelse 0;
+    state.setS(bits(head, 24, 21), put);
+    state.setS(bits(s1, 10, 7), x);
+    state.setR(bits(s1, 14, 11), word);
+    state.setE(bits(s1, 6, 3), word);
+    if (bits(head, 29, 25) != 0) state.setA(bits(head, 29, 25), word);
 }
 
 /// IMM10_SECONDS of class 001 (fact 74 pass 100); the class-011 ones decode elsewhere.
@@ -388,7 +265,7 @@ pub fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
 
     state.setS(dest_s, imm);
 
-    const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
+    const x_val: u32 = state.e[x_idx];
     // 1559 (kit 411, mk382): y is R<h[28:25]> (a4000010 aa46000c R2, e8600110 af46000c R4, 12600210 b4f6000c
     // R9; R<4 * h[28:27]> read R8 for 12600210 b4f6000c).
     _ = y_base;
@@ -397,23 +274,16 @@ pub fn execAgu10r(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     // (a4000010 aa46000c: e5; a0000010 b626d2c9: e13) and to R<S[24:21]> when S[20] = 1 (12600210 b4f6000c);
     // with S[20] = 0 that R takes #h[20:5]. Beside it e<S[16:13]> <- e<S[8:5]> - 1 and p<S[12:9]> <- (the
     // result > 0, s16).
-    const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
+    const y_val: u32 = state.r[y_idx];
     const count_from: u32 = (s1 >> 5) & 0xF;
-    const count: u32 = state.countDown(count_from);
     const dest_e: u32 = (s1 & 1) << 3 | head >> 29;
-    const posts = dest_e != 0 or (fn_op == 0 and x_idx == 0);
-    {
-        const v = try sentTo(dest_r | dest_e, agu10Eval(fn_op, x_val, y_val));
-        state.setE(dest_e, v & 0xFFFF);
-        state.setR(dest_r, if (posts and (s1 >> 20) & 1 == 0) imm else v);
-    }
+    // 1959, 2200 (kit 815): S[17] picks the table and what the count slot takes.
+    const ten = Ten{ .fn_op = fn_op, .counts = (s1 >> 17) & 1 == 1, .x = x_val, .y = y_val, .q = state.counterE(count_from) };
+    state.setE(dest_e, ten.value());
+    state.setR(dest_r, if ((s1 >> 20) & 1 == 0) imm else ten.value());
     const count_p: u32 = (s1 >> 9) & 0xF;
-    // 1959 (kit 687): with S[17] = 0 the p tests the sum, not the count (one word, INFERRED).
-    if ((s1 >> 17) & 1 == 0 and count_p != 0) state.p[count_p] = @intFromBool(sx16(try agu10Eval(fn_op, x_val, y_val)) > 0);
-    if (count_from == 0) return;
-    const count_to: u32 = (s1 >> 13) & 0xF;
-    state.setE(count_to, count);
-    if (count_p != 0 and (s1 >> 17) & 1 == 1) state.p[count_p] = @intFromBool(sx16(count) > 0);
+    if (count_p != 0 and (count_from != 0 or !ten.counts)) state.p[count_p] = @intFromBool(ten.flag());
+    state.setE((s1 >> 13) & 0xF, ten.count());
 }
 
 test "ldi2 class-001 second branches 4 * sext14(S[13:0]) when S[14] = 1 (fact 966)" {

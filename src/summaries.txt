@@ -8,7 +8,7 @@ alu	Computes an ALU operation, selected by the op field, on two source registers
 rop	Applies a function to an address entry e and a modifier register R, writing the result to a source register and a modifier register R.
 ptst	Compares two source registers (signed 24-bit) with a selected relation such as <=, >= or == and writes the result to a predicate.
 plog	Combines two predicates with a selected logic function (and, or, xor, not, constant) and writes the result to a third predicate.
-yagu	Two-syllable bundle: address-unit function updates an address entry e and a modifier register R, and loads a source register from Y memory or a computed value.
+yagu	Two-syllable bundle: address-unit function writes an address entry e and a modifier register R, and loads a source register from Y memory or a computed value.
 rli	Loads a 16-bit immediate into a modifier register R and a source register in one word.
 bcc	Two-syllable conditional branch: if the chosen predicate is set, jumps to a signed word offset after two delay slots.
 ystm	Two-syllable bundle: stores a source register to Y memory at an address entry, while an address-unit function updates e and a modifier register R.
@@ -78,7 +78,7 @@ x02.yrd	Reads Y memory at the address held in an e register and loads the value 
 x02.hdhi	Loads a 16-bit immediate into a scalar s register, like x02.imm; the extra high header bits have no effect.
 x16.mul2	Multiplies two scalar s registers, optionally rounding and halving, and shifts the product right by 23 into a destination s register.
 x16.hd	Runs an ALU operation on two scalar s registers, with the ALU word carried in the header and the second operand taken from the next syllable.
-x15.pt	Writes a scalar s register with a lookup function of a predicate bit p, such as the predicate itself or its negation.
+x15.pt	Writes a scalar s register with the opposite of an ALU operation's flag on two zeros.
 x18.br	Branches when a predicate p is set, adding a signed offset counted in bundles to the program counter.
 x02.agu	Computes an R register from an address-generation function of another R register, in the R slot of a six-syllable bundle.
 x02.esrc	Copies an element register e into a scalar s register; also steps A1 by one.
@@ -92,7 +92,7 @@ x02.imm	Loads a 16-bit immediate from the header into a scalar s register.
 x18.imm	Loads a 16-bit immediate from the header into a scalar s register.
 x19.imm	Updates an e register using an address-generation function of an e register, an R register and a 16-bit immediate.
 x19.mul	Multiplies two scalar s registers and writes the low 16 bits of the product to both an e register and an R register.
-ealu	Writes an e register with the result of a one-operand ALU operation on a scalar s register; only a plus-one operation is modelled.
+ealu	Writes an e register with an ALU operation on a zero and a scalar s register, and an s register with an immediate or the last Y word.
 xld10	Loads a scalar s register from X memory at an A-register address, and also loads another s register with a 16-bit immediate.
 yld10	Loads a scalar s register from Y memory at the address held in an e register.
 condset	Sets a predicate register p from a condition code; only the always-true condition is modelled.
@@ -113,7 +113,6 @@ x17.alu05	Runs an ALU operation, selected by a 6-bit op field in the header, on 
 x17.ld	Arithmetic-shifts a scalar s register right by an immediate, and loads an element register from Y memory at an e-register address.
 x17.ldr	Computes an R register from an address-generation function of another R register and a 16-bit immediate.
 x17.e	Writes two e registers in a continuing bundle: e and s get the 16-bit immediate, and a second e gets another e minus one.
-x17.estop	The x17.e element write with S2 low bits set to 4, which stops the program one bundle later.
 x17.agu	Address-generation op in a continuing bundle: R destination gets the AGU function (fn_op) of an e register and an R register.
 x17.alu	ALU op in a continuing bundle: destination s gets op(a, b, n) from two s registers, with a 4-bit shift or count n.
 x19.aimm	Address-generation op that also loads the 16-bit immediate into an e register, alongside an R destination computed from e and R.

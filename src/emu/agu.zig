@@ -170,6 +170,53 @@ pub fn countStep(fn_op: u32, q: u32, y: u32, ten: u32) u32 {
     } & 0xFFFF;
 }
 
+/// An address unit whose word has a count bit (2200): set, `value` is AGU10 of x and y; clear, AGU10Q with the counter's q, which is 0 on a
+/// word that names none.  `count` is what the count slot takes: with the bit countStep, without it the value again.  An immediate goes in
+/// at functions 8, 10 and 11, and is added to the count under 12 to 15, but for 15's with the bit.
+pub const Ten = struct {
+    fn_op: u32,
+    counts: bool,
+    x: u32,
+    y: u32,
+    q: u32 = 0,
+    i: u32 = 0,
+
+    pub fn value(t: Ten) u32 {
+        if (!t.counts) return agu10qIEval(t.fn_op, t.x, t.y, t.q, t.i);
+        return agu10IEval(t.fn_op, t.x, t.y, t.i) catch unreachable; // four bits name a function
+    }
+
+    pub fn count(t: Ten) u32 {
+        const v = if (t.counts) countStep(t.fn_op, t.q, t.y, t.value()) else t.value();
+        const fn_op = t.fn_op & 0xF;
+        return if (fn_op < 12 or t.counts and fn_op == 15) v else (v +% t.i) & 0xFFFF;
+    }
+
+    pub fn flag(t: Ten) bool {
+        return if (t.counts) countFlag(t.fn_op, t.y, t.count()) else sx16(t.count()) > 0;
+    }
+};
+
+test "the two tables of an address unit with a count bit (2200, kit 815)" {
+    const base: Ten = .{ .fn_op = 0, .counts = false, .x = 0x860, .y = 0x1155, .q = 0x8E0 };
+    for ([_]struct { fn_op: u32, off: u32, on: u32, count: u32 }{
+        .{ .fn_op = 2, .off = 0x8E0, .on = 0x861, .count = 0x8DF },
+        .{ .fn_op = 3, .off = 0xF7A0, .on = 0x1156, .count = 0x8DF },
+        .{ .fn_op = 5, .off = 0x8E1, .on = 0x1154, .count = 0x8DF },
+        .{ .fn_op = 13, .off = 0xF78B, .on = 0x19B5, .count = 0x19B5 },
+        .{ .fn_op = 14, .off = 0x876, .on = 0x1155, .count = 0x8AA },
+        .{ .fn_op = 15, .off = 0x874, .on = 0x1155, .count = 0x118A },
+    }) |c| {
+        var t = base;
+        t.fn_op = c.fn_op;
+        try testing.expectEqual([2]u32{ c.off, c.off }, [2]u32{ t.value(), t.count() });
+        t.counts = true;
+        try testing.expectEqual([2]u32{ c.on, c.count }, [2]u32{ t.value(), t.count() });
+    }
+    const imm: Ten = .{ .fn_op = 12, .counts = false, .x = 0x860, .y = 0x1155, .i = 0x77 };
+    try testing.expectEqual([2]u32{ 0x1155, 0x11CC }, [2]u32{ imm.value(), imm.count() });
+}
+
 /// The flag of that count: > 0 (signed), but for fns 14 and 15, whose half shifts a bit of R out: set on a 0 (2197, kit 804).
 pub fn countFlag(fn_op: u32, y: u32, count: u32) bool {
     return if (fn_op & 0xF >= 14) y & 1 == 0 else sx16(count) > 0;

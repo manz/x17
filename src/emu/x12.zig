@@ -4,7 +4,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
-const agu10Eval = agu_zig.agu10Eval;
+const Ten = agu_zig.Ten;
 const aguFlagImm = agu_zig.aguFlagImm;
 const aguFlag = agu_zig.aguFlag;
 const aguXrEval = agu_zig.aguXrEval;
@@ -14,6 +14,7 @@ const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
+const sx16To24 = num_zig.sx16To24;
 const sx16 = num_zig.sx16;
 
 const state_zig = @import("state.zig");
@@ -53,25 +54,20 @@ pub fn execX12Aset(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     }
     // 1542, 1850: e<h[12:9]> <- AGU10 fn h[20:17] of e<h[8:5]> and R<h[16:13]> (02cd35f2 a0100001: e10 <- R9 + e15,
     // fn 6; 14402492 a0100001: e2 <- e4, fn 0; 0003d812 a0110580: e12 <- R14, fn 1).
-    const y = if (src_r == 0) 0 else state.r[src_r];
+    const y = state.r[src_r];
     const x_e: u32 = (head >> 5) & 0xF;
     const dest_e: u32 = (head >> 9) & 0xF;
-    // An fn with no value here (8, 10, 11) is refused only where the value goes somewhere.
-    const counts = (s >> 20) & 1 == 1;
-    const e_used = dest_e != 0 or (!counts and ((s >> 21) & 0xF != 0 or ((s >> 25) & 0xF != 0 and (s >> 9) & 1 == 0)));
-    const e_val = if (e_used) try agu10Eval((head >> 17) & 0xF, if (x_e == 0) 0 else state.e[x_e], y) else 0;
-    // 1850 (kit 637): e<S[24:21]> and p<S[28:25]> <- (it > 0, signed), from e<S[14:11]> - 1 with S[20] = 1 (20000012
-    // ae9425a4: e4, p7), else from the head's e value (9441e152 a4000001: p2 <- e10 > 0).
-    const count = if (counts) state.countDown((s >> 11) & 0xF) else e_val;
+    // 1850 (kit 637), 2200: S[20] picks the table; e<S[24:21]> takes the count of e<S[14:11]>, p<S[28:25]> its flag.
+    const ten = Ten{ .fn_op = head >> 17, .counts = (s >> 20) & 1 == 1, .x = state.e[x_e], .y = y, .q = state.counterE((s >> 11) & 0xF) };
     // 1554, 1571, 1764, 1850, 2081 (kit 707): A<{S[3:0], h[31]}> <- the A / R AGU's fn h[25:21] of A<h[30:26]> and
     // R<h[16:13]>: 29 is A - R.
     const fn_a: u32 = (head >> 21) & 0x1F;
     const x_a = state.readA((head >> 26) & 0x1F);
     const a_val = aguXrEval(fn_a, x_a, y);
     // 2081 (kit 707): S[9] = 1 makes p<S[28:25]> that AGU's flag instead of the count's.
-    const flag = if ((s >> 9) & 1 == 1) aguRFlag(state, head) else sx16(count) > 0;
-    state.setE(dest_e, e_val);
-    state.setE((s >> 21) & 0xF, count);
+    const flag = if ((s >> 9) & 1 == 1) aguRFlag(state, head) else ten.flag();
+    state.setE(dest_e, ten.value());
+    state.setE((s >> 21) & 0xF, ten.count());
     if ((s >> 25) & 0xF != 0) state.p[(s >> 25) & 0xF] = @intFromBool(flag);
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
@@ -89,18 +85,12 @@ pub fn execX12Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const s_low: u32 = s1 & 0x7;
     const dest_r: u32 = (s1 >> 21) & 0xF;
     const s_dest: u32 = (2 * s_low + s_hi) & 0xF;
-    const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
-    const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
-    // 2114 (kits 719, 720): x + 1 needs S1[20]; without it the unit gives 0.  The other steps by one are unmeasured there.
-    if (dest_e | s_dest | dest_r == 0) return;
-    const steps = (s1 >> 20) & 1 == 1;
-    const v = if (steps) try agu10Eval(fn_op, x_val, y_val) else switch (fn_op) {
-        2 => 0,
-        3, 4, 5 => return RunError.UnknownForm,
-        else => try agu10Eval(fn_op, x_val, y_val),
-    };
+    const x_val: u32 = state.e[x_e];
+    const y_val: u32 = state.r[y_r];
+    // 2114, 2200 (kit 815): S1[20] picks the table; the s takes the value signed.
+    const v = (Ten{ .fn_op = fn_op, .counts = (s1 >> 20) & 1 == 1, .x = x_val, .y = y_val }).value();
     state.setE(dest_e, v);
-    state.setS(s_dest, v);
+    state.setS(s_dest, sx16To24(v));
     state.setR(dest_r, v);
 }
 

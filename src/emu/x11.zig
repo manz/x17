@@ -4,7 +4,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
-const agu10Eval = agu_zig.agu10Eval;
+const Ten = agu_zig.Ten;
 
 const Slot = @import("alu_slot.zig").Slot;
 
@@ -45,9 +45,9 @@ pub fn execAlu11(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
         const fn_op: u32 = (s1 >> 17) & 0xF;
         const x_idx: u32 = (s1 >> 21) & 0xF;
         const y_idx: u32 = (s1 >> 13) & 0xF;
-        const x_val: u32 = if (x_idx == 0) 0 else state.e[x_idx];
-        const y_val: u32 = if (y_idx == 0) 0 else state.r[y_idx];
-        const v = try sentTo(agu_dest_r | agu_dest_e, agu10Eval(fn_op, x_val, y_val));
+        const x_val: u32 = state.e[x_idx];
+        const y_val: u32 = state.r[y_idx];
+        const v = (Ten{ .fn_op = fn_op, .counts = (s1 >> 8) & 1 == 1, .x = x_val, .y = y_val }).value(); // 2200
         state.setR(agu_dest_r, v);
         state.setE(agu_dest_e, v);
     }

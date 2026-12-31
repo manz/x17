@@ -62,7 +62,8 @@ fn exact(o: Operands, code: u32, n: u32, p: [2]bool) i64 {
         0x03 => o.sum(true) >> count(n),
         0x04 => alu_zig.right(o.sum(true), n, true),
         0x05 => if (n == 0) signed25(o.sum(false)) else low25(o.sum(false)) >> count(n),
-        0x06...0x08, 0x1A, 0x1B, 0x2E, 0x2F => alu_zig.small(o, code, n, false),
+        0x08 => small08(o, n),
+        0x06, 0x07, 0x1A, 0x1B, 0x2E, 0x2F => alu_zig.small(o, code, n, false),
         0x10...0x15 => o.steered(@truncate((code - 0x10) >> 1), adds),
         0x16, 0x17 => o.logic(code == 0x16) << count(n),
         0x19 => o.logic(false) >> count(n),
@@ -79,6 +80,12 @@ fn exact(o: Operands, code: u32, n: u32, p: [2]bool) i64 {
         0x3E => alu_zig.shift3E(o, n, false),
         else => 0,
     };
+}
+
+/// Code 8's 25 bits, signed while the shift moves nothing (2200, kit 819), as code 5's are under # 0.
+fn small08(o: Operands, n: u32) i64 {
+    const v = alu_zig.small(o, 0x08, n, false);
+    return if (v == alu_zig.smallWord(o, 0x08, n)) signed25(v) else v;
 }
 
 fn count(n: u32) u6 {

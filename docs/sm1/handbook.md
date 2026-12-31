@@ -75,7 +75,7 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
   {S[3:0], h[31]} on 0x0E, 0x14, 0x16 and 0x17; 0x0F class 101 uses h[29:25] and 0x0B h[19:15]. S[3], h[29] and
   h[19] had looked like switches that turn the write off: with them set the word writes A16..A30.
 - **A25..A31 are not registers (§1907, kits 668 and 673).** A write to one, by `lda` or by `x03.agu`, is seen by the
-  very next bundle and by no later one. Any other read gives `A<k-8> | A24`: A25 reads as `A17 | A24`, A31 as
+  very next bundle and by no later one; a 0x14 word's A<h[29:25]> write is not even seen by that one (§2200). Any other read gives `A<k-8> | A24`: A25 reads as `A17 | A24`, A31 as
   `A23 | A24`. So keep pointers in A1..A24, or write A25..A31 in the bundle just before the one that reads it. With A24 = 0
   they are copies of A17..A23; with a base in A24 whose low bits are clear, and offsets in A17..A23 that fit in those bits,
   they are base + offset. This is also why pins there looked lost after a call (§1202) and why `stx` through A31 went to
@@ -402,8 +402,7 @@ q = e<k>: q, q+1, and in entries 12 to 15 y, -y, y+1, y-1 brought towards 0..q o
 added below 0 and taken off from q on, signed (§636, §2070). AGU10B is AGU10Q with q = 0. They hold only add, subtract, ±1,
 negate and immediate, plus one AGUA entry, (x-1)//2+i (§109, §120, §144, §149). agu_xr is the
 one-A, one-R adder that x02, x03, x16alu and x19agu share (§338, §403). Post-modify slots exist
-(§100, §157). ystm's store-on e slot computes R<h[16:13]> + i (op 1010) and R<h[16:13]> - i
-(op 1011), i = {S[11:0], h[31:28]}; §868 measured them with R0, where they read as i and -i.
+(§100, §157). The two-syllable words' units are in a table below (§2200).
 
 **x03.agu's second A write (§1225).** A<w3[14:10]> <- T[fn](x = A<w3[4:0]>, r = R<w5[25:22]>)
 + i over 16 bits, all 32 fns w2[26:22] measured (with w3[18:15] = 0): fns 0-15 are agu_xr's
@@ -527,14 +526,42 @@ even (open on 0x01), 3 the compare.
   s<w1[7:4]> and s<w3[6:3]>. Stores: X:[A<w2[21:17]>] <- s<w1[31:28]> with w2[23:22] = 3, and Y:[e<w3[28:25]>] <- s<w2[3:0]>
   with w2[26] = w2[16] = 1.
 
+**The two-syllable words (§2200).** They have the same *ten* and *count*, with the word's own count bit. Where no field names q it is
+0, so functions 2 and 5 give 0 and 1 while the bit is clear: set it for x + 1 and y - 1. An immediate also adds to the count
+under functions 12 to 15, but not to 15's with the bit set.
+
+| Word | fn | x | y | q | Count bit | ten goes to |
+|---|---|---|---|---|---|---|
+| 0x0F class 001 | S[4:1] | e<S[20:17]> | R<h[28:25]> | e<S[8:5]> | S[9] | s<h[24:21]> |
+| 0x0F class 101 | S[10:7] | e<S[18:15]> | 0 | none | S[19] | e<S[6:3]>, unless S[21] puts #h[20:5] there |
+| 0x10 class 010 | h[20:17] | e<h[8:5]> | R<h[16:13]>, i = {S[11:0], h[31:28]} | none | S[20] | e<h[12:9]> with h[27] clear, R<S[28:25]> with h[26]; the count to e<S[24:21]> |
+| 0x10 class 101 | S[4:1] | e<S[28:25]> | R<h[28:25]> | e<S[8:5]> | S[17] | e<{S[0], h[31:29]}>, R<S[24:21]> with S[20]; the count to e<S[16:13]> |
+| 0x11 class 001 | S[20:17] | e<S[24:21]> | R<S[16:13]> | none | S[8] | e<S[12:9]>, R<S[28:25]> |
+| 0x12 class 001 | h[20:17] | e<h[8:5]> | R<h[16:13]> | none | S[20] | e<h[12:9]>, R<S[24:21]>, s<{S[2:0], h[31]}> signed |
+| 0x12 class 101 | h[20:17] | e<h[8:5]> | R<h[16:13]> | e<S[14:11]> | S[20] | e<h[12:9]>; the count to e<S[24:21]> |
+| 0x13 class 001 | S[20:17] | e<S[24:21]> | R<S[16:13]> | none | S[8] | R<S[28:25]> |
+| 0x14 class 000 | S[20:17] | e<S[24:21]> | 0 | none | S[9] | s<h[24:21]> |
+| 0x14 class 100 | S[20:17] | e<S[24:21]> | R<S[16:13]> | none | S[8] | e<S[12:9]>, R<S[3:0]>, s<h[24:21]> |
+| 0x14 class 110 | h[20:17] | e<h[8:5]> | R<h[16:13]> | none | S[17] | e<h[12:9]>, s<{S[2:0], h[31]}> |
+
+- **The word beside them** is the one the port reads, or with the port off the last one of that bank. 0x10 class 010 gives it to
+  A<h[25:21]>, to the e with h[27] and to the R with h[26] clear. 0x10 class 011 gives e<S[6:3]>, R<S[14:11]> and A<h[29:25]> one
+  word: #h[20:5] with S[15], else the Y word.
+- **0x10 class 110** is an ALU slot: code h[10:5], m S[13:11], n 0, on a 0 and b s<S[21:18]>, into e<S[6:3]>. Its s<S[10:7]> takes
+  the load mux. Keep S[14] set: with it clear the engine never finishes.
+- **0x15 class 001** has an ALU slot without operands: only its flag comes out. Code h[30:25] and # S[10:7] work on two zeros, a =
+  p<S[14:11]> and b = p<S[6:3]>. p<S[28:25]> takes the flag, s<h[24:21]> its opposite. Code 0x0E makes it a `plog`.
+- **The s of 0x14** takes, by S[28:27], 0, the value signed, the value bare, or the last word << 8: a Y word, but on class 100 an
+  X word.
+
 **0x14 with a class-110 second (§1859).** Two syllables, S[25] = 1, both address units and up to four writes, all
 reads first. *ten* is fn h[20:17] of e<h[8:5]> and R<h[16:13]> (AGU10 with S[18:17] = 1); *three* is fn h[25:21] of
 A<h[30:26]> and R<h[16:13]>.
 
 | dest | value |
 |---|---|
-| e<h[12:9]> | ten, or Y:[e<h[8:5]>] with S[18] |
-| s<{S[2:0], h[31]}> | S[28:27]: 0 zero, 1 and 2 ten, 3 Y:[e<h[8:5]>] << 8 (S[24:23] = 2) |
+| e<h[12:9]> | ten, or the Y word with S[18]: Y:[e<h[8:5]>] with S[24:23] = 2, else the last one |
+| s<{S[2:0], h[31]}> | S[28:27]: 0 zero, 1 ten signed, 2 ten, 3 that Y word << 8 |
 | A<S[7:3]> | three + A<S[12:8]> |
 | R<S[16:13]> | three |
 
@@ -873,7 +900,12 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 
   | Unit | Mux | Value (1, 2) | Word (3, 4, 5) | Port |
   |---|---|---|---|---|
+  | 0x00 | w6[3:1] | by w5[24:23] | X with w4[17], else Y | Y: w5[5:4] = 1 reads, 3 stores; X: w5[2:1], the same |
+  | 0x01 | w6[3:1] | by w5[24:23] | Y | w5[13:12] = 1 reads, 3 stores |
   | 0x0E | `put` | `#h[20:5]` | last X | none |
+  | 0x10 class 011 | S[24:22] | `#h[20:5]` | X | S[21:20] = 2 reads |
+  | 0x10 class 110 | S[24:22] | `#h[26:11]` | last Y | `#{S[2:0], h[31:11]}` |
+  | 0x15 class 101 | S1[24:22] | last Y | X | S1[21:20] = 2 reads |
   | 0x16 class 000 | `put` | last Y | X | S2[3] reads |
   | 0x16 class 010 | `put` | immediate | Y | S2[12:11] = 2 reads |
   | 0x16 class 011 | `agu` | address step | Y | S2[12:11] = 2 reads |
