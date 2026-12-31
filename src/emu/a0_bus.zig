@@ -1,58 +1,75 @@
-//! What each bundle leaves on the A0 bus for an X address through A0 in the next one (2206 to 2211).
+//! What each bundle leaves on the A0 bus for an X address through A0 in the next one (2206 to 2212).
 
 const std = @import("std");
 
 const agu = @import("agu.zig");
 const State = @import("state.zig").State;
-const x00 = @import("x00.zig");
-
-/// One address slot's inputs: its function, A register and R register, and the R that wraps its sum, null where that is OPEN.
-const Sum = struct { fn_op: u32, a: u32, r: u32, wrap: ?u32 };
 
 fn bits(w: u32, comptime hi: u5, comptime lo: u5) u32 {
     return (w >> lo) & ((@as(u32, 1) << (hi - lo + 1)) - 1);
 }
 
-/// What `bundle` leaves there, read before it writes anything; null where it is OPEN.  lda, ldy, stx and 0x12's A AGU put their
+/// What `bundle` leaves there, read before it writes anything; null where it is OPEN.  A word that writes A0 leaves what it sends
+/// there, any other its address slot's sum, and an idle slot, fn 0 of A0, leaves 1 (2212).  ldy, stx and 0x12's A AGU put their
 /// own word on it as they run.
 pub fn left(state: *const State, bundle: []const u32) ?u32 {
-    if (carriesField(bundle)) return bits(bundle[0], 20, 5);
-    const sum = sumOf(bundle) orelse return null;
-    return valueOf(state, bundle, sum);
-}
-
-/// The words measured to leave h[20:5], a number there or not (2207, 2209).
-fn carriesField(bundle: []const u32) bool {
     const head = bundle[0];
+    const field = bits(head, 20, 5);
     const class = bundle[bundle.len - 1] >> 29;
     return switch (@as(u5, @truncate(head))) {
-        0x05, 0x08, 0x0D, 0x0F, 0x12 => true,
-        0x06 => bits(head, 25, 21) == 0, // with an A of its own it is lda's (2208), or OPEN beside an e
-        0x0B => head >> 30 == 3, // ldi
-        0x16 => bundle.len == 3 and (class == 3 or class == 5),
-        0x17 => bundle.len == 3 and class == 0,
-        0x18 => bundle.len == 4 and (class == 1 or class == 4),
-        else => false,
-    };
-}
-
-/// The words whose address slot puts its sum there, whether an A takes it or not (2209, kits 837 and 838).
-fn sumOf(bundle: []const u32) ?Sum {
-    const w = bundle;
-    const class = w[w.len - 1] >> 29;
-    return switch (@as(u5, @truncate(w[0]))) {
-        0x00 => if (w.len == 7 and (class == 0 or class == 3 or class == 5)) .{ .fn_op = bits(w[2], 31, 27), .a = bits(w[3], 9, 5), .r = bits(w[4], 27, 24), .wrap = bits(w[3], 28, 25) } else null,
-        0x02 => if (w.len == 6 and class <= 1) .{ .fn_op = bits(w[2], 26, 22), .a = bits(w[3], 4, 0), .r = bits(w[5], 25, 22), .wrap = bits(w[3], 18, 15) } else null,
-        0x16 => if (w.len == 3 and class == 2) xsSum(w, bits(w[2], 10, 6), known0(bits(w[2], 5, 2))) else null,
-        0x17 => if (w.len == 3 and class == 4) xsSum(w, bits(w[2], 24, 20), 0) else null,
-        0x18 => if (w.len == 4) x18Sum(w[2], w[3]) else null,
+        0x05, 0x08, 0x0D, 0x0F, 0x12 => field,
+        0x06 => if (bits(head, 25, 21) == 0) field else 1,
+        0x0B => if (head >> 30 == 3) field else null, // ldi
+        0x10 => if (bundle.len == 2 and class == 7) field else null,
+        0x00 => if (bundle.len == 7) of00(state, bundle, class) else null,
+        0x02 => if (bundle.len == 6) of02(state, bundle, class) else null,
+        0x16 => if (bundle.len == 3) of16(state, bundle, class) else null,
+        0x17 => if (bundle.len == 3) of17(state, bundle, class) else null,
+        0x18 => if (bundle.len == 4) of18(state, bundle, class) else null,
         else => null,
     };
 }
 
-/// 0x16's and 0x17's: A<w1[29:25]> and R<{w2[1:0], w1[31:30]}>.
-fn xsSum(w: []const u32, fn_op: u32, wrap: ?u32) Sum {
-    return .{ .fn_op = fn_op, .a = bits(w[1], 29, 25), .r = bits(w[2], 1, 0) << 2 | w[1] >> 30, .wrap = wrap };
+/// An address slot: its function, A and R registers, the R that wraps its sum (null where that is OPEN), whether the word writes A0,
+/// and whether it is 0x00's with w5[0] (2211).
+const Slot = struct {
+    fn_op: u32,
+    a: u32,
+    r: u32,
+    wrap: ?u32,
+    to_a0: bool,
+    second: bool = false,
+
+    /// Fn 16's raw sum is A >> 1, but A is what the register gets.
+    fn sum(slot: Slot, state: *const State) ?u32 {
+        const a = state.readA(slot.a);
+        if (slot.fn_op == 16) return if (slot.to_a0) a else a >> 1;
+        const r = state.r[slot.r];
+        const v = if (slot.second) agu.agu3Eval(slot.fn_op, a, r, 0) else agu.aguXrEval(slot.fn_op, a, r);
+        return if (agu.aguWraps(slot.fn_op)) agu.wrapOnce(state, v, slot.wrap orelse return null) else v;
+    }
+};
+
+/// Classes 000, 011 and 101 measured.  What D sends to A0 is OPEN.
+fn of00(state: *const State, w: []const u32, class: u32) ?u32 {
+    if (class != 0 and class != 3 and class != 5) return null;
+    const to_a0 = bits(w[3], 24, 20) == 0;
+    if (to_a0 and bits(w[4], 21, 21) == 1) return null;
+    const slot: Slot = .{ .fn_op = bits(w[2], 31, 27), .a = bits(w[3], 9, 5), .r = bits(w[4], 27, 24), .wrap = bits(w[3], 28, 25), .to_a0 = to_a0, .second = w[5] & 1 == 1 };
+    return slot.sum(state);
+}
+
+/// Classes 000 and 001 measured.  What the Y latch sends to A0 is OPEN.
+fn of02(state: *const State, w: []const u32, class: u32) ?u32 {
+    const to_a0 = bits(w[2], 21, 17) == 0;
+    if (class > 1 or (to_a0 and bits(w[5], 18, 18) == 1)) return null;
+    const slot: Slot = .{ .fn_op = bits(w[2], 26, 22), .a = bits(w[3], 4, 0), .r = bits(w[5], 25, 22), .wrap = bits(w[3], 18, 15), .to_a0 = to_a0 };
+    return slot.sum(state);
+}
+
+/// Whether A<{w1[3:0], h[31]}> is A0, where 0x16, 0x17 class 110 and 0x18 name the A they write.
+fn namesA0(w: []const u32) bool {
+    return bits(w[1], 3, 0) == 0 and w[0] >> 31 == 0;
 }
 
 /// These wrap fields were 0 in kit 840; what another R there does to the bus is OPEN.
@@ -60,30 +77,54 @@ fn known0(k: u32) ?u32 {
     return if (k == 0) 0 else null;
 }
 
-/// Classes 000, 011 with w3[3], and 111, whose R is another field (2210).
-fn x18Sum(w2: u32, w3: u32) ?Sum {
-    const class = w3 >> 29;
-    if (class != 0 and class != 7 and !(class == 3 and bits(w3, 3, 3) == 1)) return null;
-    return .{
-        .fn_op = bits(w3, 24, 20),
-        .a = bits(w3, 19, 15),
-        .r = if (class == 7) bits(w2, 26, 23) else bits(w3, 14, 11),
-        .wrap = if (class == 7) 0 else known0(bits(w2, 27, 24)),
+fn of16(state: *const State, w: []const u32, class: u32) ?u32 {
+    const field = bits(w[0], 20, 5);
+    const slot: Slot = .{ .fn_op = bits(w[2], 10, 6), .a = bits(w[1], 29, 25), .r = bits(w[2], 1, 0) << 2 | w[1] >> 30, .wrap = known0(bits(w[2], 5, 2)), .to_a0 = namesA0(w) };
+    return switch (class) {
+        2 => slot.sum(state),
+        3, 5 => field,
+        6 => if (!namesA0(w)) 1 else if (bits(w[1], 14, 13) == 0) field else null,
+        7 => if (!namesA0(w)) 1 else if (bits(w[2], 17, 17) == 1) field else null,
+        else => null,
     };
 }
 
-/// Fn 16 leaves A >> 1 there, A on 0x16 and 0x17 (2209, kits 839 and 840); the A register it writes gets A.
-fn valueOf(state: *const State, bundle: []const u32, sum: Sum) ?u32 {
-    const unit = bundle[0] & 0x1F;
-    const a = state.readA(sum.a);
-    const r = state.r[sum.r];
-    if (sum.fn_op == 16 and unit != 0x16 and unit != 0x17) return a >> 1;
-    const v = if (unit == 0) x00.addressSum(bundle, a, r) else agu.aguXrEval(sum.fn_op, a, r);
-    if (!agu.aguWraps(sum.fn_op)) return v;
-    return agu.wrapOnce(state, v, sum.wrap orelse return null);
+fn of17(state: *const State, w: []const u32, class: u32) ?u32 {
+    const fn_op = bits(w[2], 24, 20);
+    const beside: Slot = .{ .fn_op = fn_op, .a = bits(w[1], 29, 25), .r = bits(w[2], 1, 0) << 2 | w[1] >> 30, .wrap = 0, .to_a0 = bits(w[0], 29, 25) == 0 };
+    const own: Slot = .{ .fn_op = fn_op, .a = bits(w[0], 30, 26), .r = bits(w[1], 21, 18), .wrap = known0(bits(w[2], 5, 2)), .to_a0 = namesA0(w) };
+    return switch (class) {
+        0 => bits(w[0], 20, 5),
+        4 => beside.sum(state),
+        6 => own.sum(state),
+        else => null,
+    };
 }
 
-test "a word leaves its address slot's sum or its h[20:5] on the A0 bus (2209, kits 837 and 838)" {
+/// Classes 110 and 111 take R<w2[26:23]> (2210, 2212), the others R<w3[14:11]>.
+fn of18(state: *const State, w: []const u32, class: u32) ?u32 {
+    const field = bits(w[0], 20, 5);
+    const w3 = w[3];
+    const to_a0 = namesA0(w);
+    const slot: Slot = .{
+        .fn_op = bits(w3, 24, 20),
+        .a = bits(w3, 19, 15),
+        .r = if (class >= 6) bits(w[2], 26, 23) else bits(w3, 14, 11),
+        .wrap = if (class >= 5) 0 else known0(bits(w[2], 27, 24)),
+        .to_a0 = to_a0,
+    };
+    return switch (class) {
+        0 => if (to_a0 and bits(w[2], 30, 30) == 1) field else slot.sum(state),
+        1, 4 => field,
+        3 => if (!to_a0) slot.sum(state) else if (bits(w3, 3, 3) == 1) field else null,
+        5 => slot.sum(state),
+        6 => if (to_a0) field else slot.sum(state),
+        7 => if (to_a0 and bits(w[2], 23, 23) == 1) field else slot.sum(state),
+        else => null,
+    };
+}
+
+test "a word leaves its address slot's sum or its h[20:5] on the A0 bus (2209 to 2212, kits 837 to 842)" {
     var state = State{};
     defer state.deinit(std.testing.allocator);
     for (1..16) |i| {
@@ -106,6 +147,19 @@ test "a word leaves its address slot's sum or its h[20:5] on the A0 bus (2209, k
         .{ .w = &.{ 0x18DFB2B8, 0x05F83022, 0x00000A00, 0x2C01A858 }, .want = 0xFD95 },
         .{ .w = &.{ 0x1AE41238, 0x00010001, 0x000042DC, 0x6033480D }, .want = 0x237 },
         .{ .w = &.{ 0x1AA00018, 0x00010000, 0x000082E8, 0x60334805 }, .want = null },
+        .{ .w = &.{ 0x1AA02478, 0x00010000, 0x000082E8, 0x60334809 }, .want = 0x123 }, // to A0
+        .{ .w = &.{ 0x1AA02478, 0x00010003, 0x000082E8, 0x60334801 }, .want = 0x237 }, // to A6
+        .{ .w = &.{ 0x1A002478, 0xE0008080, 0x07004A38, 0xC021AC19 }, .want = 0x123 },
+        .{ .w = &.{ 0x1A002478, 0xE0008081, 0x07004A38, 0xC021AC19 }, .want = 0x25E }, // R14
+        .{ .w = &.{ 0x46A00018, 0x4001EA61, 0xA0000008, 0xA1634850 }, .want = 0x29 },
+        .{ .w = &.{ 0x18B90977, 0x00242022, 0xC4300000 }, .want = 0x237 },
+        .{ .w = &.{ 0x0CB90977, 0x00142022, 0xC5000000 }, .want = 0x118 },
+        .{ .w = &.{ 0x00002476, 0x46540000, 0xC0110029 }, .want = 0x123 },
+        .{ .w = &.{ 0x00002476, 0x46540003, 0xC0110029 }, .want = 1 },
+        .{ .w = &.{ 0x06C02476, 0x46052500, 0xEAE60021 }, .want = 0x123 },
+        .{ .w = &.{ 0x06C02476, 0x46052503, 0xEAE40021 }, .want = 1 },
+        .{ .w = &.{0x48C02466}, .want = 1 }, // lde e2, A6
+        .{ .w = &.{ 0x01802470, 0xE2420084 }, .want = 0x123 },
         .{ .w = &.{ 0x1E000018, 0x04248223, 0x32173000, 0xE4130040 }, .want = 0x25F },
         .{ .w = &.{ 0x1E000018, 0x04248223, 0x32173000, 0xE421A840 }, .want = 0x254 }, // 2210: R4, by w2[26:23]
         .{ .w = &.{ 0x1E002478, 0x04248203, 0x30973000, 0xE4230040 }, .want = 0x281 }, // R1, though A6 gets #0x123
