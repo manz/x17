@@ -154,9 +154,9 @@ pub fn setsP(state: *const State, bundle: []const u32) bool {
     return aluFlag((bundle[0] >> 5) & 0x3F, (bundle[5] >> 27) & 7, (w2 >> 6) & 0xF, s, .{ pReads(state, w2 >> 23), pReads(state, jumpP(bundle)) }) orelse true;
 }
 
-/// 0x00's D (595, 550's rule): w5[4] = 1 a fresh Y:[e<w4[8:5]>] (setting yd), 0 yd.
+/// The Y word (595, 550, 2199): w5[5:4] = 01 a fresh Y:[e<w4[8:5]>] (setting yd), else yd, beside a store too.
 fn x00D(state: *const State, w4: u32, w5: u32, yd_new: *?u32) u32 {
-    if ((w5 >> 4) & 1 == 0) return state.yd & M24;
+    if ((w5 >> 4) & 3 != 1) return state.yd & M24;
     const ri: u32 = (w4 >> 5) & 0xF;
     const v = (state.getY(if (ri == 0) 0 else state.e[ri]) orelse 0) & M24;
     yd_new.* = v;
@@ -345,11 +345,6 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!?u32 {
     const src: u32 = (w6 >> 1) & 7;
     const sub: u32 = (w5 >> 23) & 3;
     const op: u32 = (w1 >> 7) & 0xF;
-    // 1870: 0x01's mux 3 is the fresh Y word << 8, as 0x00's; w5[12] is 0x00's w5[4].
-    // Without that read the latch, INFERRED: the three words that have it (2158) load s14, which no kit reads back.
-    if (x01 and src == 3) return (x00D(state, w4, w5 >> 8, yd_new) << 8) & M24;
-    // INFERRED from 0x00's: mux 4 is it << 7.  The bundles measured (2147) load s13, which no kit reads back.
-    if (x01 and src == 4) return (x00D(state, w4, w5 >> 8, yd_new) & 0xFFFF) << 7;
     const sub_val: u32 = switch (sub) {
         // 2152 (kit 746): on 0x01 #h[20:5], as its D.
         0 => if (x01) (h >> 5) & 0xFFFF else imm,
@@ -370,13 +365,15 @@ fn sValue(state: *State, bundle: []const u32, yd_new: *?u32) RunError!?u32 {
         2 => sub_val,
         // 724, 726: muxes 3/4/5 ignore w5[24:23]; 3 = D << 8, 4 = zx(D) << 7, 5 = zx(D).
         3, 4, 5 => blk2: {
-            if (x01) break :blk2 x00D(state, w4, w5 >> 8, yd_new);
-            // 1899 (kit 657): with the X read on, w4[17] set (2155: kits 747, 748) and no Y read, D is the X word; on
-            // muxes 3 and 4 INFERRED.  A Y store beside it (w5[5:4] = 3) is no read (2004, kits 672, 687).
-            const d = if (xRead(w5) and (w4 >> 17) & 1 == 1 and (w5 >> 4) & 3 != 1)
+            // 2199 (kit 814): the Y word, on 0x01 by w5[13:12]; on 0x00 with w4[17] the X word, read with the X port on or the last one.
+            const d = if (x01)
+                x00D(state, w4, w5 >> 8, yd_new)
+            else if ((w4 >> 17) & 1 == 0)
+                x00D(state, w4, w5, yd_new)
+            else if (xRead(w5))
                 (state.readX(state.readA((bundle[2] >> 18) & 0x1F)) orelse 0) & M24
             else
-                x00D(state, w4, w5, yd_new);
+                state.xd & M24;
             break :blk2 switch (src) {
                 3 => (d << 8) & M24,
                 4 => (d & 0xFFFF) << 7,

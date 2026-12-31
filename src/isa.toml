@@ -118,7 +118,7 @@ name = "yagu"
 mask = "0xA000001F"
 value = "0x00000014"
 evidence = "MEASURED"
-ref = "fact 100 pass 126: with a class-100 second S, S[25] = 1: e<S[24:21]>, or e<S[12:9]> with S[8] (1960), <- FN[S[20:17]](x = e<S[24:21]>, y = R<S[16:13]>) and R<S[3:0]> (0 = none) <- the same; s<S[7:4]> (0 = none) <- Y:[old e] when head[30] = 1, the yd latch when 0; s<head[24:21]> <- by S[28:27]: 00 0, 01/10 the new e, 11 0x8A00 (103); FN in emu.AGU14 (3 ambiguous); S[28:26] and the other head bits inert.  own-yagu"
+ref = "fact 100 pass 126: with a class-100 second S, S[25] = 1: e<S[12:9]> (0 = none, 2200) <- FN[S[20:17]](x = e<S[24:21]>, y = R<S[16:13]>) and R<S[3:0]> (0 = none) <- the same; s<S[7:4]> (0 = none) <- Y:[old e] when head[30] = 1, the yd latch when 0; s<head[24:21]> <- by S[28:27]: 00 0, 01 the value signed, 10 the value, 11 the last X word << 8 (2200); FN in emu.AGU14 (3 ambiguous); S[28:26] and the other head bits inert.  own-yagu"
 
 # x16ld (0x16 has a form already; fact 115 pass 141, corrected by 122: S1 carries the x16alu ALU half (S1[11:9] "zeroes" were op 0 writes); S2[3] = 1 latches xi <- S2[8:4], 0 reuses xi; xi = 0 reads X:[0] (0x38A = its canary); head[31] with S1[3] = 0 writes A<2*S1[2:0]+1> <- head[20:5] after the load): with S1 and S2 both class 000 and S1[26:25] = 01/10 (00, 11 wedge): s<head[24:21]> <- by S1[14:12]: 101 X:[A<S2[8:4]>] (S2[8:4] also written to the X index latch xi, 116) (low 16 bits), 001 yd, 100 0xE400?, 111 0; S1[11:9] also zero s2/s4/s8; S2[2] adds an X write (OPEN).  own-x16ld
 
@@ -325,8 +325,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # that Y word (0: 0, 2: the word sign-extended (414), 4: the same word (436, top byte unmeasured), 6: low byte << 8; 1/3/5 OPEN,
 # silicon showed odd muxes store Y:[e] <- 0xD000; S1[28] = 0 OPEN).  S1[19], S1[21], S1[22] wedge.
 # own-x17st, own-x17r, own-x17e, own-x17y, own-x17ysx, own-x17mux4
-# x17.estop, x17e (S1 class 000, S2 class 100) with S2[3:0] = 4 (fact 448): stops the program one bundle later, and
-# s<h[24:21]> <- a counter rising 9 a run (start unmeasured; x17 refuses a dest).  own-x17estop
+# 448 took 0x17 class 100 with S2[3:0] = 4 for a stop: it judged by an x17.ms store without its enable bits, which writes nothing (2198).  The word runs on, and
+# s<h[24:21]> takes the A step (2199, kit 814).
 # Rounded multiply round(ab / 2^23), x02 op 4 and x19mac (fact 402): -0x800000 * -0x800000 saturates to
 # 0x7FFFFF; 0x7FFFFF^2 = 0x7FFFFE and -0x800000 * 0x7FFFFF = 0x800001 are exact.  own-mpysat-x19, own-mpysat-x02
 # x19e (fact 148): classes (2,0,0): e<w1[23:20]> <- head[20:5]; s<head[24:21]>, R<w3[10:7]> <- by w1[14:12]: 010 e<w2[7:4]>,
@@ -397,7 +397,7 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 2113 (kit 651): a plain jmp of mode 17 a few syllables after an arming word lifts the halt deadline.  Modes 16 to 31 INFERRED: 0x03's controls 0x10, 0x13 and 0x16 (2071) and 0x01's 0x16 (1900) lift it, 2 and 3 do not.
 # 2114 (kits 719, 720): 0x12 class 001's fn 2, x + 1, adds only with S1[20] = 1; with it clear e, s and R get 0, while fns 1 and 6 give their values.  3 to 5 there are OPEN.
 # 2121 (kits 718, 719): 0x12 class 001 as a compare (S[19]) still runs its e, s and R step, R destination or not: 03240452 22080000 clears p1 and, by 2114, e2.
-# A25..A31 (1907, kits 662, 667, 668, 673, 695; replaces 1201's and 1202's rules and 649's for A31): not registers.  A write is seen by the next bundle alone; any other read gives A<k-8> | A24.  That a write by the other A destinations is held the same way is INFERRED (lda and x03.agu measured).  lda A0 is seen by the next bundle too and x03.agu A0 is not; x17 keeps refusing a store through A0.
+# A25..A31 (1907, kits 662, 667, 668, 673, 695; replaces 1201's and 1202's rules and 649's for A31): not registers.  A write is seen by the next bundle alone; any other read gives A<k-8> | A24.  That a write by the other A destinations is held the same way is INFERRED (lda and x03.agu measured), but 0x14's A<h[29:25]> on classes 000, 001 and 100 is not (2200, kit 819).  lda A0 is seen by the next bundle too and x03.agu A0 is not; x17 keeps refusing a store through A0.
 # 0x01's D by w5[26:25] (2115, 2123, kits 707, 731, 741: all 64 rows): 0 the Y word at e<w4[8:5]> with w5[13:12] = 1 alone, else yd, the last Y word read; 1 the product in multiplier mode 4 and 0 in mode 0; 2 the ALU slot's result; 3 #h[20:5], where 0x00 has #h[26:11].  Replaces 505's and 1926's Y word on 2 and 3.
 # dld (2122, kit 741) sets yd to the Y word it reads.
 # 0x01's Y store from s0 follows 2106 and 2107 (2124, kit 741, after a nop).  0x01's X store from s0 and both of 0x00's are unmeasured: here they write the X latch << 8, and 0.
@@ -511,6 +511,20 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # 0x17 class 101 stores s<S1[27:24]> with S1[28] and S2[1] both set and otherwise stores nothing (kit 812); its ALU slot's a is s<S2[23:20]> (kit 810).  0x17 class 000 reads Y with S2[7],
 # and with S2[9] too stores 0.  0x19 class 011's X port is on with w2[12], and w2[11] makes it store; w2[13] and w2[3] do nothing (kits 810, 811).  0x19 class 000's mux 6 is
 # #h[20:5], where 640 read 0.  AGU10 on a unit without an immediate takes 0 for it: 8 gives 0, 10 and 11 y (kit 813).
+# 2199 (kit 814): the load mux of 2198 on the units left.  0x15 class 101: value the last Y word, word X:[A<{S1[2:0], h[31:30]}>] read with S1[21:20] = 2, mux S1[24:22].  0x00: muxes 3 to 5
+# take the Y word, read with w5[5:4] = 01, or with w4[17] the X word, read with w5[2:1] = 01; 0x01: the Y word, w5[13:12].  Any other port value, a store too, gives the last word read.
+# 0x19 class 010's s takes the Y word << 8 the same way, port w2[12:11] = 10.
+# 2200 (kits 815 to 817): the two-syllable words' address units are the wide ones': x, y and, where a count slot names one, q through AGU10 with the count bit set and AGU10Q with it clear
+# (q is 0 where nothing names it); the count slot takes the count or the value again.  The count bit: 0x0F class 001 S[9], class 101 S[19]; 0x10 class 010 S[20], class 101 S[17]; 0x11 S[8];
+# 0x12 class 001 and 101 S[20]; 0x13 S[8]; 0x14 class 000 S[9], class 100 S[8], class 110 S[17].  An immediate adds to the count under functions 12 to 15, but for 15's with the bit (0x19
+# class 010 too).  This takes in 552, 1959, 2114 and 2174's operands.  Their Y and X words are the word read, or with the port off the last one: 0x0F class 101 S[24:23] = 2 (the value 488 saw
+# vary), 0x10 class 010 S[17:16] = 2 and class 011 S[17:16] and S[21:20] = 2, 0x14 class 000 S[16], class 100 h[31:30] = 1, class 110 S[24:23] = 2, 0x15 class 101 S[21:20] = 2.
+# 0x10 class 110 (kits 817, 818; takes in 132, 766, 767 and 875) is the shared ALU, code h[10:5], m S[13:11], n 0, on a 0 and b s<S[21:18]>, into e<S[6:3]>, and the load mux S[24:22] into
+# s<S[10:7]>: #h[26:11], the last Y word, #{S[2:0], h[31:11]}.  With S[14] = 0 it never finishes.
+# 0x10 class 010: h[27] gives the e the word, h[26] the R ten; its A always takes the word.  0x10 class 011: the word goes to e, R and A alike.  0x15 class 001 (kits 815, 820 to 822; takes in 911, 921, 1029, 1116, 1946, 1959, 1961 and 2151):
+# p<S[28:25]> takes the flag of ALU code h[30:25], # S[10:7], on two zeros with a = p<S[14:11]> and b = p<S[6:3]>, and s<h[24:21]> its opposite: plog for code 0x0E and 0x0F, a
+# compare for 0x0B to 0x0D, and 1 for the first eleven.
+# The s of 0x14 takes by S[28:27] 0, the value signed, the value bare, or the last word << 8: Y on classes 000, 01x and 110, X on class 100.  0x19 class 010's Y port stores a 0 with w2[12:11] = 11.
 # 2193 (kit 794): as a factor, a or b, s0 is 0 after every bundle (0x02 on both sides, 0x03 on one).  After a ragu the bus gives xd << 8, and after 0x16 class 000 a 0.
 # 0x18 and 0x19 class 111 send the first on s0 of the s slot, the high half, the ALU and the low half too (kit 793).
 # A bundle that reads X and sends a product to s0 leaves the product there, not the X word (kit 795, which replaces the first reading of own-x02mac).

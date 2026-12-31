@@ -1307,23 +1307,6 @@ const GATES = [_]Gate{
         .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0x8001 } }},
     },
     .{
-        .name = "own-x17estop",
-        // fact 448 (3 of 3): x17e S2[3:0] = 4 stops the program one bundle
-        // later; the Y store after the nop never lands and the run ends cleanly.
-        .pre = &.{
-            .{ .bank = .s, .index = 1, .value = 0x55 },
-            .{ .bank = .e, .index = 6, .value = 0x700 },
-        },
-        .pre_mem = &.{.{ .kind = .y, .addr = 0x700, .value = 0x1234 }},
-        .src =
-        \\x17.estop
-        \\alu s0, s0, s0, #0
-        \\x17.ms s0, #0, s1, e6, #1, #0, #0, R0, #1
-        \\x17.halt
-        ,
-        .post = &.{.{ .y_mem = .{ .addr = 0x700, .value = 0x1234 } }},
-    },
-    .{
         .name = "own-st0fe",
         // fact 437 (3 of 3): 0000E20F AE700032, e6 <- #0x710 beside the X store;
         // the stk after it stores through e6.
@@ -3599,7 +3582,7 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-yagu",
-        // s1 <- Y:[e3] (old e) = 0x1357; e3 and R5 <- e3 + R4 = 0x802.
+        // s1 <- Y:[e3] (old e) = 0x1357; R5 <- e3 + R4 = 0x802; e3 stays (2200, kit 818).
         .pre = &.{
             .{ .bank = .e, .index = 3, .value = 0x702 },
             .{ .bank = .r, .index = 4, .value = 0x100 },
@@ -3611,7 +3594,7 @@ const GATES = [_]Gate{
         ,
         .post = &.{
             .{ .s_reg = .{ .index = 1, .value = 0x1357 } },
-            .{ .e_reg = .{ .index = 3, .value = 0x802 } },
+            .{ .e_reg = .{ .index = 3, .value = 0x702 } },
             .{ .r_reg = .{ .index = 5, .value = 0x802 } },
         },
     },
@@ -4092,17 +4075,17 @@ const GATES = [_]Gate{
     },
     .{
         .name = "own-x15pt",
-        // Pre p13 = 1; LUT 1 (identity): s3 <- p13 = 1.
+        // Code 0 on two zeros sets its flag whatever p13 is: s3 <- 0 (2200, kit 822).
         .pre = &.{.{ .bank = .p, .index = 13, .value = 1 }},
         .src =
         \\x15.pt s3, #13, #1
         \\x17.halt
         ,
-        .post = &.{.{ .s_reg = .{ .index = 3, .value = 1 } }},
+        .post = &.{.{ .s_reg = .{ .index = 3, .value = 0 } }},
     },
     .{
         .name = "own-x15pt-n",
-        // Pre p13 = 1; LUT 0 (!p): s3 <- !p13 = 0.
+        // As above under # 0: s3 <- 0.
         .pre = &.{.{ .bank = .p, .index = 13, .value = 1 }},
         .src =
         \\x15.pt s3, #13, #0

@@ -362,8 +362,8 @@ x10.5	2	0x10	s1.31-29=5	s1.18:1
 	dec	edest=s1.16-13	efrom=s1.8-5
 	flag	pdest=s1.12-9	#how=s1.17
 	lds	sdest=h.24-21	#i=h.20-5
-x10.6	2	0x10	s1.31-29=6
-	alu	edest=s1.6-3	sa=s1.21-18	#code=h.10-5	#m=s1.14-12	#n=s1.11
+x10.6	2	0x10	s1.31-29=6	s1.14:1
+	alu	edest=s1.6-3	sb=s1.21-18	#code=h.10-5	#m=s1.13-11
 	put	sdest=s1.10-7	#mode=s1.24-22	#i=h.26-11
 x10.7	2	0x10	s1.31-29=7	s1.7:1
 	y	eat=s1.28-25	sdest=h.24-21
@@ -415,8 +415,8 @@ x14.6	2	0x14	s1.31-29=6	s1.25:1
 	adda	Adest=s1.7-3	Ay=s1.12-8
 	put	sdest=s1.2-0,h.31	#mode=s1.28-27	#from=s1.24-23
 	y	#toe=s1.18
-x15.1	2	0x15	s1.31=0	s1.30-29:1	h.28-26:7
-	plog	pdest=s1.28-25	pa=s1.14-11	pb=s1.6-3	#fn=s1.10-7	sdest=h.24-21
+x15.1	2	0x15	s1.31=0	s1.30-29:1
+	flag	pdest=s1.28-25	#code=h.30-25	#n=s1.10-7	pa=s1.14-11	pb=s1.6-3	sdest=h.24-21
 	lde	edest=s1.2-0,h.31	#i=h.20-5
 	y	eat=s1.20-17	sfrom=s1.24-21	#port=s1.16-15
 x15.5	2	0x15	s1.31=1	s1.30-29:1	s1.21:1

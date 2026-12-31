@@ -366,7 +366,7 @@ pub const Run = struct {
             }
             return true;
         }
-        if (isHaltBundle(slice) or state.end_pending or state.stop_pending or state.wedge_pending) {
+        if (isHaltBundle(slice) or state.end_pending or state.wedge_pending) {
             if (r.long_limit != null) return RunError.UnknownForm;
         }
         return false;
@@ -390,7 +390,7 @@ pub const Run = struct {
     fn endsAgain(r: *Run, bundle: []const u32) RunError!bool {
         const state = r.state;
         if (!isHaltBundle(bundle) and !isEnd(bundle)) {
-            if (state.end_pending or state.stop_pending or state.wedge_pending) return RunError.UnknownForm;
+            if (state.end_pending or state.wedge_pending) return RunError.UnknownForm;
             return false;
         }
         state.end_pending = false;
@@ -445,13 +445,6 @@ pub const Run = struct {
             state.wedge_pending = false;
             r.wedge_shadow = true;
             r.shadow = 1;
-            return true;
-        }
-        if (state.stop_pending) {
-            // x17e's stop: one more bundle runs, the next does not (fact 448).
-            state.stop_pending = false;
-            state.halted = true;
-            r.shadow = 0;
             return true;
         }
         return false;

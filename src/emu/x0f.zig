@@ -96,75 +96,38 @@ pub fn execStY(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     state.e[0] = addr;
 }
 
-/// low5 0x0F, S class 101 without S[22] & S[20] (fact 127): R<S[14:11]> <- #head[20:5];
-/// a bundle that also writes s<head[24:21]> is refused (488).
+/// low5 0x0F, S class 101 without S[22] & S[20]: rimmWrites alone (127).
 pub fn execRimm(state: *State, bundle: []const u32) RunError!void {
-    try checkRimm(bundle);
     state.head_imm_now = true;
-    const h = bundle[0];
-    const sw = bundle[1];
-    const imm: u32 = (h >> 5) & 0xFFFF;
-    // Read before the writes.
-    const e_dest: u32 = (sw >> 3) & 0xF;
-    const e_val: u32 = try sentTo(e_dest, eSlot(state, sw, imm));
-    const dest_s: u32 = (h >> 21) & 0xF;
-    if (loadsY(sw) and dest_s != 0) state.setS(dest_s, ((state.getY(state.e[(sw >> 15) & 0xF]) orelse 0) << 8) & M24);
-    rimmWrite(state, bundle);
-    state.setE(e_dest, e_val);
-    // 1522, 1903: A<head[29:25]> <- #head[20:5] as st.x's (869) does (1400000f a0002000 1400000f
-    // a0002000 A10, 080268af a0088128 A4 <- 0x1345, 0xC94 A6 <- 0x13C7).
-    const a_dest: u32 = (h >> 25) & 0x1F;
-    if (a_dest != 0) state.setA(a_dest, imm);
+    rimmWrites(state, bundle);
 }
 
-/// e<S[6:3]> <- #head[20:5] with S[21] (437, 1522), else the AGU's fn S[10:7] of e<S[18:15]> (1958, kits 657 to 687: fns
-/// 0, 2 and 4).  Its R operand has no known field, so the functions that take it are refused.
-fn eSlot(state: *const State, sw: u32, imm: u32) RunError!u32 {
-    if ((sw >> 21) & 1 == 1) return imm;
-    const fn_op = (sw >> 7) & 0xF;
-    return switch (fn_op) {
-        0, 2, 4, 9 => agu10Eval(fn_op, state.e[(sw >> 15) & 0xF], 0),
-        else => RunError.UnknownForm,
-    };
-}
-
-/// 1943 (kit 688): S[28:24] = 1 loads s<head[24:21]> <- Y:[e<S[18:15]>] << 8.
-fn loadsY(sw: u32) bool {
-    return (sw >> 24) & 0x1F == 1;
-}
-
-/// 488: rimm's s<head[24:21]> write reads 0x0700 before any st.y and 0x5000 after (source
-/// OPEN): refused, on rimm and on st.x alike (525).
-fn checkRimm(bundle: []const u32) RunError!void {
-    if ((bundle[0] >> 21) & 0xF != 0 and !loadsY(bundle[1])) return RunError.UnknownForm;
-}
-
-/// R<S[14:11]> <- #head[20:5] (127; st.x too, 525).
-fn rimmWrite(state: *State, bundle: []const u32) void {
-    const dest: u32 = (bundle[1] >> 11) & 0xF;
-    state.setR(dest, (bundle[0] >> 5) & 0xFFFF);
-}
-
-/// low5 0x0F, S class 101 with S[22] and S[20] (fact 127):
-/// X:[A<4*S[2:0] + head[31:30]>] <- sx24 s<S[28:25]>; and e<S[6:3]> <- #head[20:5] under any
-/// head[31:30] (437, measured with S[22:20] = 111 only); and rimm's writes (525); and
-/// A<head[29:25]> <- #head[20:5] (869).
+/// With S[22] and S[20], X:[A<4*S[2:0] + head[31:30]>] <- s<S[28:25]>, 24 bits, beside them (127, 437, 525).
 pub fn execStx0f(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    try checkRimm(bundle);
     const sw = bundle[1];
     const a_idx: u32 = 4 * (sw & 7) + (bundle[0] >> 30);
     // Through A0 the store lands at the previous word's h[20:5] (694; a nop before it gives 0):
     // not modelled, refused.
     if (a_idx == 0) return RunError.UnknownForm;
-    const v: u32 = state.s[(sw >> 25) & 0xF] & M24;
-    state.putX(gpa, state.readA(a_idx), v) catch return RunError.OutOfMemory;
-    const e_dest: u32 = (sw >> 3) & 0xF;
-    const e_val = try sentTo(e_dest, eSlot(state, sw, (bundle[0] >> 5) & 0xFFFF));
-    state.setE(e_dest, e_val);
-    rimmWrite(state, bundle);
-    // 869, 1903: A<head[29:25]> <- #head[20:5], after the store read its A.
-    const dest_a: u32 = (bundle[0] >> 25) & 0x1F;
-    if (dest_a != 0) state.setA(dest_a, (bundle[0] >> 5) & 0xFFFF);
+    state.putX(gpa, state.readA(a_idx), state.s[(sw >> 25) & 0xF] & M24) catch return RunError.OutOfMemory;
+    rimmWrites(state, bundle);
+}
+
+/// R<S[14:11]> and A<h[29:25]> (869, 1522, 1903) <- #h[20:5]; e<S[6:3]> <- the same with S[21] (437, 1522), else fn S[10:7] of
+/// e<S[18:15]> and an R of 0, S[19] the count bit (1489, 1958, 2200); s<h[24:21]> <- the Y word << 8, Y:[e<S[18:15]>] with S[24:23] = 2 (1943), else the last
+/// one (2200, kit 815, which is why 488 saw it vary).
+fn rimmWrites(state: *State, bundle: []const u32) void {
+    const h = bundle[0];
+    const sw = bundle[1];
+    const imm: u32 = (h >> 5) & 0xFFFF;
+    const x = state.e[(sw >> 15) & 0xF];
+    const word = if ((sw >> 23) & 3 == 2) state.loadY(x) else state.yd;
+    const step = (agu_zig.Ten{ .fn_op = sw >> 7, .counts = (sw >> 19) & 1 == 1, .x = x, .y = 0 }).value();
+    state.setS((h >> 21) & 0xF, (word << 8) & M24);
+    state.setR((sw >> 11) & 0xF, imm);
+    state.setE((sw >> 3) & 0xF, if ((sw >> 21) & 1 == 1) imm else step);
+    const a_dest: u32 = (h >> 25) & 0x1F;
+    if (a_dest != 0) state.setA(a_dest, imm);
 }
 
 /// 0x0F with a class-001 second (fact 279, 552): e<{w1[0], head[31:29]}> <- #head[20:5];
@@ -201,46 +164,21 @@ pub fn execSte(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         // w1[2:1]: 1 R<h[28:25]> (R1 / R3 / R12 / R11 seeds landed in s5), 2 e<w1[8:5]> read before
         // the e write (old e5 / e3).  Mux 3 is unmeasured here: no s write.
         const hs: u32 = (bundle[0] >> 21) & 0xF;
-        const ri: u32 = (bundle[0] >> 25) & 0xF;
-        const ei: u32 = (w1 >> 5) & 0xF;
-        // Its value is the address unit's (2145, 2152, 2174); the operands no field names keep the s (552).
-        const names = switch ((w1 >> 1) & 0xF) {
-            0 => (w1 >> 17) & 0xF != 0,
-            1 => ri != 0,
-            2 => w1 & 0x200 != 0 or ei != 0 or (w1 >> 15) & 3 == 3,
-            else => true,
-        };
-        const mux_v: ?u32 = if (names) try steStep(state, bundle) else null;
-        state.sendE0(try steSent(state, bundle));
+        // Its value is the address unit's (2145, 2152, 2174), e0 and R0 as operands too (2200, kit 815).
+        const ten = steTen(state, bundle);
+        state.sendE0(ten.count());
         state.setE(dest, (bundle[0] >> 5) & 0xFFFF);
-        if (hs != 0) if (mux_v) |v| {
-            state.setS(hs, v);
-        };
+        state.setS(hs, ten.value());
         return;
     }
-    // 2145: under mux 2 e<w1[8:5]>, as with an e.
-    const ei = (w1 >> 5) & 0xF;
-    if ((w1 >> 1) & 3 == 2 and ei != 0) return state.setS((bundle[0] >> 21) & 0xF, state.e[ei]);
-    state.setS((bundle[0] >> 21) & 0xF, (state.e[(w1 >> 17) & 0xF] +% ((w1 >> 2) & 1)) & 0xFFFF);
+    state.setS((bundle[0] >> 21) & 0xF, steTen(state, bundle).value());
 }
 
 /// The address unit of a class-001 second (2174, kit 753): fn w1[4:1] of x = e<w1[20:17]> and y = R<h[28:25]>, AGU10 with
 /// w1[9], else AGU10Q with q = e<w1[8:5]>.
-fn steStep(state: *const State, bundle: []const u32) RunError!u32 {
+fn steTen(state: *const State, bundle: []const u32) agu_zig.Ten {
     const w1 = bundle[1];
-    const fn_op = (w1 >> 1) & 0xF;
-    const x = state.e[(w1 >> 17) & 0xF];
-    const y = state.r[(bundle[0] >> 25) & 0xF];
-    if ((w1 >> 9) & 1 == 1) return if (fn_op == 8) 0 else agu_zig.agu10ImmEval(fn_op, x, y, 0);
-    return agu_zig.agu10qEval(fn_op, x, y, state.counterE((w1 >> 5) & 0xF));
-}
-
-/// What it sends e0 (2171, kit 753): that value, or with w1[9] the count of e<w1[8:5]>.
-fn steSent(state: *const State, bundle: []const u32) RunError!u32 {
-    const w1 = bundle[1];
-    const step = try sentTo(0, steStep(state, bundle));
-    if ((w1 >> 9) & 1 == 0) return step;
-    return agu_zig.countStep((w1 >> 1) & 0xF, state.e[(w1 >> 5) & 0xF], state.r[(bundle[0] >> 25) & 0xF], step);
+    return .{ .fn_op = w1 >> 1, .counts = (w1 >> 9) & 1 == 1, .x = state.e[(w1 >> 17) & 0xF], .y = state.r[(bundle[0] >> 25) & 0xF], .q = state.counterE((w1 >> 5) & 0xF) };
 }
 
 /// 0x0F with a class-011 second (fact 757): e<{w1[0], head[31:29]}> <- #head[20:5]; when

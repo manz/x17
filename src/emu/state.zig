@@ -177,8 +177,6 @@ pub const State = struct {
     yd: u32 = 0,
     /// Set when runLinear met a stop; a run without one is a wedge on silicon.
     halted: bool = false,
-    /// Set by a bundle that stops the program one bundle later (x17e S2[3:0] = 4, fact 448).
-    stop_pending: bool = false,
     /// Set by a bundle after which one more bundle runs and the program stops without a halt
     /// (x17 S2 class 101 with S1[22:20] = 010, fact 457).
     wedge_pending: bool = false,
@@ -402,6 +400,12 @@ pub const State = struct {
         const k: u5 = @intCast(i);
         if (k > 24) self.a_new |= @as(u32, 1) << k;
         self.a[k] = v | self.earlier(&self.wrote.a, k, self.a[k]);
+    }
+
+    /// As setA, but a write to A25..A31 is lost: the next bundle does not see 0x14's (2200, kit 819).
+    pub inline fn setAUnheld(self: *State, i: anytype, v: u32) void {
+        const k: u5 = @intCast(i);
+        if (k <= 24) self.setA(k, v);
     }
 
     /// What this bundle already put in register k, else 0.

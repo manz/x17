@@ -125,7 +125,7 @@ Combines two predicates with a selected logic function (and, or, xor, not, const
 
 ### `yagu`
 
-Two-syllable bundle: address-unit function updates an address entry e and a modifier register R, and loads a source register from Y memory or a computed value.
+Two-syllable bundle: address-unit function writes an address entry e and a modifier register R, and loads a source register from Y memory or a computed value.
 
 - Encoding: `word & 0xA000001F == 0x00000014`
 
@@ -1055,7 +1055,7 @@ Runs an ALU operation on two scalar s registers, with the ALU word carried in th
 
 ### `x15.pt`
 
-Writes a scalar s register with a lookup function of a predicate bit p, such as the predicate itself or its negation.
+Writes a scalar s register with the opposite of an ALU operation's flag on two zeros.
 
 - Syllables: 2
 - Base: `00000015` `20000000`
@@ -1255,7 +1255,7 @@ Two-syllable conditional branch: if the chosen predicate is set, jumps to a sign
 
 ### `ealu`
 
-Writes an e register with the result of a one-operand ALU operation on a scalar s register; only a plus-one operation is modelled.
+Writes an e register with an ALU operation on a zero and a scalar s register, and an s register with an immediate or the last Y word.
 
 - Syllables: 2
 - Base: `00000010` `c0000000`
@@ -1630,13 +1630,6 @@ Writes two e registers in a continuing bundle: e and s get the 16-bit immediate,
 | dest_e_b | e | s1 | [16:13] |
 | src_e | e | s2 | [19:16] |
 | imm16 | imm | head | [20:5] |
-
-### `x17.estop`
-
-The x17.e element write with S2 low bits set to 4, which stops the program one bundle later.
-
-- Syllables: 3
-- Base: `00000017` `00000000` `80000004`
 
 ### `x17.agu`
 
@@ -2785,7 +2778,7 @@ Stores a source register to Y memory at the address in e register k.
 
 ### `yagu`
 
-Two-syllable bundle: address-unit function updates an address entry e and a modifier register R, and loads a source register from Y memory or a computed value.
+Two-syllable bundle: address-unit function writes an address entry e and a modifier register R, and loads a source register from Y memory or a computed value.
 
 - Syllables: 2
 - Base: `10000014` `82000000`
@@ -4118,7 +4111,7 @@ Disassembly uses this form for a word that no form above names bit for bit.
 
 | part | operands |
 |---|---|
-| alu | e dest s1[6:3], s a s1[21:18], imm code head[10:5], imm m s1[14:12], imm n s1[11] |
+| alu | e dest s1[6:3], s b s1[21:18], imm code head[10:5], imm m s1[13:11] |
 | put | s dest s1[10:7], imm mode s1[24:22], imm i head[26:11] |
 
 ### `x10.7`
@@ -4243,7 +4236,7 @@ Disassembly uses this form for a word that no form above names bit for bit.
 
 | part | operands |
 |---|---|
-| plog | p dest s1[28:25], p a s1[14:11], p b s1[6:3], imm fn s1[10:7], s dest head[24:21] |
+| flag | p dest s1[28:25], imm code head[30:25], imm n s1[10:7], p a s1[14:11], p b s1[6:3], s dest head[24:21] |
 | lde | e dest s1[2:0]:head[31], imm i head[20:5] |
 | y | e at s1[20:17], s from s1[24:21], imm port s1[16:15] |
 

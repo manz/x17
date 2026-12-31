@@ -4,7 +4,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const agu_zig = @import("agu.zig");
-const agu10Eval = agu_zig.agu10Eval;
+const Ten = agu_zig.Ten;
 const agu3Eval = agu_zig.agu3Eval;
 const aguWraps = agu_zig.aguWraps;
 const wrapOnce = agu_zig.wrapOnce;
@@ -66,9 +66,9 @@ pub fn execX13Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const fn_op: u32 = (s1 >> 17) & 0xF;
     // 1373: x is read before the bundle's e write (0005da93 284cc500: e2 <- #0x2ED4 and R4 <- e2 +
     // R6 took the old e2 = 0 on silicon, not 0x2ED4).
-    const x_val: u32 = if (x_e == 0) 0 else state.e[x_e];
-    const y_val: u32 = if (y_r == 0) 0 else state.r[y_r];
-    const v = try agu10Eval(fn_op, x_val, y_val);
+    const x_val: u32 = state.e[x_e];
+    const y_val: u32 = state.r[y_r];
+    const v = (Ten{ .fn_op = fn_op, .counts = (s1 >> 8) & 1 == 1, .x = x_val, .y = y_val }).value(); // 2200
     // 1850 (kit 637): A<{S[3:0], h[31]}> <- AGU3 fn h[25:21] of A<h[30:26]> and R<S[16:13]> (10a07ff3 2c038305: A10 <-
     // A4; 14429ed3 2000ee07: A14 <- A5 + R7).
     const dest_a: u32 = 2 * (s1 & 0xF) + (head >> 31);

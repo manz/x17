@@ -253,7 +253,7 @@ x16.mul2   3   0x10000016   0x00000020   0x20000000
 x16.hd     3   0x00000016   0x00000000   0x20000000
 
 # x15.pt: 2-syllable low5 0x15 S class 001 (fact 223 / own-x15pt).
-# s<head[24:21]> <- LUT[S[10:8]](p<S[6:3]>).  LUT 1 = p, LUT 0 = !p.
+# s<head[24:21]> <- not the flag of ALU code h[30:25] on two zeros, # S[10:7] (2200).
 x15.pt     2   0x00000015   0x20000000
 
 # x18.br: 4-syllable low5 0x18 w3 class 110 with w3[8] = 1 (branch flag).
@@ -329,8 +329,8 @@ bcc        2   0x00000010   0x00000000
 
 # ealu: 2-syllable low5 0x10 S class 110.  Writes e from a 1-arg X16_ALU
 # operation (fact 132 / own-ealu):
-#   e<S[6:3]> <- X16_ALU[S[11]][S[14:12]](a = s<S[21:18]>)
-# Only op (S[11]=1, S[14:12]=5) = a+1 is modelled; others OPEN.
+#   e<S[6:3]> <- the shared ALU table, code h[10:5], m S[13:11], n 0, a 0 and b s<S[21:18]> (2200)
+# S[14] = 0 never finishes.
 ealu       2   0x00000010   0xC0000000
 
 # agu10r: 2-syllable bundle.  Scalar immediate load + AGU10 into an R reg.
@@ -520,9 +520,6 @@ x17.ldr    3   0x00000017   0x00000028   0x60000004
 # Base S1 = 0x00060200 bakes both enables and S1[9]=1 measured on
 # own-x17e; base S2 = 0x80000000 (class 100 only).
 x17.e      3   0x00000017   0x00060200   0x80000000
-
-# x17.estop: x17e with S2[3:0] = 4 stops the program one bundle later (fact 448).
-x17.estop  3   0x00000017   0x00000000   0x80000004
 
 # x17.agu: address-generation op in a continuing bundle.  S1 class 001
 # (with S1[28] = 1) + S2 class 010.  Semantics from the Python ISA model:

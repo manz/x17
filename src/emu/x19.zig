@@ -7,6 +7,7 @@ const testing = std.testing;
 const agu_zig = @import("agu.zig");
 const agu10Eval = agu_zig.agu10Eval;
 const agu10IEval = agu_zig.agu10IEval;
+const Ten = agu_zig.Ten;
 const agu10qEval = agu_zig.agu10qEval;
 const agu10qIEval = agu_zig.agu10qIEval;
 const agu3Eval = agu_zig.agu3Eval;
@@ -442,7 +443,7 @@ fn tenOf(w1: u32, w2: u32, x: u32, y: u32) RunError!u32 {
 ///     i = h[26:11]);
 ///   e<w2[3:0]> <- w2[13] = 0: table B, + i on fn 12-15; w2[13] = 1: e<w2[7:4]> - 1 on fn < 12,
 ///     else E1[fn - 12] (measured with w2[7:4] = 0 only);
-///   s<w2[30:27]> <- Y:[e<w3[28:25]>] << 8, all 24 bits (1906), when w2[12:11] = 2 (the other muxes OPEN).
+///   s<w2[30:27]> <- the Y word << 8, all 24 bits (1906): Y:[e<w3[28:25]>] with w2[12:11] = 2, else the last one (2199, kit 814).
 /// w1[27:26] = 10 arms the halt deadline (2029, kit 696), as 0x18's w2[18:17] does; 00 wedges.
 fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -478,29 +479,18 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // 1977 (kit 688): table B's third operand.
     const q = state.counterE((w2 >> 4) & 0xF);
     const r_dest: u32 = (w1 >> 11) & 0xF;
-    const r_val: u32 = if (r_dest == 0) 0 else if (use10) try agu10IEval(fn_r, ex, ry, ri) else agu10qIEval(fn_r, ex, ry, q, ri);
+    const ten = Ten{ .fn_op = fn_r, .counts = use10, .x = ex, .y = ry, .q = q, .i = ri }; // 2200
+    const r_val = ten.value();
     const p_dest = bits(w2, 17, 14);
     // Without a constant in the A slot its flag has none either (one word).
     const flag = if (bits(w1, 25, 25) == 1) aguFlagImm(state, fn_a, bits(w3, 19, 15), ry, i) else aguFlag(state, fn_a, bits(w3, 19, 15), ry);
     const e1_dest: u32 = w2 & 0xF;
-    const e1_val: u32 = if (e1_dest == 0) 0 else if (use10) blk: {
-        if (fn_r < 12) break :blk state.countDown((w2 >> 4) & 0xF);
-        if ((w2 >> 4) & 0xF != 0) return RunError.UnknownForm;
-        break :blk switch (fn_r) {
-            12 => (ry +% ri) & 0xFFFF,
-            13 => (ex +% ry +% ri) & 0xFFFF,
-            14 => ((ry >> 1) +% ri) & 0xFFFF,
-            else => ry >> 1,
-        };
-    } else (agu10qIEval(fn_r, ex, ry, q, ri) +% (if (fn_r >= 12) ri else 0)) & 0xFFFF;
+    const e1_val = ten.count();
     if (e1_dest != 0 and e1_dest == e2_dest) return RunError.UnknownForm;
 
     const sd: u32 = (w2 >> 27) & 0xF;
-    const yv: u32 = if (sd == 0) 0 else (state.getY(try yAddrE(state, (w3 >> 25) & 0xF)) orelse 0) & M24;
-    const sv: ?u32 = if (sd == 0) null else switch ((w2 >> 11) & 3) {
-        2 => (yv << 8) & M24,
-        else => return RunError.UnknownForm,
-    };
+    const y_on = (w2 >> 11) & 3 == 2;
+    const yv: u32 = (if (y_on) state.getY(try yAddrE(state, (w3 >> 25) & 0xF)) orelse 0 else state.yd) & M24;
 
     if (st_on) state.putX(gpa, st_addr, st_val) catch return RunError.OutOfMemory;
     if (p_dest != 0) state.p[p_dest] = @intFromBool(flag);
@@ -509,10 +499,10 @@ fn execX19Aagu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     state.setR(r_dest, r_val);
     state.setE(e2_dest, s_src & 0xFFFF);
     state.setE(e1_dest, e1_val);
-    if (sv) |v| {
-        state.setS(sd, v);
-        state.yd = yv; // 571
-    }
+    state.setS(sd, (yv << 8) & M24);
+    if (y_on) state.yd = yv; // 571
+    // 2200 (kit 815): 11 stores a 0, whatever s registers the word names.
+    if ((w2 >> 11) & 3 == 3) state.putY(gpa, state.e[(w3 >> 25) & 0xF], try yData(state, 0, 0)) catch return RunError.OutOfMemory;
 }
 
 test "0x19 op 23: a negative count is a rounded right shift; left shifts saturate both ways" {

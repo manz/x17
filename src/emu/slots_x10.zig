@@ -27,7 +27,6 @@ const execEalu = x10_zig.execEalu;
 const execLdi2 = x10_zig.execLdi2;
 const execPair = x10_zig.execPair;
 const execX10Alu = x10_zig.execX10Alu;
-const execXld10 = x10_zig.execXld10;
 const execYld10 = x10_zig.execYld10;
 const execYstm = x10_zig.execYstm;
 
@@ -43,7 +42,6 @@ const aguXrEval = agu_zig.aguXrEval;
 
 const x14_zig = @import("x14.zig");
 const execPc14 = x14_zig.execPc14;
-const execX14A = x14_zig.execX14A;
 const execXst = x14_zig.execXst;
 const execYagu = x14_zig.execYagu;
 const execX14Agu = x14_zig.execX14Agu;
@@ -63,10 +61,10 @@ pub fn runX10(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
         0b000 => execBcc(gpa, state, bundle),
         0b001 => execLdi2(gpa, state, bundle),
         0b010 => execYstm(gpa, state, bundle),
-        0b011 => if ((bundle[1] >> 7) & 1 == 1) execXld10(gpa, state, bundle) else execPair(gpa, state, bundle),
+        0b011 => execPair(state, bundle),
         0b100 => execX10Alu(state, bundle),
         0b101 => execAgu10r(gpa, state, bundle),
-        0b110 => execEalu(gpa, state, bundle),
+        0b110 => execEalu(state, bundle),
         else => execYld10(gpa, state, bundle),
     };
 }
@@ -171,11 +169,8 @@ pub fn runX14(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     if (bundle.len >= 2 and (bundle[1] >> 25) & 1 == 1) {
         if (bundle[1] >> 29 == 0b110) return execX14Agu(state, bundle);
         // Class 111 keeps head[31:29] 0 / 2.
-        // 891: head class 010 with a class-000 second and S[28:25] = 5 is its own A / s form;
-        // ytst keeps the rest.
-        if (head >> 29 == 0b010 and bundle[1] >> 29 == 0 and (bundle[1] >> 25) & 0xF == 5) return execX14A(gpa, state, bundle);
         // 2117 (kit 695): head[29] is the top of yagu's A field.
-        if (head >> 31 == 0 and bundle[1] >> 29 == 0b100) return execYagu(state, bundle);
+        if (bundle[1] >> 29 == 0b100) return execYagu(state, bundle);
         if (head & 0xA0000000 == 0 and bundle[1] >> 30 == 0b11) return execYpair(state, bundle);
     }
     if (bundle.len < 2) return byForm(gpa, state, bundle);

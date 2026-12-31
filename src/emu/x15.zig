@@ -8,12 +8,14 @@ const plog = flags_zig.plog;
 const pReads = flags_zig.pReads;
 
 const Slot = @import("alu_slot.zig").Slot;
+const sMux = @import("s_mux.zig").sMux;
 
 const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
+const bits = num_zig.bits;
 const sx16 = num_zig.sx16;
 const sx24 = num_zig.sx24;
 
@@ -27,7 +29,6 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const head = bundle[0];
     const s = bundle[1];
     const dest_s: u32 = (head >> 21) & 0xF;
-    const lut: u32 = (s >> 8) & 0x7;
     const p_idx: u32 = (s >> 3) & 0xF;
     // 894: S[16:15] = 11 stores Y:[e<S[20:17]>] <- s<S[24:21]> (16 bits); either bit clear
     // removes it.  Read before the e write.
@@ -36,26 +37,16 @@ pub fn execX15Pt(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const y_val: u32 = state.s[(s >> 21) & 0xF] & M24;
     // 860: e<2*S[2:0] + head[31]> <- #head[20:5], the 845 / 851 form.
     const dest_e: u32 = ((s & 7) << 1) | (head >> 31);
-    // 921, 911, 1029, 1116, 1946: p<S[28:25]> <- plog's function {S[10:8], S[7]} of a = p<S[14:11]> and b = p<S[6:3]>;
-    // 3, 4, 7, 9 and 10 are measured, the others INFERRED (1961).
+    // 2200 (kits 815, 820 to 822; takes in 911, 921, 1029, 1116, 1946, 1959, 1961 and 2151): the flag of the shared ALU's code h[30:25], # S[10:7],
+    // on two zeros, a = p<S[14:11]> and b = p<S[6:3]>; p<S[28:25]> takes it and s<h[24:21]> its opposite.
     const dest_p: u32 = (s >> 25) & 0xF;
-    const p_a: u32 = (s >> 11) & 0xF;
-    const p_v = plog((s >> 7) & 0xF, pReads(state, p_a), pReads(state, p_idx));
+    const slot = Slot{ .code = bits(head, 30, 25), .m = 0, .n = bits(s, 10, 7), .s = .{ 0, 0 }, .p = .{ pReads(state, bits(s, 14, 11)), pReads(state, p_idx) } };
+    const flag = try slot.anyFlag(state, null) orelse return;
     if (y_on and dest_e != 0) state.sendE0(y_addr);
     if (y_on) state.putY(gpa, y_addr, try yData(state, (s >> 21) & 0xF, y_val)) catch return RunError.OutOfMemory;
     state.setE(dest_e, (head >> 5) & 0xFFFF);
-    if (dest_p != 0) state.p[dest_p] = @intFromBool(p_v);
-    if (dest_s == 0) return;
-    const p_val: u8 = if (p_idx == 0) 0 else state.p[p_idx];
-    const v: u32 = switch (lut) {
-        1 => p_val, // identity
-        0 => if (p_idx == 0) 0 else @as(u32, 1) ^ p_val, // not; p0 reads as set (2151, kit 745)
-        // 1959 (kit 687): not p<S[14:11]>.
-        4 => @as(u32, 1) ^ @as(u32, if (p_a == 0) 0 else state.p[p_a]),
-        2 => 0, // 2151 (kit 745, one word)
-        else => return,
-    };
-    state.setS(dest_s, v);
+    if (dest_p != 0) state.p[dest_p] = @intFromBool(flag);
+    state.setS(dest_s, @intFromBool(!flag));
 }
 
 pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -63,24 +54,16 @@ pub fn execX15Alu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     if (bundle.len < 2) return RunError.UnknownForm;
     const head = bundle[0];
     const s1 = bundle[1];
-    const loaded = (state.readX(state.readA(((s1 & 7) << 2) | (head >> 30))) orelse 0) & M24;
     const dest_s: u32 = (head >> 15) & 0xF;
     const dest_s2: u32 = (s1 >> 7) & 0xF;
     // 1883: the whole class-05 word, m h[25:23] and # h[22:19] included.
-    const v = try Slot.ofHead(state, head, s1 >> 3).value(state) orelse return;
-    state.setS(dest_s, v);
-    // 1883, 2083 (kits 657, 658, 717): s<S1[10:7]> by S1[24:22], D the word X:[A<{S1[2:0], h[31:30]}>].
-    if (dest_s2 != 0) switch ((s1 >> 22) & 7) {
-        0, 1, 2 => state.setS(dest_s2, 0),
-        3 => state.setS(dest_s2, (loaded << 8) & M24),
-        4 => state.setS(dest_s2, (loaded << 7) & 0xFFFF), // 16 bits as the other load muxes: INFERRED
-        5 => state.setS(dest_s2, loaded),
-        6 => state.setS(dest_s2, (head >> 5) & 0xFFFF),
-        // 123: the ALU's result.  0x22 under m 1 gives the slot none (kit 717); its other m are INFERRED.
-        else => if ((head >> 5) & 0x3F != 0x22) {
-            state.setS(dest_s2, v);
-        },
-    };
+    const slot = Slot.ofHead(state, head, s1 >> 3);
+    const v = try slot.value(state) orelse return;
+    defer state.setS(dest_s, v);
+    // 1883, 2083, 2199 (kit 814): s<S1[10:7]> by the load mux S1[24:22]; the X word is X:[A<{S1[2:0], h[31:30]}>] with S1[21:20] = 2, else
+    // the last one, and the value of muxes 1 and 2 the last Y word.
+    if (bits(s1, 21, 20) == 2) state.latchX(state.readA(((s1 & 7) << 2) | (head >> 30)));
+    if (dest_s2 != 0) if (try sMux(state, s1 >> 22, slot, v, .{ .half = state.yd, .word = state.xd, .imm = (head >> 5) & 0xFFFF })) |put| state.setS(dest_s2, put);
     countE(state, s1);
 }
 
@@ -181,6 +164,7 @@ test "0x15 class 101's second s takes X, scaled X or #h[20:5], and its e counts 
         state.e[3] = 0x860;
         state.e[4] = 0x880;
         state.p[4] = 1;
+        state.xd = 0x0E0002;
         state.setA(2, 0x110);
         try state.putX(testing.allocator, 0x110, 0x0E0002);
         try executeBundle(testing.allocator, &state, &.{ 0x809D1455, c.s1 });
