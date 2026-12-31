@@ -44,11 +44,7 @@ const State = state_zig.State;
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
 
-const x02_zig = @import("x02.zig");
-
 const mac_zig = @import("mac.zig");
-const Mac = mac_zig.Mac;
-const mac48 = mac_zig.mac48;
 
 /// Class 001 (fact 199): R slot R<w3[10:7]> <- head[30] = 0:
 /// AGU10B[w1[31:28]](x = e<w3[28:25]>, y = R<w3[14:11]>); head[30] = 1:
@@ -245,64 +241,34 @@ pub fn class6Slot(state: *const State, bundle: []const u32) Slot {
 
 pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     const w2 = bundle[2];
-    const a_s: u32 = (w2 >> 1) & 0xF;
-    const b_s: u32 = (w2 >> 5) & 0xF;
     const lo_dest: u32 = (w2 >> 24) & 0xF;
     const hi_dest: u32 = (w2 >> 9) & 0xF;
     const w3 = bundle[3];
-    const integer = (w3 >> 24) & 1 == 1;
-    // Integer mode (w3[24] = 1): low half is P & 0xFFFF per fact 167;
-    // the measured 0x4001 * 0x6003 = 0x18012003 shows low = 0x2003.  High
-    // half is P >> 24.
-    // w3[24] = 0 doubles the product first (fact 469: 0x123 * 0x123 gave lo 0x9592,
-    // hi 0); only a hi of 0 is measured there.
-    const prod: u64 = @as(u64, state.s[a_s] & M24) * (state.s[b_s] & M24);
-    const pp: u64 = if (integer) prod else prod << 1;
-    // The hi output follows the mode w3[20:18] (687, 689) over acc[47:24]: 0 zero, 1 a + X,
-    // 2 a - X, 3 ~X (never rounded), 4 P, 5 P + X, 6 P - X, 7 X - P; 16 bits wide.  X is
-    // picked by w3[21] and w3[13:10] below (711-714).
-    const mode: u32 = (w3 >> 18) & 7;
-    const w21 = (w3 >> 21) & 1 == 1;
-    const w23 = (w3 >> 23) & 1 == 1;
-    // The X terms (711-718).  Index X: s<{w2[0], w1[31:29]}> (599's store index, 715); field
-    // X: s<w3[13:10]>.  Either one at 0 is s0, the incoming xd latch << 8 (709, 716, 717).
-    // hi takes the index X under w3[21] = 1 and the field X under w3[21] = 0 (711), except
-    // mode 3, which takes the index X either way (718; 712's field-blind 0x0001).  lo takes
-    // the field X.  hi terms sit at acc[47:24] (a, X) beside P = 2ab; lo terms are 24-bit (b,
-    // X) beside P mod 2^24.
-    const x_reg: u32 = (w3 >> 10) & 0xF;
-    const xs_idx: u32 = ((w2 & 1) << 3) | (bundle[1] >> 29);
-    const p_only = mode == 4 and !w23;
-    const idle = mode == 0 and !integer and !w21 and !w23;
-    const uses_x = (hi_dest != 0 or lo_dest != 0) and !p_only and !idle;
-    if (uses_x and (xs_idx == 0 or x_reg == 0) and state.xd > 0xFFFF) return RunError.UnknownForm;
-    const m: Mac = .{
-        .integer = integer,
-        .w21 = w21,
-        .w22 = (w3 >> 22) & 1 == 1,
-        .w23 = w23,
-        .mode = mode,
-        .a = state.s[a_s],
-        .b = state.s[b_s],
-        // 24 bits, unmasked (fact 663, doubled mode: 2P = 0x2AC00 reads 0x02AC00); 167 and 469
-        // read [15:0] only. Integer mode taken as P mod 2^24 like x02's (655).
-        .p_lo = @truncate(pp & M24),
-        .xi = if (xs_idx == 0) (state.xd << 8) & M24 else state.s[xs_idx],
-        .xf = if (x_reg == 0) (state.xd << 8) & M24 else state.s[x_reg],
-        .field = x_reg != 0,
+    // 2191: the shared multiplier by w3[24:18], with the pair s<{w2[0], w1[31:29]}> (599's store index, 715) : s<w3[13:10]>.
+    // Index 0 is xd << 8 (709, 716, 717).
+    const form = bits(w3, 24, 18);
+    const latch = (state.xd << 8) & M24;
+    const c = (w2 & 1) << 3 | bundle[1] >> 29;
+    const l = bits(w3, 13, 10);
+    const terms: mac_zig.Terms = .{
+        .a = state.s[bits(w2, 4, 1)],
+        .b = state.s[bits(w2, 8, 5)],
+        .c = if (c == 0) latch else state.s[c],
+        .l = if (l != 0) state.s[l] else latch,
     };
-    if (m.picked(pReads(state, bits(w3, 17, 14)))) |pair| {
-        state.setS(lo_dest, pair[1]);
-        state.setS(hi_dest, pair[0]);
+    // 2064 (kit 696): the form that gives the pair gives a : b while p<w3[17:14]> is clear.
+    if (form == 0x48 and !pReads(state, bits(w3, 17, 14))) {
+        state.setS(lo_dest, terms.b & M24);
+        state.setS(hi_dest, terms.a & M24);
         return;
     }
+    const pair = mac_zig.mac(.of(form), terms);
     // 2020 (kit 696): with the multiply's fields clear and the X read on, s<w2[27:24]> takes the X word.
     // 2145 (kit 744): with w3[2] the product runs beside it.
     const loads = ((w3 >> 18) & 0x7F == 0 or (w3 >> 2) & 1 == 1) and (w2 >> 22) & 3 == 1;
-    const lo: u32 = if (loads) (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24 else if (lo_dest == 0 or p_only) m.p_lo else try m.lo();
-    const hi: u32 = if (hi_dest == 0) 0 else if (p_only) try m.product() else (if (integer) try m.hiInteger(try m.product()) else m.hiFraction()) & M24;
+    const lo: u32 = if (loads) (state.readX(state.readA((w2 >> 17) & 0x1F)) orelse 0) & M24 else pair.lo;
     state.setS(lo_dest, lo);
-    state.setS(hi_dest, hi);
+    state.setS(hi_dest, pair.hi);
 }
 
 fn execX18Rimm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -435,10 +401,8 @@ fn class3Flag(state: *State, slot: Slot, w3: u32, known: ?u32) RunError!?bool {
     return slot.anyFlag(state, known);
 }
 
-/// Class 111 (fact 174, 202, 203, 206).  40-bit MAC: P =
-/// s<w2[27:24]> * s<w2[31:28]> << 1 (16-bit signed), X = s<w1[31:28]> in
-/// bits 39:24 plus sx16 s<w2[3:0]> as bits 23:0; mode w3[6:4] combines them,
-/// hi acc[39:24] -> s<w3[3:0]>, lo acc[15:0] -> s<w2[15:12]>.  ALU slot:
+/// Class 111 (fact 174, 202, 203, 206).  The shared multiplier (2191) by w3[10:4], a = s<w2[27:24]>, b = s<w2[31:28]>, the
+/// pair s<w1[31:28]> : s<w2[3:0]>, hi -> s<w3[3:0]>, lo -> s<w2[15:12]>.  ALU slot:
 /// s<w1[11:8]> <- code h[30:25], m w1[17:15], # w3[14:11] of a = s<w1[7:4]>, b = s<w2[19:16]> (1968).  Y store
 /// (w2[22:21] = 11) of s<w2[3:0]> at Y:[e<w3[28:25]>].  Inputs latch first.
 pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -456,25 +420,23 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const xs_dest: u32 = (h >> 21) & 0xF;
     var yd_new: ?u32 = null;
     const xs_val: u32 = if (xs_dest == 0) 0 else try x18C7X(state, h, w1, w2, w3, &yd_new);
-    const mac_on = hi_dest != 0 or lo_dest != 0;
-    const mode: u32 = (w3 >> 4) & 7;
-    const acc: i64 = if (mac_on) try x18C7Acc(state, w1, w2, mode) else 0;
-    // w3[8] rounds the high write half toward +inf on the final sum, every mode (601 and
-    // after); the low write is the unrounded acc (665).
-    // 1217: on the 48-bit acc the rounding saturates rather than wraps (7FFFFF FFFFFF stays).
-    const acc_hi: i64 = if ((w3 >> 8) & 1 == 0) acc else @min(acc + (1 << 23), (@as(i64, 1) << 47) - 1);
+    // 1213, 2192: s0 gives what the bundle before sent to it, which is not kept: refused where the pair is read.
+    const reads_pair = (hi_dest != 0 or lo_dest != 0) and bits(w3, 6, 4) != 4;
+    if (reads_pair and (bits(w1, 31, 28) == 0 or bits(w2, 3, 0) == 0)) return RunError.UnknownForm;
+    const acc = mac_zig.mac(.of(bits(w3, 10, 4)), .{
+        .a = state.s[bits(w2, 27, 24)],
+        .b = state.s[bits(w2, 31, 28)],
+        .c = state.s[bits(w1, 31, 28)],
+        .l = state.s[bits(w2, 3, 0)],
+    });
     const slot: Slot = .{
         .code = bits(h, 30, 25),
         .m = bits(w1, 17, 15),
         .n = bits(w3, 14, 11),
         .s = .{ sReg(state, bits(w1, 7, 4)), sReg(state, bits(w2, 19, 16)) },
-        .p = .{ true, true },
+        .p = .{ true, true }, // no p steers it (2188, kits 788 and 789)
     };
-    // Which predicate steers it is not known.
-    if (alu_dest != 0 and slot.readsP()) return RunError.UnknownForm;
     const alu_v = try slot.once(state, alu_dest != 0) orelse return orelse 0;
-    const acc_u: u64 = @bitCast(acc);
-    const hi_u: u64 = @bitCast(acc_hi);
     // The e slot (703): e<w1[23:20]> <- AGU10[w1[27:24]](e<w3[28:25]>); fns 2 (+1) and 4 (-1, 2046, kit 696) measured.
     const dest_e: u32 = (w1 >> 20) & 0xF;
     const from = state.e[bits(w3, 28, 25)];
@@ -494,8 +456,8 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     if (yd_new) |v| state.yd = v;
     state.setE(dest_e, stepped);
     state.setE(dest_e2, other);
-    state.setS(hi_dest, @truncate((hi_u >> 24) & M24));
-    state.setS(lo_dest, @truncate(acc_u & M24));
+    state.setS(hi_dest, acc.hi);
+    state.setS(lo_dest, acc.lo);
     state.setS(alu_dest, alu_v);
     // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
     if (dest_a != 0) state.setA(dest_a, a_val);
@@ -517,24 +479,6 @@ fn x18C7X(state: *State, h: u32, w1: u32, w2: u32, w3: u32, yd_new: *?u32) RunEr
         4 => if (fresh) shl7(y) else return RunError.UnknownForm,
         5 => if (fresh) y else return RunError.UnknownForm,
         else => return RunError.UnknownForm,
-    };
-}
-
-/// The accumulator the class-111 MAC writes, by mode w3[6:4].
-fn x18C7Acc(state: *const State, w1: u32, w2: u32, mode: u32) RunError!i64 {
-    // 1213: s0 as the accumulator's hi or lo input is not 0 on silicon: a macf from s0, s0
-    // added W * (2^24 + 1) with W = (b << 8) mod 2^24 (163 of 169 rows; the source of the bus
-    // value is open). Refused for every mode that reads the accumulator input. With a register
-    // holding 0 for hi, a low from anywhere (ldi + alu included) matches the model (1214; 1208
-    // and 1211's offsets were this).
-    if (mode != 4 and ((w1 >> 28) & 0xF == 0 or w2 & 0xF == 0)) return RunError.UnknownForm;
-    // 701, 1217, 1968: 24-bit operands and the 48-bit pair, under every mode.
-    const x = [2]u32{ state.s[bits(w1, 31, 28)], state.s[bits(w2, 3, 0)] };
-    return switch (mode) {
-        // 1968: X alone, as 203 has it.
-        3 => mac48(5, x[0], x[1], 0, 0),
-        4, 5, 6, 7 => mac48(mode, x[0], x[1], state.s[bits(w2, 27, 24)], state.s[bits(w2, 31, 28)]),
-        else => RunError.UnknownForm,
     };
 }
 
@@ -865,24 +809,13 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_m: u32 = (w3 >> 13) & 0xF;
     const dest_lo: u32 = (w2 >> 12) & 0xF;
     // 197, 1904 (kit 593): 0x02's multiplier, both halves.
-    const pair: x02_zig.Pair = if (dest_m == 0 and dest_lo == 0) .{ .hi = 0, .lo = 0 } else blk: {
-        const mode = bits(w1, 13, 11);
-        // 1059, 1759: modes 5 to 7 on the pair {s<w1[31:28]>, s<w2[3:0]>}, rounded with w1[15] (mode 5 measured).
-        if (mode >= 5 and bits(w1, 31, 28) != 0) {
-            const acc = mac48(mode, state.s[bits(w1, 31, 28)], sReg(state, bits(w2, 3, 0)), state.s[bits(w3, 20, 17)], state.s[bits(w3, 24, 21)]);
-            const half: i64 = if ((w1 >> 15) & 1 == 1) 1 << 23 else 0;
-            const held: u64 = @bitCast(@min(acc + half, (@as(i64, 1) << 47) - 1));
-            break :blk .{ .hi = @truncate((held >> 24) & M24), .lo = @truncate(@as(u64, @bitCast(acc)) & M24) };
-        }
-        // 2054 (kit 696): mode 2 takes X from the pair the two operands make.
-        if (mode == 2) {
-            const pair = @as(u64, state.s[bits(w3, 24, 21)]) << 24 | state.s[bits(w3, 20, 17)];
-            const less = pair -% (@as(u64, state.s[bits(w1, 31, 28)]) << 24 | sReg(state, bits(w2, 3, 0)));
-            break :blk .{ .hi = @truncate((less >> 24) & M24), .lo = @truncate(less & M24) };
-        }
-        if (mode != 4) return RunError.UnknownForm;
-        break :blk try x02_zig.multiply(state, w1, state.s[(w3 >> 17) & 0xF], state.s[(w3 >> 21) & 0xF]);
-    };
+    const c = bits(w1, 31, 28);
+    const pair = mac_zig.mac(.of(w1 >> 11), .{
+        .a = state.s[bits(w3, 24, 21)],
+        .b = state.s[bits(w3, 20, 17)],
+        .c = if (c == 0) (state.xd_pre << 8) & M24 else state.s[c],
+        .l = sReg(state, bits(w2, 3, 0)),
+    });
     const dest_sh: u32 = (w1 >> 24) & 0xF;
     const slot: Slot = .{
         .code = bits(h, 30, 25),

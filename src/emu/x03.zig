@@ -23,8 +23,7 @@ const bundle_zig = @import("bundle.zig");
 const executeBundle = bundle_zig.executeBundle;
 
 const mac_zig = @import("mac.zig");
-const Mac = mac_zig.Mac;
-const mac48 = mac_zig.mac48;
+const Pair = mac_zig.Pair;
 
 const flags_zig = @import("flags.zig");
 const aluFlag = @import("alu_flag.zig").aluFlag;
@@ -45,9 +44,6 @@ const State = state_zig.State;
 const sentTo = state_zig.sentTo;
 
 const x00_zig = @import("x00.zig");
-
-const x02_zig = @import("x02.zig");
-const mpyOperand = x02_zig.mpyOperand;
 
 pub const SWrite = struct { dest: u32, value: u32 };
 
@@ -295,76 +291,26 @@ fn control(state: *State, bundle: []const u32, p_dest: u32) RunError!void {
     state.pending_jmp_offset = off;
 }
 
-/// The multiplier (156, 185, 254, 603-605, 663, 701, 1860): 0x18's class 110 unit, a = s<w2[4:1]>, b = s<w2[8:5]>,
-/// mode w1[13:11] of the table w1[16] picks.  w1[14] = 1 adds the pair {s<{w2[0], w1[31:29]}> : s<xf>}, 0 the one
-/// register s<xf> on the high half, index 0 being xd << 8; w1[15] rounds the high half; w1[17] keeps the product
-/// undoubled.
-const Product = struct {
-    m: Mac,
-    /// The 48-bit accumulate of the running MAC (701), its low half carrying into the high one.
-    acc: ?i64,
-
-    fn of(state: *const State, bundle: []const u32, xf: u32) Product {
-        const w1 = bundle[1];
-        const w2 = bundle[2];
-        const xi = ((w2 & 1) << 3) | (w1 >> 29);
-        const integer = (w1 >> 17) & 1 == 1;
-        const a = state.s[(w2 >> 1) & 0xF];
-        const b = state.s[(w2 >> 5) & 0xF];
-        const p: u64 = @as(u64, a & M24) * (b & M24);
-        const latch = (state.xd_pre << 8) & M24;
-        const m = Mac{
-            .integer = integer,
-            .w21 = (w1 >> 14) & 1 == 1,
-            .w22 = (w1 >> 15) & 1 == 1,
-            .w23 = (w1 >> 16) & 1 == 1,
-            .mode = (w1 >> 11) & 7,
-            .a = a,
-            .b = b,
-            .p_lo = @truncate((if (integer) p else p << 1) & M24),
-            .xi = if (xi == 0) latch else state.s[xi],
-            .xf = if (xf == 0) latch else state.s[xf],
-            .field = xf != 0,
-        };
-        const pair = m.w21 and !m.w23 and !integer and m.mode >= 4;
-        // Index 0 is xd << 8 on the high half alone (kit 648).
-        const x_lo = if (xf == 0) 0 else m.xf;
-        return .{ .m = m, .acc = if (pair) mac48(m.mode, m.xi, x_lo, a, b) else null };
-    }
-
-    fn high(p: Product, state: *const State, bundle: []const u32) RunError!u32 {
-        const m = p.m;
-        if (p.acc) |acc| {
-            const half: i64 = if (m.w22) 1 << 23 else 0;
-            return @truncate(@as(u64, @bitCast(std.math.clamp(acc + half, -(1 << 47), (1 << 47) - 1) >> 24)) & M24);
-        }
-        // 2145: mode 0 is no product: 0, or 2 X with w1[17] alone.
-        if (m.mode == 0 and !m.w21 and !(m.integer and m.w23)) return if (m.integer and !m.w22) (m.xf << 1) & M24 else 0;
-        if (m.integer) return if (m.mode == 0 and !m.w23) 0 else m.hiInteger(shifted(state, bundle)) catch |err| if (m.mode == 4) shifted(state, bundle) else err;
-        return if (m.mode == 4 and !m.w23) m.product() else m.hiFraction();
-    }
-
-    fn low(p: Product) RunError!u32 {
-        const m = p.m;
-        if (p.acc) |acc| return @truncate(@as(u64, @bitCast(acc)) & M24);
-        if (!m.w23 and m.mode == 0) return 0; // 1856
-        return if (m.mode == 4 and !m.w23) m.p_lo else m.lo();
-    }
-};
-
-/// The undoubled product >> 24 (185): b signed with w1[15], a with w1[15] != w1[16].
-fn shifted(state: *const State, bundle: []const u32) u32 {
+/// The shared multiplier (2191; 156, 185, 254, 603-605, 663, 701, 1860): a = s<w2[4:1]>, b = s<w2[8:5]>, by w1[17:11], with
+/// the pair s<{w2[0], w1[31:29]}> : s<xf>.  Index 0 is xd << 8, but on the pair's low half (kit 648).
+fn product(state: *const State, bundle: []const u32, xf: u32) Pair {
     const w1 = bundle[1];
-    const b15 = (w1 >> 15) & 1 == 1;
-    const b16 = (w1 >> 16) & 1 == 1;
-    const p = mpyOperand(state.s[(bundle[2] >> 1) & 0xF], b15 != b16) * mpyOperand(state.s[(bundle[2] >> 5) & 0xF], b15);
-    return @truncate(@as(u64, @bitCast(p >> 24)) & M24);
+    const w2 = bundle[2];
+    const c = (w2 & 1) << 3 | w1 >> 29;
+    const latch = (state.xd_pre << 8) & M24;
+    const form: mac_zig.Form = .of(w1 >> 11);
+    return mac_zig.mac(form, .{
+        .a = state.s[(w2 >> 1) & 0xF],
+        .b = state.s[(w2 >> 5) & 0xF],
+        .c = if (c == 0) latch else state.s[c],
+        .l = if (xf != 0) state.s[xf] else if (form.pair) 0 else latch,
+    });
 }
 
 /// s<w2[12:9]> <- the high half; `xf` is the pair's low register.
 pub fn productHigh(state: *const State, bundle: []const u32, xf: u32) RunError!?SWrite {
     const dest: u32 = (bundle[2] >> 9) & 0xF;
-    return if (dest == 0) null else .{ .dest = dest, .value = try Product.of(state, bundle, xf).high(state, bundle) };
+    return if (dest == 0) null else .{ .dest = dest, .value = product(state, bundle, xf).hi };
 }
 
 /// s<w4[10:7]> <- the low half, all 24 bits (663).
@@ -374,7 +320,7 @@ pub fn productLowSlot(state: *const State, bundle: []const u32, xf: u32) RunErro
 }
 
 pub fn lowHalf(state: *const State, bundle: []const u32, xf: u32) RunError!u32 {
-    return Product.of(state, bundle, xf).low();
+    return product(state, bundle, xf).lo;
 }
 
 /// The multiply's low half as an R slot reads it (fact 516, 522): (a * b)[15:0], the

@@ -45,8 +45,6 @@ const Jump = scalar_zig.Jump;
 const jumpMode = scalar_zig.jumpMode;
 const yAddrE = run_zig.yAddrE;
 
-const x02_zig = @import("x02.zig");
-
 const state_zig = @import("state.zig");
 const yData = @import("y_store.zig").yData;
 const RunError = state_zig.RunError;
@@ -102,34 +100,23 @@ pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const dest_s: u32 = (((s2) & 0x3) << 2) | ((s1 >> 30) & 0x3);
     const a_s: u32 = (s1 >> 1) & 0xF;
     const b_s: u32 = (s1 >> 26) & 0xF;
-    const half: bool = (s1 & 1) == 1;
     // 893: a relative jump to q + sx15(S2[23:9]) after two delay bundles while S1[14:13] = 0
-    // (either bit set blocks it; no p condition).  A zero offset is OPEN (it re-ran the
-    // store in one frame): no jump.
+    // (either bit set blocks it).  A zero offset is a jump too: the word runs again and again (2187, kit 788, 86 rows).
     // 905: taken only when S1[8:5] = 0 or p<S1[8:5]> = 1.  S1[14] wedges: refused.
     const off: u32 = (s2 >> 9) & 0x7FFF;
     if ((s1 >> 14) & 1 == 1) return RunError.UnknownForm;
     const p_sel: u32 = (s1 >> 5) & 0xF;
     const p_ok = p_sel == 0 or state.p[p_sel] != 0;
-    if ((s1 >> 13) & 1 == 0 and p_ok and off != 0) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    if ((s1 >> 13) & 1 == 0 and p_ok) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    const prod = headMul(state, head, s1, .{ .a = sReg(state, a_s), .b = sReg(state, b_s), .c = (s1 >> 22) & 0xF });
     // S2[3:2] = 11: X:[A<S2[8:4]>] <- s<S1[25:22]> (fact 209).
     if ((s2 >> 2) & 3 == 3) {
         try state.putX(gpa, state.readA((s2 >> 4) & 0x1F), state.s[(s1 >> 22) & 0xF] & M24);
     }
-    if (dest_s == 0) return;
-    // head[28] = 0: the multiply slot writes 0 (fact 121).
-    if ((head >> 28) & 1 == 0) {
-        state.setS(dest_s, 0);
-        return;
-    }
-    // 24-bit signed operands, 24-bit result (698).
-    const av: i64 = if (a_s == 0) 0 else sx24(state.s[a_s]);
-    const bv: i64 = if (b_s == 0) 0 else sx24(state.s[b_s]);
-    const prod: i64 = av * bv;
-    const round_bias: i64 = if ((head >> 30) & 1 == 1) @as(i64, 1) << 22 else 0;
-    const shifted: i64 = (prod + round_bias) >> 23;
-    const v: i64 = if (half) shifted >> 1 else shifted;
-    state.setS(dest_s, @as(u32, @truncate(@as(u64, @bitCast(v)))) & M24);
+    // 2189 (kit 789): two more slots, whose word is 0 whatever S1[17:15] is.
+    state.setS((s1 >> 18) & 0xF, 0);
+    state.setS((s1 >> 9) & 0xF, 0);
+    if (dest_s != 0) state.setS(dest_s, prod);
 }
 
 /// S2 class 101 (120, 212, 638, 1896, 1962), reads first:
@@ -152,7 +139,7 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const w = try x16Agu2Slot(state, bundle, if (slot.streams()) (alu orelse 1) == 0 else slot.wholeFlag());
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
-    const prod = try headMul(state, h, s1, state.s[(s1 >> 1) & 0xF], state.s[(s2 >> 2) & 0xF]);
+    const prod = headMul(state, h, s1, .{ .a = state.s[(s1 >> 1) & 0xF], .b = state.s[(s2 >> 2) & 0xF], .c = 0 });
     x16Agu2Flag(state, slot, (s2 >> 17) & 0xF, alu);
     state.setS(mul_dest, prod);
     state.setS(alu_dest, alu orelse 0);
@@ -162,10 +149,11 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     state.sendIdleCount();
 }
 
-/// 0x02's multiplier (2145, kit 744): mode h[28:26], and {S1[0], h[31:30]} for its w1[17:15].
-fn headMul(state: *const State, h: u32, s1: u32, a: u32, b: u32) RunError!u32 {
-    const signs = (s1 & 1) << 2 | h >> 30;
-    return (try x02_zig.multiply(state, signs << 15 | bits(h, 28, 26) << 11, a, b)).hi;
+/// The shared multiplier (2191): h[29:26] its op and pair bit, h[31:30] and S1[0] its modes.  l is the X latch.
+fn headMul(state: *const State, h: u32, s1: u32, t: struct { a: u32, b: u32, c: u32 }) u32 {
+    const latch = (state.xd_pre << 8) & M24;
+    const form = bits(h, 29, 26) | h >> 30 << 4 | (s1 & 1) << 6;
+    return mac_zig.mac(.of(form), .{ .a = t.a, .b = t.b, .c = if (t.c == 0) latch else state.s[t.c], .l = latch }).hi;
 }
 
 /// 1923, 1962 (kits 680, 687): p<S2[20:17]> <- the ALU slot's flag, plog's a = p<S2[12:9]>, b = p<S1[8:5]>, p0 reading 1.
@@ -266,7 +254,7 @@ fn x16XsLoad(state: *const State, bundle: []const u32) RunError!u32 {
 /// S2 class 110 (118, 203, 213, 538, 639, 1925, 1962, 2043), reads first:
 ///   s<S2[13:10]> : s<S1[23:20]> <- the 48-bit accumulator (x16Acc)
 ///   s<h[24:21]> <- #h[20:5] with S1[14:13] 00, 01 or 11; A<{S1[3:0], h[31]}> <- #h[20:5]
-///   s<S1[11:8]> <- code h[30:25] of a = s<S1[7:4]>, b = s<S2[28:25]>, m S1[17:15], steered by p<S1[27:24]> (INFERRED)
+///   s<S1[11:8]> <- code h[30:25] of a = s<S1[7:4]>, b = s<S2[28:25]>, m S1[17:15], steered by no p (2188, kits 788 and 789)
 ///   Y:[e<S2[24:21]>] <- s<S1[27:24]> with S1[28] and S2[9]
 pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
@@ -277,45 +265,39 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const src: u32 = (s1 >> 24) & 0xF;
     // An s0 source stores 0xA400: OPEN.
     if (store and src == 0) return RunError.UnknownForm;
-    const op: u32 = (s2 >> 16) & 0x1F;
     const imm: u32 = (h >> 5) & 0xFFFF;
     const mul_dest: u32 = (s2 >> 10) & 0xF;
     const low_dest: u32 = (s1 >> 20) & 0xF;
     const alu_dest: u32 = (s1 >> 8) & 0xF;
     const imm_dest: u32 = (h >> 21) & 0xF;
     if (mul_dest != 0 and mul_dest == imm_dest) return RunError.UnknownForm;
-    if (op & 0x10 != 0 and mul_dest != 0) return RunError.UnknownForm;
-    const acc: u64 = @bitCast(x16Acc(state, s1, s2));
+    const acc = x16Acc(state, s1, s2);
     const slot: Slot = .{
         .code = (h >> 25) & 0x3F,
         .m = (s1 >> 15) & 7,
         .n = 0,
         .s = .{ sReg(state, (s1 >> 4) & 0xF), sReg(state, (s2 >> 25) & 0xF) },
-        .p = .{ true, pReads(state, s1 >> 24) },
+        .p = .{ true, true },
     };
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = aDest(h, s1);
     if (store) state.putY(gpa, try yAddrE(state, (s2 >> 21) & 0xF), try yData(state, src, state.s[src] & M24)) catch return RunError.OutOfMemory;
-    state.setS(mul_dest, @truncate((acc >> 24) & M24));
-    state.setS(low_dest, @truncate(acc & M24));
+    state.setS(mul_dest, acc.hi);
+    state.setS(low_dest, acc.lo);
     state.setS(alu_dest, alu);
     state.setS(imm_dest, imm);
     if (a_dest != 0) state.setA(a_dest, imm);
 }
 
-/// The accumulator of S2 class 110 (2043, kit 696): X = s<{S2[0], S1[31:29]}> : s<S1[27:24]>, P = 2 * s<S2[4:1]> * s<S2[8:5]>,
-/// 24-bit operands; S2[15:14] 0 P, 1 X + P, 2 P - X, 3 X - P.  Op S2[20:16]: bit 0 runs it (else 0), bit 2 rounds the high
-/// part, bit 4 leaves the product undoubled (0x15, 0x11: 2022).
-fn x16Acc(state: *const State, s1: u32, s2: u32) i64 {
-    const op = (s2 >> 16) & 0x1F;
-    if (op & 1 == 0) return 0;
-    const a = state.s[(s2 >> 1) & 0xF];
-    const b = state.s[(s2 >> 5) & 0xF];
-    if (op & 0x10 != 0) return @as(i64, sx24(a)) * sx24(b);
-    const mode = 4 + ((s2 >> 14) & 3);
-    const acc = mac_zig.mac48(mode, state.s[(s2 & 1) << 3 | s1 >> 29], state.s[(s1 >> 24) & 0xF], a, b);
-    const top = (@as(i64, 1) << 47) - 1;
-    return if (op & 4 != 0) @min(acc + (1 << 23), top) else acc;
+/// The multiplier of S2 class 110 (2043, 2191): S2[20:14] its fields, a = s<S2[4:1]>, b = s<S2[8:5]>, and the pair
+/// s<{S2[0], S1[31:29]}> : s<S1[27:24]>.
+fn x16Acc(state: *const State, s1: u32, s2: u32) mac_zig.Pair {
+    return mac_zig.mac(.of(s2 >> 14), .{
+        .a = state.s[(s2 >> 1) & 0xF],
+        .b = state.s[(s2 >> 5) & 0xF],
+        .c = state.s[(s2 & 1) << 3 | s1 >> 29],
+        .l = state.s[(s1 >> 24) & 0xF],
+    });
 }
 
 /// s<S1[11:8]> <- the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]> (2033, kit 696; 116 and 119 were

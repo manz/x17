@@ -25,6 +25,10 @@ const executeBundle = bundle_zig.executeBundle;
 const flags_zig = @import("flags.zig");
 const aluFlag = @import("alu_flag.zig").aluFlag;
 
+const mac_zig = @import("mac.zig");
+const mac = mac_zig.mac;
+const Pair = mac_zig.Pair;
+
 const num_zig = @import("num.zig");
 const M24 = num_zig.M24;
 const roundShr = num_zig.roundShr;
@@ -273,25 +277,15 @@ fn x02Source(state: *const State, bundle: []const u32) RunError!u32 {
         1 => {
             // s0 as a multiply input is not always 0 (1213): unmeasured here, refused.
             if ((w2 >> 1) & 0xF == 0 or (w2 >> 5) & 0xF == 0) return RunError.UnknownForm;
-            return (try productWord(state, bundle[1], state.s[(w2 >> 1) & 0xF], state.s[(w2 >> 5) & 0xF])) & 0xFFFF;
+            return productWord(state, bundle) & 0xFFFF;
         },
         2 => return (try x02RFromX3(state, bundle)) & 0xFFFF,
         else => return (bundle[0] >> 11) & 0xFFFF,
     }
 }
 
-/// The low half by the mode w1[13:11]: 0 gives 0, and with w1[17] = 1 5 to 7 take X = xd << 8 in, as the high half does
-/// (2145).
-fn productWord(state: *const State, w1: u32, a: u32, b: u32) RunError!u32 {
-    const p = productLow(a, b, w1);
-    const x = state.xd_pre << 8;
-    return switch ((w1 >> 11) & 7) {
-        0 => 0,
-        5 => if ((w1 >> 17) & 1 == 1) p +% x else p,
-        6 => if ((w1 >> 17) & 1 == 1) p -% x else p,
-        7 => if ((w1 >> 17) & 1 == 1) x -% p else p,
-        else => p,
-    };
+fn productWord(state: *const State, bundle: []const u32) u32 {
+    return multiply(state, bundle).lo;
 }
 
 /// x02's Y-side source (fact 186, 545): Y:[e<w3[30:27]>] when w5[12], else yd, the last
@@ -348,14 +342,7 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
 fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre: [16]u32) RunError!void {
     _ = gpa;
     if (bundle.len < 6) return RunError.UnknownForm;
-    const w1 = bundle[1];
-    const w2 = bundle[2];
-    // mode w1[13:11] = 4 (P).  Operand signedness (fact 185):
-    // a is signed when w1[15] != w1[16]; b is signed when w1[15] = 1.
-    // w1[17] = 1: floor(P / 2^24); else round(P / 2^23).
-    const a_s: u32 = (w2 >> 1) & 0xF;
-    const b_s: u32 = (w2 >> 5) & 0xF;
-    const dest_s: u32 = (w2 >> 9) & 0xF;
+    const dest_s: u32 = (bundle[2] >> 9) & 0xF;
     // w5[19] = 1: the w2 slot takes the w4 slot's X read instead of P
     // (fact 158, 161 / own-x02c6); the low half still lands (1929, kit 681).
     const reads_x = (bundle[5] >> 19) & 1 == 1;
@@ -373,86 +360,34 @@ fn execX02Mpy(gpa: std.mem.Allocator, state: *State, bundle: []const u32, s_pre:
         state.setS(dest_s, x_word);
         return;
     }
-    const pair = try multiply(state, w1, s_pre[a_s], s_pre[b_s]);
+    const pair = multiplyOf(state, bundle, s_pre);
     state.setS(dest_s, if (reads_x) x_word else pair.hi);
     state.setS(plo_dest, if (low_x) x_word else pair.lo);
 }
 
-/// The two halves of a multiply: 0x02's s<w2[12:9]> and s<w4[10:7]>, 0x18 class 100's s<w3[16:13]> and s<w2[15:12]>.
-pub const Pair = struct { hi: u32, lo: u32 };
-
-fn halves(w: u64) Pair {
-    return .{ .hi = @truncate((w >> 24) & M24), .lo = @truncate(w & M24) };
+/// s<w2[12:9]> and s<w4[10:7]>: the shared multiplier (2191) of a = s<w2[4:1]> and b = s<w2[8:5]>, by w1[17:11], with
+/// c = s<{w2[0], w1[31:29]}>, or the X latch for s0, and l the latch.
+fn multiply(state: *const State, bundle: []const u32) Pair {
+    return multiplyOf(state, bundle, state.s);
 }
 
-/// 0x02's multiplier (156, 161, 185, 1891), which 0x18's class 100 shares (197, 1904): a and b by the fields of w1.
-pub fn multiply(state: *const State, w1: u32, a: u32, b: u32) RunError!Pair {
-    const b15: u32 = (w1 >> 15) & 1;
-    const b16: u32 = (w1 >> 16) & 1;
-    // 1891 (kit 658), 1748, 1759: w1[17:15] = 000 is the 48-bit product 2ab of signed operands, saturated and cut (not
-    // rounded) into the two halves.
-    const mode: u32 = (w1 >> 11) & 7;
-    const w17 = (w1 >> 17) & 1 == 1;
+fn multiplyOf(state: *const State, bundle: []const u32, s: [16]u32) Pair {
+    const w1 = bundle[1];
+    const w2 = bundle[2];
     const latch = (state.xd_pre << 8) & M24;
-    if ((w1 >> 15) & 7 == 0 and mode >= 4 and mode <= 6) {
-        // 2151 (kit 745): modes 5 and 6 take X in at the high half, before the cut.
-        const x48 = @as(i64, sx24(latch)) << 24;
-        const doubled = mul1748(a, b);
-        return halves(@bitCast(sat48(switch (mode) {
-            4 => doubled,
-            5 => doubled + x48,
-            else => doubled - x48,
-        })));
-    }
-    // 2145 (kit 744): mode 0 gives 0, and w1[17:16] = 01 the two operands with X added in the product's place, the low
-    // half carrying into the high one (2151, kit 745: 010).
-    if (mode == 0) return .{ .hi = 0, .lo = 0 };
-    if (mode == 4 and (w1 >> 16) & 3 == 1) return halves((@as(u64, a & M24) << 24) + (b & M24) + (@as(u64, latch) << 24) + latch);
-    const av: i64 = mpyOperand(a, b15 != b16);
-    const bv: i64 = mpyOperand(b, b15 == 1);
-    const prod: i64 = av * bv;
-    const scaled: i64 = if ((w1 >> 17) & 1 == 1)
-        prod >> 24
-    else
-        @min(roundShr(prod, 23), 0x7FFFFF); // -1 * -1 saturates (fact 402)
-    // Modes (fact 161, 733, 735): X = xd << 8 at 24 bits, xd the X word read before the bundle.
-    // 1 = a + X, 2 = a - X; 5 = P + X, 6 = P - X, 7 = X - P; otherwise P.
-    // 756: w1[17] = 1 shifts modes 1 / 2's X right 24, X = sx16(xd[15:0]) << 8, so only the
-    // sign survives; measured with w1[16:15] = 01 only.
-    const x24: i64 = @intCast(latch);
-    if ((mode == 1 or mode == 2) and w17 and (w1 >> 15) & 3 != 1) return RunError.UnknownForm;
-    const x_sh: i64 = @as(i64, sx16(state.xd_pre & 0xFFFF)) << 8;
-    const r: i64 = switch (mode) {
-        1 => @as(i64, sx24(a)) + if (w17) x_sh >> 24 else x24,
-        2 => @as(i64, sx24(a)) + if (w17) (-x_sh) >> 24 else -x24,
-        // 2145: undoubled, the high half takes no X.
-        5 => if (w17) scaled else scaled + x24,
-        6 => if (w17) scaled else scaled - x24,
-        7 => x24 - scaled,
-        else => scaled,
-    };
-    const v: u32 = @truncate(@as(u64, @bitCast(r)) & M24);
-    // The low half: (2P) mod 2^24 (657), or with w1[17] = 1 P mod 2^24 (655), neither masked to 16 bits.  -1 * -1
-    // saturates the doubled product, so its low half is 0xFFFFFF (1183).
-    const lo: u32 = if ((w1 >> 17) & 1 == 1)
-        @truncate(@as(u64, @bitCast(prod)) & M24)
-    else if (prod == 1 << 46)
-        M24
-    else
-        @truncate(@as(u64, @bitCast(prod *% 2)) & M24);
-    return .{ .hi = v, .lo = lo };
+    const c = (w2 & 1) << 3 | w1 >> 29;
+    return mac(.of(w1 >> 11), .{
+        .a = if ((w2 >> 1) & 0xF == 0) 0 else s[(w2 >> 1) & 0xF],
+        .b = if ((w2 >> 5) & 0xF == 0) 0 else s[(w2 >> 5) & 0xF],
+        .c = if (c == 0) latch else s[c],
+        .l = latch,
+    });
 }
 
 fn putPair(state: *State, hi: u32, lo: u32, v: i64) void {
     const w: u64 = @bitCast(sat48(v));
     state.setS(hi, @truncate((w >> 24) & M24));
     state.setS(lo, @truncate(w & M24));
-}
-
-pub fn mpyOperand(raw: u32, signed: bool) i64 {
-    const v: u32 = raw & M24;
-    if (signed and (v & 0x800000) != 0) return @as(i64, v) - 0x1000000;
-    return @as(i64, v);
 }
 
 /// x02's third slot (fact 182, 549): s<{w5[1:0], w4[31:30]}> <- alu_word over the head
@@ -868,6 +803,8 @@ test "w4 mode 4 is the fresh Y word << 7 (2151, kit 745)" {
 test "w1[17:16] = 01 adds X to both operands as one 48-bit sum (2151, kit 745)" {
     var state = State{};
     state.xd_pre = 0xB5B5B5;
-    const pair = try multiply(&state, 0x12000, 0x123457, 0x7FFE0B);
+    state.s[1] = 0x123457;
+    state.s[2] = 0x7FFE0B;
+    const pair = multiply(&state, &.{ 0x2, 0x12000, 2 << 5 | 1 << 1 });
     try testing.expectEqual([2]u32{ 0xC7E958, 0x35B30B }, [2]u32{ pair.hi, pair.lo });
 }
