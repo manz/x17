@@ -330,8 +330,6 @@ M(x, b) is x, or b where S(x, b) is negative or, unsigned, carries: the lesser a
   X + P (5), P - X (6) or X - P (7); 0 gives 0. P is the product >> 23, rounded half up with w1[15]; w1[17] = 1 shifts 24
   instead and never rounds. X is s<w2[13:10]> with w1[14] = 1, else xd << 8 whatever that field holds. 72 rows match;
   modes 5 to 7 on s<w2[13:10]> past 16 bits are inferred.
-- **0x02's full product (§1891):** w1[17:15] = 000 is 2ab, signed, 48 bits, saturated, its high half in s<w2[12:9]> and its
-  low half in s<w4[10:7]>, neither rounded.
 - **0x02's load slot, mode w4[13:11] = 3 (§1881)** gives the fresh Y word << 8: a 16-bit fraction as a 24-bit one.
   Measured with w5[31:30] = 11.
 - **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
@@ -348,7 +346,7 @@ M(x, b) is x, or b where S(x, b) is negative or, unsigned, carries: the lesser a
 - **Other multiplies, one bundle each.** Operands are 24-bit signed unless noted.
   - `x16.mul`: s <- (a b) >> 23, truncated (§118). `x16.mul2`: (a b [+ 2^22]) >> 23 [>> 1]
     by its round and half bits, and writes 0 when head[28] = 0 (§121); S2[3:2] = 11 adds an X
-    store in the same bundle (§209). `x16.agumul` runs the multiply beside an AGU slot (§212).
+    store in the same bundle (§209). Two more s, S1[21:18] and S1[12:9], take a 0 (§2189). `x16.agumul` runs the multiply beside an AGU slot (§212).
   - `mul13`: s <- round(a b / 2^23) (§128, §697), plus a head ALU slot and, with
     S[16:15] = 11, the `x13.st` X store, all reading before any write (§535): a Q23 product, an
     ALU op and a store for the cost of one bundle.
@@ -846,6 +844,50 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
   being code 0x0E's function. Class 111 names both predicates; the other classes name pb, and pa reads 1.
 - **The stream.** In classes 000 and 111 codes 0x20 and 0x22 read the stream as the one-syllable ALU does (chapter 11).
 
+### One multiplier (§2191)
+
+0x02, 0x03, 0x16, 0x18 and 0x19 share one multiplier, picked by seven bits. It takes four registers of 24 bits, a, b, c and l,
+and gives a high and a low half. A is the pair a : b, X the pair c : l, both signed 48-bit numbers.
+
+| Word | op, pair, round, other, whole | a, b | c, l |
+|---|---|---|---|
+| 0x02 | w1[13:11], w1[14], w1[15], w1[16], w1[17] | s<w2[4:1]>, s<w2[8:5]> | s<{w2[0], w1[31:29]}>, s0 |
+| 0x03 | the same | the same | the same c; l in the word |
+| 0x16 class 001 | h[28:26], h[29], h[30], h[31], S1[0] | s<S1[4:1]>, s<S1[29:26]> | s<S1[25:22]>, s0 |
+| 0x16 class 110 | S2[16:14], S2[17], S2[18], S2[19], S2[20] | s<S2[4:1]>, s<S2[8:5]> | s<{S2[0], S1[31:29]}>, s<S1[27:24]> |
+| 0x18 class 100 | as 0x02 | s<w3[24:21]>, s<w3[20:17]> | s<w1[31:28]>, s<w2[3:0]> |
+| 0x18 class 110 | w3[20:18], w3[21], w3[22], w3[23], w3[24] | s<w2[4:1]>, s<w2[8:5]> | s<{w2[0], w1[31:29]}>, s<w3[13:10]> |
+| 0x18 class 111 | w3[6:4], w3[7], w3[8], w3[9], w3[10] | s<w2[27:24]>, s<w2[31:28]> | s<w1[31:28]>, s<w2[3:0]> |
+| 0x19 class 111 | as 0x02 | s<w3[24:21]>, s<w3[20:17]> | not known |
+
+P is the product: 2ab, signed, or with `whole` ab, signed with `round` and unsigned without. Y is what is added: X with `pair`;
+without, l alone, on the high half of 2ab and on the low half of ab, signed there with `round`.
+
+| op | `other` clear | `other` set |
+|---|---|---|
+| 0 | 0 | P with `pair` clear, P + X with it; with `round` P - X and X - P |
+| 1 | A + Y | A |
+| 2 | A - Y | A |
+| 3 | \|X\| | A + Y |
+| 4 | P | A + X; with `whole` P |
+| 5 | P + Y | A - X; with `whole` P + Y |
+| 6 | P - Y | P + Y |
+| 7 | Y - P | P + Y |
+
+- **2ab forms** saturate at 48 bits, and `round` adds one half to the high half only. Exceptions: op 0 wraps, ops 4 and 5 with
+  `other` saturate only with `round`, op 4 there does not round, and op 5 rounds only with `pair` too.
+- **ab forms** wrap and do not round. Ops 4 and 5 with `other` and no `pair` multiply a signed operand by an unsigned one: a is
+  signed without `round`, b with it, and op 5 then adds l unsigned, or X with `round`.
+- **ab forms, op 0,** are steps for longer arithmetic:
+  - `pair` alone: X as it is. In 0x18 class 110 it is A while p<w3[17:14]> is clear (§2064).
+  - nothing else set: one step of a long division. Where b >= l, unsigned, l is taken from b; then b shifts left with a 0 and c
+    shifts left with the quotient's bit.
+  - `other` and `round`: ab + l, l unsigned. With `pair`, twice that plus c's sign bit.
+  - `other` alone: twice ab + l, plus c / 2^23 rounded.
+  - the rest give 0.
+- **s0 as an operand is not 0 (§2192).** It gives what the bundle before sent to s0: after a multiply whose low half goes nowhere,
+  that low half; after an `ldi`, 0; after a plain `alu`, xd << 8. Clear a register for a 0.
+
 ### 0x18, slot by slot
 
 w3[31:29] is the class (§1968). As in 0x17, every slot reads the registers as they were, and a destination of 0 writes
@@ -888,7 +930,7 @@ table of address units.
 - **Class 110's p (§2065).** With w3[9:8] = 2 it is whether the pair s<w2[4:1]> : s<w2[8:5]>, 48 bits unsigned, is at least
   the pair s<{w2[0], w1[31:29]}> : s<w3[13:10]>. With w3[23:21] = 001 and mode 0 the multiply's two outputs are one of those
   two pairs, picked by p<w3[17:14]> (§2064).
-- **What x17 refuses.** Class 111's steered codes, whose predicate is not known, and class 101's multiply but for one word (§1909).
+- **What x17 refuses.** Class 101's multiply but for one word (§1909), and s0 in class 111's pair (§2192).
 
 ### 0x0E and 0x14 hold the same ALU slot (§1972)
 

@@ -5741,7 +5741,7 @@ test "x18 class 111 MAC high write rounds with w3[8] (fact 601)" {
             state.s[2] = 0x1000;
             state.s[3] = 0x0C00;
             state.s[7] = 1;
-            _ = try emu.runFrom(gpa, &state, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE6048006 | k[0] << 4 | rnd << 8, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
+            _ = try emu.runFrom(gpa, &state, &.{ 0x80600018, 0x72343004, 0x32300006, 0xE6048086 | k[0] << 4 | rnd << 8, 0x00000017, 0x31308000, 0xA0000000 }, 0, 16);
             try testing.expectEqual(if (rnd == 1) k[1] else k[2], state.s[6] & 0xFFFF);
         }
     }
@@ -9533,7 +9533,7 @@ test "x19mac runs the head ALU and stores s<{w2[0], w1[31:29]}> (807, 1973)" {
     }
 }
 
-test "x19mac with w1[17] = 0: w1[15] rounds or truncates the high part; w1[16] is refused (312)" {
+test "x19mac with w1[17] = 0: w1[15] rounds or truncates the high part; w1[14] is refused (312, 2191)" {
     const gpa = testing.allocator;
     for ([_]struct { x: u32, y: u32, w15: u32, want: u32 }{
         .{ .x = 0x7FFF, .y = 0x7FFF, .w15 = 1, .want = 0x80 },
@@ -9550,7 +9550,7 @@ test "x19mac with w1[17] = 0: w1[15] rounds or truncates the high part; w1[16] i
     }
     var state = emu.State{};
     defer state.deinit(gpa);
-    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000019, 4 << 11 | 1 << 16, 1 << 29 | 5 << 9 | 3 << 5 | 4 << 1, 6 << 29 }));
+    try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000019, 4 << 11 | 1 << 14, 1 << 29 | 5 << 9 | 3 << 5 | 4 << 1, 6 << 29 }));
 }
 
 test "unset_reads counts X / Y reads of never-written addresses" {

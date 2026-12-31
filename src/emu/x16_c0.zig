@@ -46,10 +46,10 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     const a_dest = aDest(h, s1);
     const off = (s2 >> 9) & 0x7FFF;
-    // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump, nor with S1[18] set (2084, kits 719,
-    // 720).  What S1[18] does to another offset is unmeasured.
-    const named = (s1 >> 24) & 0xF != 0 and (s1 >> 25) & 3 != 3 and (s1 >> 18) & 1 == 0;
-    if (p_on and (off != 0 or named)) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    // 1573: a zero offset jumps to itself under a named p; under p0 it is no jump.  With S1[18] set nothing jumps (2084, kits
+    // 719 and 720; 2190, kit 789).
+    const named = (s1 >> 24) & 0xF != 0 and (s1 >> 25) & 3 != 3;
+    if (p_on and (s1 >> 18) & 1 == 0 and (off != 0 or named)) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
     state.setS(load_dest, load);
     state.setS(word_dest, word_val);
     state.setS(alu_dest, alu);

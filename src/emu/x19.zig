@@ -28,6 +28,8 @@ const alu_slot_zig = @import("alu_slot.zig");
 const Slot = alu_slot_zig.Slot;
 const sReg = alu_slot_zig.sReg;
 
+const mac_zig = @import("mac.zig");
+
 const num_zig = @import("num.zig");
 const bits = num_zig.bits;
 const M24 = num_zig.M24;
@@ -121,20 +123,18 @@ fn execX19Store(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
 /// Class 111 (1976; replaces 143, 793, 1027, 1028 and 1868): an AGU10 value into e<{w1[2:0], h[31]}> and R<w2[19:16]>; the Y word at
 /// e<w3[28:25]> into s<w2[13:10]>, by w3[11:10] signed (1) or << 8 (3); the ALU slot, code h[10:5], m w3[9:7], # w2[9:6], a
 /// s<w2[23:20]>, b s<w2[5:2]>, into s<w2[31:28]>; the rounded product of s<w3[24:21]> and s<w3[20:17]> into s<w3[16:13]>; and a
-/// jump to q + {w2[0], w1[31:18]} on p<w1[6:3]>.  Every operand is read before the writes.
+/// jump to q + {w2[0], w1[31:18]} on p<w1[6:3]>, which steers the ALU too (2188, kits 788 and 789).  Every operand is read before the writes.
 fn execX19C7(state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
     const w3 = bundle[3];
     const alu_dest = bits(w2, 31, 28);
-    const slot = Slot{ .code = bits(h, 10, 5), .m = bits(w3, 9, 7), .n = bits(w2, 9, 6), .s = .{ sReg(state, bits(w2, 23, 20)), sReg(state, bits(w2, 5, 2)) }, .p = .{ true, true } };
-    // Its predicates have no field known.
-    if (alu_dest != 0 and slot.readsP()) return RunError.UnknownForm;
+    const slot = Slot{ .code = bits(h, 10, 5), .m = bits(w3, 9, 7), .n = bits(w2, 9, 6), .s = .{ sReg(state, bits(w2, 23, 20)), sReg(state, bits(w2, 5, 2)) }, .p = .{ true, pReads(state, bits(w1, 6, 3)) } };
     const load_dest = bits(w2, 13, 10);
     const load = if (load_dest == 0) 0 else try class7Load(state, bundle);
     const v = try aguOfHead(state, bundle);
-    const mul = try x19Product(state, w1, .{ bits(w3, 24, 21), bits(w3, 20, 17) }, bits(w3, 16, 13) != 0);
+    const mul = try x19Product(state, w1, bits(w3, 24, 21), bits(w3, 20, 17));
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
     jumpBy(state, bits(w1, 6, 3), bits(w2, 0, 0) << 14 | w1 >> 18, 15);
     setE(state, bits(w1, 2, 0) << 1 | h >> 31, v);
@@ -142,6 +142,7 @@ fn execX19C7(state: *State, bundle: []const u32) RunError!void {
     state.setR(bits(w2, 19, 16), v & 0xFFFF);
     setS(state, load_dest, load);
     setS(state, bits(w3, 16, 13), mul.hi);
+    setS(state, bits(w2, 27, 24), mul.lo);
     setS(state, alu_dest, alu);
 }
 
@@ -383,7 +384,7 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const p_dest = bits(w2, 16, 13);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const on = if (p_dest == 0) false else try slot.anyFlag(state, alu) orelse return;
-    const mul = try x19Product(state, w1, .{ bits(w2, 8, 5), bits(w2, 4, 1) }, bits(w2, 12, 9) != 0);
+    const mul = try x19Product(state, w1, bits(w2, 4, 1), bits(w2, 8, 5));
     const x = state.e[bits(w3, 28, 25)];
     const y = state.r[bits(w3, 14, 11)];
     const e_dest = bits(w1, 6, 3);
@@ -416,21 +417,11 @@ fn tenOf(w1: u32, w2: u32, x: u32, y: u32) RunError!u32 {
 }
 
 /// The multiply of classes 110 and 111, w1[17:11] being mac.zig's integer, w23, round, w21 and mode: modes 0 (zero) and 4 are measured.
-fn x19Product(state: *const State, w1: u32, k: [2]u32, wants_hi: bool) RunError!struct { hi: u32, lo: u32 } {
-    const mode = bits(w1, 13, 11);
-    if (mode == 0) return .{ .hi = 0, .lo = 0 };
-    const integer = bits(w1, 17, 17) == 1;
-    const w23 = bits(w1, 16, 16) == 1;
-    if (mode != 4 or bits(w1, 14, 14) == 1 or (w23 and !integer)) return RunError.UnknownForm;
-    const a = sReg(state, k[0]) & M24;
-    const b = sReg(state, k[1]) & M24;
-    const round = bits(w1, 15, 15) == 1;
-    const p = @as(i64, sx24(a)) * sx24(b);
-    const lo: u32 = @truncate(@as(u64, @bitCast(if (integer) p else 2 * p)));
-    if (!wants_hi) return .{ .hi = 0, .lo = lo };
-    // 402: the fraction saturates.
-    const hi: i64 = if (integer) (if (round) p >> 24 else return RunError.UnknownForm) else @min(if (round) roundShr(p, 23) else p >> 23, 0x7FFFFF);
-    return .{ .hi = @as(u32, @truncate(@as(u64, @bitCast(hi)))) & M24, .lo = lo };
+fn x19Product(state: *const State, w1: u32, a: u32, b: u32) RunError!mac_zig.Pair {
+    const form: mac_zig.Form = .of(w1 >> 11);
+    // Which registers the pair to add names is not known.
+    if (form.pair) return RunError.UnknownForm;
+    return mac_zig.mac(form, .{ .a = sReg(state, a), .b = sReg(state, b), .c = 0, .l = 0 });
 }
 
 /// x19aagu (fact 144, 152, 335, 341, 342), every slot reading before any writes:
