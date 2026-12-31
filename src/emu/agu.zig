@@ -175,6 +175,17 @@ pub fn countStep(fn_op: u32, q: u32, y: u32, ten: u32) u32 {
     } & 0xFFFF;
 }
 
+/// The flag of that count: > 0 (signed), but for fns 14 and 15, whose half shifts a bit of R out: set on a 0 (2197, kit 804).
+pub fn countFlag(fn_op: u32, y: u32, count: u32) bool {
+    return if (fn_op & 0xF >= 14) y & 1 == 0 else sx16(count) > 0;
+}
+
+test "the count's flag is R even under functions 14 and 15 (2197, kit 804)" {
+    try testing.expect(!countFlag(14, 0x1177, countStep(14, 0x8E0, 0x1177, 0)));
+    try testing.expect(countFlag(15, 0x1166, countStep(15, 0x8E0, 0x1166, 0)));
+    try testing.expect(countFlag(12, 0x1177, 0x1177) and !countFlag(12, 0x1177, 0x8001));
+}
+
 /// agu_xr (fact 338, 385): the x19mac A slot and the 0x0C R form.
 /// agu_xr's once-only wrap (fact 566-568): with M = R<k>, a sum >= M becomes sum - M and
 /// a negative one (16-bit signed) sum + M.  k = 0 (no wrap) needs no case: R0 reads 0.

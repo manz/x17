@@ -93,7 +93,7 @@ pub fn class0(state: *State, bundle: []const u32) RunError!void {
     const p_dest = bits(s2, 20, 17);
     // 2102 (kit 729): with S1[27] = 0 and p<S1[6:3]> set only x17.cont came back.
     if ((s1 >> 27) & 1 == 0 and s1 >> 16 != 0x3100 and slot.p[1]) return RunError.UnknownForm;
-    const flag: ?bool = if (p_dest == 0) null else if ((s2 >> 6) & 1 == 1) sx16(count) > 0 else slot.flag();
+    const flag: ?bool = if (p_dest == 0) null else if ((s2 >> 6) & 1 != 1) slot.flag() else if (halves) agu_zig.countFlag(fn_op, y, count) else sx16(count) > 0;
     const alu_dest = bits(s1, 22, 19);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     state.setS(alu_dest, alu orelse 0);

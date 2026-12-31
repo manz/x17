@@ -93,7 +93,7 @@ fn immOf(bundle: []const u32) u32 {
 ///   e<{w1[2:0], h[31]}> <- D with w5[4], else ten; e<w4[12:9]> <- the count
 ///   A<w3[24:20]> <- D with w5[5], else three
 ///   A<w3[19:15]> <- x19's A AGU of x and i, plus its R (2082), with w5[8], else three + A<w3[14:10]> (INFERRED from 0x00's)
-///   p<w2[17:14]> <- by w5[31:30]: 0 as 0x00's, 1 the count > 0 (signed), none under fn 15 with w5[11] (2143, 2152), 3 x against i; 2 is OPEN, no write
+///   p<w2[17:14]> <- by w5[31:30]: 0 as 0x00's, 1 the count's flag, 3 x against i; 2 is OPEN, no write
 pub const X01Beside = struct {
     e: u32,
     count: u32,
@@ -122,7 +122,10 @@ pub const X01Beside = struct {
                 (units.three +% state.readA((w3 >> 10) & 0x1F)) & 0xFFFF,
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
                 0 => setsP(state, bundle),
-                1 => if ((bundle[1] >> 7) & 0xF == 15 and (w5 >> 11) & 1 == 1) null else sx16(try units.count) > 0,
+                1 => if ((w5 >> 11) & 1 == 1)
+                    agu_zig.countFlag((bundle[1] >> 7) & 0xF, state.r[(bundle[0] >> 27) & 0xF], try units.count)
+                else
+                    sx16(try units.count) > 0,
                 2 => (try dValue(state, bundle)) & 1 == 0, // as 0x00's, 0 alone measured (kit 775)
                 3 => aguFlagImm(state, fn_a, (bundle[3] >> 5) & 0x1F, state.r[(bundle[0] >> 27) & 0xF], i),
                 else => null,

@@ -50,7 +50,9 @@ const scalar_zig = @import("scalar.zig");
 const execAlu = scalar_zig.execAlu;
 
 const state_zig = @import("state.zig");
-const yData = @import("y_store.zig").yData;
+const otherHalf = @import("alu_other.zig").otherHalf;
+const y_store = @import("y_store.zig");
+const yData = y_store.yData;
 const RunError = state_zig.RunError;
 const State = state_zig.State;
 const sentTo = state_zig.sentTo;
@@ -79,7 +81,7 @@ pub fn execX19(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         4 => execX19Alu(gpa, state, bundle),
         5 => execX19Store(gpa, state, bundle),
         6 => execX19Mac(gpa, state, bundle),
-        else => execX19C7(state, bundle),
+        else => execX19C7(gpa, state, bundle),
     };
 }
 
@@ -124,7 +126,7 @@ fn execX19Store(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
 /// e<w3[28:25]> into s<w2[13:10]>, by w3[11:10] signed (1) or << 8 (3); the ALU slot, code h[10:5], m w3[9:7], # w2[9:6], a
 /// s<w2[23:20]>, b s<w2[5:2]>, into s<w2[31:28]>; the rounded product of s<w3[24:21]> and s<w3[20:17]> into s<w3[16:13]>; and a
 /// jump to q + {w2[0], w1[31:18]} on p<w1[6:3]>, which steers the ALU too (2188, kits 788 and 789).  Every operand is read before the writes.
-fn execX19C7(state: *State, bundle: []const u32) RunError!void {
+fn execX19C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
     const h = bundle[0];
     const w1 = bundle[1];
     const w2 = bundle[2];
@@ -132,29 +134,55 @@ fn execX19C7(state: *State, bundle: []const u32) RunError!void {
     const alu_dest = bits(w2, 31, 28);
     const slot = Slot{ .code = bits(h, 10, 5), .m = bits(w3, 9, 7), .n = bits(w2, 9, 6), .s = .{ sReg(state, bits(w2, 23, 20)), sReg(state, bits(w2, 5, 2)) }, .p = .{ true, pReads(state, bits(w1, 6, 3)) } };
     const load_dest = bits(w2, 13, 10);
-    const load = if (load_dest == 0) 0 else try class7Load(state, bundle);
     const v = try aguOfHead(state, bundle);
-    const mul = try x19Product(state, w1, bits(w3, 24, 21), bits(w3, 20, 17));
+    const hi_dest = bits(w3, 16, 13);
+    const lo_dest = bits(w2, 27, 24);
+    // 2196 (kits 800 and 801): the pair is s0 : s<w3[6:3]>.
+    const mul = try y_store.multiply(state, &state.s, .of(w1 >> 11), .{ bits(w3, 24, 21), bits(w3, 20, 17), 0, bits(w3, 6, 3) }, hi_dest != 0 or lo_dest != 0);
     const alu = try slot.once(state, alu_dest != 0) orelse return orelse 0;
-    jumpBy(state, bits(w1, 6, 3), bits(w2, 0, 0) << 14 | w1 >> 18, 15);
+    const load = try class7Load(state, gpa, bundle, slot);
+    // 2196 (kits 797 and 801): the jump on p<w1[6:3]>, p0 always, is off with w2[14]; one of 0 repeats the word.
+    if (bits(w2, 14, 14) == 0 and pReads(state, bits(w1, 6, 3))) {
+        const off = bits(w2, 0, 0) << 14 | w1 >> 18;
+        if (off == 0) return RunError.RunawayProgram;
+        state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
+    }
     setE(state, bits(w1, 2, 0) << 1 | h >> 31, v);
     state.sendIdleCount();
     state.setR(bits(w2, 19, 16), v & 0xFFFF);
     setS(state, load_dest, load);
-    setS(state, bits(w3, 16, 13), mul.hi);
-    setS(state, bits(w2, 27, 24), mul.lo);
+    setS(state, hi_dest, mul.hi);
+    setS(state, lo_dest, mul.lo);
     setS(state, alu_dest, alu);
 }
 
-fn class7Load(state: *State, bundle: []const u32) RunError!u32 {
+/// Class 111's Y port at e<w3[28:25]>, by w3[2:1] (2194, kits 796 to 798): 01 reads it, 11 stores s<w3[6:3]> there.
+/// s<w2[13:10]> takes the word read, or the last one, by w3[12:10] (kit 800): 1 signed, 2 and 5 as it is, 3 << 8, 4 << 7; 0 is
+/// the ALU slot's flag negated, 6 #h[20:5] and 7 the slot's other half.
+fn class7Load(state: *State, gpa: std.mem.Allocator, bundle: []const u32, slot: Slot) RunError!u32 {
     const w3 = bundle[3];
-    // An st.wr with 0..2 bundles between it and the load stalls it on silicon (804); 3..6 are unmeasured, 7 completes.
-    if (bits(w3, 1, 1) == 0 or state.since_st_wr < 7) return RunError.UnknownForm;
-    const y = state.loadY(state.e[bits(w3, 28, 25)]);
-    return switch (bits(w3, 11, 10)) {
+    const addr = state.e[bits(w3, 28, 25)];
+    const y = switch (bits(w3, 2, 1)) {
+        1 => blk: {
+            // An st.wr with 0..2 bundles between it and the load stalls it on silicon (804); 3..6 are unmeasured, 7 completes.
+            if (state.since_st_wr < 7) return RunError.UnknownForm;
+            break :blk state.loadY(addr);
+        },
+        else => state.yd,
+    };
+    if (bits(w3, 2, 1) == 3) {
+        const from = bits(w3, 6, 3);
+        state.putY(gpa, addr, try yData(state, from, sReg(state, from))) catch return RunError.OutOfMemory;
+    }
+    if (bits(bundle[2], 13, 10) == 0) return 0;
+    return switch (@as(u3, @truncate(w3 >> 10))) {
+        0 => @intFromBool(!(try slot.anyFlag(state, null) orelse return RunError.UnknownForm)),
         1 => sx16To24(y),
-        3 => y << 8,
-        else => RunError.UnknownForm,
+        2, 5 => y,
+        3 => (y & 0xFFFF) << 8,
+        4 => (y & 0xFFFF) << 7,
+        6 => bits(bundle[0], 20, 5),
+        7 => try otherHalf(slot, state) orelse RunError.UnknownForm,
     };
 }
 
@@ -384,13 +412,14 @@ fn execX19Mac(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     const p_dest = bits(w2, 16, 13);
     const alu = try slot.once(state, alu_dest != 0) orelse return;
     const on = if (p_dest == 0) false else try slot.anyFlag(state, alu) orelse return;
-    const mul = try x19Product(state, w1, bits(w2, 4, 1), bits(w2, 8, 5));
+    // 2196 (kit 802): the pair is s<{w2[0], w1[31:29]}> : s<w3[6:3]>.
+    const mul = try y_store.multiply(state, &state.s, .of(w1 >> 11), .{ bits(w2, 4, 1), bits(w2, 8, 5), (w2 & 1) << 3 | w1 >> 29, bits(w3, 6, 3) }, true);
     const x = state.e[bits(w3, 28, 25)];
     const y = state.r[bits(w3, 14, 11)];
     const e_dest = bits(w1, 6, 3);
     const e_mux = bits(w2, 25, 24);
-    // w2[25:24]: 0 leaves the e, 1 and 3 give it the product, 2 the AGU10 value.
-    const e_val: ?u32 = if (e_mux == 0) null else if (e_mux == 2) try sentTo(e_dest, tenOf(w1, w2, x, y)) else mul.lo & 0xFFFF;
+    // w2[25:24]: 1 and 3 give the e the product, 0 (2196, kit 802) and 2 the AGU's value.
+    const e_val: ?u32 = if (e_mux & 1 == 1) mul.lo & 0xFFFF else if (e_mux == 0 and e_dest == 0) null else try sentTo(e_dest, tenOf(w1, w2, x, y));
     const r_dest = bits(w3, 10, 7);
     const r_val = if (r_dest == 0) 0 else if (bits(w2, 28, 28) == 1) try tenOf(w1, w2, x, y) else mul.lo & 0xFFFF;
     const a_val = aguXrEval(bits(w3, 24, 20), state.readA(bits(w3, 19, 15)), y);
@@ -414,14 +443,6 @@ fn tenOf(w1: u32, w2: u32, x: u32, y: u32) RunError!u32 {
     const fn_op = bits(w1, 10, 7);
     if (bits(w2, 25, 25) == 1) return agu10Eval(fn_op, x, y);
     return if (fn_op == 5 or fn_op >= 10) RunError.UnknownForm else agu10qEval(fn_op, x, y, 0);
-}
-
-/// The multiply of classes 110 and 111, w1[17:11] being mac.zig's integer, w23, round, w21 and mode: modes 0 (zero) and 4 are measured.
-fn x19Product(state: *const State, w1: u32, a: u32, b: u32) RunError!mac_zig.Pair {
-    const form: mac_zig.Form = .of(w1 >> 11);
-    // Which registers the pair to add names is not known.
-    if (form.pair) return RunError.UnknownForm;
-    return mac_zig.mac(form, .{ .a = sReg(state, a), .b = sReg(state, b), .c = 0, .l = 0 });
 }
 
 /// x19aagu (fact 144, 152, 335, 341, 342), every slot reading before any writes:

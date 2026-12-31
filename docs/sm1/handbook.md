@@ -330,8 +330,9 @@ M(x, b) is x, or b where S(x, b) is negative or, unsigned, carries: the lesser a
   X + P (5), P - X (6) or X - P (7); 0 gives 0. P is the product >> 23, rounded half up with w1[15]; w1[17] = 1 shifts 24
   instead and never rounds. X is s<w2[13:10]> with w1[14] = 1, else xd << 8 whatever that field holds. 72 rows match;
   modes 5 to 7 on s<w2[13:10]> past 16 bits are inferred.
-- **0x02's load slot, mode w4[13:11] = 3 (§1881)** gives the fresh Y word << 8: a 16-bit fraction as a 24-bit one.
-  Measured with w5[31:30] = 11.
+- **0x02's load slot (§1881, §2194)**, s<w4[6:3]> by w4[13:11]: 0 the third slot's flag negated, 1 and 2 the word of w5[29:28],
+  signed or not, 3 the load word << 8 (a 16-bit fraction as a 24-bit one), 4 << 7, 5 as it is, 6 a 0, 7 the third slot's other
+  half (chapter 7). The load word is X with w5[14], else Y. A port that reads nothing gives the last word it read.
 - **0x17's head ALU** is the whole one-syllable `alu` word, m h[25:23] and # h[22:19] included (§1867).
 - **max and min (§1443, §1878).** The class-05 ALU's code 0x2A is the signed min with m = 1 and the signed max with m = 5.
 - **Low products.** Every low-product slot measured (x02's second destination, x03's, x18's)
@@ -634,7 +635,7 @@ index 0 means always, except where noted.
 | 0x17 S1 class 000 or 011, S2 class 100 | q + sx11({S1[8:0], h[31:30]}) | p<S2[15:12]> | by S1[24:20], jmp's modes (§1879, §1921) |
 | 0x17 S2 class 010 | q + sx11(S2[24:14]) | p<{S2[0], S1[31:29]}> | by S2[13:9], jmp's modes (§1873) |
 | 0x18 class 000 | q + sx11(w2[29:19]) (§1853) | p<w3[10:7]> | set, with w2[18:17] = 00 |
-| 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868); class 110 q + sx11(w1[28:18]) (§1992) | p<w1[6:3]>, 0 open; class 110 p<{w3[2:0], w2[31]}> | set |
+| 0x19 | q + sx15({w2[0], w1[31:18]}) (§1868); class 110 q + sx11(w1[28:18]) (§1992) | p<w1[6:3]>, p0 always, with w2[14] clear (§2196); class 110 p<{w3[2:0], w2[31]}> | set |
 
 An offset field of 0 means no jump in 0x16's S2 classes 011 and 100 and 0x17's 100. In bcc, 0x18 and 0x17's S2 classes 010
 and 011 it is a jump to itself:
@@ -666,7 +667,7 @@ What the forms do beside their jump:
 - **0x16 class 100** writes e<{S1[2:0], h[31]}> <- #h[20:5] (§1549), R<S1[14:11]> <- #h[20:5] (§1583) and s<h[24:21]> <-
   e<S1[18:15]>, or that + 1 with S1[10:7] = 2 (§1680, §1819). The ALU's s write lands whether it jumps or not, and the first delay slot reads it (kit 730). The R write is
   measured only when it does not jump.
-- **0x19** needs w3 = 111x xxx0 .. 0001 and w2 zero but for [19:16] and [0]. Taken or not, it writes fn w1[10:7] of
+- **0x19 class 111** jumps with w2[14] clear. Taken or not, it writes fn w1[10:7] of
   x = e<w3[28:25]>, y = R<h[30:27]> and i = h[26:11] to e<{w1[2:0], h[31]}> and R<w2[19:16]> (§1868). So a 0x19 that
   looks like plain arithmetic may also branch.
 - **0x18 class 000** keeps its load, its A step and its count: e<w2[5:2]> <- e<{w2[1:0], w1[31:30]}> - 1 and p<w1[7:4]> <-
@@ -698,6 +699,9 @@ What the forms do beside their jump:
 
 There is no hardware loop (§71, §449). A loop is a jump back on a p that a count in the body writes,
 p <- (new count > 0, signed 16 bits), so the body runs until the count reaches 0. The two delay slots run on every pass.
+
+Under functions 14 and 15 of the slot's AGU the count is half an R, or the counted e plus it, and the p is instead whether that R is
+even (§2197; 0x01, 0x02, 0x03 and 0x17 class 000).
 
 A jump reads the p from before its own bundle. One word that both counts and jumps therefore runs one pass more than
 its count (§1853).
@@ -778,7 +782,10 @@ its count (§1853).
   third slot, 11 #head[26:11]. R<w3[22:19]> takes it with w5[27:26] = 00, e<w1[6:3]> with w5[17], A<w2[21:17]> with w5[18].
 - **0x02 jumps too (§1893, §2149):** w2[31:27] is the plain jmp's mode, to q + the signed w1[28:18]. It has no p field: the p
   reads set. Do not set mode 1 by accident: with offset 0 the bundle runs forever.
-- **0x02's third slot loads X (§1892)** with w5[16] = 1 and w5[10:9] = 01, the address the w4 slot reads.
+- **0x02 loads in its other slots too (§1892, §2194).** w5[16] gives the third slot the X word, w5[19] the high half's s; w5[20] gives
+  the low half's s the load word of w4[13:11]'s modes.
+- **0x02 stores to Y (§2194)** with w5[13:12] = 11: Y:[e<w3[30:27]>] takes what the bundle before sent to s0. 01 there reads the
+  same address instead, and the word stays in the Y latch even when no slot takes it.
 - **Step beside an immediate (§1898).** 0x14 with S class 101 writes R<S[3:0]> and e<S[12:9]> <- fn S[20:17] of e<S[24:21]>
   and R<S[16:13]> while s<h[24:21]> takes #h[20:5].
 - **0x16 class 101 (§1896)** also steps an address: R<S2[16:13]> and e<S1[25:22]> take AGU10[S1[29:26]] of e<S2[24:21]> and
@@ -842,6 +849,10 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 
 - **What steers an ALU slot (§1966).** The codes that add or subtract by a predicate add while plog(#, pa, pb) is 0, plog
   being code 0x0E's function. Class 111 names both predicates; the other classes name pb, and pa reads 1.
+- **The other half (§2195).** A shift by # moves the word through 48 bits, and mux 7 of the s slot on 0x02, 0x18 classes 000 and 111
+  and 0x19 class 111 takes what went out: code 0 gives the sum >> (24 - #), signed, 2 the same with the carry as bit 24, 3 and 5
+  the sum << (24 - #). 0x30, 0x32, 0x33 and 0x35 do it to b under m 2, 5, 6 and 7. 0x16 to 0x19 give the unshifted word. A code
+  that does not shift gives its value again; x17 refuses the few whose rule is open.
 - **The stream.** In classes 000 and 111 codes 0x20 and 0x22 read the stream as the one-syllable ALU does (chapter 11).
 
 ### One multiplier (§2191)
@@ -858,7 +869,8 @@ and gives a high and a low half. A is the pair a : b, X the pair c : l, both sig
 | 0x18 class 100 | as 0x02 | s<w3[24:21]>, s<w3[20:17]> | s<w1[31:28]>, s<w2[3:0]> |
 | 0x18 class 110 | w3[20:18], w3[21], w3[22], w3[23], w3[24] | s<w2[4:1]>, s<w2[8:5]> | s<{w2[0], w1[31:29]}>, s<w3[13:10]> |
 | 0x18 class 111 | w3[6:4], w3[7], w3[8], w3[9], w3[10] | s<w2[27:24]>, s<w2[31:28]> | s<w1[31:28]>, s<w2[3:0]> |
-| 0x19 class 111 | as 0x02 | s<w3[24:21]>, s<w3[20:17]> | not known |
+| 0x19 class 110 | as 0x02 | s<w2[4:1]>, s<w2[8:5]> | s<{w2[0], w1[31:29]}>, s<w3[6:3]> |
+| 0x19 class 111 | as 0x02 | s<w3[24:21]>, s<w3[20:17]> | s0, s<w3[6:3]> |
 
 P is the product: 2ab, signed, or with `whole` ab, signed with `round` and unsigned without. Y is what is added: X with `pair`;
 without, l alone, on the high half of 2ab and on the low half of ab, signed there with `round`.
@@ -921,13 +933,13 @@ table of address units.
 | 011 | none | t = function w3[24:20] of A<w3[19:15]>, R<w1[21:18]>, into A<h[29:25]>; t + i into A<w1[26:22]>; s<h[24:21]> by w1[17:15]: 0 and 7 zero, 1 t signed, 2 t, 4 X << 7, 5 X | AGU10[w1[10:7]] into R<w1[14:11]>; the Y port at e<w3[28:25]>, into e<w1[6:3]> or from s<{w2[0], w1[31:29]}>; an X store of s<w2[8:5]> |
 | 100 | code h[10:5], m w1[13:11], # w1[23:20], a s<w1[19:16]>, b s<w2[21:18]>, p<w1[6:3]>, into s<w1[27:24]> | X:[A<w2[26:22]>] into s<w2[7:4]>; s<w2[30:27]> by w2[3:1]: 0 zero, 1 Y signed, 4 X << 7, 5 X | AGU10[w1[10:7]] into e<{w1[2:0], h[31]}>; p<w2[17:14]> <- compare w3[24:20] (16 and up), else Y even |
 | 101 | none | #h[26:11] into s<w2[30:27]> with w3[12:11] = 3; AGU10[w1[10:7]] into e<w1[6:3]> with w2[25:24] = 2 | w2[18] and w2[26] store s<w3[6:3]> at Y:[e<w3[28:25]>]; a jump, q + {w2[1:0], w1[31:18]} on p<{w3[2:0], w2[31]}> |
-| 110 | the one-syllable word in h, into s<h[18:15]>, p<{w3[2:0], w2[31]}>, flag p<w2[16:13]> | function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, into A<w2[21:17]> | the multiply s<w2[8:5]> by s<w2[4:1]>, high half into s<w2[12:9]>, low half into e<w1[6:3]> and R<w3[10:7]>; an X store; a jump |
-| 111 | code h[10:5], m w3[9:7], # w2[9:6], a s<w2[23:20]>, b s<w2[5:2]>, into s<w2[31:28]> | AGU10[w1[10:7]] of e<w3[28:25]>, R<h[30:27]>, #h[26:11], into e<{w1[2:0], h[31]}> and R<w2[19:16]>; Y into s<w2[13:10]>, by w3[11:10] signed (1) or << 8 (3) | the multiply s<w3[24:21]> by s<w3[20:17]> into s<w3[16:13]>; a jump, q + {w2[0], w1[31:18]} on p<w1[6:3]> |
+| 110 | the one-syllable word in h, into s<h[18:15]>, p<{w3[2:0], w2[31]}>, flag p<w2[16:13]> | function w3[24:20] of A<w3[19:15]>, R<w3[14:11]>, into A<w2[21:17]> | the multiply s<w2[8:5]> by s<w2[4:1]>, high half into s<w2[12:9]>, low half into e<w1[6:3]> (w2[25:24] = 1 or 3, else the AGU's value) and R<w3[10:7]>; an X store; a jump |
+| 111 | code h[10:5], m w3[9:7], # w2[9:6], a s<w2[23:20]>, b s<w2[5:2]>, into s<w2[31:28]> | AGU10[w1[10:7]] of e<w3[28:25]>, R<h[30:27]>, #h[26:11], into e<{w1[2:0], h[31]}> and R<w2[19:16]>; the Y port at e<w3[28:25]> by w3[2:1]: 01 reads, 11 stores s<w3[6:3]>; s<w2[13:10]> by w3[12:10]: 0 the ALU's flag negated, 1 Y signed, 2 and 5 Y, 3 Y << 8, 4 Y << 7, 6 #h[20:5], 7 the ALU's other half (§2194) | the multiply s<w3[24:21]> by s<w3[20:17]>, high half into s<w3[16:13]>, low half into s<w2[27:24]>; with w2[14] clear a jump, q + {w2[0], w1[31:18]} on p<w1[6:3]>, p0 always (§2196) |
 
 - **The compares on an A register (§1974).** i is the word's constant and r the step's R (in tst, R<h[16:13]>), at 16 bits: 16 x even,
   17 x > 0, 18 r + 1 > 0, 19 r - 1 > 0, 20 -r > 0, 21 x - i > 0, 22 r > 0, 23 x > r and 24 x <= r unsigned, 25 i > 0, and
   26 to 31 x >=, <, >, <=, !=, == i signed. On A0, 23 and 24 are r >= 0 and r <= 0 (§1979).
-- **A jump of 0 is no jump (§1973).**
+- **A jump of 0 is no jump on class 110 (§1973).** On class 111 it repeats the bundle for ever (§2196).
 - **Class 110's p (§2065).** With w3[9:8] = 2 it is whether the pair s<w2[4:1]> : s<w2[8:5]>, 48 bits unsigned, is at least
   the pair s<{w2[0], w1[31:29]}> : s<w3[13:10]>. With w3[23:21] = 001 and mode 0 the multiply's two outputs are one of those
   two pairs, picked by p<w3[17:14]> (§2064).
