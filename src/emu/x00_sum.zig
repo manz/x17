@@ -66,12 +66,15 @@ const Mode = struct {
         return if (m.unsigned()) v & M24 else sx24(v);
     }
 
-    /// X at 48 bits, from its two halves.
-    fn addend(m: Mode, xs: u32, latch: u32, low: u32) i64 {
-        // 1110 in mode 5 has its high half too (two rows, not understood).
-        const both = m.named or m.magnitude() or m.steps() or (m.wide and m.by_b and m.high and m.n == 5);
-        const top: i64 = if (both) m.read(xs) else if (m.wide) 0 else m.read(latch);
-        return (top << 24) + if (both or m.wide) low else 0;
+    /// w1[17:14] = 11x0 in modes 4 and 5: only one of a and b is signed (kits 764, 765).
+    fn mixed(m: Mode) bool {
+        return m.wide and m.by_b and !m.named and (m.n == 4 or m.n == 5);
+    }
+
+    /// X at 48 bits, from its two halves; the low one alone has its own sign (kit 764).
+    fn addend(m: Mode, xs: u32, low: u32) i64 {
+        if (m.named or m.magnitude() or m.steps() or (m.mixed() and m.high and m.n == 5)) return (m.read(xs) << 24) + low;
+        return if (m.wide) m.read(low) else m.read(low) << 24;
     }
 };
 
@@ -85,6 +88,7 @@ const Mode = struct {
 /// Without w1[17] the top half is rounded with w1[15] and saturates; modes 4 and 5 of {b, a} wrap without w1[15] and are not
 /// rounded without w1[14].  With it
 /// w1[15] = 0 takes a, b and X unsigned, and the p is clear on a carry or a borrow; signed, the p is the sign, inverted.
+/// With w1[17:16] = 11 and no w1[14], modes 4 and 5 take a unsigned, or with w1[15] b, and with it mode 5 both halves of X.
 /// null: another rule's.
 pub fn sumOf(state: *const State, bundle: []const u32) RunError!?Sum {
     const w1 = bundle[1];
@@ -98,8 +102,8 @@ pub fn sumOf(state: *const State, bundle: []const u32) RunError!?Sum {
     const low_field = if (x01) 0 else (bundle[4] >> 13) & 0xF;
     const xs = if (field == 0) latch else state.s[field] & M24;
     const x_low = if (low_field == 0) latch else state.s[low_field] & M24;
-    const x = m.addend(xs, latch, x_low);
-    const product = m.read(a) * m.read(b) * @as(i64, if (m.wide) 1 else 2);
+    const x = m.addend(xs, x_low);
+    const product = m.read(a) * @as(i64, if (m.unsigned() != m.mixed()) @as(i64, b) else sx24(b)) * @as(i64, if (m.wide) 1 else 2);
     const pair = (m.read(b) << 24) + a;
     const sum = switch (m.n) {
         3 => if (m.by_b) pair + x else if (m.unsigned() and x >> 47 == 1) (1 << 48) - x else @as(i64, @intCast(@abs(x))),
@@ -117,7 +121,7 @@ pub fn sumOf(state: *const State, bundle: []const u32) RunError!?Sum {
         return .{ .word = cut24(sum >> 24), .low = low, .fits = fits };
     }
     var s = saturated(sum, m.high and (m.named or !m.steps()));
-    s.low = low;
+    s.low = if (s.fits) low else if (sum < 0) 0 else M24; // all 48 bits saturate (kit 765)
     return s;
 }
 
@@ -198,5 +202,30 @@ test "x00's two multiplier results are the halves of one 48-bit sum (2165, kit 7
         try testing.expectEqual(c.high, state.s[1]);
         try testing.expectEqual(c.low, state.s[12]);
         try testing.expectEqual(c.p, state.p[5]);
+    }
+}
+
+test "x00's wide sums: X's own sign, one unsigned operand, and a saturated low half (2165, kits 764, 765)" {
+    // w1[17:14], mode, a and b; X is s1 at the top and s6 at the bottom.
+    const Case = struct { top: u32, mode: u32, a: u32, b: u32, high: u32, low: u32 };
+    for ([_]Case{
+        .{ .top = 0xe, .mode = 4, .a = 0xC1E54B, .b = 0xE90A37, .high = 0xC77736, .low = 0xE0311D },
+        .{ .top = 0xe, .mode = 5, .a = 0xC1E54B, .b = 0xE90A37, .high = 0x21B3A8, .low = 0x7D77A0 },
+        .{ .top = 0xc, .mode = 4, .a = 0xC1E54B, .b = 0xE90A37, .high = 0xEE9C22, .low = 0xE0311D },
+        .{ .top = 0xc, .mode = 5, .a = 0x46E9D3, .b = 0xC1E54B, .high = 0xEECBF9, .low = 0xA08654 },
+        .{ .top = 0x6, .mode = 5, .a = 0x46E9D3, .b = 0xC1E54B, .high = 0x800000, .low = 0x000000 },
+        .{ .top = 0x7, .mode = 4, .a = 0xE90A37, .b = 0x46E9D3, .high = 0x7FFFFF, .low = 0xFFFFFF },
+        .{ .top = 0x0, .mode = 5, .a = 0x46E9D3, .b = 0xC1E54B, .high = 0x800000, .low = 0x000000 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.s[1] = 0x5A3C71;
+        state.s[6] = 0x9D4683;
+        state.s[2] = c.a;
+        state.s[4] = c.b;
+        const w = [7]u32{ 0, c.top << 14 | c.mode << 11, 1 << 10 | 1 << 14, 0, 6 << 13, 0, 4 << 28 | 2 << 24 | 7 << 16 | 8 << 8 };
+        try executeBundle(testing.allocator, &state, &w);
+        try testing.expectEqual(c.high, state.s[7]);
+        try testing.expectEqual(c.low, state.s[8]);
     }
 }
