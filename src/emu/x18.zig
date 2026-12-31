@@ -290,19 +290,6 @@ fn execX18Rimm(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (dest_e != 0 and (w2 >> 28) & 1 == 1) state.setE(dest_e, v);
 }
 
-pub fn execX18Xrd(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
-    _ = gpa;
-    const head = bundle[0];
-    const w2 = bundle[2];
-    const dest_s: u32 = (head >> 21) & 0xF;
-    const src_a: u32 = (w2 >> 17) & 0x1F;
-    const a_val: u32 = state.xAddr(src_a);
-    // The X read returns all 24 bits (693, revising 692's 16-bit reading).
-    // Without w2[23:22] = 01 it is the last one read (2145).
-    const v: u32 = if (bits(w2, 23, 22) == 1) state.readX(a_val) orelse 0 else state.xd;
-    state.setS(dest_s, v);
-}
-
 /// Class 011 (fact 168, 179, 200, 206, 683): the slot result goes to
 /// s<w1[11:8]> and R<w3[10:7]> (#head[20:5] when w3[3] = 1, 688), and p<w2[17:14]> <- cond head[28:25] of it.
 /// Conds 0 (true), 11 (v <= 0) and 13 (v == 0) are measured (743); other conds leave p alone.

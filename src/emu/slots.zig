@@ -134,7 +134,7 @@ inline fn stepA0(state: *State, head: u32) void {
 inline fn carriesField(head: u32) bool {
     return switch (@as(u5, @truncate(head))) {
         0x05, 0x08, 0x0D, 0x0F, 0x12 => true,
-        0x06 => (head >> 26) & 0xF != 0 or (head >> 21) & 0x1F == 0, // lda of another A leaves something else
+        0x06 => (head >> 21) & 0x1F == 0, // with an A of its own it is lda's (2208), or OPEN beside an e
         0x0B => head >> 30 == 3, // ldi
         else => false,
     };

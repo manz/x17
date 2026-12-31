@@ -369,6 +369,11 @@ pub fn execRagu0c(state: *State, head: u32) RunError!void {
     if (slot != 0) state.p[slot] = @intFromBool(aguFlag(state, fn_op, (head >> 12) & 0x1F, r));
 }
 
+/// lda of an A other than A0: whatever the A and the #, it leaves 1 on the A0 bus (2208, kit 836).
+pub fn isLdaOther(head: u32) bool {
+    return head & 0x1F == 0x06 and (head >> 26) & 0xF == 0 and (head >> 21) & 0x1F != 0;
+}
+
 pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     _ = gpa;
     const k: u32 = (head >> 26) & 0xF;
@@ -378,6 +383,7 @@ pub fn execLde(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // 1202: lda sets A1..A30, A16 included; stores land at the pin from the next
     // bundle on.  This supersedes 1118's lda A16 that left A16 as it was.
     if (k == 0) {
+        if (isLdaOther(head)) state.feedA0(1); // 2208
         state.setA((head >> 21) & 0x1F, imm);
         return;
     }
