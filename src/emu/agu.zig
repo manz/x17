@@ -115,6 +115,12 @@ pub fn agu3Eval(fn_op: u32, x: u32, y: u32, i: u32) u32 {
     return r & 0xFFFF;
 }
 
+/// Whether a word's second A write adds its other A to the sum: always, or by the function where the word picks the second table,
+/// 0x00's w5[0] and 0x02's w5[21] (2216, kits 845 and 846).
+pub fn addsOther(fn_op: u32, second_table: bool) bool {
+    return !second_table or fn_op == 21 or fn_op >= 25;
+}
+
 /// 0x19 A-register AGU (fact 144; fn 4 from 164).  null = OPEN.
 pub fn aguaEval(fn_op: u32, x: u32, i: u32) ?u32 {
     const r: u32 = switch (fn_op & 0x1F) {

@@ -74,6 +74,7 @@ pub fn execPar(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     const yv: u32 = (state.getY(try yAddrE(state, (head >> 5) & 0xF)) orelse 0) & M24;
     state.setS(k - 16, sx16To24(yv)); // 2105 (kit 731)
     state.setR(dest_r, yv);
+    state.feedA0(yv);
 }
 
 pub fn execBr(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {

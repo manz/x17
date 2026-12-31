@@ -97,12 +97,12 @@ const X00Units = struct {
 /// 0x00's e, A and p writes (1855), values read before the bundle's writes:
 ///   e<w1[6:3]> <- D with w4[20], else ten
 ///   e<w4[12:9]> <- the count; both on one e write their OR
-///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21)
+///   A<w3[24:20]> <- D with w4[21], else three; A<w3[19:15]> <- three + A<w3[14:10]> (x >> 1 in fn 16, three alone in fn 21; by the function with w5[0], 2216)
 ///   p<w2[17:14]> <- by w5[31:30]: 0 setsP, 1 the count > 0 (signed), 2 D even, 3 three's compare (aguFlag)
 const X00Beside = struct {
     e: u32 = 0,
     count: u32 = 0,
-    a: u32,
+    a: ?u32,
     a2: u32,
     p: ?bool,
 
@@ -114,12 +114,13 @@ const X00Beside = struct {
         const d: u32 = if (on_e or on_a) try dValue(state, bundle) else 0;
         const flags = (bundle[2] >> 14) & 0xF != 0;
         const fn_a: u32 = bundle[2] >> 27;
-        const z = state.readA((bundle[3] >> 10) & 0x1F);
+        const second_table = w5 & 1 == 1;
+        const z = if (agu_zig.addsOther(fn_a, second_table)) state.readA((bundle[3] >> 10) & 0x1F) else 0;
         var r = X00Beside{
-            .a = if (on_a) d else units.three,
+            .a = if (on_a) d else if ((w4 >> 21) & 1 == 1) dValue(state, bundle) catch null else units.three,
             .a2 = switch (fn_a) {
                 16 => ((state.readA((bundle[3] >> 5) & 0x1F) & 0xFFFF) >> 1) +% z,
-                21 => units.three,
+                21 => if (second_table) units.three +% z else units.three,
                 else => units.three +% z,
             } & 0xFFFF,
             .p = if (!flags) null else if (bundle[6] & 1 == 1 and w5 >> 30 != 1) try sums.sumFits(state, bundle) else switch (w5 >> 30) {
@@ -142,8 +143,7 @@ const X00Beside = struct {
         const cd: u32 = (bundle[4] >> 9) & 0xF;
         state.setE(ed, r.e);
         state.setE(cd, r.count);
-        if ((w3 >> 15) & 0x1F != 0) state.setA((w3 >> 15) & 0x1F, r.a2);
-        if ((w3 >> 20) & 0x1F != 0) state.setA((w3 >> 20) & 0x1F, r.a);
+        state.sendTwoA((w3 >> 20) & 0x1F, r.a, (w3 >> 15) & 0x1F, r.a2);
         const pd: u32 = (bundle[2] >> 14) & 0xF;
         if (r.p) |v| if (pd != 0) {
             state.p[pd] = @intFromBool(v);
@@ -880,4 +880,19 @@ test "w5[0] picks the A sum's table for fns 23 to 31, not w5[8] or w4[16] (2211,
             try std.testing.expectEqual(y, addressSum(&.{ 0, 0, w2, 0, w4, w5 | 1, 0 }, a, r));
         };
     }
+}
+
+test "w5[0] leaves A<w3[14:10]> out of the second A write, but for fns 21 and 25 to 31 (2216, kit 846)" {
+    for ([_][3]u32{ // fn, A8 with w5[0] clear and set
+        .{ 2, 0x729, 0x3F0 },  .{ 16, 0x4FB, 0x1C2 }, .{ 18, 0x3A5, 0x6C },  .{ 21, 0x385, 0x6BE },
+        .{ 23, 0x3A4, 0x31A }, .{ 25, 0x3A4, 0x339 }, .{ 28, 0x653, 0x6BE },
+    }) |c| for (0..2) |on| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(7, 0x385);
+        state.setA(3, 0x339);
+        state.r[9] = 0x6B;
+        try executeBundle(testing.allocator, &state, &.{ 0x040003E0, 0x00032800, c[0] << 27 | 0x4008, 0x20540CE0, 0x09010000, 0xEC000000 | @as(u32, @intCast(on)), 0xB700280C });
+        try testing.expectEqual(c[1 + on], state.a[8]);
+    };
 }

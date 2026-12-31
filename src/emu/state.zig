@@ -452,6 +452,20 @@ pub const State = struct {
         self.a[k] = v | self.earlier(&self.wrote.a, k, self.a[k]);
     }
 
+    /// What a slot sends A<k>: A0 keeps nothing, and the word is on its bus in the next bundle (2212).
+    pub inline fn sendA(self: *State, k: u32, v: u32) void {
+        if (k != 0) self.setA(k, v) else self.feedA0(v);
+    }
+
+    /// The two A writes of a word, `one` null where it is not known.  A0's bus takes the first that names it, else 0 (2212).
+    pub inline fn sendTwoA(self: *State, k1: u32, one: ?u32, k2: u32, two: u32) void {
+        if (k2 != 0) self.setA(k2, two);
+        if (k1 != 0) {
+            if (one) |v| self.setA(k1, v);
+            self.feedA0(if (k2 == 0) two else 0);
+        } else if (one) |v| self.feedA0(v);
+    }
+
     /// As setA, but a write to A25..A31 is lost: the next bundle does not see 0x14's (2200, kit 819).
     pub inline fn setAUnheld(self: *State, i: anytype, v: u32) void {
         const k: u5 = @intCast(i);

@@ -294,6 +294,7 @@ pub fn class7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     state.setE(e_dest, t);
     state.sendE0(pointer);
     state.setR(r_dest, t);
+    state.feedA0(alu orelse slot.idle(state));
     state.setS(s_dest, s_val);
     setP(state, p_dest, flag);
 }

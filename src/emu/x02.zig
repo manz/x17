@@ -49,6 +49,7 @@ const sentTo = state_zig.sentTo;
 const transform_zig = @import("transform.zig");
 const mul1748 = transform_zig.mul1748;
 const rev1758 = @import("agu.zig").rev1758;
+const agu3Eval = @import("agu.zig").agu3Eval;
 
 const otherHalf = @import("alu_other.zig").otherHalf;
 const y_store = @import("y_store.zig");
@@ -147,6 +148,7 @@ const X02Common = struct {
     e_val: u32 = 0,
     a_dest: u32 = 0,
     a_val: u32 = 0,
+    a_on: bool = false,
     count_dest: u32 = 0,
     count: u32 = 0,
     p_dest: u32 = 0,
@@ -156,7 +158,7 @@ const X02Common = struct {
         if (c.x_on) state.putX(gpa, c.x_addr, c.x_val) catch return RunError.OutOfMemory;
         state.setR(c.r_dest, c.r_val);
         state.setE(c.e_dest, c.e_val);
-        if (c.a_dest != 0) state.setA(c.a_dest, c.a_val);
+        if (c.a_dest != 0) state.setA(c.a_dest, c.a_val) else if (c.a_on) state.feedA0(c.a_val);
         state.setE(c.count_dest, c.count);
         if (c.p_dest != 0) state.p[c.p_dest] = @intFromBool(c.p_val);
         if (c.yd) |v| state.yd = v;
@@ -201,6 +203,10 @@ pub fn x02Common(state: *State, bundle: []const u32) RunError!X02Common {
     if (to_a) {
         c.a_dest = (w2 >> 17) & 0x1F;
         c.a_val = src;
+        c.a_on = true;
+    } else if ((w5 >> 18) & 1 == 1) {
+        c.a_val = x02Source(state, bundle) catch 0;
+        c.a_on = true;
     }
     c.e_val = if (to_e) src else try sentTo(c.e_dest, if (e_copies) x02Source(state, bundle) else x02Agu(state, bundle));
     if (c.r_dest != 0) c.r_val = switch ((w5 >> 26) & 3) {
@@ -324,8 +330,28 @@ pub fn x02YSide(state: *const State, bundle: []const u32) u32 {
 /// 11 (403, 566, 567, 963).
 fn x02Sum(state: *const State, bundle: []const u32) u32 {
     const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
-    const sum = aguXrEval(fn_op, state.readA(bundle[3] & 0x1F), state.r[(bundle[5] >> 22) & 0xF]);
+    const x = state.readA(bundle[3] & 0x1F);
+    const r = state.r[(bundle[5] >> 22) & 0xF];
+    const sum = if ((bundle[5] >> 21) & 1 == 1) agu3Eval(fn_op, x, r, 0) else aguXrEval(fn_op, x, r); // 2216
     return wrapOnce(state, sum, if (aguWraps(fn_op)) (bundle[3] >> 15) & 0xF else 0);
+}
+
+/// What A<w3[14:10]> takes: the sum + A<w3[9:5]>, or the sum alone (2216).
+fn x02Second(state: *const State, bundle: []const u32, sum: u32) u32 {
+    const fn_op: u32 = (bundle[2] >> 22) & 0x1F;
+    const w3 = bundle[3];
+    const second_table = (bundle[5] >> 21) & 1 == 1;
+    const adds = agu_zig.addsOther(fn_op, second_table);
+    const y = if (adds) state.readA((w3 >> 5) & 0x1F) else 0;
+    // 1232: fns 16-31 add y too, except 16 = (x >> 1) + y and 21 = x.
+    const v: u32 = switch (fn_op) {
+        16 => ((state.readA(w3 & 0x1F) & 0xFFFF) >> 1) +% y,
+        21 => if (second_table) sum +% y else sum,
+        // 1758, 1892: fns 12 to 17 reverse the sum's low R<w3[18:15]> bits here, as 6 to 11 wrap it.
+        12...15, 17 => if (adds) rev1758(sum, state.r[(w3 >> 15) & 0xF]) +% y else sum,
+        else => sum +% y,
+    };
+    return v & 0xFFFF;
 }
 
 fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunError!void {
@@ -335,32 +361,16 @@ fn execX02Ainc(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const w5 = bundle[5];
     // The A slot (fact 403, own-x02aa): sum = agu_xr(w2[26:22], A<w3[4:0]>, R<w5[25:22]>);
     // A<w2[21:17]> <- sum, or the Y latch yd if w5[18]; A<w3[14:10]> <- sum + A<w3[9:5]>, or sum
-    // alone if w5[21].  The second add is measured for fn < 16 only.  w1 is inert.
-    const fn_op: u32 = (w2 >> 22) & 0x1F;
+    // alone if w5[21], by the function (2216).  w1 is inert.
     const dest_a: u32 = (w2 >> 17) & 0x1F;
     const dest_b: u32 = (w3 >> 10) & 0x1F;
     // Wrapped once by R<w3[18:15]> for fn 6..11 only (567, 963); the second write adds to the
     // wrapped sum, unwrapped (626, 963).  Mode 5 (vc) wraps the same way (964).
     const sum = x02Sum(state, bundle);
-    if (dest_b != 0) {
-        if ((w5 >> 21) & 1 == 1) {
-            state.setA(dest_b, sum);
-        } else {
-            // 1232: fns 16-31 add y too, except 16 = (x >> 1) + y and 21 = x.
-            const y = state.readA((w3 >> 5) & 0x1F);
-            const x = state.readA(w3 & 0x1F) & 0xFFFF;
-            const v: u32 = switch (fn_op) {
-                16 => (x >> 1) +% y,
-                21 => x,
-                // 1758, 1892: fns 12 to 17 reverse the sum's low R<w3[18:15]> bits here, as 6 to 11 wrap it.
-                12...15, 17 => rev1758(sum, state.r[(w3 >> 15) & 0xF]) +% y,
-                else => sum +% y,
-            };
-            state.setA(dest_b, v & 0xFFFF);
-        }
-    }
-    // With w5[18] x02Common writes it.
-    if (dest_a != 0 and (w5 >> 18) & 1 == 0) state.setA(dest_a, sum);
+    const second = x02Second(state, bundle, sum);
+    // With w5[18] x02Common writes the first.
+    const by_word = (w5 >> 18) & 1 == 1;
+    state.sendTwoA(dest_a, if (by_word) null else sum, dest_b, second);
 }
 
 /// The multiply on s as it stood before the bundle.
@@ -794,4 +804,19 @@ test "w1[17:16] = 01 adds X to both operands as one 48-bit sum (2151, kit 745)" 
     state.s[2] = 0x7FFE0B;
     const pair = try multiply(&state, &.{ 0x2, 0x12000, 2 << 5 | 1 << 1 }, &state.s, true);
     try testing.expectEqual([2]u32{ 0xC7E958, 0x35B30B }, [2]u32{ pair.hi, pair.lo });
+}
+
+test "w5[21] picks the A slot's second table and leaves A<w3[9:5]> out, but for fns 21 and 25 to 31 (2216, kits 845, 846)" {
+    for ([_][3]u32{ // fn, A5, A8
+        .{ 0, 0x386, 0x386 }, .{ 16, 0x385, 0x1C2 }, .{ 18, 0x5D, 0x5D },   .{ 21, 0x385, 0x6BE }, .{ 22, 0x5C, 0x5C }, .{ 23, 0x329, 0x329 }, .{ 24, 0x329, 0x329 },
+        .{ 25, 0, 0x339 },    .{ 26, 0x385, 0x6BE }, .{ 28, 0x385, 0x6BE }, .{ 31, 0x385, 0x6BE },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(testing.allocator);
+        state.setA(7, 0x385);
+        state.setA(3, 0x339);
+        state.r[4] = 0x5C;
+        try executeBundle(testing.allocator, &state, &.{ 0x00000502, 0x00000010, c[0] << 22 | 0x000A0000, 0x00002067, 0x04022848, 0x81224350 });
+        try testing.expectEqual([2]u32{ c[1], c[2] }, [2]u32{ state.a[5], state.a[8] });
+    }
 }

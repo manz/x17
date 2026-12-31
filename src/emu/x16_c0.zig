@@ -58,7 +58,7 @@ pub fn execX16C0(state: *State, bundle: []const u32) RunError!void {
     state.setS(load_dest, load);
     state.setS(word_dest, word_val);
     state.setS(alu_dest, alu);
-    if (a_dest != 0) state.setA(a_dest, (h >> 5) & 0xFFFF);
+    state.sendA(a_dest, (h >> 5) & 0xFFFF);
 }
 
 test "class 000 loads, adds, writes an A and jumps by separate fields (1962, kits 687 and 688)" {

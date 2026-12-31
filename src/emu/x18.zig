@@ -362,7 +362,7 @@ fn x18C3Slots(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunErr
     state.setS(dest_l, loaded);
     state.setR(dest_r, if (w3_imm) imm else v & 0xFFFF);
     state.sendE0(if (w3_imm) imm else v);
-    if (dest_a != 0) state.setA(dest_a, if (w3_imm) imm else v & 0xFFFF);
+    state.sendA(dest_a, if (w3_imm) imm else (alu orelse slot.idle(state)) & 0xFFFF);
     if (flag) |on| if (dest_p != 0) {
         state.p[dest_p] = @intFromBool(on);
     };

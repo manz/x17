@@ -102,6 +102,7 @@ pub fn execX10Alu(state: *State, bundle: []const u32) RunError!void {
     const v = headAlu(state, h, ps);
     state.setR(dest, v & 0xFFFF);
     state.sendE0(v);
+    state.feedA0(v);
     if (flag) |f| state.p[(s1 >> 25) & 0xF] = @intFromBool(f);
     // 846: the head word's own s dest takes it too (s15 <- s12 << 2 measured).
     state.setS((h >> 15) & 0xF, v);
@@ -202,7 +203,7 @@ pub fn execPair(state: *State, bundle: []const u32) RunError!void {
     state.setS(bits(s1, 10, 7), x);
     state.setR(bits(s1, 14, 11), word);
     state.setE(bits(s1, 6, 3), word);
-    if (bits(head, 29, 25) != 0) state.setA(bits(head, 29, 25), word);
+    state.sendA(bits(head, 29, 25), word);
 }
 
 /// IMM10_SECONDS of class 001 (fact 74 pass 100); the class-011 ones decode elsewhere.

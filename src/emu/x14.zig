@@ -228,7 +228,7 @@ pub fn execYtst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunE
         else => (state.yd << 8) & M24,
     });
     if (bits(s1, 14, 11) != 0) state.p[bits(s1, 14, 11)] = @intFromBool(word & 1 == 0);
-    if (bits(h, 29, 25) != 0) state.setAUnheld(bits(h, 29, 25), word & 0xFFFF);
+    if (bits(h, 29, 25) != 0) state.setAUnheld(bits(h, 29, 25), word & 0xFFFF) else state.feedA0(word);
 }
 
 /// xst (fact 106): S[3] = S[8] = 1 stores X:[A<4*S[2:0] + head[31:30]>] <- s<S[7:4]> (24
@@ -256,7 +256,7 @@ pub fn execXst(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     if (p_dest != 0) state.p[p_dest] = @intFromBool(word & 1 == 0);
     // 2048 (kit 696), 2177: A<h[29:25]> takes the word p tests.
     const dest_a: u32 = (head >> 25) & 0x1F;
-    if (dest_a != 0) state.setAUnheld(dest_a, word & 0xFFFF);
+    if (dest_a != 0) state.setAUnheld(dest_a, word & 0xFFFF) else state.feedA0(word);
 }
 
 test "xst reads Y at e0 only with w1[16] (2177, kits 690, 756)" {

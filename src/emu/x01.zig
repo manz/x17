@@ -97,7 +97,7 @@ fn immOf(bundle: []const u32) u32 {
 pub const X01Beside = struct {
     e: u32,
     count: u32,
-    a: u32,
+    a: ?u32,
     a2: u32,
     p: ?bool,
 
@@ -113,11 +113,9 @@ pub const X01Beside = struct {
         return .{
             .e = try sentTo(e_dest, if (on_e) dValue(state, bundle) else units.ten),
             .count = try sentTo((bundle[4] >> 9) & 0xF, units.count),
-            .a = if ((w3 >> 20) & 0x1F != 0 and on_a) try dValue(state, bundle) else units.three,
-            .a2 = if ((w3 >> 15) & 0x1F == 0)
-                0
-            else if ((w5 >> 8) & 1 == 1)
-                aguaOfThree(fn_a, x, state.r[(bundle[0] >> 27) & 0xF], i) orelse return RunError.UnknownForm
+            .a = if (!on_a) units.three else if ((w3 >> 20) & 0x1F != 0) try dValue(state, bundle) else dValue(state, bundle) catch null,
+            .a2 = if ((w5 >> 8) & 1 == 1)
+                aguaOfThree(fn_a, x, state.r[(bundle[0] >> 27) & 0xF], i) orelse if ((w3 >> 15) & 0x1F != 0) return RunError.UnknownForm else 0
             else
                 (units.three +% state.readA((w3 >> 10) & 0x1F)) & 0xFFFF,
             .p = if ((bundle[2] >> 14) & 0xF == 0) null else switch (w5 >> 30) {
@@ -143,8 +141,7 @@ pub const X01Beside = struct {
         const count_dest = (bundle[4] >> 9) & 0xF;
         state.setE(e_dest, b.e);
         state.setE(count_dest, b.count);
-        if ((w3 >> 15) & 0x1F != 0) state.setA((w3 >> 15) & 0x1F, b.a2);
-        if ((w3 >> 20) & 0x1F != 0) state.setA((w3 >> 20) & 0x1F, b.a);
+        state.sendTwoA((w3 >> 20) & 0x1F, b.a, (w3 >> 15) & 0x1F, b.a2);
         if (b.p) |v| state.p[(bundle[2] >> 14) & 0xF] = @intFromBool(v);
     }
 };
