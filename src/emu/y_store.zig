@@ -1,10 +1,11 @@
-//! What a store writes when its data field names s0 (2106, 2107).
+//! What s0 gives as a store's data (2106, 2107) and as a multiply's operand (2192).
 
 const std = @import("std");
 const testing = std.testing;
 
 const isa = @import("isa");
 const executeBundle = @import("bundle.zig").executeBundle;
+const mac_zig = @import("mac.zig");
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
 const State = state_zig.State;
@@ -30,12 +31,34 @@ pub fn s0Word(state: *const State) RunError!u32 {
     };
 }
 
+/// The shared multiplier on registers a, b, c and l of `s`.  s0 is 0 as a factor, and in the pair added, c or l, what the bundle
+/// before sent to it (2192, 2193, kits 793 and 794).  Where that is not known the form is refused, unless it makes no difference
+/// or nothing is `wanted`.
+pub fn multiply(state: *const State, s: *const [16]u32, form: mac_zig.Form, k: [4]u32, wanted: bool) RunError!mac_zig.Pair {
+    if (k[2] != 0 and k[3] != 0) return mac_zig.mac(form, terms(s, k, 0));
+    if (s0Word(state)) |w| return mac_zig.mac(form, terms(s, k, w)) else |err| {
+        const pair = mac_zig.mac(form, terms(s, k, 0));
+        if (wanted and !std.meta.eql(pair, mac_zig.mac(form, terms(s, k, 0x2AAAAB)))) return err;
+        return pair;
+    }
+}
+
+fn terms(s: *const [16]u32, k: [4]u32, w: u32) mac_zig.Terms {
+    const v = struct {
+        fn of(r: *const [16]u32, i: u32, bus: u32) u32 {
+            return if (i == 0) bus else r[i];
+        }
+    }.of;
+    return .{ .a = v(s, k[0], 0), .b = v(s, k[1], 0), .c = v(s, k[2], w), .l = v(s, k[3], w) };
+}
+
 fn after(w: [4]u32) After {
     const c = w[0] & 0x1F;
     return switch (c) {
         0x05, 0x06, 0x0D => .latch,
         0x08 => if (w[0] >> 29 == 2 and (w[0] >> 9) & 3 == 3) .latch else .open,
-        0x00...0x04, 0x07, 0x09, 0x0A, 0x0C, 0x0E => .sent,
+        0x0C => if (isRli(w[0])) .sent else .latch, // ragu's latch: kit 794
+        0x00...0x04, 0x07, 0x09, 0x0A, 0x0E => .sent,
         0x0B => load0b(w[0]),
         0x0F...0x15 => pick(c, w[1] >> 29),
         0x16, 0x17 => pick(c, w[2] >> 29),
@@ -53,6 +76,12 @@ fn load0b(w: u32) After {
     return .open;
 }
 
+fn isRli(w: u32) bool {
+    if (w & 0x1F != 0x0C) return false;
+    const form = isa.classify(w) orelse return false;
+    return std.mem.eql(u8, form.name, "rli");
+}
+
 /// By low5 0x0F to 0x19 and the last syllable's top three bits: l the latch, s sent, a dot unmeasured.
 const by_class = [_]*const [8]u8{
     ".s...s..", // 0x0F
@@ -62,10 +91,10 @@ const by_class = [_]*const [8]u8{
     ".l...l..", // 0x13
     "sss.s.s.", // 0x14
     ".s...s..", // 0x15
-    "..ssssss", // 0x16
+    "s.ssssss", // 0x16
     "slllssss", // 0x17
-    "sls...s.", // 0x18
-    "s.ss..l.", // 0x19
+    "sls...ss", // 0x18
+    "s.ss..ls", // 0x19
 };
 
 fn pick(low5: u32, class: u32) After {
@@ -80,7 +109,7 @@ fn pick(low5: u32, class: u32) After {
 /// bit 15 is set (whether X gets it signed is OPEN).
 fn immediate(w: [4]u32) ?u32 {
     const lds = w[0] & 0x1F == 0x10 and (w[1] >> 29 == 1 or (w[1] >> 29 == 5 and (w[1] >> 18) & 1 == 1));
-    if (!lds and w[0] & 0x1F != 0x0C) return null;
+    if (!lds and !isRli(w[0])) return null;
     if ((w[0] >> 21) & 0xF != 0) return 0;
     const i = (w[0] >> 5) & 0xFFFF;
     return if (i < 0x8000) i else null;
@@ -97,9 +126,11 @@ fn sendsResult(w: [4]u32) bool {
         // class 101 sends nothing, whatever s its head names (736)
         0x0F => w[1] >> 31 == 0,
         0x10 => w[1] >> 29 == 1 or w[1] >> 29 == 5,
-        0x16 => w[2] >> 29 == 5,
+        // class 000 sent 0 with neither s<h[24:21]> nor its ALU's s<h[18:15]> on s0 (2192); else its word is not known
+        0x16 => w[2] >> 29 == 5 or (w[2] >> 29 == 0 and ((w[0] >> 21) & 0xF == 0 or (w[0] >> 15) & 0xF == 0)),
         // class 000: s<S2[13:10]> and s<S1[22:19]>
         0x17 => w[2] >> 29 == 5 or (w[2] >> 29 == 0 and ((w[2] >> 10) & 0xF == 0 or (w[1] >> 19) & 0xF == 0)),
+        0x19 => w[3] >> 29 == 7,
         // x18.mpy sends nothing (735)
         0x18 => !(w[0] == 0x18 and w[1] == 0 and w[3] == 0xC1500001),
         else => false,

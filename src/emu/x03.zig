@@ -24,6 +24,7 @@ const executeBundle = bundle_zig.executeBundle;
 
 const mac_zig = @import("mac.zig");
 const Pair = mac_zig.Pair;
+const sharedMul = @import("y_store.zig").multiply;
 
 const flags_zig = @import("flags.zig");
 const aluFlag = @import("alu_flag.zig").aluFlag;
@@ -292,25 +293,17 @@ fn control(state: *State, bundle: []const u32, p_dest: u32) RunError!void {
 }
 
 /// The shared multiplier (2191; 156, 185, 254, 603-605, 663, 701, 1860): a = s<w2[4:1]>, b = s<w2[8:5]>, by w1[17:11], with
-/// the pair s<{w2[0], w1[31:29]}> : s<xf>.  Index 0 is xd << 8, but on the pair's low half (kit 648).
-fn product(state: *const State, bundle: []const u32, xf: u32) Pair {
+/// the pair s<{w2[0], w1[31:29]}> : s<xf>.
+fn product(state: *const State, bundle: []const u32, xf: u32) RunError!Pair {
     const w1 = bundle[1];
     const w2 = bundle[2];
-    const c = (w2 & 1) << 3 | w1 >> 29;
-    const latch = (state.xd_pre << 8) & M24;
-    const form: mac_zig.Form = .of(w1 >> 11);
-    return mac_zig.mac(form, .{
-        .a = state.s[(w2 >> 1) & 0xF],
-        .b = state.s[(w2 >> 5) & 0xF],
-        .c = if (c == 0) latch else state.s[c],
-        .l = if (xf != 0) state.s[xf] else if (form.pair) 0 else latch,
-    });
+    return sharedMul(state, &state.s, .of(w1 >> 11), .{ (w2 >> 1) & 0xF, (w2 >> 5) & 0xF, (w2 & 1) << 3 | w1 >> 29, xf }, true);
 }
 
 /// s<w2[12:9]> <- the high half; `xf` is the pair's low register.
 pub fn productHigh(state: *const State, bundle: []const u32, xf: u32) RunError!?SWrite {
     const dest: u32 = (bundle[2] >> 9) & 0xF;
-    return if (dest == 0) null else .{ .dest = dest, .value = product(state, bundle, xf).hi };
+    return if (dest == 0) null else .{ .dest = dest, .value = (try product(state, bundle, xf)).hi };
 }
 
 /// s<w4[10:7]> <- the low half, all 24 bits (663).
@@ -320,7 +313,7 @@ pub fn productLowSlot(state: *const State, bundle: []const u32, xf: u32) RunErro
 }
 
 pub fn lowHalf(state: *const State, bundle: []const u32, xf: u32) RunError!u32 {
-    return product(state, bundle, xf).lo;
+    return (try product(state, bundle, xf)).lo;
 }
 
 /// The multiply's low half as an R slot reads it (fact 516, 522): (a * b)[15:0], the

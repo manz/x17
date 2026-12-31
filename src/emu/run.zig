@@ -15,7 +15,7 @@ const Mem = mem_zig.Mem;
 const num_zig = @import("num.zig");
 const wordsEq = num_zig.wordsEq;
 
-const storesS0 = @import("s0_lanes.zig").storesS0;
+const readsBus = @import("s0_lanes.zig").readsBus;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -238,15 +238,15 @@ pub const Run = struct {
         if (state.on_bundle) |hk| hk.f(hk.ctx, .before, i, slice);
     }
 
-    /// Whether the bundle that runs next may store from s0, as far as the program's plain words tell.
+    /// Whether the bundle that runs next may read what this one sends s0, as far as the program's plain words tell.
     fn storesNext(r: *const Run) bool {
         const at = if (r.state.jump_delay == 1) r.state.jump_target else r.next_seq;
-        if (at + 6 <= r.syllables.len) return storesS0(r.syllables[at..][0..6]);
+        if (at + 6 <= r.syllables.len) return readsBus(r.syllables[at..][0..6]);
         if (at >= r.syllables.len) return false;
         var w: [6]u32 = @splat(0);
         const left = r.syllables[at..];
         @memcpy(w[0..left.len], left);
-        return storesS0(&w);
+        return readsBus(&w);
     }
 
     fn execute(r: *Run, slice: []const u32) RunError!void {

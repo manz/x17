@@ -26,6 +26,7 @@ const pReads = flags_zig.pReads;
 
 const num_zig = @import("num.zig");
 const mac_zig = @import("mac.zig");
+const y_store = @import("y_store.zig");
 const M24 = num_zig.M24;
 const bits = num_zig.bits;
 const asrRound = num_zig.asrRound;
@@ -108,7 +109,7 @@ pub fn execX16Mul2(gpa: std.mem.Allocator, state: *State, bundle: []const u32) R
     const p_sel: u32 = (s1 >> 5) & 0xF;
     const p_ok = p_sel == 0 or state.p[p_sel] != 0;
     if ((s1 >> 13) & 1 == 0 and p_ok) state.pending_jmp_offset = @as(i32, @bitCast(off << 17)) >> 17;
-    const prod = headMul(state, head, s1, .{ .a = sReg(state, a_s), .b = sReg(state, b_s), .c = (s1 >> 22) & 0xF });
+    const prod = try headMul(state, head, s1, .{ a_s, b_s, (s1 >> 22) & 0xF }, dest_s != 0);
     // S2[3:2] = 11: X:[A<S2[8:4]>] <- s<S1[25:22]> (fact 209).
     if ((s2 >> 2) & 3 == 3) {
         try state.putX(gpa, state.readA((s2 >> 4) & 0x1F), state.s[(s1 >> 22) & 0xF] & M24);
@@ -139,7 +140,7 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     const w = try x16Agu2Slot(state, bundle, if (slot.streams()) (alu orelse 1) == 0 else slot.wholeFlag());
     const mul_dest: u32 = (s2 & 3) << 2 | s1 >> 30;
     if (mul_dest != 0 and (mul_dest == w.dest or mul_dest == alu_dest)) return RunError.UnknownForm;
-    const prod = headMul(state, h, s1, .{ .a = state.s[(s1 >> 1) & 0xF], .b = state.s[(s2 >> 2) & 0xF], .c = 0 });
+    const prod = try headMul(state, h, s1, .{ (s1 >> 1) & 0xF, (s2 >> 2) & 0xF, 0 }, mul_dest != 0);
     x16Agu2Flag(state, slot, (s2 >> 17) & 0xF, alu);
     state.setS(mul_dest, prod);
     state.setS(alu_dest, alu orelse 0);
@@ -149,11 +150,10 @@ pub fn execX16Agu2(state: *State, bundle: []const u32) RunError!void {
     state.sendIdleCount();
 }
 
-/// The shared multiplier (2191): h[29:26] its op and pair bit, h[31:30] and S1[0] its modes.  l is the X latch.
-fn headMul(state: *const State, h: u32, s1: u32, t: struct { a: u32, b: u32, c: u32 }) u32 {
-    const latch = (state.xd_pre << 8) & M24;
+/// The shared multiplier (2191): h[29:26] its op and pair bit, h[31:30] and S1[0] its modes.  l is s0.
+fn headMul(state: *const State, h: u32, s1: u32, k: [3]u32, wanted: bool) RunError!u32 {
     const form = bits(h, 29, 26) | h >> 30 << 4 | (s1 & 1) << 6;
-    return mac_zig.mac(.of(form), .{ .a = t.a, .b = t.b, .c = if (t.c == 0) latch else state.s[t.c], .l = latch }).hi;
+    return (try y_store.multiply(state, &state.s, .of(form), .{ k[0], k[1], k[2], 0 }, wanted)).hi;
 }
 
 /// 1923, 1962 (kits 680, 687): p<S2[20:17]> <- the ALU slot's flag, plog's a = p<S2[12:9]>, b = p<S1[8:5]>, p0 reading 1.
@@ -271,7 +271,7 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     const alu_dest: u32 = (s1 >> 8) & 0xF;
     const imm_dest: u32 = (h >> 21) & 0xF;
     if (mul_dest != 0 and mul_dest == imm_dest) return RunError.UnknownForm;
-    const acc = x16Acc(state, s1, s2);
+    const acc = try x16Acc(state, s1, s2, mul_dest != 0 or low_dest != 0);
     const slot: Slot = .{
         .code = (h >> 25) & 0x3F,
         .m = (s1 >> 15) & 7,
@@ -291,13 +291,8 @@ pub fn execX16Mul(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
 
 /// The multiplier of S2 class 110 (2043, 2191): S2[20:14] its fields, a = s<S2[4:1]>, b = s<S2[8:5]>, and the pair
 /// s<{S2[0], S1[31:29]}> : s<S1[27:24]>.
-fn x16Acc(state: *const State, s1: u32, s2: u32) mac_zig.Pair {
-    return mac_zig.mac(.of(s2 >> 14), .{
-        .a = state.s[(s2 >> 1) & 0xF],
-        .b = state.s[(s2 >> 5) & 0xF],
-        .c = state.s[(s2 & 1) << 3 | s1 >> 29],
-        .l = state.s[(s1 >> 24) & 0xF],
-    });
+fn x16Acc(state: *const State, s1: u32, s2: u32, wanted: bool) RunError!mac_zig.Pair {
+    return y_store.multiply(state, &state.s, .of(s2 >> 14), .{ (s2 >> 1) & 0xF, (s2 >> 5) & 0xF, (s2 & 1) << 3 | s1 >> 29, (s1 >> 24) & 0xF }, wanted);
 }
 
 /// s<S1[11:8]> <- the common slot: code h[30:25], m S1[17:15], a s<S1[7:4]>, b s<S2[28:25]> (2033, kit 696; 116 and 119 were

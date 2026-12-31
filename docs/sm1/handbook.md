@@ -852,7 +852,7 @@ and gives a high and a low half. A is the pair a : b, X the pair c : l, both sig
 | Word | op, pair, round, other, whole | a, b | c, l |
 |---|---|---|---|
 | 0x02 | w1[13:11], w1[14], w1[15], w1[16], w1[17] | s<w2[4:1]>, s<w2[8:5]> | s<{w2[0], w1[31:29]}>, s0 |
-| 0x03 | the same | the same | the same c; l in the word |
+| 0x03 | the same | the same | the same c, s<w5[12:9]> |
 | 0x16 class 001 | h[28:26], h[29], h[30], h[31], S1[0] | s<S1[4:1]>, s<S1[29:26]> | s<S1[25:22]>, s0 |
 | 0x16 class 110 | S2[16:14], S2[17], S2[18], S2[19], S2[20] | s<S2[4:1]>, s<S2[8:5]> | s<{S2[0], S1[31:29]}>, s<S1[27:24]> |
 | 0x18 class 100 | as 0x02 | s<w3[24:21]>, s<w3[20:17]> | s<w1[31:28]>, s<w2[3:0]> |
@@ -885,8 +885,9 @@ without, l alone, on the high half of 2ab and on the low half of ab, signed ther
   - `other` and `round`: ab + l, l unsigned. With `pair`, twice that plus c's sign bit.
   - `other` alone: twice ab + l, plus c / 2^23 rounded.
   - the rest give 0.
-- **s0 as an operand is not 0 (§2192).** It gives what the bundle before sent to s0: after a multiply whose low half goes nowhere,
-  that low half; after an `ldi`, 0; after a plain `alu`, xd << 8. Clear a register for a 0.
+- **s0 as c or l is not 0 (§2192).** It gives the word a store from s0 would (§2107): what the bundle before sent to s0, the first
+  of its s slot, high half, ALU and low half that goes there; 0 if it sent nothing; or the last X word read, << 8, after a plain
+  `alu`, `ragu`, `ptst` and the others that leave it alone. As a factor, a or b, s0 is 0 (§2193). To add a sure 0, clear a register.
 
 ### 0x18, slot by slot
 
@@ -930,7 +931,7 @@ table of address units.
 - **Class 110's p (§2065).** With w3[9:8] = 2 it is whether the pair s<w2[4:1]> : s<w2[8:5]>, 48 bits unsigned, is at least
   the pair s<{w2[0], w1[31:29]}> : s<w3[13:10]>. With w3[23:21] = 001 and mode 0 the multiply's two outputs are one of those
   two pairs, picked by p<w3[17:14]> (§2064).
-- **What x17 refuses.** Class 101's multiply but for one word (§1909), and s0 in class 111's pair (§2192).
+- **What x17 refuses.** Class 101's multiply but for one word (§1909).
 
 ### 0x0E and 0x14 hold the same ALU slot (§1972)
 
@@ -1169,8 +1170,8 @@ Each is measured unless it says otherwise.
     a and b into a 48-bit acc (§701), saturating at both ends to {0x7FFFFF, 0xFFFFFF} and {0x800000, 0} (§702).
   - `x18.mac` (w3[8] = 1) is macf's sum with 2^23 added for hi, then saturated (§1217), so a rounded chain needs no rounding
     bundle. The x03 rounded row (w1[15] = 1) is measured at 16-bit operands only.
-  - Zero hi and lo with a register cleared by `ldi #0`, not with s0: there s0 adds a term of its own (§1213, §1214), and x17 refuses
-    it in every x18 MAC mode that reads them. As an alu source s0 reads 0.
+  - Zero hi and lo with a register cleared by `ldi #0`, not with s0: added, s0 gives what the bundle before sent to it
+    (§1213, §2192). As an alu source s0 reads 0.
   - x18 chains of 4 or more wedged after the program's stores, values intact; x03 did not, so prefer x03 for long sums.
   - The sum is the named pair, nothing hidden: taps that rotate through several pairs keep each one an exact, independent sum
     (§798). So one loaded operand can feed several sums, one tap each: four sums sharing x[k] cost 1.25 bundles a product, with an

@@ -44,7 +44,7 @@ const State = state_zig.State;
 const x00_zig = @import("x00.zig");
 const cond646 = x00_zig.cond646;
 
-const mac_zig = @import("mac.zig");
+const y_store = @import("y_store.zig");
 
 /// Class 001 (fact 199): R slot R<w3[10:7]> <- head[30] = 0:
 /// AGU10B[w1[31:28]](x = e<w3[28:25]>, y = R<w3[14:11]>); head[30] = 1:
@@ -245,24 +245,15 @@ pub fn execX18Mpy(state: *State, bundle: []const u32) RunError!void {
     const hi_dest: u32 = (w2 >> 9) & 0xF;
     const w3 = bundle[3];
     // 2191: the shared multiplier by w3[24:18], with the pair s<{w2[0], w1[31:29]}> (599's store index, 715) : s<w3[13:10]>.
-    // Index 0 is xd << 8 (709, 716, 717).
     const form = bits(w3, 24, 18);
-    const latch = (state.xd << 8) & M24;
-    const c = (w2 & 1) << 3 | bundle[1] >> 29;
-    const l = bits(w3, 13, 10);
-    const terms: mac_zig.Terms = .{
-        .a = state.s[bits(w2, 4, 1)],
-        .b = state.s[bits(w2, 8, 5)],
-        .c = if (c == 0) latch else state.s[c],
-        .l = if (l != 0) state.s[l] else latch,
-    };
+    const k = [4]u32{ bits(w2, 4, 1), bits(w2, 8, 5), (w2 & 1) << 3 | bundle[1] >> 29, bits(w3, 13, 10) };
     // 2064 (kit 696): the form that gives the pair gives a : b while p<w3[17:14]> is clear.
     if (form == 0x48 and !pReads(state, bits(w3, 17, 14))) {
-        state.setS(lo_dest, terms.b & M24);
-        state.setS(hi_dest, terms.a & M24);
+        state.setS(lo_dest, sReg(state, k[1]) & M24);
+        state.setS(hi_dest, sReg(state, k[0]) & M24);
         return;
     }
-    const pair = mac_zig.mac(.of(form), terms);
+    const pair = try y_store.multiply(state, &state.s, .of(form), k, hi_dest != 0 or lo_dest != 0);
     // 2020 (kit 696): with the multiply's fields clear and the X read on, s<w2[27:24]> takes the X word.
     // 2145 (kit 744): with w3[2] the product runs beside it.
     const loads = ((w3 >> 18) & 0x7F == 0 or (w3 >> 2) & 1 == 1) and (w2 >> 22) & 3 == 1;
@@ -420,15 +411,8 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const xs_dest: u32 = (h >> 21) & 0xF;
     var yd_new: ?u32 = null;
     const xs_val: u32 = if (xs_dest == 0) 0 else try x18C7X(state, h, w1, w2, w3, &yd_new);
-    // 1213, 2192: s0 gives what the bundle before sent to it, which is not kept: refused where the pair is read.
-    const reads_pair = (hi_dest != 0 or lo_dest != 0) and bits(w3, 6, 4) != 4;
-    if (reads_pair and (bits(w1, 31, 28) == 0 or bits(w2, 3, 0) == 0)) return RunError.UnknownForm;
-    const acc = mac_zig.mac(.of(bits(w3, 10, 4)), .{
-        .a = state.s[bits(w2, 27, 24)],
-        .b = state.s[bits(w2, 31, 28)],
-        .c = state.s[bits(w1, 31, 28)],
-        .l = state.s[bits(w2, 3, 0)],
-    });
+    const k = [4]u32{ bits(w2, 27, 24), bits(w2, 31, 28), bits(w1, 31, 28), bits(w2, 3, 0) };
+    const acc = try y_store.multiply(state, &state.s, .of(bits(w3, 10, 4)), k, hi_dest != 0 or lo_dest != 0);
     const slot: Slot = .{
         .code = bits(h, 30, 25),
         .m = bits(w1, 17, 15),
@@ -809,13 +793,8 @@ pub fn execX18C4(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const dest_m: u32 = (w3 >> 13) & 0xF;
     const dest_lo: u32 = (w2 >> 12) & 0xF;
     // 197, 1904 (kit 593): 0x02's multiplier, both halves.
-    const c = bits(w1, 31, 28);
-    const pair = mac_zig.mac(.of(w1 >> 11), .{
-        .a = state.s[bits(w3, 24, 21)],
-        .b = state.s[bits(w3, 20, 17)],
-        .c = if (c == 0) (state.xd_pre << 8) & M24 else state.s[c],
-        .l = sReg(state, bits(w2, 3, 0)),
-    });
+    const k = [4]u32{ bits(w3, 24, 21), bits(w3, 20, 17), bits(w1, 31, 28), bits(w2, 3, 0) };
+    const pair = try y_store.multiply(state, &state.s, .of(w1 >> 11), k, dest_m != 0 or dest_lo != 0);
     const dest_sh: u32 = (w1 >> 24) & 0xF;
     const slot: Slot = .{
         .code = bits(h, 30, 25),
@@ -868,17 +847,6 @@ test "x18.macf takes an external low with a zeroed hi register as modelled (1214
     try executeBundle(testing.allocator, &st, m.slice());
     try testing.expectEqual(@as(u32, 0), st.s[3]);
     try testing.expectEqual(@as(u32, 0x800000), st.s[13]);
-}
-
-test "x18.macf refuses s0 as its hi or lo input (1213)" {
-    for ([_][]const u8{ "x18.macf s3, #5, s1, s2, s0, s0, s13", "x18.macf s3, #5, s1, s2, s0, s6, s13", "x18.macf s3, #5, s1, s2, s4, s0, s13" }) |src| {
-        const m = try asm_mod.assembleOne(src);
-        var st = State{};
-        defer st.deinit(testing.allocator);
-        st.s[1] = 3;
-        st.s[2] = 0x100;
-        try testing.expectError(RunError.UnknownForm, executeBundle(testing.allocator, &st, m.slice()));
-    }
 }
 
 /// An A register's step, two syllables.
