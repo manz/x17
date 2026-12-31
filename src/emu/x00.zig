@@ -624,14 +624,14 @@ fn allZero(bundle: []const u32) bool {
     return any == 0;
 }
 
-/// 0x00's R<{w4[0], w3[31:29]}> by w5[22:21]: D, ten or three (1855).  Reads before this bundle's writes.
+/// 0x00's R<{w4[0], w3[31:29]}> by w5[22:21]: D, ten, three, or ten and three on one bus (1855, 2158).  Reads before this bundle's writes.
 fn rValue(state: *State, bundle: []const u32, units: X00Units) RunError!u32 {
     return switch ((bundle[5] >> 21) & 3) {
         0 => dValue(state, bundle),
         1 => try units.ten,
         2 => units.three,
-        // 2158: one word, kits 661 and 688.
-        else => 0,
+        // Both on one bus, as 0x01's (2158, kits 762, 763).
+        else => (try units.ten) | units.three,
     };
 }
 
@@ -904,4 +904,14 @@ test "x00's mode 4 adds X to a and to b under w1[17:14] = 0111 (2165, kit 749)" 
     try executeBundle(testing.allocator, &state, &.{ 0, 0x0001E022, 0xC0114001, 0, 0x17, 0x560A0080, 0x41FF2C0A });
     try testing.expectEqual(0x5A4171, state.s[12]);
     try testing.expectEqual(0xE90F37, state.s[15]);
+}
+
+test "R mux 3 is both address units ORed (2158, kit 763)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    state.e[5] = 0x8A0;
+    state.a[5] = 0x128;
+    state.r[7] = 0x1177;
+    try executeBundle(testing.allocator, &state, &.{ 0, 0, 5 << 27, 2 << 29 | 5 << 5, 1 | 5 << 5 | 7 << 24, 3 << 21, 0 });
+    try testing.expectEqual(@as(u32, 0x9A8), state.r[10]);
 }
