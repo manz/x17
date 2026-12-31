@@ -251,7 +251,8 @@ test "A0 is what the bundle before put on its bus, for one bundle (2206, 2207; k
         .{ .before = &.{&.{0x40E06886}}, .at = 1 }, // lda A7: 1, whatever the A and the # (2208)
         .{ .before = &.{&.{0x40206AA6}}, .at = 1 }, // lda A1
         .{ .before = &.{&.{ 0x1DA00018, 0x00005000, 0x0041E022, 0xC0114001 }}, .at = 0 }, // 0x18 class 110 sends #h[20:5] to A0 (2212)
-        .{ .before = &.{&.{ 0x01602474, 0x32440000 }}, .at = null }, // 0x14 is OPEN
+        .{ .before = &.{&.{ 0x03602474, 0x32000000 }}, .at = 0x301 }, // 0x14 class 001: A5 + 1
+        .{ .before = &.{&.{ 0x02041150, 0x20004001 }}, .at = null }, // 0x10 class 001 is OPEN
         .{ .before = &.{&.{0x5C0031C5}}, .at = 0x18E }, // an ALU word: its h[20:5]
         .{ .before = &.{&.{ 0x00000AD2, 0x20200000 }}, .at = 0x56 }, // 0x12 class 001
         .{ .before = &.{&.{0x41C006C8}}, .at = 0x36 }, // stk

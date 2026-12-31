@@ -91,7 +91,8 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
         else => (try v.ten) | v.three,
     });
     const a_dest: u32 = (w2 >> 17) & 0x1F;
-    const a_val = try v.or0(a_dest, if ((w5 >> 18) & 1 == 1) v.d else v.three);
+    const by_d = (w5 >> 18) & 1 == 1;
+    const a_val: ?u32 = if (!by_d) v.three else if (a_dest != 0) try v.d else v.d catch null;
     const a2_dest: u32 = (w3 >> 10) & 0x1F;
     const a2_val = (v.three +% state.readA((w3 >> 5) & 0x1F)) & 0xFFFF;
     const s_dest: u32 = (w4 >> 3) & 0xF;
@@ -116,8 +117,7 @@ pub fn execX04Agu(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Ru
     state.setE(c_dest, count);
     if (pd != 0) state.p[pd] = @intFromBool(flag);
     state.setR(r_dest, r_val);
-    if (a2_dest != 0) state.setA(a2_dest, a2_val);
-    if (a_dest != 0) state.setA(a_dest, a_val);
+    state.sendTwoA(a_dest, a_val, a2_dest, a2_val);
     state.setS(s_dest, s_val);
     if (hi) |w| state.setS(w.dest, w.value);
     if (lo) |w| state.setS(w.dest, w.value);

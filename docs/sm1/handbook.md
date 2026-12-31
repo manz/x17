@@ -58,7 +58,8 @@ configurable VLIW data engine. The patent lineage is AudioDE (US 7,920,584 B2) a
 - **A0 is a bus (§2206 to §2212).** A load or store through A0 goes where the bundle before says, for that one bundle;
   behind a nop that is X:0. A bundle that writes A0 leaves the word it sends there: `lda A0, #0x344` gives X:0x344.
   Any other leaves the sum of its address slot, whatever the register it writes gets (§2212): an `agua` step leaves
-  the new address, and an idle slot adds 1 to A0, which is why `lda A7` with any number gives X:1. The words without
+  the new address, and an idle slot adds 1 to A0, which is why `lda A7` with any number gives X:1. The long words 0x00
+  to 0x03 write two A registers: the bus takes the word of the first write that names A0, and 0 when neither does. The words without
   an address slot leave their bits h[20:5], a number there or not: `ldi s8, #0x344` gives X:0x344, `alu s0, s6, s7,
   #0xe` X:0x18E. `ldy` leaves the word it read and `stx` 0. Behind an `lda`, a 0x18 class 110 load through A0 gives 0
   and not X:1 (§2208). So `x A0, s10` right behind a step of A6 stores at the stepped A6: leave a nop between them if
@@ -483,7 +484,8 @@ carry the same units, which run in every one of them and read everything before 
   q - y, y - q + 1, y - q - 1.
 - *three*: agu_xr's function of an A register x and y: 0 x + 1, 1 x - 1, 2 x + y, 3 x - y, 4 -x, 5 x, 22 y. Fns 6 to 11 repeat
   the first six and wrap once by the wrap register. On 0x00 fns 23 to 31 have two tables (§2211): with w5[0] clear 23 to 27 give y
-  and 28 to 31 x - y; set, 23 and 24 give x - y, 25 gives 0 and 26 to 31 x.
+  and 28 to 31 x - y; set, 23 and 24 give x - y, 25 gives 0 and 26 to 31 x. On 0x02 w5[21] picks between the same two. The bit also
+  acts on the second A write, three plus another A register: set, only fns 21 and 25 to 31 add that register (§2216).
 - *count*: q - 1 with the count bit set, else ten.
 - *D*: a word the slots share. 0 is the Y word at x of ten, fresh with the Y bit and else the last one read; 1 the multiply's low
   half; 2 the ALU slot; 3, on 0x00 only, #h[26:11]. On 0x01 the Y read is always fresh, and 2 is the ALU slot ORed with it.

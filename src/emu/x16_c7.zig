@@ -63,7 +63,7 @@ pub fn execX16C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.setS(load_dest, load);
     state.setE(e_dest, e_val);
     if (!e_steps) state.sendE0(try sentTo(0, agu10Eval((s1 >> 24) & 0xF, at_e, 0)));
-    if (a_dest != 0) state.setA(a_dest, word);
+    state.sendA(a_dest, if (a_dest == 0 and !picks_imm and !uses_alu) (aluValue(state, bundle) catch 0) & 0xFFFF else word);
 }
 
 /// The s slot's mux S1[14:12] (2198): its half is the Y word, its word X with S2[19], else Y.  S2[18] with S2[16] clear reads

@@ -106,8 +106,8 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
         2 => v.three,
         else => v.ten | v.three,
     };
-    const a_val = if (dst.a != 0 and (w5 >> 5) & 1 == 1) try v.d(state, bundle) else v.three;
-    const a2_val = if (dst.a2 != 0) secondStep(state, bundle, v.three) else 0;
+    const a_val: ?u32 = if ((w5 >> 5) & 1 == 0) v.three else if (dst.a != 0) try v.d(state, bundle) else v.d(state, bundle) catch null;
+    const a2_val = secondStep(state, bundle, v.three);
     const s_val: u32 = if (dst.s == 0) 0 else try sValue(state, bundle, v) orelse return;
     const alu_val = if ((w5 >> 3) & 1 == 1) v.x else v.alu;
     const xf: u32 = (w5 >> 9) & 0xF;
@@ -125,8 +125,7 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     state.setE(dst.e, e_val);
     state.setE(dst.count, count);
     state.setR(dst.r, r_val);
-    if (dst.a != 0) state.setA(dst.a, a_val);
-    if (dst.a2 != 0) state.setA(dst.a2, a2_val);
+    state.sendTwoA(dst.a, a_val, dst.a2, a2_val);
     state.setS(dst.alu, alu_val);
     state.setS(dst.s, s_val);
     if (hi) |w| state.setS(w.dest, w.value);
