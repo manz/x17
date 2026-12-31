@@ -224,7 +224,7 @@ x19.5	4	0x19	s3.31-29=5
 	jmp	@to=s2.1-0,s1.31-18	pif=s3.2-0,s2.31
 x19.6	4	0x19	s3.31-29=6	s2.29:1
 	alu	sdest=h.18-15	sa=h.14-11	sb=h.29-26	#code=h.10-5	#m=h.25-23	#n=h.22-19	pflag=s2.16-13
-	mul	shigh=s2.12-9	sa=s2.8-5	sb=s2.4-1	#how=s1.17-11
+	mul	shigh=s2.12-9	sa=s2.8-5	sb=s2.4-1	#how=s1.17-11	sxlow=s3.6-3
 	agu	edest=s1.6-3	Rdest=s3.10-7	ex=s3.28-25	Ry=s3.14-11	#fn=s1.10-7	#toE=s2.25-24	#toR=s2.28
 	agua	Adest=s2.21-17	Ax=s3.19-15	#fn=s3.24-20
 	x	Aat=s1.2-0,h.31-30	#port=s2.23-22	sfrom=s2.0,s1.31-29
@@ -232,9 +232,9 @@ x19.6	4	0x19	s3.31-29=6	s2.29:1
 x19.7	4	0x19	s3.31-29=7	s3.0:1
 	alu	sdest=s2.31-28	sa=s2.23-20	sb=s2.5-2	#code=h.10-5	#m=s3.9-7	#n=s2.9-6
 	agu	edest=s1.2-0,h.31	Rdest=s2.19-16	ex=s3.28-25	Ry=h.30-27	#fn=s1.10-7	#i=h.26-11
-	ldy	sdest=s2.13-10	#how=s3.11-10	#on=s3.1
-	mul	sdest=s3.16-13	sa=s3.24-21	sb=s3.20-17	#how=s1.17-11
-	jmp	@to=s2.0,s1.31-18	pif=s1.6-3
+	ldy	sdest=s2.13-10	#how=s3.12-10	#port=s3.2-1
+	mul	sdest=s3.16-13	sa=s3.24-21	sb=s3.20-17	#how=s1.17-11	slow=s2.27-24	sxlow=s3.6-3
+	jmp	@to=s2.0,s1.31-18	pif=s1.6-3	#off=s2.14
 
 # 0x00 and 0x01, one shape each: src/emu/x00.zig and src/emu/x01.zig.
 x00	7	0x00
@@ -279,7 +279,7 @@ x02	6	0x02
 	put	sdest=s4.6-3	#mode=s4.13-11	#from=s5.29-28	#x=s5.14
 	alu	sdest=s5.1-0,s4.31-30	sa=s4.25-22	sb=s4.29-26	#code=h.10-5	#m=s5.8-6	#n=s5.5-2	#x=s5.16
 	x	Aat=s4.21-17	#port=s5.10-9	sfrom=s2.0,s1.31-29
-	y	#on=s5.12
+	y	#port=s5.13-12
 	word	#from=s5.31-30	#i=s1.2-0,h.31-11
 	jmp	#mode=s2.29-27	@to=s1.28-18
 x03	6	0x03

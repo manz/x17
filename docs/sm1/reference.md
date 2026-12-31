@@ -3893,7 +3893,7 @@ Disassembly uses this form for a word that no form above names bit for bit.
 | part | operands |
 |---|---|
 | alu | s dest head[18:15], s a head[14:11], s b head[29:26], imm code head[10:5], imm m head[25:23], imm n head[22:19], p flag s2[16:13] |
-| mul | s high s2[12:9], s a s2[8:5], s b s2[4:1], imm how s1[17:11] |
+| mul | s high s2[12:9], s a s2[8:5], s b s2[4:1], imm how s1[17:11], s xlow s3[6:3] |
 | agu | e dest s1[6:3], r_reg dest s3[10:7], e x s3[28:25], r_reg y s3[14:11], imm fn s1[10:7], imm toE s2[25:24], imm toR s2[28] |
 | agua | a_reg dest s2[21:17], a_reg x s3[19:15], imm fn s3[24:20] |
 | x | a_reg at s1[2:0]:head[31:30], imm port s2[23:22], s from s2[0]:s1[31:29] |
@@ -3907,9 +3907,9 @@ Disassembly uses this form for a word that no form above names bit for bit.
 |---|---|
 | alu | s dest s2[31:28], s a s2[23:20], s b s2[5:2], imm code head[10:5], imm m s3[9:7], imm n s2[9:6] |
 | agu | e dest s1[2:0]:head[31], r_reg dest s2[19:16], e x s3[28:25], r_reg y head[30:27], imm fn s1[10:7], imm i head[26:11] |
-| ldy | s dest s2[13:10], imm how s3[11:10], imm on s3[1] |
-| mul | s dest s3[16:13], s a s3[24:21], s b s3[20:17], imm how s1[17:11] |
-| jmp | rel to s2[0]:s1[31:18], p if s1[6:3] |
+| ldy | s dest s2[13:10], imm how s3[12:10], imm port s3[2:1] |
+| mul | s dest s3[16:13], s a s3[24:21], s b s3[20:17], imm how s1[17:11], s low s2[27:24], s xlow s3[6:3] |
+| jmp | rel to s2[0]:s1[31:18], p if s1[6:3], imm off s2[14] |
 
 ### `x00`
 
@@ -3967,7 +3967,7 @@ Disassembly uses this form for a word that no form above names bit for bit.
 | put | s dest s4[6:3], imm mode s4[13:11], imm from s5[29:28], imm x s5[14] |
 | alu | s dest s5[1:0]:s4[31:30], s a s4[25:22], s b s4[29:26], imm code head[10:5], imm m s5[8:6], imm n s5[5:2], imm x s5[16] |
 | x | a_reg at s4[21:17], imm port s5[10:9], s from s2[0]:s1[31:29] |
-| y | imm on s5[12] |
+| y | imm port s5[13:12] |
 | word | imm from s5[31:30], imm i s1[2:0]:head[31:11] |
 | jmp | imm mode s2[29:27], rel to s1[28:18] |
 

@@ -76,7 +76,7 @@ fn load0b(w: u32) After {
     return .open;
 }
 
-fn isRli(w: u32) bool {
+pub fn isRli(w: u32) bool {
     if (w & 0x1F != 0x0C) return false;
     const form = isa.classify(w) orelse return false;
     return std.mem.eql(u8, form.name, "rli");

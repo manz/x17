@@ -1146,15 +1146,10 @@ test "play traps an unmodelled form with its pass, pc and syllables" {
         \\        x17.halt
         \\.pass decoder
         \\        ldi s3, #1
-        \\        x19.ld s3, #4, e8, #2
+        \\        x19.7 { alu s1, s2, s4, #0x3c | ldy s3, #0x7 }
         \\        x17.halt
     );
     defer img.deinit(gpa);
-    // Set w1[14], the multiply's pair, which is refused here (2191): the bundle sits at q257, its w1 at q258 = row 64
-    // lane 1, the section's word 1.
-    for (img.sections) |*sec| if (sec.kind == .p and sec.pass == image.decoder_pass) {
-        @constCast(sec.words)[1] |= 1 << 14;
-    };
     var r = try play(gpa, &img, &.{"x"}, .{});
     defer r.deinit(gpa);
     const t = r.trap orelse return error.TestUnexpectedResult;
@@ -1162,7 +1157,7 @@ test "play traps an unmodelled form with its pass, pc and syllables" {
     try testing.expectEqual(@as(?usize, 0), t.packet);
     try testing.expectEqual(decode_entry + 1, t.pc);
     try testing.expectEqual(@as(usize, 4), t.n_syllables);
-    try testing.expectEqual(@as(u32, 0x00000019), t.syllables[0]);
+    try testing.expectEqual(@as(u32, 0x19), t.syllables[0] & 0x1F);
 }
 
 test "play --trap-list skips refused bundles and counts them by shape" {
@@ -1171,14 +1166,11 @@ test "play --trap-list skips refused bundles and counts them by shape" {
         \\.pass init
         \\        x17.halt
         \\.pass decoder
-        \\        x19.ld s3, #4, e8, #2
+        \\        x19.7 { alu s1, s2, s4, #0x3c | ldy s3, #0x7 }
         \\        ldi s3, #1
         \\        x17.halt
     );
     defer img.deinit(gpa);
-    for (img.sections) |*sec| if (sec.kind == .p and sec.pass == image.decoder_pass) {
-        @constCast(sec.words)[4] |= 1 << 14; // the x19.ld sits at q256; its w1 at q257 = row 65 lane 0
-    };
     var tl: TrapList = .{ .gpa = gpa };
     defer tl.deinit();
     var r = try play(gpa, &img, &.{ "a", "b", "c" }, .{ .trap_list = &tl });
@@ -1190,7 +1182,7 @@ test "play --trap-list skips refused bundles and counts them by shape" {
     try testing.expectEqual(@as(usize, 1), ranked.len);
     try testing.expectEqual(@as(u64, 3), ranked[0].hits);
     try testing.expectEqual(decode_entry, ranked[0].first_pc);
-    try testing.expectEqual(@as(u32, 0x00000019), ranked[0].syllables[0]);
+    try testing.expectEqual(@as(u32, 0x19), ranked[0].syllables[0] & 0x1F);
 }
 
 test "play --profile counts decoder bundles by q, packet, function and block" {
@@ -1295,6 +1287,7 @@ fn poisonTrace(gpa: std.mem.Allocator, seed: ?u64) ![]u8 {
         \\.pass init
         \\        x17.halt
         \\.pass decoder
+        \\        x0d { alu p1, s0, s0, #0xb, #0x0, #0x2 }
         \\        lde e8, #0x40
         \\        x19.ld s3, #4, e8, #2
         \\        lde e6, #0x80
@@ -1304,7 +1297,7 @@ fn poisonTrace(gpa: std.mem.Allocator, seed: ?u64) ![]u8 {
     defer img.deinit(gpa);
     var out: std.Io.Writer.Allocating = .init(gpa);
     errdefer out.deinit();
-    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 7 };
+    var tr: Tracer = .{ .gpa = gpa, .out = &out.writer, .left = 8 };
     var r = try play(gpa, &img, &.{"a"}, .{ .tracer = &tr, .poison = seed });
     defer r.deinit(gpa);
     return out.toOwnedSlice();

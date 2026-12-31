@@ -5,6 +5,16 @@ pub const File = struct { path: []const u8, text: []const u8 };
 
 pub const files = [_]File{
     .{ .path = "src/emu.zig", .text = @embedFile("emu.zig") },
+    .{ .path = "src/emu/alu_flag.zig", .text = @embedFile("emu/alu_flag.zig") },
+    .{ .path = "src/emu/alu_other.zig", .text = @embedFile("emu/alu_other.zig") },
+    .{ .path = "src/emu/alu_slot.zig", .text = @embedFile("emu/alu_slot.zig") },
+    .{ .path = "src/emu/flags.zig", .text = @embedFile("emu/flags.zig") },
+    .{ .path = "src/emu/mac.zig", .text = @embedFile("emu/mac.zig") },
+    .{ .path = "src/emu/x16_agu.zig", .text = @embedFile("emu/x16_agu.zig") },
+    .{ .path = "src/emu/x16_c0.zig", .text = @embedFile("emu/x16_c0.zig") },
+    .{ .path = "src/emu/x16_c7.zig", .text = @embedFile("emu/x16_c7.zig") },
+    .{ .path = "src/emu/x17_slots.zig", .text = @embedFile("emu/x17_slots.zig") },
+    .{ .path = "src/emu/x19_loop.zig", .text = @embedFile("emu/x19_loop.zig") },
     .{ .path = "src/emu/mem.zig", .text = @embedFile("emu/mem.zig") },
     .{ .path = "src/emu/state.zig", .text = @embedFile("emu/state.zig") },
     .{ .path = "src/emu/x00_sum.zig", .text = @embedFile("emu/x00_sum.zig") },

@@ -16,6 +16,7 @@ const num_zig = @import("num.zig");
 const wordsEq = num_zig.wordsEq;
 
 const readsBus = @import("s0_lanes.zig").readsBus;
+const isRli = @import("y_store.zig").isRli;
 
 const state_zig = @import("state.zig");
 const RunError = state_zig.RunError;
@@ -696,6 +697,7 @@ fn nextField(bundle: []const u32) ?u2 {
 
 /// 2130 (kit 742): 00 there on 0x18 classes 001 (2150), 010 and 111 and 0x19 class 000 runs the bundle again and again, whatever p holds.
 fn repeats(bundle: []const u32) bool {
+    if (isRli(bundle[0])) return (bundle[0] >> 25) & 1 == 0; // 125: rli's is h[26:25]
     if (bundle.len != 4 or nextField(bundle) != 0b00) return false;
     const class = bundle[3] >> 29;
     return switch (bundle[0] & 0x1F) {

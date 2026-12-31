@@ -90,7 +90,10 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     // (kits 648, 744).
     const flag: bool = dst.p != 0 and switch ((w4 >> 14) & 3) {
         0 => (w4 >> 16) & 1 == 1 or try slotFlag(state, bundle),
-        1 => sx16(count) > 0,
+        1 => if ((w5 >> 20) & 1 == 1)
+            agu_zig.countFlag((w1 >> 7) & 0xF, state.r[(w5 >> 22) & 0xF], count)
+        else
+            sx16(count) > 0,
         2 => (try v.d(state, bundle)) & 1 == 0,
         else => (w4 >> 16) & 1 == 0 and try threeFlag(state, bundle),
     };
