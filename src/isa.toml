@@ -545,6 +545,8 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # A run's first return with no call before it is 2157's.
 # 2216 (kits 845 and 846): 0x02's w5[21] and 0x00's w5[0] pick the A slot's second table (2211), and whether the second A write adds its other A to the sum: clear it does; set, only fns 21 and
 # 25 to 31 do.  Fn 16 gives that write A >> 1 either way.  All 32 functions on 0x00; 17 on 0x02, fns 1, 3, 5, 7 to 9, 11, 13 to 15 INFERRED.
+# 2217 (kits 615, 848 to 850): some Y addresses stop the engine for good when a program reads them; a reset starts it again.  With 0x03's Y read, 0xFFC4, 0xFFC7, 0xFFCB, 0xFFCF and 0xFFD0 do; the rest of 0xFAF6 to 0xFFF1 does not,
+# but for 0xFFC3, 0xFFC8, 0xFFC9, 0xFFCD and 0xFFCE, which are OPEN there.  A plain load of 0xFFC3 completes.  What the five have in common, and what other words' reads and stores of them do, are OPEN.
 # 2214 (kits 666, 825, 843): a taken jump that arms the halt deadline (modes 9 to 15) finds only the 24 syllables before the fetch limit, 27 past its word, as in a long END's shadow (1624): an
 # older target lands 24 syllables on.  A jump to itself runs on from there: two rows of 0x03 to the cell, and nine jumps of mode 9 to themselves that hung then miss the deadline.
 # 2215 (kits 640, 664, 672, 843): three rows whose words x17 refuses, 0x18 class 000 with a jump of offset 0x408 or -6 and 0x10 class 100 with one of mode 17 to itself, land inside the readout,

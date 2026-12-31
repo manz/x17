@@ -83,6 +83,10 @@ pub fn execX03(gpa: std.mem.Allocator, state: *State, bundle: []const u32) RunEr
     const x_addr: u32 = state.xAddr(((w1 & 7) << 2) | (bundle[0] >> 30));
     if (!try takeStream(state, Slot.ofHead(state, bundle[0], w5 >> 14))) return;
     defer state.wide_read = null;
+    if ((w5 >> 21) & 1 == 1 and !y_store and hangsRead(y_addr)) {
+        state.stop_now = true; // nothing after it is seen, this word's jump least of all
+        return;
+    }
     var v = try Values.of(state, bundle, y_addr, y_store);
     if ((w5 >> 18) & 3 == 1) v.x = (state.readX(x_addr) orelse 0) & M24;
     if (w5 >> 30 == 2 or (dst.alu != 0 and (w5 >> 3) & 1 == 0)) v.alu = state.wide_read orelse headAlu(state, bundle[0], w5 >> 14);
@@ -196,6 +200,14 @@ const Values = struct {
         };
     }
 };
+
+/// Y addresses that stop the engine when read (2217, kit 850).  0xFFC3, 0xFFC8, 0xFFC9, 0xFFCD and 0xFFCE are OPEN here.
+fn hangsRead(addr: u32) bool {
+    return switch (addr) {
+        0xFFC4, 0xFFC7, 0xFFCB, 0xFFCF, 0xFFD0 => true,
+        else => false,
+    };
+}
 
 fn three(state: *const State, bundle: []const u32, r: u32) u32 {
     const w3 = bundle[3];
@@ -457,4 +469,22 @@ test "w4[16:14] picks p: 4 sets it, 7 clears it, 5 and 6 are 1 and 2 (2151, kits
         try execX03(std.testing.allocator, &state, &.{ 0x00000003, 0, 0x01406000, 0x02800000, c.mux << 14 | 1, 0x00100000 });
         try std.testing.expectEqual(c.want, state.p[3]);
     }
+}
+
+test "a Y read of one of five addresses stops the engine for good (2217, kits 848 to 850)" {
+    const run = @import("run.zig");
+    for ([_]struct { at: u16, stops: bool }{
+        .{ .at = 0xFFC2, .stops = false }, .{ .at = 0xFFC4, .stops = true },  .{ .at = 0xFFC5, .stops = false }, .{ .at = 0xFFC7, .stops = true },
+        .{ .at = 0xFFCB, .stops = true },  .{ .at = 0xFFCC, .stops = false }, .{ .at = 0xFFCF, .stops = true },  .{ .at = 0xFFD0, .stops = true },
+        .{ .at = 0xFFD1, .stops = false },
+    }) |c| for ([_]u32{ 0x00200000, 0 }) |reads| {
+        var state = State{};
+        defer state.deinit(std.testing.allocator);
+        state.e[1] = c.at;
+        const prog = [_]u32{ 0x00000003, 0, 0, 0x08000000, 0, reads, 0x40000005, 0x00000017, 0x31308000, 0xA0000000, 0x40000005, 0x40000005 };
+        _ = try run.runFrom(std.testing.allocator, &state, &prog, 0, 100);
+        const stops = c.stops and reads != 0;
+        try std.testing.expectEqual(stops, state.silent_stop);
+        try std.testing.expectEqual(!stops, state.halted);
+    };
 }
