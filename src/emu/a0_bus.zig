@@ -1,12 +1,13 @@
-//! What each bundle leaves on the A0 bus for an X address through A0 in the next one (2206 to 2209).
+//! What each bundle leaves on the A0 bus for an X address through A0 in the next one (2206 to 2211).
 
 const std = @import("std");
 
 const agu = @import("agu.zig");
 const State = @import("state.zig").State;
+const x00 = @import("x00.zig");
 
-/// One address slot's inputs: its function, A register and R register.
-const Sum = struct { fn_op: u32, a: u32, r: u32 };
+/// One address slot's inputs: its function, A register and R register, and the R that wraps its sum, null where that is OPEN.
+const Sum = struct { fn_op: u32, a: u32, r: u32, wrap: ?u32 };
 
 fn bits(w: u32, comptime hi: u5, comptime lo: u5) u32 {
     return (w >> lo) & ((@as(u32, 1) << (hi - lo + 1)) - 1);
@@ -40,39 +41,46 @@ fn sumOf(bundle: []const u32) ?Sum {
     const w = bundle;
     const class = w[w.len - 1] >> 29;
     return switch (@as(u5, @truncate(w[0]))) {
-        0x00 => if (w.len == 7 and (class == 3 or class == 5)) .{ .fn_op = bits(w[2], 31, 27), .a = bits(w[3], 9, 5), .r = bits(w[4], 27, 24) } else null,
-        0x02 => if (w.len == 6 and class <= 1) .{ .fn_op = bits(w[2], 26, 22), .a = bits(w[3], 4, 0), .r = bits(w[5], 25, 22) } else null,
-        0x16 => if (w.len == 3 and class == 2) xsSum(w, bits(w[2], 10, 6)) else null,
-        0x17 => if (w.len == 3 and class == 4) xsSum(w, bits(w[2], 24, 20)) else null,
-        0x18 => if (w.len == 4) x18Sum(w[3]) else null,
+        0x00 => if (w.len == 7 and (class == 0 or class == 3 or class == 5)) .{ .fn_op = bits(w[2], 31, 27), .a = bits(w[3], 9, 5), .r = bits(w[4], 27, 24), .wrap = bits(w[3], 28, 25) } else null,
+        0x02 => if (w.len == 6 and class <= 1) .{ .fn_op = bits(w[2], 26, 22), .a = bits(w[3], 4, 0), .r = bits(w[5], 25, 22), .wrap = bits(w[3], 18, 15) } else null,
+        0x16 => if (w.len == 3 and class == 2) xsSum(w, bits(w[2], 10, 6), known0(bits(w[2], 5, 2))) else null,
+        0x17 => if (w.len == 3 and class == 4) xsSum(w, bits(w[2], 24, 20), 0) else null,
+        0x18 => if (w.len == 4) x18Sum(w[2], w[3]) else null,
         else => null,
     };
 }
 
 /// 0x16's and 0x17's: A<w1[29:25]> and R<{w2[1:0], w1[31:30]}>.
-fn xsSum(w: []const u32, fn_op: u32) Sum {
-    return .{ .fn_op = fn_op, .a = bits(w[1], 29, 25), .r = bits(w[2], 1, 0) << 2 | w[1] >> 30 };
+fn xsSum(w: []const u32, fn_op: u32, wrap: ?u32) Sum {
+    return .{ .fn_op = fn_op, .a = bits(w[1], 29, 25), .r = bits(w[2], 1, 0) << 2 | w[1] >> 30, .wrap = wrap };
 }
 
-/// Classes 000 and 011 with w3[3]; class 111's R is OPEN, so only the functions that take none.
-fn x18Sum(w3: u32) ?Sum {
-    const sum: Sum = .{ .fn_op = bits(w3, 24, 20), .a = bits(w3, 19, 15), .r = bits(w3, 14, 11) };
-    return switch (w3 >> 29) {
-        0 => sum,
-        3 => if (bits(w3, 3, 3) == 1) sum else null,
-        7 => switch (sum.fn_op) {
-            0, 1, 4, 5, 16, 17, 21 => sum,
-            else => null,
-        },
-        else => null,
+/// These wrap fields were 0 in kit 840; what another R there does to the bus is OPEN.
+fn known0(k: u32) ?u32 {
+    return if (k == 0) 0 else null;
+}
+
+/// Classes 000, 011 with w3[3], and 111, whose R is another field (2210).
+fn x18Sum(w2: u32, w3: u32) ?Sum {
+    const class = w3 >> 29;
+    if (class != 0 and class != 7 and !(class == 3 and bits(w3, 3, 3) == 1)) return null;
+    return .{
+        .fn_op = bits(w3, 24, 20),
+        .a = bits(w3, 19, 15),
+        .r = if (class == 7) bits(w2, 26, 23) else bits(w3, 14, 11),
+        .wrap = if (class == 7) 0 else known0(bits(w2, 27, 24)),
     };
 }
 
-/// The functions that wrap are not measured here, nor 0x00's and 0x02's 23 to 27: their 24 subtracts R, 0x16's passes it.
+/// Fn 16 leaves A >> 1 there, A on 0x16 and 0x17 (2209, kits 839 and 840); the A register it writes gets A.
 fn valueOf(state: *const State, bundle: []const u32, sum: Sum) ?u32 {
-    if (agu.aguWraps(sum.fn_op)) return null;
-    if (bundle[0] & 0x1F <= 2 and sum.fn_op >= 23 and sum.fn_op <= 27) return null;
-    return agu.aguXrEval(sum.fn_op, state.readA(sum.a), state.r[sum.r]);
+    const unit = bundle[0] & 0x1F;
+    const a = state.readA(sum.a);
+    const r = state.r[sum.r];
+    if (sum.fn_op == 16 and unit != 0x16 and unit != 0x17) return a >> 1;
+    const v = if (unit == 0) x00.addressSum(bundle, a, r) else agu.aguXrEval(sum.fn_op, a, r);
+    if (!agu.aguWraps(sum.fn_op)) return v;
+    return agu.wrapOnce(state, v, sum.wrap orelse return null);
 }
 
 test "a word leaves its address slot's sum or its h[20:5] on the A0 bus (2209, kits 837 and 838)" {
@@ -99,6 +107,12 @@ test "a word leaves its address slot's sum or its h[20:5] on the A0 bus (2209, k
         .{ .w = &.{ 0x1AE41238, 0x00010001, 0x000042DC, 0x6033480D }, .want = 0x237 },
         .{ .w = &.{ 0x1AA00018, 0x00010000, 0x000082E8, 0x60334805 }, .want = null },
         .{ .w = &.{ 0x1E000018, 0x04248223, 0x32173000, 0xE4130040 }, .want = 0x25F },
-        .{ .w = &.{ 0x1E000018, 0x04248223, 0x32173000, 0xE421A840 }, .want = null }, // its R is OPEN
+        .{ .w = &.{ 0x1E000018, 0x04248223, 0x32173000, 0xE421A840 }, .want = 0x254 }, // 2210: R4, by w2[26:23]
+        .{ .w = &.{ 0x1E002478, 0x04248203, 0x30973000, 0xE4230040 }, .want = 0x281 }, // R1, though A6 gets #0x123
+        .{ .w = &.{ 0x040003E0, 0x00032800, 0xC0004008, 0x20600060, 0x05010000, 0xEC000001, 0xB700280C }, .want = 0x20B }, // 2211
+        .{ .w = &.{ 0x040003E0, 0x00032800, 0xC0004008, 0x20600060, 0x050E0000, 0xEC000100, 0xB700280C }, .want = 0x25 },
+        .{ .w = &.{ 0x00000002, 0x00000020, 0x040E0000, 0x48300003, 0x00001010, 0x31421000 }, .want = 0x118 }, // fn 16
+        .{ .w = &.{ 0x1D200016, 0x4674A8A0, 0x4A000401 }, .want = 0x230 },
+        .{ .w = &.{ 0x1D200016, 0x4674A8A0, 0x4A000205 }, .want = null }, // a wrap R not measured
     }) |c| try std.testing.expectEqual(c.want, left(&state, c.w));
 }

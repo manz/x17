@@ -105,7 +105,7 @@ x16.7	3	0x16	s2.31-29=7	s1.18:1
 	y	sfrom=s2.3-0	#port=s2.18	#store=s2.16
 
 # 0x18 by s3[31:29]: src/emu/x18.zig.  Shared fields: 0's st takes agu's x as its address, 4's and 7's st mac's xlow as
-# its s, 7's agua alu's n as its R, 3 and 6's jump predicate steers their alu.
+# its s, 7's agua s2[26:23] as its R (2210), 3 and 6's jump predicate steers their alu.
 x18.0	4	0x18	s3.31-29=0	s2.17=1
 	agu	edest=s1.25-22	ex=s3.28-25	ey=s2.1-0,s1.31-30	#fn=s1.29-26	#counts=s2.15
 	dec	edest=s2.5-2	pflag=s1.7-4	#count=s2.6

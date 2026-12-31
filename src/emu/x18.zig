@@ -390,7 +390,9 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     const lo_dest: u32 = (w2 >> 12) & 0xF;
     const alu_dest: u32 = (w1 >> 8) & 0xF;
     const dest_a: u32 = 2 * (w1 & 0xF) + (h >> 31);
-    const a_val: u32 = if ((w2 >> 23) & 1 == 1) (h >> 5) & 0xFFFF else x18RSlot(state, w3);
+    // 2210: its R is R<w2[26:23]>, and w2[23] also sends #h[20:5] in the sum's place.
+    const fn3 = bits(w3, 24, 20);
+    const a_val: u32 = if (bits(w2, 23, 23) == 1) bits(h, 20, 5) else agu_zig.aguXrEval(fn3, state.readA(bits(w3, 19, 15)), state.r[bits(w2, 26, 23)]);
     const x_lo_raw: u32 = state.s[w2 & 0xF] & 0xFFFF;
     const st_val: u32 = x_lo_raw;
     const xs_dest: u32 = (h >> 21) & 0xF;
@@ -429,7 +431,7 @@ pub fn execX18C7(gpa: std.mem.Allocator, state: *State, bundle: []const u32) Run
     state.setS(hi_dest, acc.hi);
     state.setS(lo_dest, acc.lo);
     state.setS(alu_dest, alu_v);
-    // 344: A<2*w1[3:0] + head[31]> <- #head[20:5] when w2[23] = 1, else the AGU3 sum.
+    // 344: A<2*w1[3:0] + head[31]>.
     if (dest_a != 0) state.setA(dest_a, a_val);
 }
 
@@ -1040,5 +1042,21 @@ test "class 001's forms 6 and 7 take one operand or both unsigned (2176, kit 766
             const sum: u64 = @bitCast(terms.whole(@intCast(mode), @intCast(form)));
             try testing.expectEqual(want, @as(u32, @truncate(sum >> 24)) & M24);
         };
+    }
+}
+
+test "class 111's address slot takes R<w2[26:23]>, whose low bit also sends the immediate (2210, kits 839 and 840)" {
+    for ([_]struct { w: [4]u32, want: u32 }{
+        .{ .w = .{ 0x1E000018, 0x04248203, 0x31173000, 0xE4230040 }, .want = 0x282 },
+        .{ .w = .{ 0x1E000018, 0x04248203, 0x32173000, 0xE5230040 }, .want = 0x25 },
+        .{ .w = .{ 0x1E000018, 0x04248203, 0x30173000, 0xE4234840 }, .want = 0x260 }, // w3[14:11] is the alu's alone
+        .{ .w = .{ 0x1E002478, 0x04248203, 0x30973000, 0xE4230040 }, .want = 0x123 },
+    }) |c| {
+        var state = State{};
+        defer state.deinit(std.testing.allocator);
+        state.setA(6, 0x260);
+        for (1..16) |k| state.r[k] = 0x20 + @as(u32, @intCast(k));
+        try @import("bundle.zig").executeBundle(std.testing.allocator, &state, &c.w);
+        try std.testing.expectEqual(c.want, state.readA(6));
     }
 }
