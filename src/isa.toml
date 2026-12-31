@@ -495,10 +495,12 @@ ref = "fact 31-32: needed by every completing program; bit sweep - only [4:0] = 
 # w5[16] give the high half's s and the third slot the X word.  Modes 1 and 2 with w5[29:28] = 10 take the e / R slot's AGU, which has no immediate: fns 8, 10 and 11 are 0, y and y.
 # Mode 0 is the third slot's flag, negated.  The load mux of 0x18 and 0x19 class 111: 0 the ALU slot's flag negated, 3 the Y word << 8, 4 << 7, all 24 bits, 5 as it is, 6 #h[20:5], 7 2195.
 # 0x18 class 111 has 1 and 2 as 6; 0x19 has 1 signed and 2 as it is.  0x18 class 110's muxes 3 and 4 are the X word << 8 and << 7 (kit 793).
-# 2195 (kit 799, 2,048 rows; takes in 2169): mux 7 of 0x02, 0x18 class 000 and class 111 is the ALU slot's other half.  A shift by # moves the word through 48 bits and this is what went out:
-# code 0 the sum >> (24 - #), signed; 2 the same with the carry or borrow as bit 24; 3 and 5 the sum << (24 - #).  0x30, 0x32, 0x33 and 0x35 do it to b under m 2, 5, 6 and 7.
-# 0x16 to 0x19 give the word unshifted, 0x39 b, 0x3B 0x7FC0 (m 0) and 0x7F80 (m 1), the rest the ALU's value.  OPEN, refused: 0x06, 0x08, 0x1A, 0x1B, 0x20 to 0x22, 0x2E, 0x2F, 0x3A, 0x3C,
-# 0x3F, 0x3B under m 4 and 5, 0x36 and 0x38 under m 1, 2 and 5.
+# 2195 (kits 799, 805, 806, 6,720 rows; takes in 2169): mux 7 of 0x02, 0x18 class 000 and class 111 and 0x19 class 111 is the ALU slot's other half.  A shift moves the word through
+# 48 bits and this is what went out: the word shifted the other way by 24 - count.  With # for the count: code 0 signed, 2 with the carry or borrow as bit 24, 3 and 5; 0x30, 0x32, 0x33 and
+# 0x35 do it to b under m 2, 5, 6 and 7.  With the register a, whose count stops at 25: 0x06, 0x08, 0x2E, 0x2F, 0x36, 0x38 and, unsigned, 0x3F under # 4, 5, 8, 9, 12 and 13.
+# 0x39 and 0x3A give the bits of b that a shift by a or by # takes from one end, moved to the other end or left in place, by m.  0x16 to 0x1B give the word unshifted.
+# 0x20 gives b + # + 1, 0x21 and 0x22 a + b.  0x3B packs a 32-bit float and this is its top: m 0 0x7FC0 (a NaN), 1 0x7F80 (an infinity), 4 b[14:7], 5 b[7:0] as the exponent over
+# a[22:16].  0x3C by #: 0 and 1 the sum, 10 it saturated, 5 its sign, 2 and 6 b, 12 b - a, 7 that saturated, else 0.  The rest give the ALU's value.  OPEN, refused: 0x39 shifting right.
 # 2196 (kits 800 to 802): the pair in 0x19's multiplies: class 111 s0 : s<w3[6:3]>, class 110 s<{w2[0], w1[31:29]}> : s<w3[6:3]>.  Class 111 jumps with w2[14] clear, on p0 too; with
 # an offset of 0 it repeats for ever (kit 797, on p0).  w2[14] set runs on.
 # 2197 (kits 800, 802 to 804, 104 rows): under functions 14 and 15 a count's flag is set when the R is even, the bit its half shifts out, on 0x01, 0x02, 0x03 and 0x17 class 000 alike;

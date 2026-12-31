@@ -198,14 +198,18 @@ fn clamped(o: Operands, n: u32, more: i64) i64 {
 
 /// The codes that work #[2:0] with b and shift by a, left with #[3].
 pub fn small(o: Operands, code: u32, n: u32, rounds: bool) i64 {
+    return turning(smallWord(o, code, n), if (n & 8 != 0) .left else .right, o.a, rounds);
+}
+
+/// The word they shift.
+pub fn smallWord(o: Operands, code: u32, n: u32) i64 {
     const k = o.with(n & 7);
-    const v = switch (code) {
+    return switch (code) {
         0x06, 0x07 => k.sum(true),
         0x08 => low25(k.sum(false)),
         0x1A, 0x1B => k.logic(code == 0x1A),
         else => k.pick(code == 0x2E),
     };
-    return turning(v, if (n & 8 != 0) .left else .right, o.a, rounds);
 }
 
 /// The logic, << # (0x16, 0x17), >> # (0x18, 0x19), of # (0x1C) or as it is.
@@ -242,16 +246,20 @@ fn shiftsOfB(o: Operands, code: u32, n: u32) i64 {
 /// b shifted by a: m 0 not at all, 1 left, 2 right, 3 left while the slot adds, 4 right while it does, 5 right, else left; 6 and
 /// 7 turn b left and right (645, 646, 699, 1970).
 fn turns(o: Operands, code: u32, adds: bool) i64 {
-    const way: Way = switch (o.m) {
-        0 => return o.b,
+    if (o.m >= 6) return turned(o, code);
+    return turning(o.low(code != 0x38), turnWay(o.m, adds) orelse return o.b, o.a, code == 0x37);
+}
+
+/// The way they shift under m 0 to 5, null where they do not.
+pub fn turnWay(m: u32, adds: bool) ?Way {
+    return switch (m) {
         1 => .left,
         2 => .right,
-        3 => if (adds) .left else return o.b,
-        4 => if (adds) .right else return o.b,
+        3 => if (adds) .left else null,
+        4 => if (adds) .right else null,
         5 => if (adds) .right else .left,
-        6, 7 => return turned(o, code),
+        else => null,
     };
-    return turning(o.low(code != 0x38), way, o.a, code == 0x37);
 }
 
 /// b turned by a, not at all past the word's width.  0x36 and 0x37 read a negative b's low bit as 1, but where b does not turn

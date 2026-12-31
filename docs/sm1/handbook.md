@@ -849,10 +849,23 @@ registers as they were before the bundle, and a destination of 0 writes nothing.
 
 - **What steers an ALU slot (§1966).** The codes that add or subtract by a predicate add while plog(#, pa, pb) is 0, plog
   being code 0x0E's function. Class 111 names both predicates; the other classes name pb, and pa reads 1.
-- **The other half (§2195).** A shift by # moves the word through 48 bits, and mux 7 of the s slot on 0x02, 0x18 classes 000 and 111
-  and 0x19 class 111 takes what went out: code 0 gives the sum >> (24 - #), signed, 2 the same with the carry as bit 24, 3 and 5
-  the sum << (24 - #). 0x30, 0x32, 0x33 and 0x35 do it to b under m 2, 5, 6 and 7. 0x16 to 0x19 give the unshifted word. A code
-  that does not shift gives its value again; x17 refuses the few whose rule is open.
+- **The other half (§2195).** A shift moves the word through 48 bits. The ALU slot's result is one half; mux 7 of the s slot on 0x02,
+  0x18 classes 000 and 111 and 0x19 class 111 takes the other, the bits that went out. So a word and what its shift lost
+  can go to two registers at once, which makes a 48-bit shift or a split of a field a single bundle.
+
+  | Codes | The other half |
+  |---|---|
+  | 0x00, 0x02, 0x03, 0x05 | the sum shifted the other way by 24 - `#`; 0x00 signed, 0x02 with the carry on top |
+  | 0x30, 0x32, 0x33, 0x35 | the same of b, under m 2, 5, 6 and 7 |
+  | 0x06, 0x08, 0x2E, 0x2F, 0x36, 0x38 | the same with the count in a, which stops at 25 |
+  | 0x3F, `#` 4, 5, 8, 9, 12, 13 | the same of the sum, a unsigned |
+  | 0x3A by `#`, 0x39 by a | b's top bits at the bottom (m 0, signed 1) or in place (2, 3). 0x3A m 4 to 7: its low bits at the bottom (4, signed 5) or at the top (6, 7); 0x39 repeats m 0 to 3 there |
+  | 0x16 to 0x1B | the word unshifted |
+  | 0x20 / 0x21, 0x22 | b + `#` + 1 / a + b |
+  | 0x3B | the top of a 32-bit float whose low bits are the result: 0x7FC0 a NaN (m 0), 0x7F80 an infinity (m 1), b[14:7] (m 4), b[7:0] as the exponent over a[22:16] (m 5) |
+  | 0x3C, by `#` | 0, 1 the sum; 10 the sum saturated; 5 its sign; 2, 6 b; 12 b - a; 7 that saturated; else 0 |
+  | the rest | the ALU's value again |
+
 - **The stream.** In classes 000 and 111 codes 0x20 and 0x22 read the stream as the one-syllable ALU does (chapter 11).
 
 ### One multiplier (§2191)

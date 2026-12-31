@@ -1146,7 +1146,7 @@ test "play traps an unmodelled form with its pass, pc and syllables" {
         \\        x17.halt
         \\.pass decoder
         \\        ldi s3, #1
-        \\        x19.7 { alu s1, s2, s4, #0x3c | ldy s3, #0x7 }
+        \\        x19.7 { alu s1, s2, s4, #0x39, #0x0, #0x2 | ldy s3, #0x7 }
         \\        x17.halt
     );
     defer img.deinit(gpa);
@@ -1166,7 +1166,7 @@ test "play --trap-list skips refused bundles and counts them by shape" {
         \\.pass init
         \\        x17.halt
         \\.pass decoder
-        \\        x19.7 { alu s1, s2, s4, #0x3c | ldy s3, #0x7 }
+        \\        x19.7 { alu s1, s2, s4, #0x39, #0x0, #0x2 | ldy s3, #0x7 }
         \\        ldi s3, #1
         \\        x17.halt
     );
