@@ -668,8 +668,8 @@ An offset field of 0 means no jump in 0x16's S2 classes 011 and 100 and 0x17's 1
 and 011 it is a jump to itself:
 the bundle and its two slots run again while p is set as the pass begins (§1916). So does 0x00 with control 0x16 (§1919).
 
-**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 only 0 to 3, 8 and 12 to 31 are measured
-to follow this table; the others do something else there and are open. 0x16 class 100 has modes 8, 12 and 15 too, at
+**jmp's modes (§94, §982, §1247, §1248, §1871; on 0x17, §1873, §1879).** On 0x17 modes 4, 6 and 7 are
+open, the others follow this table. 0x16 class 100 has modes 8, 12 and 15 too, at
 S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w3[4:0] (§2126). 0x01's 5 returns as
 0x00's does (§2127).
 
@@ -679,15 +679,13 @@ S1[22:19] (§2111). 0x03 and 0x04 have the mode at w2[31:27], 0x00 and 0x01 at w
 | 1, 17 | always | no |
 | 2, 18, 20, 21 | p clear | no |
 | 3, 19, 22, 23 | p set | no |
-| 8 | never | always |
+| 8, 9, 10, 11 | as 0, 1, 2, 3 | always (§2203) |
 | 12 | p clear | when it jumps |
 | 13 | p clear | when it does not |
 | 14 | p set | when it does not |
 | 15 | p set | when it jumps |
 | 4 | a call, whatever p holds | no |
 | 5, 6, 7 | a return, whatever p holds | no |
-| 9, 10 | open: 9 always and 10 on p clear land somewhere else | open |
-| 11 | open on p set | when p is clear (§2132) |
 
 What the forms do beside their jump:
 
@@ -713,11 +711,11 @@ What the forms do beside their jump:
   S2[21:9] (§923, §924, §928).
 - **Return:** jmp mode 5, 6 or 7 (`ret`), or x00 control 5. It comes back past the call's two delay slots, after two of its
   own (§911, §1248), in a decode arm too (§1258).
-- **One link.** A call made while a link is open replaces it, so the outer return point is lost (§1042): calls do not
-  nest. A return leaves the link register as it was, and so does the end of the run: a return with no call open lands
-  where the last call would have come back to, even one of an earlier program (§2157). Always call before you return.
-  x17 refuses that return when it saw no call (`x17 replay --link` gives the address), and a call in another call's delay
-  slots, which is unmeasured.
+- **Calls nest**, six deep at least (§2205): a return goes to the newest call still open, the next one to the call around it.
+  A return in a jump's slot, or a jump in a return's, lands after its own two slots, as two jumps do.
+- **Never return more often than you call.** Such a return can restart the program or hang it (§2204), and x17 refuses it.
+  A run's first return with no call before it lands where the last call of an earlier program would have come back to
+  (§2157); `x17 replay --link` gives that address. A call in another call's delay slots is unmeasured and refused.
 - A25..A31 hold a write for one bundle only (chapter 3, §1907).
 - **What a run starts with.** The registers, the flags, the last X word read and the link register are what the run before
   left (§2153, §2157, §2166). The last Y word read is 0. A host that runs its own init passes changes them (§2159).
@@ -823,8 +821,9 @@ its count (§1853).
   for 0 to 7, and x for 13.
 - **0x16 class 011 (§1895)** sends one address-unit value to s<S2[6:3]>, sign-extended, and to e<{S1[2:0], h[31]}>. Beside it
   s<S1[27:24]> takes a 0x05 ALU result: code h[10:5], a = s<S1[19:16]>, b = s<S2[28:25]>, modifier S1[13:11] and # S1[23:20].
-  Code 0x20 without a modifier reads the next # + 1 stream bits instead. Code 0x21 reads the next a bits where # would add,
-  else it gives 0 and reads nothing (§2005): an escape's extra bits in one word. Code 0x33 with modifier 7 shifts b right by #
+  Code 0x20 without a modifier reads the next # + 1 stream bits instead. Code 0x21 reads the stream where # would add,
+  else it gives 0 and reads nothing (§2005): an escape's extra bits in one word. Its modifier picks the read (§2202): 0 the next
+  a bits, 1 the same left in the stream, 2 the a bits 16 further on, 4 a symbol by the table at X:[a], 5 a unary code. Code 0x33 with modifier 7 shifts b right by #
   only while p<S1[6:3]> is set.
   S1[30:28] = 0 clears s<S2[6:3]> instead; 3 with S2[12] loads it with Y:[x] << 8 (§1964). p<S2[10:7]> takes the
   flag of that ALU slot.
@@ -1067,8 +1066,8 @@ The rules, in order of what they save:
   of the 8.4K one's.
 - **Count macro sites, not macro size.** Before inlining a macro, multiply its syllables by
   its call sites. Past a few hundred syllables in total, share one copy and
-  enter it with `call` (one syllable, chapter 9). There is one link, so a shared routine cannot call
-  another and still return.
+  enter it with `call` (one syllable, chapter 9). A shared routine may call
+  another: calls nest (§2205).
 - **Fewer jumps and nop slots.** Every jump carries two slots; the 15.9K build had 590 jumps
   and 838 nops, the 8.4K one about 200 and 523. Fill the slots (§661), merge tests
   into the jump bundle (Test and jump in one bundle, below), and prefer straight-line code
@@ -1494,7 +1493,8 @@ names them to `alu.m` code 0x22 under m 3, # 0 (§2138; measured on flag 1, the 
 `alu.m s0, sA, s0, #0x22, #0x2, #0x0` sets the flags of sA's low 12 bits itself. 0x10 stops the reads as 1 does.
 
 Function 0x22 has 32 variants, m by the low two bits of # (§2086). There is none for signs or escapes: the ones not in the
-table above do nothing seen, but for m 4 #0 with an odd sA, which stops the stream, and m 7 #2, which sets flags. Leave both alone.
+table above do nothing seen, but for m 4 #0 with an odd sA, which stops the stream, and m 7 #2, which sets
+a flag for sA = 2 to 6, or for sA[4:0] = 0 with an odd second operand (§2201). Leave both alone.
 
 ### Fixed by the engine, chosen by the host
 
@@ -1842,7 +1842,7 @@ Every flag is in `docs/cli.md`.
 - `x17 play` runs an image with a model of the host: init passes, then one run per packet (chapter 11).
 
 Where nothing was measured it stops with `UnknownForm` and the pc; the few behaviours it infers are marked in the
-reference. A refusal isn't proof that the word is bad, only that nobody has seen what it does. Use another form, or measure it.
+reference. A bundle known to repeat for ever stops with `NeverEnds`. A refusal isn't proof that the word is bad, only that nobody has seen what it does. Use another form, or measure it.
 
 ### What a clean run doesn't prove
 
@@ -1914,14 +1914,14 @@ split them into shards that run side by side. [sosumi](https://github.com/manz/s
 
 ## Appendix A. Undefined behaviour
 
-Programs must avoid all of these. The emulator refuses each one (`UnknownForm`) rather than
-guessing.
+Programs must avoid all of these. The emulator refuses each one (`UnknownForm`, or `NeverEnds` for a bundle that
+repeats for ever) rather than guessing.
 
 - Head low5 0x1A-0x1F: the engine stops before the head issues, whatever bits 29-31 hold, so
   no length is observable (§1224).
 - Ops 0-3 of the x16 ALU (they wedge).
 - A jump issued while two others are in flight (§1591).
-- A `ret` with no call open, a call in another call's delay slots, and jmp modes 9 and 10, and 11 on p set.
+- A return beyond the calls of its run, calls more than six deep, and a call in another call's delay slots.
 - How pass 2 is entered; mirrors and wrap at the top of each space.
 - Whether the halt deadline counts words or cycles.
 - A pass-1 (+0x984) arm after a yield (§1196): it wedges or completes by layout.

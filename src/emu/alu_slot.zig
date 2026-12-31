@@ -100,12 +100,12 @@ pub const Slot = struct {
 
     /// Code 0x20 takes the stream's next # + 1 bits, and under m 1 only while the steering predicate is clear, under m 2
     /// without taking them (2060); code 0x22
-    /// reads it by a; code 0x21 takes the next a bits while # adds (steers), else 0 and no bit (2005: an escape's extra
+    /// reads it by a; code 0x21 reads by a and m (streamCode21) while # adds (steers), else 0 and no bit (2005: an escape's extra
     /// bits need it; the kits ran it with the stream off, where it gives 0); the rest is the ALU's.  null while the stream has too few bits.
     pub fn value(k: Slot, state: *State) RunError!?u32 {
         if (!k.streams()) return alu_zig.alu(k.code, k.m, k.n, k.p, k.s);
         if (k.code == 0x22) return streamCode22(state, k.m, k.n, k.s);
-        if (k.code == 0x21) return if (steers(k.n, k.p)) streamCode22(state, 0, 1, k.s) else 0;
+        if (k.code == 0x21) return if (steers(k.n, k.p)) stream_zig.streamCode21(state, k.m, k.s) else 0;
         if (k.m == 1 and k.p[1]) return 0;
         return code20(state, k.m, k.n + 1);
     }

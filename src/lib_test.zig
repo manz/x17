@@ -535,14 +535,14 @@ test "the deadline counts words: a two-word st pair takes two" {
 }
 
 test "x18 class 000 with w2[17] and w2[18] clear repeats itself while its p is set (485, 487, 1854)" {
-    // On p0 it never ends: refused.  On p1 .. p15 it runs on once the p is clear.
+    // On p0 it never ends.  On p1 .. p15 it runs on once the p is clear.
     const gpa = testing.allocator;
     const end = [_]u32{ 0x00000017, 0x31308000, 0xA0000000 };
     for ([_]struct { w3: u32, ok: bool }{ .{ .w3 = 0x00040000, .ok = false }, .{ .w3 = 0x00040080, .ok = true }, .{ .w3 = 0x00040100, .ok = true } }) |c| {
         var state = emu.State{};
         defer state.deinit(gpa);
         const r = emu.runFrom(gpa, &state, &([_]u32{ 0x00000018, 0x00000004, 0x0000AC00, c.w3 } ++ end), 0, 16);
-        if (c.ok) _ = try r else try testing.expectError(error.UnknownForm, r);
+        if (c.ok) _ = try r else try testing.expectError(error.NeverEnds, r);
     }
 }
 
@@ -599,7 +599,7 @@ test "lde.arm passes the e0 latch through" {
     try testing.expectEqual(@as(?u32, 0x700), state.getY(0x700));
 }
 
-test "x17e's S1[24:20] is a jump mode (1879): 4 to 7, 9 and 11 are refused" {
+test "x17e's S1[24:20] is a jump mode (1879): 4 to 7 are refused" {
     // Of fact 481's rows, 1 with an offset of 0 jumps to itself for good, 2 (p0 reads set) runs on.
     const gpa = testing.allocator;
     for ([_]struct { mode: u32, want: ?i32 }{ .{ .mode = 1, .want = 0 }, .{ .mode = 2, .want = null }, .{ .mode = 17, .want = 0 } }) |c| {
@@ -610,7 +610,7 @@ test "x17e's S1[24:20] is a jump mode (1879): 4 to 7, 9 and 11 are refused" {
     }
     var state = emu.State{};
     defer state.deinit(gpa);
-    for ([_]u32{ 4, 5, 6, 7, 9, 11 }) |m| try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x00060200 | m << 20, 0x80000000 }));
+    for ([_]u32{ 4, 5, 6, 7 }) |m| try testing.expectError(error.UnknownForm, emu.executeBundle(gpa, &state, &.{ 0x00000017, 0x00060200 | m << 20, 0x80000000 }));
 }
 
 test "x18 class 000 with w2[18] = 1 and w2[17] = 0 arms the halt deadline" {

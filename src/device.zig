@@ -200,7 +200,7 @@ pub const Device = struct {
         if (self.run) |*r| self.q = @intCast(r.i);
         self.reason = @errorName(e);
         self.phase = switch (e) {
-            error.HaltDeadline, error.NoFetch, error.RunawayProgram => .wedged,
+            error.HaltDeadline, error.NeverEnds, error.NoFetch, error.RunawayProgram => .wedged,
             else => .unknown,
         };
     }

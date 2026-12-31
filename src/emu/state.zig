@@ -129,7 +129,7 @@ pub const State = struct {
     /// The running bundle's syllable index, for absolute jumps.
     pc: usize = 0,
     /// 888 / 911: set by an x00 call; when its jump fires the bundle after the two delay
-    /// bundles becomes `link`, where an x00 return (control 5) resumes.  One level only.
+    /// bundles becomes `link`, where an x00 return (control 5) resumes.
     call_pending: bool = false,
     /// 928: calls land at this base + their field; the arm sets it (decode: +0x988, pass-1: 0).
     call_base: usize = 0,
@@ -138,10 +138,13 @@ pub const State = struct {
     /// RetailOS's own player flow, not modelled.
     call4_base: usize = 0,
     link: ?usize = null,
+    /// The return points of the calls open around that one, oldest first: six nested calls are measured (2205).
+    outer: [5]usize = @splat(0),
+    outer_n: u8 = 0,
+    /// This run has made a return.
+    returned: bool = false,
     /// What the link register holds: the last call's return point, which a return leaves there and the next run starts with.
     link_left: ?usize = null,
-    /// A return whose jump has not fired yet.
-    return_pending: bool = false,
     /// Bit k set: A<k>, k = 25..31, was written by the bundle before this one, so this one reads that value (1907).
     a_held: u32 = 0,
     /// The same for the bundle running now, which the next one will see.
@@ -980,6 +983,8 @@ pub const RunError = error{
     RunawayProgram,
     /// A halt too far after the latest armer never completes (fact 98, 477, 484).
     HaltDeadline,
+    /// The bundle repeats itself and never ends (fact 2130, 2150).
+    NeverEnds,
     /// The arm after a 0x08 / 0x0D: abnormal, what runs OPEN (315, 768, 769).
     Parked,
     /// State.break_at or State.break_after reached; the bundle at state.pc has not run.

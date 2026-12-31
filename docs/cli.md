@@ -86,5 +86,6 @@ on the chip can then be compared with `x17 play --stop-at Q --dump FILE`. Q shou
 
 `x17 replay` runs a probe kit's program; `--after KIT.bin` runs another one first and keeps the memory, registers and
 program words it left, and `--poison SEED` starts on junk, so a cell that changes with it reads something the kit never
-set. `x17 map` prints the memory map an image runs under, `x17 check` replays measured results through
+set. `--twice` runs the kit two times with no init passes between, so the second run finds the flags the first one left, and
+`--boot` starts as the first kit after a boot does, with p15 set. `x17 map` prints the memory map an image runs under, `x17 check` replays measured results through
 the emulator, `x17 forms` lists the known forms, and `x17 doc` prints the instruction reference.

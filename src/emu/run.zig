@@ -19,6 +19,7 @@ const readsBus = @import("s0_lanes.zig").readsBus;
 const isRli = @import("y_store.zig").isRli;
 
 const state_zig = @import("state.zig");
+const scalar = @import("scalar.zig");
 const RunError = state_zig.RunError;
 const DeadlineGap = state_zig.DeadlineGap;
 const State = state_zig.State;
@@ -67,6 +68,7 @@ pub fn armEntry(state: *State, syllables: []const u32, kind: Arm) RunError!usize
     state.yield_at = null;
     // 2166 (kit 750): the flags outlive the run before, the Y latch does not.
     state.yd = 0;
+    state.returned = false;
     if (entry >= pLen(state, syllables)) return RunError.UnknownBundleLength;
     state.call_base = entry;
     state.call4_base = entry;
@@ -316,7 +318,7 @@ pub const Run = struct {
         state.since_st_wr = if (isStWr(slice)) 0 else state.since_st_wr +| 1;
         var yields = false;
         if (r.shadow == null) {
-            if (repeats(slice)) return RunError.UnknownForm;
+            if (repeats(slice)) return RunError.NeverEnds;
             if (isHaltBundle(slice)) {
                 if (r.since_armer) |g| {
                     if (!g.completes()) return RunError.HaltDeadline;
@@ -470,7 +472,7 @@ pub const Run = struct {
         const new_delay: u8 = if (state.jump_one_slot) 1 else 2;
         state.jump_one_slot = false;
         state.pending_jmp_offset = null;
-        if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending and !state.return_pending)
+        if (state.jump_delay > 0 and !state.jump_no_slot and !state.call_pending)
             return r.queue(target, new_delay);
         state.jump_target = target;
         state.jump_delay = new_delay;
@@ -512,11 +514,9 @@ pub const Run = struct {
         state.jump_delay -= 1;
         if (state.jump_delay > 0) return;
         if (state.call_pending) {
-            state.link = r.i;
-            state.link_left = r.i;
+            try scalar.openLink(state, r.i);
             state.call_pending = false;
         }
-        state.return_pending = false;
         try r.land();
         if (state.jump2_delay > 0) {
             state.jump_target = state.jump2_target;
@@ -705,12 +705,12 @@ test "S2 class 101 with the p8 jump arms the halt deadline as the bare continuin
     try testing.expectEqual(@as(?usize, null), deadlineLimit(&.{ 0x00021697, 0x31080000, 0xA1D5DC02 }));
 }
 
-test "00 for what follows repeats 0x18 class 001, refused (2150, kit 666)" {
+test "00 for what follows repeats 0x18 class 001 (2150, kit 666)" {
     try testing.expect(repeats(&.{ 0x04000418, 0, 0x40B88000, 0x20000001 }));
     try testing.expect(!repeats(&.{ 0x04000418, 0x04000000, 0x40B88000, 0x20000001 }));
 }
 
-test "00 for what follows repeats 0x18 classes 010 and 111 and 0x19 class 000, refused (2130)" {
+test "00 for what follows repeats 0x18 classes 010 and 111 and 0x19 class 000 (2130)" {
     for ([_][4]u32{ .{ 0x9E000018, 0x000485A1, 0x425EA1A1, 0x4081A061 }, .{ 0x02C00058, 0x00046562, 0x00670005, 0xE2023000 }, .{ 0x00A00019, 0x00042000, 0x12000000, 0x13D13801 } }) |w| {
         try testing.expect(!repeats(&w));
         try testing.expect(repeats(&.{ w[0], w[1] & ~@as(u32, 3 << 18), w[2], w[3] }));

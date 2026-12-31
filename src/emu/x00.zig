@@ -524,9 +524,7 @@ fn control(state: *State, bundle: []const u32) RunError!void {
     const ctl: u32 = w3 & 0x1F;
     switch (ctl) {
         // 888: a call: two delay bundles, then the target; 911's return comes back after the
-        // delay bundles.  1042: a call with a link still open replaces it (one link register:
-        // a call taken after another's leaves the first return point unrun); a call in
-        // another's delay bundles stays refused.
+        // delay bundles.  An open link waits behind the new one (2205); a call in another's delay bundles stays refused.
         4 => {
             if (state.call_pending) return RunError.UnknownForm;
             // 888, 926, 928: it lands at the arm's base + w1[31:18].

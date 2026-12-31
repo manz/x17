@@ -102,7 +102,7 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     // control 5 returns past them (1258: also in a decode arm).  1257: the target is the base of
     // the arm that started the run + imm: a +0x98C arm entered at 0x18 calling imm 0x200 / 0x400
     // landed at 0x218 / 0x418.  1042: a measured packet-0 call landed at its bare imm: OPEN.
-    // An open link is replaced.
+    // An open link waits behind the new one (2205).
     if (mode == 4) {
         if (state.call_pending) return RunError.UnknownForm;
         const target: usize = state.call4_base + off_bits;
@@ -124,13 +124,30 @@ pub fn execJmp(gpa: std.mem.Allocator, state: *State, head: u32) RunError!void {
     if (go.arms) state.arm_now = true;
 }
 
-/// Back past a call's two delay slots.  With no call open it goes where the last one returned, in this run or one before
-/// (2157), refused where x17 saw none; in the two bundles after a halt no jump is taken (2109).
+/// Back past a call's two delay slots, the newest open call's first (2205).  A run that has made no call goes where the last
+/// one before it returned (2157), refused where x17 saw none, and so is a return more than the run's calls (2204); in the two
+/// bundles after a halt no jump is taken (2109).
 pub fn returnToLink(state: *State) RunError!void {
-    const back = state.link orelse if (state.halted) return else state.link_left orelse return RunError.UnknownForm;
+    if (state.link == null and state.halted) return;
+    if (state.link == null and state.returned) return RunError.UnknownForm;
+    const back = state.link orelse state.link_left orelse return RunError.UnknownForm;
     state.pending_jmp_offset = @as(i32, @intCast(back)) - @as(i32, @intCast(state.pc));
+    state.returned = true;
     state.link = null;
-    state.return_pending = true;
+    if (state.outer_n == 0) return;
+    state.outer_n -= 1;
+    state.link = state.outer[state.outer_n];
+}
+
+/// A call's jump has fired: `q`, past its two slots, is the newest link (2205).
+pub fn openLink(state: *State, q: usize) RunError!void {
+    if (state.link) |l| {
+        if (state.outer_n == state.outer.len) return RunError.UnknownForm;
+        state.outer[state.outer_n] = l;
+        state.outer_n += 1;
+    }
+    state.link = q;
+    state.link_left = q;
 }
 
 pub const Jump = struct { taken: bool, arms: bool = false };
@@ -139,7 +156,7 @@ pub const Jump = struct { taken: bool, arms: bool = false };
 /// is a call or a return.
 ///   0, 16, 24 to 31 never; 1, 17 always; 2, 18, 20, 21 on p clear; 3, 19, 22, 23 on p set
 ///   (94, 982, 1248, 1871: kit 651)
-///   8 never, arming the halt deadline whatever p holds (2111)
+///   8 to 11 as 0 to 3, arming the halt deadline whatever p holds (2111, 2203)
 ///   12 on p clear and 15 on p set, both arming the halt deadline when taken (1004, 1247)
 ///   13 on p clear and 14 on p set, both arming it when not taken (1248, 1871)
 pub fn jumpMode(mode: u32, p: bool) ?Jump {
@@ -148,11 +165,11 @@ pub fn jumpMode(mode: u32, p: bool) ?Jump {
         1, 17 => .{ .taken = true },
         2, 18, 20, 21 => .{ .taken = !p },
         3, 19, 22, 23 => .{ .taken = p },
+        // 2203 (2111, 2132, 2146): 0 to 3 again, armed.
         8 => .{ .taken = false, .arms = true },
-        // 2132: 11 arms while p is clear; where it goes with p set is OPEN.
-        11 => if (p) null else .{ .taken = false, .arms = true },
-        // 2146: 10 arms while p is set; where it goes with p clear is OPEN.
-        10 => if (p) .{ .taken = false, .arms = true } else null,
+        9 => .{ .taken = true, .arms = true },
+        10 => .{ .taken = !p, .arms = true },
+        11 => .{ .taken = p, .arms = true },
         12 => .{ .taken = !p, .arms = !p },
         15 => .{ .taken = p, .arms = p },
         13 => .{ .taken = !p, .arms = p },
@@ -711,7 +728,7 @@ test "jmp mode 12 with p clear jumps W + imm after two slots (fact 1004)" {
     try testing.expectEqual(@as(?i32, null), state.pending_jmp_offset);
 }
 
-test "a jmp mode 4 call lands at the arm's base + imm and replaces an open link (1042, 1257)" {
+test "a jmp mode 4 call lands at the arm's base + imm (1042, 1257)" {
     var state = State{};
     defer state.deinit(testing.allocator);
     state.link = 0xCFE;
@@ -723,16 +740,27 @@ test "a jmp mode 4 call lands at the arm's base + imm and replaces an open link 
     try testing.expectEqual(@as(?i32, 0x100 + 0x1EE1 - 0x2BC), state.pending_jmp_offset);
 }
 
-test "a return with no call open goes where the last call's went (2157)" {
+test "a run's first return with no call open goes where the last call's went, a second is refused (2157, 2204)" {
     var state = State{ .pc = 0x100 };
     defer state.deinit(testing.allocator);
     try testing.expectError(RunError.UnknownForm, returnToLink(&state));
     state.link_left = 0x166;
-    for (0..2) |_| {
-        state.pending_jmp_offset = null;
+    try returnToLink(&state);
+    try testing.expectEqual(@as(?i32, 0x66), state.pending_jmp_offset);
+    try testing.expectError(RunError.UnknownForm, returnToLink(&state));
+}
+
+test "six nested calls return newest first, and a seventh is refused (2205, kit 827)" {
+    var state = State{};
+    defer state.deinit(testing.allocator);
+    for (1..7) |k| try openLink(&state, k * 0x10);
+    try testing.expectError(RunError.UnknownForm, openLink(&state, 0x70));
+    for (0..6) |k| {
         try returnToLink(&state);
-        try testing.expectEqual(@as(?i32, 0x66), state.pending_jmp_offset);
+        try testing.expectEqual(@as(?i32, @intCast((6 - k) * 0x10)), state.pending_jmp_offset);
     }
+    try testing.expectEqual(null, state.link);
+    try testing.expectError(RunError.UnknownForm, returnToLink(&state));
 }
 
 test "a low5 0x08 word outside h[31:30] = 00 is not a br" {
@@ -811,7 +839,9 @@ test "rop's R is 16 bits: 408600c7 R2 <- -e6 (kit 660)" {
     try std.testing.expectEqual(@as(u32, 0xEFA0), state.r[2]);
 }
 
-test "jump mode 10 falls through and arms the halt deadline while p is set (2146)" {
-    try testing.expectEqual(Jump{ .taken = false, .arms = true }, jumpMode(10, true).?);
-    try testing.expectEqual(null, jumpMode(10, false));
+test "jump modes 8 to 11 are 0 to 3 with the halt deadline armed (2203, kits 824, 825)" {
+    for (0..4) |m| for ([_]bool{ false, true }) |p| {
+        const plain = jumpMode(@intCast(m), p).?;
+        try testing.expectEqual(Jump{ .taken = plain.taken, .arms = true }, jumpMode(@intCast(m + 8), p).?);
+    };
 }
