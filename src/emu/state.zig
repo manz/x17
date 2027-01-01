@@ -730,7 +730,7 @@ pub const State = struct {
         if (self.left == null and self.poison == null and self.fill == null) return null;
         const all: u32 = if (sp == .x) 0xFFFFFF else 0xFFFF;
         // Mode 0 has no X from 0x1C00 on: it reads 0 there (653).
-        if (self.map == null) if (self.fill) |b| return if (sp == .x and a >= 0x1C00) 0 else @as(u32, b) * 0x010101 & all;
+        if (self.map == null) if (self.fill) |b| return if (inMode0(sp, a)) @as(u32, b) * 0x010101 & all else 0;
         const t = &(self.map orelse return junk(self.poison orelse return null, if (sp == .x) .x else .y, a) & all);
         const c = memmap.cell(t, sp, a) orelse return null;
         var w: u32 = 0;
@@ -1140,4 +1140,22 @@ test "a counter's e field 0 is 0, whatever e0 reads (2171, kit 756)" {
     state.e[0] = 0x8A0;
     state.e[4] = 0x120;
     try std.testing.expectEqual([2]u32{ 0xFFFF, 0x11F }, [2]u32{ state.countDown(0), state.countDown(4) });
+}
+
+/// Whether mode 0's table, the kits', has X / Y:[a]; a load of any other word reads 0 (760, 960, 961).
+fn inMode0(sp: memmap.Space, a: u32) bool {
+    const table = comptime blk: {
+        @setEvalBranchQuota(100_000);
+        break :blk memmap.presetTable(0).?;
+    };
+    return memmap.resolve(&table, sp, a) != null;
+}
+
+test "a fill reaches only the words mode 0's map has (kits 848 to 851)" {
+    const state = State{ .fill = 0xB5 };
+    for ([_]struct { a: u32, want: u32 }{
+        .{ .a = 0x1000, .want = 0xB5B5 }, .{ .a = 0xFD94, .want = 0xB5B5 }, .{ .a = 0xFEF2, .want = 0 }, .{ .a = 0xFFD2, .want = 0 },
+    }) |c| try std.testing.expectEqual(c.want, state.getY(c.a).?);
+    try std.testing.expectEqual(@as(?u32, 0xB5B5B5), state.getX(0x1BFF));
+    try std.testing.expectEqual(@as(?u32, 0), state.getX(0x1C00));
 }

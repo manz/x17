@@ -1701,8 +1701,8 @@ taken, not the jump bundle.
   mode 3, Y:0x2280, 0x23FF, 0x2680, 0x2D00, 0x2E00 and 0x2E80 read 0 after a store, while 0x227F,
   0x2400 and 0x267F read back; X:0x20FF reads back and 0x2100 reads 0. In mode 1, X:0x11FF reads
   back and 0x1200 reads 0.
-- **A few Y addresses hang the engine when read (§2217)**: 0xFFC4, 0xFFC7, 0xFFCB, 0xFFCF and 0xFFD0, and maybe more up to
-  0xFFCE. Nothing completes until the host resets it. A pointer that runs down past Y:0 gets there, so check a loop's
+- **A few Y addresses hang the engine when read (§2217)**: 0xFFC4, 0xFFC7, 0xFFCB, 0xFFCF and 0xFFD0. Their
+  neighbours are harmless. Nothing completes until the host resets it. A pointer that runs down past Y:0 gets there, so check a loop's
   first address and its step when a program stops for no other reason.
 - **Gaps are real.** Mode 3 has no Y between 0x2280 and 0x23FF. A program built for one mode and
   run in another fails silently: its state reads back as 0, not as a fault. Fact 959's branch was

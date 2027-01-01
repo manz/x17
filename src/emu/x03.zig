@@ -201,7 +201,7 @@ const Values = struct {
     }
 };
 
-/// Y addresses that stop the engine when read (2217, kit 850).  0xFFC3, 0xFFC8, 0xFFC9, 0xFFCD and 0xFFCE are OPEN here.
+/// Y addresses that stop the engine when read (2217, kits 850 and 851); the rest of 0xFAF6 to 0xFFF1 are harmless.
 fn hangsRead(addr: u32) bool {
     return switch (addr) {
         0xFFC4, 0xFFC7, 0xFFCB, 0xFFCF, 0xFFD0 => true,
@@ -471,12 +471,14 @@ test "w4[16:14] picks p: 4 sets it, 7 clears it, 5 and 6 are 1 and 2 (2151, kits
     }
 }
 
-test "a Y read of one of five addresses stops the engine for good (2217, kits 848 to 850)" {
+test "a Y read of one of five addresses stops the engine for good (2217, kits 848 to 851)" {
     const run = @import("run.zig");
     for ([_]struct { at: u16, stops: bool }{
-        .{ .at = 0xFFC2, .stops = false }, .{ .at = 0xFFC4, .stops = true },  .{ .at = 0xFFC5, .stops = false }, .{ .at = 0xFFC7, .stops = true },
-        .{ .at = 0xFFCB, .stops = true },  .{ .at = 0xFFCC, .stops = false }, .{ .at = 0xFFCF, .stops = true },  .{ .at = 0xFFD0, .stops = true },
-        .{ .at = 0xFFD1, .stops = false },
+        .{ .at = 0xFFC2, .stops = false }, .{ .at = 0xFFC3, .stops = false }, .{ .at = 0xFFC8, .stops = false },
+        .{ .at = 0xFFC9, .stops = false }, .{ .at = 0xFFCD, .stops = false }, .{ .at = 0xFFCE, .stops = false },
+        .{ .at = 0xFFC4, .stops = true },  .{ .at = 0xFFC5, .stops = false }, .{ .at = 0xFFC7, .stops = true },
+        .{ .at = 0xFFCB, .stops = true },  .{ .at = 0xFFCC, .stops = false }, .{ .at = 0xFFCF, .stops = true },
+        .{ .at = 0xFFD0, .stops = true },  .{ .at = 0xFFD1, .stops = false },
     }) |c| for ([_]u32{ 0x00200000, 0 }) |reads| {
         var state = State{};
         defer state.deinit(std.testing.allocator);
