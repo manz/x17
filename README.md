@@ -52,7 +52,7 @@ Downstream codec repos put `x17` on PATH with one composite action step:
 ```yaml
 runs-on: ubuntu-26.04-arm
 steps:
-  - uses: manz/x17@v0.1.0b2
+  - uses: manz/x17@v0.1.0b3
 ```
 
 On a Linux (ARM64 or x64) or macOS (ARM64) runner pinned to a release tag, the
@@ -60,7 +60,7 @@ action downloads that release's binary. On any other runner, or at a branch
 ref, it builds x17 from source with Zig (`zig-version`, default 0.17.0) and caches the
 binary per OS, arch, ref and Zig version.
 
-To release, set the version in `build.zig.zon` (`0.1.0-b2` for tag `v0.1.0b2`), write its notes in
+To release, set the version in `build.zig.zon` (`0.1.0-b3` for tag `v0.1.0b3`), write its notes in
 `docs/releases/<tag>.md` and push the tag. `.github/workflows/release.yml`
 builds each binary, smoke-tests it on its own system and publishes them.
 

@@ -1889,7 +1889,7 @@ A program that passes here still needs a run on the iPod.
 
 Test a program the way it runs: assemble it, give it its inputs, run it to its halt and compare every bit of the
 result. `examples/unit-test` is a complete Zig project that does so, small enough to copy. Run it with `zig build test`
-from its folder. In your own project, `zig fetch --save git+https://github.com/manz/x17#v0.1.0b2` adds x17, and its
+from its folder. In your own project, `zig fetch --save git+https://github.com/manz/x17#v0.1.0b3` adds x17, and its
 modules "asm" and "emu" do the work:
 
 ```zig
